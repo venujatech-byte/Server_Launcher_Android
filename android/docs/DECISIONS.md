@@ -1,0 +1,14 @@
+# Android implementation notes
+
+## P0
+
+- Base is Server_Launcher depthaudit at 2612fe67. The Android origin had only main. Keep local to avoid publishing desktop history.
+- All 15 supplied RGB PNGs are 1236 × 2676. Compared the copied files byte for byte. They stay outside app resources.
+- Nested Cargo workspace isolates the Android profile, dependency graph and lockfile. No desktop crate or shared/docker changes. The PC listener parser in shared/remote/listeners.rs shares a module with desktop process execution. Extract pure logic before reusing it.
+- JDK 17, Gradle 8.13, Android plugin 8.13.2, Kotlin 2.2.20, SDK 36 and NDK 27.2.12479018. cargo-ndk 4.1.2 uses uppercase -P for API level. Both Android targets built in the initial experiment.
+- Rejected russh 0.60.3 for production. cargo tree showed prerelease crypto dependencies and [GHSA-fw5c-8223-6h42](https://github.com/advisories/GHSA-fw5c-8223-6h42) affects this release.
+- Offline check uses an Ed25519 public test vector. Expected SHA256 was independently computed over the decoded SSH wire blob. No credentials, host login or remote command. Live SSH deliberately skipped by request.
+- Offline spike only uses russh 0.66.1 with ring 0.17.14, Tokio 1.54.1 and UniFFI 0.33.0. The arm64 Cargo tree contains ssh-key 0.7.0-rc.13, ssh-cipher 0.4.0-rc.0 and ssh-encoding 0.4.0-rc.2. These indirect prereleases are locked, pending review before live SSH or release. No private key or password input exists.
+- The desktop remote module aliases shared/docker/transport/command.rs quote_posix. Do not copy it or edit Docker. Resolve shared extraction before command composition.
+- ./gradlew assembleDebug succeeded. The debug APK was 20,929,274 bytes. Compared both ABI copies of libserver_launcher_core.so and libjnidispatch.so against the Gradle packaging inputs. All four matched.
+- P0 source lines counted with wc -l excluding generated bindings, Gradle and lockfiles are 47 Kotlin and 67 Rust (including 3 for bindgen). Runtime checks remain UNVERIFIED. ADB initially listed the phone but disconnected before installation.
