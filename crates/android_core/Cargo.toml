@@ -1,0 +1,32 @@
+[workspace]
+
+[package]
+name = "server_launcher_core"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[[bin]]
+name = "bindgen"
+path = "bindgen.rs"
+required-features = ["cli"]
+
+[features]
+cli = ["uniffi/cli"]
+
+[dependencies]
+russh = { version = "=0.66.1", default-features = false, features = ["ring"] }
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "time"] }
+uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding"] }
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+strip = true
+codegen-units = 1
