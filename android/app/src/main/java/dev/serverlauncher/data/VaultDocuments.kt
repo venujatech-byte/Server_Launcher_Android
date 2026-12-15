@@ -7,7 +7,6 @@ import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
-import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -22,19 +21,34 @@ import uniffi.server_launcher_core.snapshotIfDue
 
 private const val documentLimit = 16 * 1024 * 1024
 
-/** Read even streaming document providers without trusting a reported size. */
-internal fun boundedArchive(input: InputStream, limit: Int = documentLimit): ByteArray {
+/** Bound streaming providers without trusting any reported document length. */
+private inline fun readChunks(input: InputStream, limit: Int, consume: (ByteArray, Int, Int) -> Unit): Int {
     require(limit in 1..documentLimit)
-    val bytes = ByteArrayOutputStream()
     val chunk = ByteArray(8192)
+    var offset = 0
     while (true) {
-        val count = input.read(chunk, 0, minOf(chunk.size, limit - bytes.size() + 1))
-        if (count < 0) break
-        if (count == 0 || count > limit - bytes.size()) throw IOException("Invalid archive size")
-        bytes.write(chunk, 0, count)
+        val count = input.read(chunk, 0, minOf(chunk.size, limit - offset + 1))
+        if (count == -1 && offset > 0) return offset
+        if (count !in 1..minOf(chunk.size, limit - offset)) throw IOException("Invalid archive size")
+        consume(chunk, count, offset)
+        offset += count
     }
-    if (bytes.size() == 0) throw IOException("Empty document")
+}
+
+internal fun boundedArchive(input: InputStream, limit: Int = documentLimit): ByteArray {
+    val bytes = ByteArrayOutputStream()
+    readChunks(input, limit) { chunk, count, _ -> bytes.write(chunk, 0, count) }
     return bytes.toByteArray()
+}
+
+/** Compare only ciphertext. The original archive is already resident. */
+internal fun verifyArchive(input: InputStream, expected: ByteArray) {
+    val size = readChunks(input, expected.size) { chunk, count, offset ->
+        for (i in 0 until count) {
+            if (chunk[i] != expected[offset + i]) throw IOException("Document verification failed")
+        }
+    }
+    if (size != expected.size) throw IOException("Incomplete document")
 }
 
 /** Avoid saving a password String, and retire mutable UTF-8 copies even on cancellation. */
@@ -64,8 +78,8 @@ private fun checkedDocument(uri: Uri): Uri {
     return uri
 }
 
-private fun Context.readArchive(uri: Uri) =
-    contentResolver.openInputStream(checkedDocument(uri))?.use { boundedArchive(it) }
+private fun Context.archiveInput(uri: Uri) =
+    contentResolver.openInputStream(checkedDocument(uri))
         ?: throw IOException("Cannot read document")
 
 internal suspend fun Context.exportVaultDocument(uri: Uri, password: ByteArray, identities: Boolean) =
@@ -76,15 +90,13 @@ internal suspend fun Context.exportVaultDocument(uri: Uri, password: ByteArray, 
         contentResolver.openOutputStream(selected, "wt")?.use { it.write(sealed) }
             ?: throw IOException("Cannot write document")
         currentCoroutineContext().ensureActive()
-        if (!MessageDigest.isEqual(sealed, readArchive(selected))) {
-            throw IOException("Document verification failed")
-        }
+        archiveInput(selected).use { verifyArchive(it, sealed) }
     }
 
 internal suspend fun Context.reviewVaultDocument(
     uri: Uri, password: ByteArray, identities: Boolean
 ): ArchiveReview = withContext(Dispatchers.IO) {
-    val sealed = readArchive(uri)
+    val sealed = archiveInput(uri).use { boundedArchive(it) }
     currentCoroutineContext().ensureActive()
     inspectArchive(sealed, password, identities)
 }

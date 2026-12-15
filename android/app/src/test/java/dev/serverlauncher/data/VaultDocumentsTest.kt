@@ -19,6 +19,19 @@ class VaultDocumentsTest {
             override fun read(b: ByteArray, off: Int, len: Int) = 0
         }
         assertThrows(IOException::class.java) { boundedArchive(stalled) }
+        assertThrows(IOException::class.java) { verifyArchive(stalled, byteArrayOf(1)) }
+    }
+
+    @Test fun streamedReadbackRequiresEveryByteAndEndOfFileEvenWithShortReads() {
+        val original = ByteArray(16_391) { (it % 251).toByte() }
+        val partial = object : java.io.ByteArrayInputStream(original) {
+            override fun read(b: ByteArray, off: Int, len: Int) = super.read(b, off, minOf(37, len))
+        }
+        verifyArchive(partial, original)
+        for (other in listOf(ByteArray(0), original.copyOf(original.size - 1), original + 0,
+            original.copyOf().apply { this[8192]++ })) {
+            assertThrows(IOException::class.java) { verifyArchive(other.inputStream(), original) }
+        }
     }
 
     @Test fun passwordBytesAreRetiredOnEveryExit() {
