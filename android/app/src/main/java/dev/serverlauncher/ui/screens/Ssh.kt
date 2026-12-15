@@ -9,6 +9,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
+import android.net.Uri
 import uniffi.server_launcher_core.*
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
@@ -49,14 +50,29 @@ private fun IdentityField(a: Actions, host: Host?, password: Boolean) {
     val identity = host?.identity
     val publicKey = identity?.publicKey
     var show by remember { mutableStateOf(false) }
-    val picker = rememberLauncherForActivityResult(OpenDocument()) { uri ->
-        if (uri != null && host != null) a.identity {
-            require(uri.scheme == "content")
-            checkNotNull(context.contentResolver.openFileDescriptor(uri,"r")).use {
-                importIdentity(host.id,it.fd,password)
+    var encrypted by remember { mutableStateOf<Uri?>(null) }
+    fun importFile(uri: Uri, pass: Uri? = null) {
+        if (host != null) a.identity {
+            require(uri.scheme == "content" && (pass == null || pass.scheme == "content"))
+            val resolver = context.contentResolver
+            checkNotNull(resolver.openFileDescriptor(uri,"r")).use { file ->
+                pass?.let { checkNotNull(resolver.openFileDescriptor(it,"r")) }.use {
+                    importIdentity(host.id,file.fd,password,it?.fd)
+                }
             }
         }
     }
+    val picker = rememberLauncherForActivityResult(OpenDocument()) { it?.let { uri -> importFile(uri) } }
+    val keyPicker = rememberLauncherForActivityResult(OpenDocument()) { encrypted = it }
+    val passPicker = rememberLauncherForActivityResult(OpenDocument()) { pass ->
+        if (pass != null) encrypted?.let { importFile(it,pass) }
+        encrypted = null
+    }
+    if (encrypted != null) AlertDialog(onDismissRequest = { encrypted = null },
+        properties = androidx.compose.ui.window.DialogProperties(securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn),
+        title = { Text(s(R.string.passphrase_file)) }, text = { Text(s(R.string.import_notice)) },
+        dismissButton = { TextButton({ encrypted = null }) { Text(s(R.string.cancel_run)) } },
+        confirmButton = { TextButton({ passPicker.launch(arrayOf("*/*")) }) { Text(s(R.string.open)) } })
     val label = when {
         password && identity?.hasPassword == true -> s(R.string.password_saved)
         !password && host != null && (publicKey != null || a.preview) -> s(R.string.key_label,host.name)
@@ -86,6 +102,9 @@ private fun IdentityField(a: Actions, host: Host?, password: Boolean) {
                     }) { Text(s(R.string.create_key)) }
                     TextButton({ show = false; picker.launch(arrayOf("*/*")) }) {
                         Text(s(if (password) R.string.import_password else R.string.import_key))
+                    }
+                    if (!password) TextButton({ show = false; keyPicker.launch(arrayOf("*/*")) }) {
+                        Text(s(R.string.encrypted_key))
                     }
                     Text(s(R.string.import_notice),style = Body)
                 }

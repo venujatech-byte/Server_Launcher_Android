@@ -564,8 +564,7 @@ pub fn generate_key(id: String) -> Result<(), VaultError> {
     })
 }
 
-#[uniffi::export]
-pub fn import_identity(id: String, fd: i32, password: bool) -> Result<(), VaultError> {
+fn read_descriptor(fd: i32) -> Result<Zeroizing<Vec<u8>>, VaultError> {
     use std::{io::Read, os::fd::FromRawFd};
     if fd < 3 {
         return Err(Invalid);
@@ -583,6 +582,76 @@ pub fn import_identity(id: String, fd: i32, password: bool) -> Result<(), VaultE
     if bytes.is_empty() || bytes.len() > 65536 {
         return Err(Invalid);
     }
+    Ok(bytes)
+}
+
+fn single_line(bytes: &[u8]) -> Result<&str, VaultError> {
+    let value = std::str::from_utf8(bytes)
+        .map_err(|_| Invalid)?
+        .trim_end_matches(['\r', '\n']);
+    if value.is_empty() || value.len() > 4096 || value.contains(char::is_control) {
+        return Err(Invalid);
+    }
+    Ok(value)
+}
+
+fn decode(bytes: &[u8], passphrase: Option<&[u8]>) -> Result<PrivateKey, VaultError> {
+    use russh::keys::ssh_key::Kdf;
+    let key = PrivateKey::from_openssh(bytes).map_err(|_| Invalid)?;
+    match (key.kdf(), passphrase) {
+        (Kdf::None, None) if !key.is_encrypted() => Ok(key),
+        (
+            Kdf::Bcrypt {
+                rounds: 1..=256,
+                salt,
+            },
+            Some(pass),
+        ) if salt.len() <= 64 => key.decrypt(single_line(pass)?).map_err(|_| Invalid),
+        _ => Err(Invalid),
+    }
+}
+
+#[test]
+fn passphrase_import() {
+    use russh::keys::ssh_key::{Cipher, Kdf, LineEnding};
+    let key = generate("sample").unwrap();
+    let enc = key
+        .encrypt_with(
+            Cipher::Aes256Ctr,
+            Kdf::Bcrypt {
+                salt: vec![7; 16],
+                rounds: 1,
+            },
+            1234,
+            "test",
+        )
+        .unwrap();
+    let text = enc.to_openssh(LineEnding::LF).unwrap();
+    assert!(decode(text.as_bytes(), None).is_err());
+    assert!(decode(text.as_bytes(), Some(b"wrong")).is_err());
+    assert_eq!(
+        decode(text.as_bytes(), Some(b"test\n"))
+            .unwrap()
+            .public_key(),
+        key.public_key()
+    );
+    assert!(single_line(b"a\nb").is_err());
+}
+
+#[uniffi::export]
+pub fn import_identity(
+    id: String,
+    fd: i32,
+    password: bool,
+    passphrase_fd: Option<i32>,
+) -> Result<(), VaultError> {
+    let bytes = read_descriptor(fd)?;
+    let key = if password {
+        None
+    } else {
+        let pass = passphrase_fd.map(read_descriptor).transpose()?;
+        Some(decode(&bytes, pass.as_ref().map(|v| v.as_slice()))?)
+    };
     update(|data| {
         let entry = data
             .hosts
@@ -590,20 +659,13 @@ pub fn import_identity(id: String, fd: i32, password: bool) -> Result<(), VaultE
             .find(|h| h.config.id == id)
             .ok_or(Invalid)?;
         entry.reveal()?;
-        if password {
-            let value = std::str::from_utf8(&bytes)
-                .map_err(|_| Invalid)?
-                .trim_end_matches(['\r', '\n']);
-            if entry.password.is_some()
-                || value.is_empty()
-                || value.len() > 4096
-                || value.contains(char::is_control)
-            {
+        if let Some(key) = key {
+            entry.put_key(key)?;
+        } else {
+            if entry.password.is_some() {
                 return Err(Invalid);
             }
-            entry.password = Some(Zeroizing::new(value.to_owned()));
-        } else {
-            entry.put_key(PrivateKey::from_openssh(&bytes[..]).map_err(|_| Invalid)?)?;
+            entry.password = Some(Zeroizing::new(single_line(&bytes)?.to_owned()));
         }
         entry.protect()
     })

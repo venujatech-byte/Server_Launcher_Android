@@ -26,7 +26,7 @@ zeroize = { version = "=1.9.2", features = ["serde"] }
 libc = "=0.2.191"
 thiserror = "=2.0.21"
 jni = { version = "=0.21.1", default-features = false }
-russh = { version = "=0.66.1", default-features = false, features = ["ring"] }
+russh = { version = "=0.66.1", default-features = false, features = ["ring", "key-encryption"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "time", "sync", "macros"] }
 uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding"] }
 
