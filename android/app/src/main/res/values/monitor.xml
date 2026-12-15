@@ -42,8 +42,8 @@
     <string name="monitor_local_storage">The internal volume containing Server Launcher. Reserved space may not be available to apps.</string>
     <string name="monitor_local_data">Server Launcher traffic only, since the last device boot.</string>
     <string name="monitor_local_temp">The battery sensor measures the battery, not CPU or room temperature.</string>
-    <string name="monitor_host_data">Cumulative interface counters. They are not transfer speeds.</string>
-    <string name="monitor_host_disk">Cumulative read and write totals per device. Partitions and parent devices can overlap.</string>
+    <string name="monitor_host_data">Interface totals and rates over a short sample. VPN traffic can also appear on its underlying interface.</string>
+    <string name="monitor_host_disk">Device totals and recent read/write speeds. Partitions and parent devices can overlap.</string>
     <string name="monitor_host_wifi">Local driver readings only. Some devices do not expose wireless metrics. No scan runs.</string>
     <string name="monitor_host_bt">Linux Bluetooth radio switches only. No nearby devices are scanned or paired.</string>
     <string name="monitor_host_gpu">Only graphics drivers that publish GPU load or video memory counters appear here.</string>

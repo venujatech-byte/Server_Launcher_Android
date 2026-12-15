@@ -4,6 +4,7 @@
 use super::{
     PanelRow,
     RemotePanel::{self, *},
+    rates::Counters,
     row,
 };
 use crate::ssh::RemoteError::{self, Failed};
@@ -49,7 +50,7 @@ pub(super) fn query(panel: RemotePanel, target: &str) -> Option<String> {
     Some(match panel {
         Processes => "LC_ALL=C ps -eo pid=,user=,pcpu=,pmem=,rss=,stat=,comm= --sort=-pcpu",
         Memory => "cat /proc/meminfo",
-        NetworkIo => "cat /proc/net/dev",
+        NetworkIo => return Some(Counters::Network.query()),
         Temperatures => THERMAL,
         Storage => "LC_ALL=C df -P -k",
         Cpu => CPU_INFO,
@@ -139,23 +140,6 @@ fn sensor(panel: RemotePanel, line: &str) -> Option<PanelRow> {
             let size = kib(raw.trim().strip_suffix(" kB")?)?;
             Some(row(field, label, size, "", ""))
         }
-        NetworkIo => {
-            let (name, raw) = line.rsplit_once(':')?;
-            let mut fields = raw.split_ascii_whitespace();
-            let rx = bytes(fields.next()?.parse().ok()?);
-            let tx = bytes(fields.nth(7)?.parse().ok()?);
-            let name = name.trim();
-            if name.is_empty() {
-                return None;
-            }
-            Some(row(
-                name,
-                name,
-                format!("↓ {rx} · ↑ {tx}"),
-                "Interface byte counters",
-                "",
-            ))
-        }
         Temperatures => {
             let (id, label, raw) = temperature(line)?;
             Some(row(
@@ -236,6 +220,9 @@ fn journal(n: usize, line: &str) -> Result<PanelRow, RemoteError> {
 }
 
 pub(super) fn parse(panel: RemotePanel, text: &str) -> Result<Vec<PanelRow>, RemoteError> {
+    if panel == NetworkIo {
+        return Counters::Network.parse(text);
+    }
     if panel == Journal {
         return text
             .lines()
@@ -258,10 +245,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn counters_are_not_rates_and_malformed_data_is_not_zero() {
-        let nic = sensor(NetworkIo, "  wlan0: 2048 1 0 0 0 0 0 0 4096 2 0 0 0 0 0 0").unwrap();
-        assert_eq!(nic.subtitle, "↓ 2.0 KiB · ↑ 4.0 KiB");
-        assert!(sensor(NetworkIo, "x: 1 2").is_none());
+    fn malformed_data_is_not_zero() {
         assert!(sensor(Battery, "BAT0\t101\tUnknown").is_none());
         assert!(parse(Battery, "").unwrap().is_empty());
         assert_eq!(

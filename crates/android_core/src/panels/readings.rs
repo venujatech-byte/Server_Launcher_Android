@@ -2,7 +2,7 @@
 //! active workspace, time and stdout limits as the other resource panels.
 //! No remote daemon, Bluetooth discovery, SSID lookup, process arguments,
 //! descriptor contents or memory addresses are needed for these readings.
-use super::{PanelRow, machine, row};
+use super::{PanelRow, machine, rates::Counters, row};
 use crate::{
     metrics,
     ssh::{RemoteError, Session},
@@ -75,7 +75,7 @@ fn query(source: MonitorSource, target: &str) -> Option<String> {
         Graphics => Some(GRAPHICS.into()),
         Wireless => Some("if [ -r /proc/net/wireless ]; then cat /proc/net/wireless; fi".into()),
         Bluetooth => Some(BLUETOOTH.into()),
-        DiskCounters => Some("cat /proc/diskstats".into()),
+        DiskCounters => Some(Counters::Disk.query()),
     }
 }
 
@@ -157,19 +157,6 @@ fn counter(source: MonitorSource, line: &str) -> Option<PanelRow> {
                 "",
             ))
         }
-        DiskCounters => {
-            let mut fields = line.split_ascii_whitespace();
-            let name = fields.nth(2)?;
-            let read = fields.nth(2)?.parse::<u64>().ok()?.checked_mul(512)?;
-            let written = fields.nth(3)?.parse::<u64>().ok()?.checked_mul(512)?;
-            Some(row(
-                name,
-                name,
-                format!("Read {}", machine::bytes(read)),
-                format!("Written {}", machine::bytes(written)),
-                "",
-            ))
-        }
         ProcessMemory | ProcessIo => {
             let (key, raw) = line.split_once(':')?;
             let raw = raw.trim();
@@ -198,11 +185,14 @@ fn counter(source: MonitorSource, line: &str) -> Option<PanelRow> {
             };
             Some(row(n.to_string(), format!("FD {n}"), what, "", ""))
         }
-        Highlights => None,
+        Highlights | DiskCounters => None,
     }
 }
 
 fn parse(source: MonitorSource, text: &str) -> Result<Vec<PanelRow>, RemoteError> {
+    if source == DiskCounters {
+        return Counters::Disk.parse(text);
+    }
     if source == Highlights {
         return highlights(text).ok_or(RemoteError::Failed);
     }
@@ -216,8 +206,7 @@ fn parse(source: MonitorSource, text: &str) -> Result<Vec<PanelRow>, RemoteError
         .filter_map(|line| counter(source, line))
         .collect();
     if rows.is_empty()
-        && (!text.is_empty() && source != Wireless
-            || matches!(source, ProcessMemory | ProcessIo | DiskCounters))
+        && (!text.is_empty() && source != Wireless || matches!(source, ProcessMemory | ProcessIo))
     {
         return Err(RemoteError::Failed);
     }
@@ -283,12 +272,6 @@ mod tests {
         assert_eq!(
             counter(Bluetooth, "rfkill1\t1\t0").unwrap().subtitle,
             "Software blocked"
-        );
-        assert_eq!(
-            counter(DiskCounters, "8 0 sda 4 5 12 6 7 9 8 2 5 6")
-                .unwrap()
-                .detail,
-            "Written 4.0 KiB"
         );
     }
 
