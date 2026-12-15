@@ -263,7 +263,10 @@ impl Session {
         String::from_utf8(out).map_err(|_| Failed)
     }
 
-    async fn exec(self: Arc<Self>, command: &'static str) -> Result<String, RemoteError> {
+    pub(crate) async fn exec(
+        self: Arc<Self>,
+        command: &'static str,
+    ) -> Result<String, RemoteError> {
         RUNTIME
             .spawn(async move {
                 tokio::time::timeout(Duration::from_secs(10), self.run(command))

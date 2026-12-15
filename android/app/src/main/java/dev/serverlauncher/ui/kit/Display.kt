@@ -18,7 +18,7 @@ import dev.serverlauncher.ui.theme.*
 @Composable
 fun ScreenScaffold(title: String, subtitle: String, onBack: () -> Unit,
                    leading: Int = R.drawable.ic_arrow_left, trailing: @Composable () -> Unit = {}, actions: @Composable () -> Unit = {},
-                   content: @Composable ColumnScope.() -> Unit) {
+                   scroll: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().background(Background).padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(bottom = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onBack, Modifier.offset(x = (-8).dp)) { Glyph(leading, Ink, 22, stringResource(if (leading == R.drawable.ic_arrow_left) R.string.back else R.string.workspaces)) }
@@ -28,7 +28,7 @@ fun ScreenScaffold(title: String, subtitle: String, onBack: () -> Unit,
             }
             Box(Modifier.offset(x = 4.dp)) { trailing() }
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 18.dp),
+        Column(Modifier.weight(1f).then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(bottom = 18.dp),
             content = content)
         actions()
         Spacer(Modifier.height(29.dp))
