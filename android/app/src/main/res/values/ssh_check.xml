@@ -8,6 +8,5 @@
     <string name="confirmed_key">Matches saved key</string>
     <string name="saved_fingerprint">Saved fingerprint</string>
     <string name="previous_key">Previous fingerprint</string>
-    <string name="unchecked_detail">Strict host checking is off. This probe does not sign in.</string>
     <string name="one_host">Workspace&#160; / &#160;1 saved host</string>
 </resources>

@@ -23,7 +23,6 @@ import dev.serverlauncher.ui.theme.*
 @Composable
 fun Ssh(a: Actions, host: Host?, config: HostConfig, update: (HostConfig) -> Unit) {
     val password = config.passwordAuth
-    val strict = config.strict
     val intervals = listOf(0,15,30,60,120)
     val index = intervals.indexOf(config.keepalive.toInt())
     SectionHeader(s(R.string.authentication))
@@ -36,12 +35,13 @@ fun Ssh(a: Actions, host: Host?, config: HostConfig, update: (HostConfig) -> Uni
     }
     Spacer(Modifier.height(18.dp))
     Rows {
-        ToggleRow(R.drawable.ic_shield,s(R.string.check_key),s(R.string.reject_key),strict) { update(config.copy(strict = it)) }
+        ListRow(R.drawable.ic_shield,s(R.string.check_key),s(R.string.reject_key),Tone.Good) {
+            Glyph(R.drawable.ic_lock,Green)
+        }
         ToggleRow(R.drawable.ic_lock,s(R.string.require_unlock),s(R.string.before_loading),config.unlock) { update(config.copy(unlock = it)) }
     }
     Spacer(Modifier.height(18.dp))
-    if (strict) InfoBanner(Tone.Good,s(R.string.keep_private),s(R.string.trusted_channel))
-    else InfoBanner(Tone.Danger,s(R.string.unchecked),s(R.string.trusted_channel))
+    InfoBanner(Tone.Good,s(R.string.keep_private),s(R.string.trusted_channel))
 }
 
 @Composable

@@ -3,7 +3,6 @@ package dev.serverlauncher.ui.screens
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import kotlinx.coroutines.launch
 import androidx.compose.material3.Text
@@ -15,6 +14,8 @@ import androidx.compose.ui.*
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
+import dev.serverlauncher.data.hasVerifiedRoute
+import dev.serverlauncher.data.validRemoteAddress
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
@@ -27,33 +28,32 @@ fun Overview(a: Actions, host: Host, info: Remote) {
     val pending = { a.go(Page.Placeholder) }
     val check = rememberCheck(host.id)
     if (check.review != null) return check.Result(a)
-    val test = { host.config?.let { check.test(it) } ?: a.go(Page.Trust) }
+    val test = {
+        val config = host.config
+        when {
+            config == null -> a.go(Page.Trust)
+            !validRemoteAddress(config.address) -> a.go(Page.General)
+            else -> check.test(config.copy(strict = true))
+        }
+    }
     val connection = a.connection
     val scope = rememberCoroutineScope()
-    var warning by remember { mutableStateOf(false) }
     val configured = if (host.config?.passwordAuth == true) host.identity?.hasPassword == true else host.identity?.publicKey != null
-    val pinned = info.fingerprint.isNotBlank()
+    val pinned = hasVerifiedRoute(host.config?.strict == true, info.address, info.fingerprint)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(connection,lifecycle) {
         if (configured && pinned && host.config?.strict == true && !host.config.unlock)
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { connection?.load(true) }
     }
-    fun connect(unchecked: Boolean) {
-        val run: () -> Unit = { scope.launch { connection?.load(true,unchecked,unlocked = true) } }
+    fun connect() {
+        val run: () -> Unit = { scope.launch { connection?.load(true,unlocked = true) } }
         if (host.config?.unlock == true) a.unlock(run) else run()
     }
-    if (warning) AlertDialog(onDismissRequest = { warning = false },
-        title = { Text(s(R.string.unchecked)) }, text = { Text(s(R.string.unchecked_warning)) },
-        dismissButton = { TextButton({ warning = false }) { Text(s(R.string.cancel_run)) } },
-        confirmButton = { TextButton({
-            warning = false
-            connect(true)
-        }) { Text(s(R.string.connect_anyway),color = Red) } })
     val refresh: () -> Unit = {
         when {
-            connection == null || !configured || host.config?.strict == true && !pinned -> test()
-            host.config?.strict == false -> warning = true
-            !connection.busy -> connect(false)
+            connection == null || !pinned || connection.error == R.string.trust_needed -> test()
+            !configured -> a.go(Page.Ssh)
+            !connection.busy -> connect()
         }
     }
     ScreenScaffold(host.name,s(R.string.ssh_os,host.os),a.back,
@@ -65,7 +65,7 @@ fun Overview(a: Actions, host: Host, info: Remote) {
             else if (host.config?.unlock == true && connection.session == null) TextButton(refresh) { Text(s(R.string.unlock_needed)) }
             else if (!configured) Text(s(R.string.missing_identity),style = Body,color = Muted)
         }
-        if (host.config?.strict == false) InfoBanner(Tone.Danger, s(R.string.unchecked), s(R.string.unchecked_detail))
+        if (!a.preview && !pinned) InfoBanner(Tone.Warn, s(R.string.unchecked), s(R.string.trust_needed))
         Card {
             ListRow(R.drawable.ic_server,host.name,s(R.string.address,info.address,info.port),Tone.Good,large = true) {
                 HostStatus(host)

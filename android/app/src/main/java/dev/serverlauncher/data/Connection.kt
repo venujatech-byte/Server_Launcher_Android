@@ -39,9 +39,13 @@ class Connection(val host: Host) {
         stats = null
     }
 
-    suspend fun load(refresh: Boolean = false, allowUnchecked: Boolean = false, unlocked: Boolean = false) {
+    suspend fun load(refresh: Boolean = false, unlocked: Boolean = false) {
         val config = host.config ?: return
-        if (!config.strict && !allowUnchecked && session?.connected() != true) return
+        if (!hasVerifiedRoute(config.strict, config.address, host.info?.fingerprint)) {
+            close()
+            error = R.string.trust_needed
+            return
+        }
         val epoch = generation
         lock.withLock {
             if (generation != epoch) return
@@ -51,7 +55,6 @@ class Connection(val host: Host) {
             error = 0
             try {
                 if (session?.connected() != true) {
-                    if (!config.strict && !allowUnchecked) return
                     if (config.unlock && !unlocked) { error = R.string.unlock_needed; return }
                     session?.close()
                     session = null

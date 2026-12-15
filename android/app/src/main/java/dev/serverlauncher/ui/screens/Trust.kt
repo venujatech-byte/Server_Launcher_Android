@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
+import dev.serverlauncher.data.endpointLabel
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
@@ -28,20 +29,23 @@ fun Trust(a: Actions, name: String, address: String, port: Int, user: String, fi
         onDispose { window?.clearFlags(FLAG_SECURE) }
     }
     BackHandler(onBack = back)
-    var confirm by remember { mutableStateOf(false) }
+    var confirm by remember(address, port, fingerprint, key?.previous) { mutableStateOf(false) }
     val changed = key?.previous != null && key.previous != fingerprint
     val matched = key?.previous == fingerprint
     val tone = if (changed) Tone.Danger else if (matched) Tone.Good else Tone.Warn
     val status = s(if (changed) R.string.key_changed else if (matched) R.string.confirmed_key else R.string.not_trusted)
     if (confirm) AlertDialog(onDismissRequest = { confirm = false },
         properties = androidx.compose.ui.window.DialogProperties(securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn),
-        title = { Text(s(R.string.replace_key)) },
-        text = { Text(s(R.string.replace_warning,name) + "\n\n" + fingerprint) },
+        title = { Text(s(if (changed) R.string.replace_key else R.string.verify_host)) },
+        text = { Text((if (changed) s(R.string.replace_warning,name) else s(R.string.compare)) +
+            "\n\n" + endpointLabel(address,port) + "\n" + fingerprint) },
         dismissButton = { TextButton({ confirm = false }) { Text(s(R.string.cancel_run)) } },
-        confirmButton = { TextButton({ confirm = false; accept(true) }) { Text(s(R.string.replace_key), color = Red) } })
+        confirmButton = { TextButton({ confirm = false; accept(changed) }) {
+            Text(s(if (changed) R.string.replace_key else R.string.fingerprint_compared), color = if (changed) Red else Blue)
+        } })
     ScreenScaffold(s(R.string.verify_host),s(R.string.identity_crumb),back,
         actions = { BottomActions(s(if (changed) R.string.replace_key else if (matched) R.string.save_host else R.string.trust_save),
-            { if (changed) confirm = true else accept(false) },s(R.string.cancel_run),back,changed,R.drawable.ic_check) }) {
+            { if (!matched && key != null) confirm = true else accept(false) },s(R.string.cancel_run),back,changed,R.drawable.ic_check) }) {
         if (changed) InfoBanner(Tone.Danger,status,s(R.string.replace_warning,name),R.drawable.ic_triangle_alert)
         else Card {
             ListRow(R.drawable.ic_shield,s(if (matched) R.string.verified else R.string.first_connection),
@@ -60,7 +64,7 @@ fun Trust(a: Actions, name: String, address: String, port: Int, user: String, fi
             Text(key?.previous.orEmpty(),color = Red,style = Mono)
         }
         Spacer(Modifier.height(18.dp))
-        KeyValueCard(s(R.string.hostname) to name,s(R.string.account) to user,
+        KeyValueCard(s(R.string.hostname) to endpointLabel(address,port),s(R.string.account) to user,
             s(R.string.key_status) to if (changed) s(R.string.unchecked) else status,highlight = tone)
         Spacer(Modifier.height(18.dp))
         InfoBanner(tone,s(R.string.verify_before),s(R.string.compare),R.drawable.ic_triangle_alert)
