@@ -45,7 +45,7 @@ internal fun DesktopServices(a: Actions, protocol: ViewerProtocol, address: Stri
                         else -> {
                             Text(accountEndpoint(config.address,config.port.toInt(),config.user),style = Mono,color = Ink)
                             Text(s(R.string.saved_fingerprint) + "\n" + pin,style = Mono,color = Muted)
-                            val session = connection.session
+                            val session = a.verifiedSession
                             if (session == null) TextButton({ go(Page.Overview) }) { Text(s(R.string.connect_first)) }
                             else key(session) {
                                 connection.stats?.os?.takeIf { os -> os.none { it.category == CharCategory.FORMAT } }?.let {

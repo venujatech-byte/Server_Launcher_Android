@@ -1,0 +1,127 @@
+package dev.serverlauncher.ui.screens
+
+import android.app.Activity
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.Intent
+import android.database.MatrixCursor
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.compose.setContent
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.core.app.ActivityOptionsCompat
+import androidx.fragment.app.FragmentActivity
+import dev.serverlauncher.data.Connection
+import dev.serverlauncher.ui.nav.*
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import uniffi.server_launcher_core.HostConfig
+import uniffi.server_launcher_core.Identity
+
+/** Production picker contract + real Compose state restoration, synthetic document metadata only. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36])
+class FilePickerUiRoboTest {
+    @get:Rule val ui = createEmptyComposeRule()
+
+    class Docs : ContentProvider() {
+        override fun onCreate() = true
+        override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
+                           selectionArgs: Array<out String>?, sortOrder: String?) =
+            MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply {
+                addRow(arrayOf<Any>("example.txt", 24L))
+            }
+        override fun getType(uri: Uri) = "text/plain"
+        override fun insert(uri: Uri, values: ContentValues?): Uri = error("unexpected insert")
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = error("unexpected delete")
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int =
+            error("unexpected update")
+    }
+
+    @Test fun pickerResultWaitsForAppLockAndFreshReview() = pickerReturn(vaultPassword = false)
+    @Test fun pickerResultWaitsForVaultUnlockAndFreshReview() = pickerReturn(vaultPassword = true)
+
+    private fun pickerReturn(vaultPassword: Boolean) {
+        val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val host = owner.get()
+        val prefs = host.getSharedPreferences("picker",0)
+        prefs.edit().putBoolean("protection",!vaultPassword).commit()
+        Robolectric.setupContentProvider(Docs::class.java,"selected.test")
+        var code = 0
+        var launches = 0
+        val registry = object : ActivityResultRegistry() {
+            override fun <I,O> onLaunch(requestCode: Int, contract: ActivityResultContract<I,O>, input: I,
+                                        options: ActivityOptionsCompat?) {
+                check(contract.createIntent(host,input).action == Intent.ACTION_OPEN_DOCUMENT)
+                code = requestCode
+                launches++
+            }
+        }
+        val caller = object : ActivityResultRegistryOwner { override val activityResultRegistry = registry }
+        var unlocked by mutableStateOf(true)
+        var pick: ((FileChoice) -> Unit)? = null
+        var screen: FileWorkspace? = null
+        try {
+            host.setContent {
+                val holder = rememberSaveableStateHolder()
+                if (unlocked) holder.SaveableStateProvider("workspace") {
+                    CompositionLocalProvider(LocalActivityResultRegistryOwner provides caller) {
+                        val a = remember {
+                            val cfg = HostConfig("id","Demo","demo.test",22u,"demo","",true,false,30u,true)
+                            val remote = Remote(cfg.address,22,"demo","","","",true,"","SHA256:" + "A".repeat(43))
+                            val connection = Connection(Host("id","Demo","","",false,remote,cfg,Identity(null,null,true)))
+                            Actions(go = {},back = {},panel = {},review = {},workspace = "id",save = {},delete = {},
+                                unlock = { error("unexpected unlock") },trust = { _,_,_ -> },preview = false,identity = {},
+                                connection = connection,covered = false,recent = emptyList(),record = {},integration = null,
+                                servers = emptyList(),saveServer = { _,_,_ -> },openServer = {},
+                                preferences = LauncherPreferences(prefs).also { it.vaultPassword = vaultPassword },
+                                lock = {},canRestore = false,restored = {})
+                        }
+                        val scope = rememberCoroutineScope()
+                        val state = remember { FileWorkspace(a,scope,host.contentResolver) }
+                        val launch = rememberFilePicker(a,state)
+                        SideEffect { pick = launch; screen = state }
+                        DisposableEffect(Unit) { onDispose { state.dispose(); screen = null; pick = null } }
+                    }
+                }
+            }
+            ui.waitForIdle()
+            ui.runOnIdle { checkNotNull(pick)(FileChoice.Upload("/srv/demo")) }
+            ui.waitForIdle()
+            assertEquals(1,launches)
+            ui.runOnIdle { unlocked = false }
+            ui.waitForIdle()
+            assertNull(screen)
+            owner.pause().stop()
+            val picked = Intent().setData(Uri.parse("content://selected.test/document/1"))
+            assertTrue(registry.dispatchResult(code,Activity.RESULT_OK,picked))
+            assertNull(screen)
+            owner.restart().start().resume()
+            ui.runOnIdle { unlocked = true }
+            ui.waitForIdle()
+            assertNotNull(screen)
+            ui.waitUntil(10_000) { screen?.review != null || (screen?.error ?: 0) != 0 }
+            val restored = checkNotNull(screen)
+            assertEquals(0,restored.error)
+            assertEquals("example.txt",restored.review?.single()?.name)
+            assertEquals("/srv/demo",restored.review?.single()?.folder)
+            assertTrue(restored.history.isEmpty() && restored.transfer == null)
+            assertEquals(1,launches)
+        } finally {
+            owner.pause().stop().destroy()
+        }
+    }
+}

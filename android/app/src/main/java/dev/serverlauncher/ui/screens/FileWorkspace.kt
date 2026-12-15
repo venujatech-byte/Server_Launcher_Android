@@ -224,8 +224,9 @@ internal class FileWorkspace(
 
     private fun runRemote(batch: List<DocumentTransfer> = emptyList(), log: Boolean = batch.isNotEmpty(), operation: suspend (Session) -> Unit) {
         val conn = connection ?: return
-        if (retired || busy || !scope.isActive || actions.preview) return
-        val needsUnlock = conn.host.config?.unlock == true && conn.session?.connected() != true
+        if (retired || busy || !scope.isActive || actions.preview ||
+            actions.deviceWorkspace || conn.host.id != actions.workspace) return
+        val needsUnlock = conn.host.config?.unlock == true && actions.verifiedSession == null
         val start: () -> Unit = start@{
             if (retired || busy || !scope.isActive) return@start
             pending = scope.launch {
@@ -240,7 +241,7 @@ internal class FileWorkspace(
                 if (log) ActivityLog.record(actions.workspace, ActivityKind.Transfer, ActivityResultCode.Started)
                 try {
                     conn.load(unlocked = needsUnlock)
-                    val session = conn.session
+                    val session = actions.verifiedSession
                     if (session == null) error = conn.error.takeIf { it != 0 } ?: R.string.trust_needed
                     else {
                         operation(session)

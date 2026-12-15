@@ -53,7 +53,7 @@ fun General(a: Actions, host: Host?, startSsh: Boolean) {
     val hasCredential = host?.identity?.let { it.hasPassword || it.publicKey != null } == true
     val moved = hasCredential && (config.address != address || config.port != port.toUShortOrNull() || config.user != user)
     var tried by remember { mutableStateOf(false) }
-    val session = a.connection?.session
+    val session = a.verifiedSession
     val scope = rememberCoroutineScope()
     var browse by remember { mutableStateOf(false) }
     if (browse) {
