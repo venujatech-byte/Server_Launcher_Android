@@ -1,6 +1,8 @@
 //! Workspace-scoped, non-credential UI data inside the authenticated vault.
 //! Exact-text CAS prevents an older editor or log buffer overwriting a newer one.
 use super::{Data, Invalid, Locked, VAULT, VaultError, update};
+use serde::de::{Deserializer, Error, MapAccess, Visitor};
+use serde_json::Value;
 use std::collections::BTreeMap;
 use zeroize::Zeroizing;
 
@@ -20,12 +22,88 @@ fn read<T>(
     extract(&data)
 }
 
+fn project_key(key: &str) -> bool {
+    key.len() == 32
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+// Reject duplicate IDs rather than accepting serde_json's last-key-wins
+// interpretation for the top-level project map.
+fn projects(json: &str) -> Option<BTreeMap<String, Value>> {
+    struct Entries;
+    impl<'de> Visitor<'de> for Entries {
+        type Value = BTreeMap<String, Value>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("an object keyed by stable project IDs")
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut input: A) -> Result<Self::Value, A::Error> {
+            let mut items = BTreeMap::new();
+            while let Some((key, value)) = input.next_entry::<String, Value>()? {
+                if items.len() >= 64
+                    || !project_key(&key)
+                    || !value.is_object()
+                    || items.insert(key, value).is_some()
+                {
+                    return Err(A::Error::custom("invalid project entry"));
+                }
+            }
+            Ok(items)
+        }
+    }
+    if json.len() > PAGE_LIMIT {
+        return None;
+    }
+    let mut de = serde_json::Deserializer::from_str(json);
+    let parsed = de.deserialize_map(Entries).ok()?;
+    de.end().ok()?;
+    Some(parsed)
+}
+
+pub(super) fn valid_projects(data: &Data, workspace: &str, json: &str) -> bool {
+    let servers = data
+        .servers
+        .get(workspace)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    projects(json).is_some_and(|items| {
+        items
+            .keys()
+            .all(|key| servers.iter().filter(|s| s.key == *key).count() == 1)
+    })
+}
+
+// Called inside the same locked vault update as the server deletion. Metadata
+// belongs to the generated key, not the reusable TCP port or human display name.
+pub(super) fn forget_project(data: &mut Data, key: &str) -> Result<(), VaultError> {
+    let Some(raw) = page(data, &data.active, "projects")? else {
+        return Ok(());
+    };
+    let mut items = projects(raw).ok_or(Invalid)?;
+    if items.remove(key).is_none() {
+        return Ok(());
+    }
+    let expected = Zeroizing::new(raw.to_owned());
+    let next = if items.is_empty() {
+        None
+    } else {
+        Some(serde_json::to_string(&items).map_err(|_| Invalid)?)
+    };
+    set_page(
+        data,
+        data.active.clone(),
+        "projects".into(),
+        Some(&expected),
+        next,
+    )
+}
+
 fn id(data: &Data, port: u16) -> Option<String> {
-    data.servers
-        .get(&data.active)?
-        .iter()
-        .find(|item| item.config.port == port && !item.key.is_empty())
-        .map(|item| item.key.clone())
+    let servers = data.servers.get(&data.active)?;
+    let key = &servers.iter().find(|item| item.config.port == port)?.key;
+    (project_key(key) && servers.iter().filter(|item| item.key == *key).count() == 1)
+        .then(|| key.clone())
 }
 
 #[uniffi::export]
@@ -76,12 +154,16 @@ fn set_page(
     }
     if let Some(value) = value {
         let value = Zeroizing::new(value);
-        if value.len() > PAGE_LIMIT
-            || !matches!(
-                serde_json::from_str::<serde_json::Value>(&value),
-                Ok(serde_json::Value::Array(_) | serde_json::Value::Object(_))
-            )
-        {
+        let valid = if key == "projects" {
+            valid_projects(data, &workspace, &value)
+        } else {
+            value.len() <= PAGE_LIMIT
+                && matches!(
+                    serde_json::from_str::<Value>(&value),
+                    Ok(Value::Array(_) | Value::Object(_))
+                )
+        };
+        if !valid {
             return Err(Invalid);
         }
         let used = data
@@ -114,6 +196,7 @@ pub fn save_notebook(
     value: Option<String>,
 ) -> Result<(), VaultError> {
     let expected = expected.map(Zeroizing::new);
+    let project_metadata = key == "projects";
     update(|data| {
         set_page(
             data,
@@ -121,7 +204,11 @@ pub fn save_notebook(
             key,
             expected.as_ref().map(|s| s.as_str()),
             value,
-        )
+        )?;
+        if project_metadata {
+            super::PROJECTS.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        }
+        Ok(())
     })
 }
 
@@ -238,5 +325,74 @@ mod tests {
         set_server(&mut data, "phone".into(), 8080, None).unwrap();
         set_server(&mut data, "phone".into(), 0, Some(project)).unwrap();
         assert_ne!(id(&data, 8080).unwrap(), original);
+    }
+
+    #[test]
+    fn project_metadata_tracks_edits_but_cannot_survive_or_reappear_after_delete() {
+        let mut data = empty();
+        let project = SavedServer {
+            name: "first".into(),
+            cwd: "demo".into(),
+            command: "npm start".into(),
+            port: 4100,
+        };
+        let mut second = project.clone();
+        second.port = 4101;
+        set_server(&mut data, "phone".into(), 0, Some(project.clone())).unwrap();
+        set_server(&mut data, "phone".into(), 0, Some(second)).unwrap();
+        let first = id(&data, 4100).unwrap();
+        let other = id(&data, 4101).unwrap();
+        let json=serde_json::json!({&first:{"customPolicy":true}, &other:{"links":[{"target":"https://example.invalid"}]}}).to_string();
+        assert!(valid_projects(&data, "phone", &json));
+        assert!(!valid_projects(&data, "termux", &json));
+        for bad in [
+            r#"[]"#,
+            r#"{}{}"#,
+            r#"{"bad":{}}"#,
+            &format!(r#"{{"{first}":false}}"#),
+            &format!(r#"{{"{first}":{{}},"{first}":{{}}}}"#),
+        ] {
+            assert!(!valid_projects(&data, "phone", bad));
+        }
+        set_page(
+            &mut data,
+            "phone".into(),
+            "projects".into(),
+            None,
+            Some(json.clone()),
+        )
+        .unwrap();
+        let mut edited = project.clone();
+        edited.port = 4200;
+        set_server(&mut data, "phone".into(), 4100, Some(edited)).unwrap();
+        assert_eq!(
+            page(&data, "phone", "projects").unwrap(),
+            Some(json.as_str())
+        );
+        set_server(&mut data, "phone".into(), 4200, None).unwrap();
+        let one = page(&data, "phone", "projects")
+            .unwrap()
+            .unwrap()
+            .to_owned();
+        let entries = projects(&one).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(
+            entries[&other]["links"][0]["target"],
+            "https://example.invalid"
+        );
+        set_server(&mut data, "phone".into(), 4101, None).unwrap();
+        assert_eq!(page(&data, "phone", "projects").unwrap(), None);
+        set_server(&mut data, "phone".into(), 0, Some(project)).unwrap();
+        assert!(
+            set_page(
+                &mut data,
+                "phone".into(),
+                "projects".into(),
+                None,
+                Some(json)
+            )
+            .is_err()
+        );
+        assert_ne!(id(&data, 4100).unwrap(), first);
     }
 }

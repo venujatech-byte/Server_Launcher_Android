@@ -155,11 +155,14 @@ fn set_server(
             saved.config = value;
         }
     } else {
-        list.remove(
+        let removed = list.remove(
             list.iter()
                 .position(|s| s.config.port == port)
                 .ok_or(Invalid)?,
         );
+        if !removed.key.is_empty() && !list.iter().any(|item| item.key == removed.key) {
+            notebooks::forget_project(data, &removed.key)?;
+        }
     }
     if remove_recent {
         let old_id = format!("run_{}_{port}", data.active);
