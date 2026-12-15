@@ -1,0 +1,268 @@
+//! Remote Linux only: a PRoot guest does not imply a running systemd.
+//! Mirrors materaudit's shared/systemd service rows and user/system scope.
+use crate::{
+    ssh::{RemoteError, Session},
+    store::{self, SavedServer},
+    tasks::{ReviewedTask, literal},
+    termux::project_argv,
+};
+use std::sync::Arc;
+
+#[derive(uniffi::Record)]
+pub struct ServiceRow {
+    pub name: String,
+    pub loaded: String,
+    pub active: String,
+    pub substate: String,
+    pub description: String,
+}
+
+#[derive(Clone, Copy, uniffi::Enum)]
+pub enum UnitView {
+    Status,
+    Files,
+    Dependencies,
+    Journal,
+}
+
+#[derive(Clone, Copy, uniffi::Enum)]
+pub enum UnitAction {
+    Start,
+    Stop,
+    Restart,
+    Enable,
+    Disable,
+}
+
+impl UnitAction {
+    fn verb(self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::Stop => "stop",
+            Self::Restart => "restart",
+            Self::Enable => "enable",
+            Self::Disable => "disable",
+        }
+    }
+}
+
+fn valid_unit(name: &str) -> bool {
+    name.len() <= 255
+        && name
+            .strip_suffix(".service")
+            .is_some_and(|base| !base.is_empty() && !base.starts_with('-'))
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b":_-.@\\".contains(&b))
+}
+
+fn parse_units(text: &str) -> Vec<ServiceRow> {
+    text.lines()
+        .filter_map(|line| {
+            let line = line.trim().trim_start_matches(['●', '*']);
+            if line.len() > 8192 || line.chars().any(|c| c.is_control() && c != '\t') {
+                return None;
+            }
+            let mut fields = line.split_ascii_whitespace();
+            let name = fields.next()?;
+            if !valid_unit(name) {
+                return None;
+            }
+            Some(ServiceRow {
+                name: name.into(),
+                loaded: fields.next()?.into(),
+                active: fields.next()?.into(),
+                substate: fields.next()?.into(),
+                description: fields.collect::<Vec<_>>().join(" "),
+            })
+        })
+        .collect()
+}
+
+fn systemctl(user: bool) -> &'static str {
+    if user {
+        "systemctl --user --no-pager --no-ask-password"
+    } else {
+        "systemctl --system --no-pager --no-ask-password"
+    }
+}
+
+fn details(user: bool, name: &str, view: UnitView) -> Option<String> {
+    if !valid_unit(name) {
+        return None;
+    }
+    let unit = literal(name);
+    let ctl = systemctl(user);
+    Some(match view {
+        UnitView::Status => format!(
+            "{ctl} show --property=Id,Description,LoadState,ActiveState,SubState,UnitFileState,MainPID,Result,ExecMainStatus,ActiveEnterTimestamp,MemoryCurrent,CPUUsageNSec,NRestarts -- {unit}"
+        ),
+        UnitView::Files => {
+            format!("{ctl} show --property=FragmentPath,SourcePath,DropInPaths -- {unit}")
+        }
+        UnitView::Dependencies => format!(
+            "{ctl} show --property=Requires,Wants,RequiredBy,WantedBy,Before,After,Conflicts,PartOf,BindsTo -- {unit}"
+        ),
+        UnitView::Journal => {
+            let scope = if user { "--user --user-unit" } else { "--unit" };
+            format!("journalctl --no-pager -n 300 --output=short-iso {scope}={unit}")
+        }
+    })
+}
+
+fn action_command(user: bool, name: &str, action: UnitAction) -> Option<String> {
+    valid_unit(name).then(|| format!("{} {} -- {}", systemctl(user), action.verb(), literal(name)))
+}
+
+fn project_command(server: &SavedServer, key: &str, action: UnitAction) -> Option<String> {
+    if !server.valid()
+        || key.len() != 32
+        || !key
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return None;
+    }
+    let unit = format!("server-launcher-{key}.service");
+    let marker = literal(&format!("Server Launcher {key}"));
+    match action {
+        UnitAction::Start => {
+            let (program, argv) = project_argv(server)?;
+            let args = argv.into_iter().map(literal).collect::<Vec<_>>().join(" ");
+            let cwd = literal(&server.cwd);
+            Some(format!(
+                "systemd-run --user --no-ask-password --collect --property=Type=exec --unit={unit} --description={marker} --working-directory=\"$HOME\"/{cwd} -- {program} {args}"
+            ))
+        }
+        UnitAction::Stop | UnitAction::Restart => {
+            // A listening socket is not proof of process ownership. Never signal
+            // a PID, target a port, or stop a persistent service with this shortcut.
+            let ctl = systemctl(true);
+            let command = action_command(true, &unit, action)?;
+            Some(format!(
+                "test \"$({ctl} show --property=Transient --value -- {unit})\" = yes && test \"$({ctl} show --property=Description --value -- {unit})\" = {marker} && {command}"
+            ))
+        }
+        UnitAction::Enable | UnitAction::Disable => None,
+    }
+}
+
+#[uniffi::export]
+impl Session {
+    pub async fn units(self: Arc<Self>, user: bool) -> Result<Vec<ServiceRow>, RemoteError> {
+        let command = format!(
+            "{} list-units --type=service --all --plain --no-legend --full",
+            systemctl(user)
+        );
+        let out = self.exec(command).await?;
+        let rows = parse_units(&out);
+        if rows.is_empty() && !out.trim().is_empty() {
+            return Err(RemoteError::Failed);
+        }
+        Ok(rows)
+    }
+
+    pub async fn unit_details(
+        self: Arc<Self>,
+        user: bool,
+        name: String,
+        view: UnitView,
+    ) -> Result<String, RemoteError> {
+        self.exec(details(user, &name, view).ok_or(RemoteError::Failed)?)
+            .await
+    }
+
+    pub fn prepare_unit(
+        self: Arc<Self>,
+        user: bool,
+        name: String,
+        action: UnitAction,
+    ) -> Option<Arc<ReviewedTask>> {
+        self.review(action_command(user, &name, action)?, None)
+    }
+
+    pub fn prepare_project(self: Arc<Self>, server: SavedServer) -> Option<Arc<ReviewedTask>> {
+        self.prepare_project_action(server, UnitAction::Start)
+    }
+
+    pub fn prepare_project_action(
+        self: Arc<Self>,
+        server: SavedServer,
+        action: UnitAction,
+    ) -> Option<Arc<ReviewedTask>> {
+        let epoch = store::project_epoch();
+        let key = store::saved_project(&server)?;
+        let review = self.review(project_command(&server, &key, action)?, None)?;
+        (store::project_epoch() == epoch).then_some(review)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn systemd_rows_keep_scope_description_and_substate() {
+        let rows = parse_units(
+            "● demo.service loaded failed failed Utility for docs\nserver@10.service loaded active running API\nhome.mount loaded active mounted Home\nbad.service loaded\n",
+        );
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].description, "Utility for docs");
+        assert_eq!(rows[1].substate, "running");
+        assert!(
+            details(true, &rows[1].name, UnitView::Journal)
+                .unwrap()
+                .ends_with("--user --user-unit='server@10.service'")
+        );
+        assert!(
+            details(false, "demo.service", UnitView::Files)
+                .unwrap()
+                .contains("FragmentPath")
+        );
+        assert!(
+            action_command(true, "demo.service", UnitAction::Restart)
+                .unwrap()
+                .ends_with("restart -- 'demo.service'")
+        );
+        for bad in [
+            "*.service",
+            "name",
+            "--bad.service",
+            "a';true.service",
+            "a/b.service",
+            "x\n.service",
+            ".service",
+        ] {
+            assert!(action_command(false, bad, UnitAction::Disable).is_none());
+            assert!(details(true, bad, UnitView::Dependencies).is_none());
+        }
+    }
+
+    #[test]
+    fn managed_project_never_signals_an_arbitrary_listener() {
+        let mut server = SavedServer {
+            name: "Docs".into(),
+            cwd: "dev/docs".into(),
+            port: 8888,
+            command: "npm run dev".into(),
+        };
+        let id = "b".repeat(32);
+        let launch = project_command(&server, &id, UnitAction::Start).unwrap();
+        assert!(launch.contains("--property=Type=exec"));
+        assert!(launch.ends_with("--working-directory=\"$HOME\"/'dev/docs' -- npm 'run' 'dev'"));
+        for action in [UnitAction::Stop, UnitAction::Restart] {
+            let cmd = project_command(&server, &id, action).unwrap();
+            assert!(cmd.contains("--property=Transient"));
+            assert!(cmd.contains(&format!("= 'Server Launcher {id}' &&")));
+            assert!(!cmd.contains("8888"));
+            assert!(cmd.ends_with(&format!(
+                "{} -- 'server-launcher-{id}.service'",
+                action.verb()
+            )));
+        }
+        assert!(project_command(&server, &id, UnitAction::Enable).is_none());
+        assert!(project_command(&server, "bad", UnitAction::Stop).is_none());
+        server.command = "npm start; something".into();
+        assert!(project_command(&server, &id, UnitAction::Start).is_none());
+    }
+}

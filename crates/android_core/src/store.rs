@@ -55,7 +55,7 @@ pub(crate) struct Entry {
     extra: Extra,
 }
 
-#[derive(Clone, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct SavedServer {
     pub name: String,
     pub port: u16,
@@ -137,13 +137,31 @@ fn set_server(
     Ok(())
 }
 
+static PROJECTS: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn project_epoch() -> u64 {
+    PROJECTS.load(Ordering::Acquire)
+}
+
+pub(crate) fn saved_project(server: &SavedServer) -> Option<String> {
+    let guard = VAULT.lock().ok()?;
+    let data = guard.as_ref()?.read().ok()?;
+    let entries = data.servers.get(&data.active)?;
+    let key = &entries.iter().find(|s| s.config == *server)?.key;
+    (entries.iter().filter(|s| s.key == *key).count() == 1).then(|| key.clone())
+}
+
 #[uniffi::export]
 pub fn save_server(
     workspace: String,
     port: u16,
     server: Option<SavedServer>,
 ) -> Result<(), VaultError> {
-    update(|data| set_server(data, workspace, port, server))
+    update(|data| {
+        set_server(data, workspace, port, server)?;
+        PROJECTS.fetch_add(1, Ordering::AcqRel);
+        Ok(())
+    })
 }
 
 #[uniffi::export]

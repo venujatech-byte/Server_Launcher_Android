@@ -86,12 +86,17 @@ impl Capture {
 
 struct Approval {
     issued: Instant,
+    projects: u64,
     used: AtomicBool,
 }
 
 impl Approval {
+    fn expired(&self) -> bool {
+        self.issued.elapsed() >= REVIEW_TTL || self.projects != crate::store::project_epoch()
+    }
+
     fn claim(&self) -> Result<(), RemoteError> {
-        if self.issued.elapsed() >= REVIEW_TTL || self.used.swap(true, Ordering::AcqRel) {
+        if self.expired() || self.used.swap(true, Ordering::AcqRel) {
             return Err(Failed);
         }
         Ok(())
@@ -163,6 +168,7 @@ impl Session {
             route: self.route.clone(),
             approval: Approval {
                 issued: Instant::now(),
+                projects: crate::store::project_epoch(),
                 used: AtomicBool::new(false),
             },
             command,
@@ -187,7 +193,7 @@ impl Session {
         if !self.connected() {
             return Err(Trust);
         }
-        if approval.is_some_and(|task| task.approval.issued.elapsed() >= REVIEW_TTL) {
+        if approval.is_some_and(|task| task.approval.expired()) {
             return Err(Failed);
         }
         channel
@@ -313,6 +319,7 @@ mod tests {
         let task = Arc::new(ReviewedTask {
             approval: Approval {
                 issued: Instant::now(),
+                projects: crate::store::project_epoch(),
                 used: AtomicBool::new(false),
             },
             route: "fixture".into(),
@@ -331,6 +338,7 @@ mod tests {
         assert!(matches!(crate::RUNTIME.block_on(task.run()), Err(Failed)));
         let expired = Approval {
             issued: Instant::now() - REVIEW_TTL,
+            projects: crate::store::project_epoch(),
             used: AtomicBool::new(false),
         };
         assert!(expired.claim().is_err());

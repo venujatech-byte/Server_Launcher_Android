@@ -6,6 +6,7 @@ mod ssh;
 mod store;
 mod tasks;
 mod termux;
+mod units;
 use russh::keys::{HashAlg, PublicKey};
 use std::sync::LazyLock;
 use tokio::runtime::{Builder, Runtime};
