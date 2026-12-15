@@ -118,6 +118,23 @@ fn review_is_read_only_and_cancel_wrong_phrase_or_replay_cannot_write() {
 }
 
 #[test]
+fn only_this_phone_can_review_and_switching_away_invalidates_the_candidate() {
+    let (_dir, vault) = fixture();
+    for other in ["termux", "1234567890abcdef1234567890abcdef"] {
+        let stale = pending(&vault);
+        let mut away = data();
+        away.active = other.into();
+        vault.write(&away).unwrap();
+        let before = read_file(&vault.path).unwrap();
+        assert!(matches!(Destination::capture(&vault), Err(Invalid)));
+        assert!(matches!(stale.prepare(&vault), Err(Invalid)));
+        assert_eq!(read_file(&vault.path).unwrap(), before);
+        assert!(!safety_path(&vault).exists());
+        vault.write(&data()).unwrap();
+    }
+}
+
+#[test]
 fn stale_expired_and_corrupt_candidates_never_displace_a_generation() {
     let (_dir, v) = fixture();
     let mut expired = pending(&v);

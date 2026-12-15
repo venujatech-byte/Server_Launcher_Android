@@ -100,7 +100,7 @@ impl Destination {
     fn capture(v: &Vault) -> Result<Self, VaultError> {
         let previous = read_file(&v.path)?;
         let active = authenticated(v, &previous)?.active;
-        if !matches!(active.as_str(), "phone" | "termux") || ROUTES.borrow().is_some() {
+        if active != "phone" || ROUTES.borrow().is_some() {
             return Err(Invalid);
         }
         Ok(Self {

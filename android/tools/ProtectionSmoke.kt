@@ -44,6 +44,17 @@ fun main(args: Array<String>) {
     Storage.open(source,true)
     saveServer("phone",0u,project)
     check(snapshotIfDue())
+    val stamp = deviceBackups().single().createdSeconds
+    inspectDeviceBackup(stamp).use { pending ->
+        setActive("termux")
+        val unchanged = source.readBytes()
+        denied { pending.confirm("RESTORE") }
+        denied { inspectDeviceBackup(stamp) }
+        denied { prepareVaultProtection(first,false) }
+        check(source.readBytes().contentEquals(unchanged))
+        check(!root.resolve("vault.pre-restore").exists() && !data.exists())
+        setActive("phone")
+    }
     val before = source.readBytes()
     Storage.denied = true
     denied { prepareVaultProtection(first,false) }

@@ -13,10 +13,12 @@ unreadable even with a recovery key.
    with Android's document picker. Keep its password separately. A success
    message means that the app could read back the same encrypted bytes, not
    that a cloud provider has finished syncing them.
-2. To check a backup, open it for review on an idle local workspace, verify
-   the summary, then cancel. Reviewing does not apply it.
-3. Return to an idle phone or Termux workspace. Disconnect remote sessions
-   and finish pending jobs before changing protection or restoring.
+2. Switch to **This phone**, disconnect remote sessions and finish pending
+   jobs. This is the only workspace for restore reviews, restores and changes
+   to vault protection. A Termux or SSH workspace cannot be the destination.
+3. To check a backup, open it for review, verify the summary, then cancel.
+   Review alone changes nothing. The confirmation expires after three minutes;
+   leaving the screen or switching workspaces requires a new review.
 
 ## Optional passphrase
 
@@ -76,8 +78,20 @@ against an attacker able to replace the entire app-private filesystem.
 
 Run the core Rust tests and `sh android/tools/vault-smoke.sh` after the debug
 bindings have been built. The latter uses disposable software AES keys in
-separate host JVMs and cannot certify Android hardware. On a disposable
-device, check the following separately:
+separate host JVMs and cannot certify Android hardware. It also checks that a
+review created on This phone cannot be used after switching to Termux.
+
+For the optional Android 36 host UI tests, set `LAUNCHER_HOST_CORE` to the
+absolute path of the matching host-built Rust library (never the Android
+library). With JDK 21 and the Android toolchain available, run from `android/`:
+
+```sh
+./gradlew -PlauncherUiTests=true :app:testDebugUnitTest \
+  --tests '*VaultUnlockRoboTest' --tests '*BackupRoboTest'
+```
+
+The backup fixture uses a simulated picker and an unopened vault. Without
+the host library that fixture is skipped. On a disposable device, check:
 
 - Enrollment, cancellation, expiration, full key re-entry and fresh unlock.
 - Password changes and recovery rotation, including refusal of old factors.

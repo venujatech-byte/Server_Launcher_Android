@@ -6,7 +6,7 @@
     <string name="archive_restore">Restore backup</string>
     <string name="archive_restore_hint">Choose a trusted Android backup to inspect</string>
     <string name="archive_local_only">Close active sessions first</string>
-    <string name="archive_local_only_hint">Return to a local workspace and finish pending tasks before restoring.</string>
+    <string name="archive_local_only_hint">Switch to This phone and finish pending tasks before restoring.</string>
     <string name="archive_auto">Daily device copies</string>
     <string name="archive_auto_hint">At the next unlock • Keep 7 verified copies</string>
     <string name="archive_auto_note">Device copies need this installation and its Keystore. They are not portable. Removing the app removes them. Export a document before changing phones.</string>

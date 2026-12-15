@@ -26,7 +26,7 @@
     <string name="vault_warning">Export a separate encrypted backup first. This moves your profiles, saved credentials and verified device copies under a new key. Older encrypted copies keep their previous protection and are not erased.</string>
     <string name="vault_loss">Uninstalling, clearing data or losing the hardware key can make this vault and its device copies unrecoverable. The recovery key works only on this installation.</string>
     <string name="vault_on">Passphrase protection is on</string>
-    <string name="vault_local">Use a local workspace with no open sessions or pending tasks before changing protection.</string>
+    <string name="vault_local">Switch to This phone, disconnect sessions and finish pending tasks before changing protection.</string>
     <string name="vault_step_password">Passphrase</string>
     <string name="vault_step_code">Offline key</string>
     <string name="vault_step_confirm">Confirm</string>

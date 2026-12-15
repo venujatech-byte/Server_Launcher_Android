@@ -213,7 +213,7 @@ impl Lease {
             }
         } else {
             let v = guard.as_ref().ok_or(Locked)?;
-            if !matches!(source.verify(v)?.active.as_str(), "phone" | "termux") {
+            if source.verify(v)?.active != "phone" {
                 return Err(Invalid);
             }
         }
