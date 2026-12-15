@@ -1,0 +1,34 @@
+package dev.serverlauncher.data
+
+import uniffi.server_launcher_core.DockerStep
+
+internal data class EngineJob(val action: EngineChange, val finished: Long, val result: ExecutionOutput) {
+    val length get() = result.stdout.length + result.stderr.length
+    fun combined(): String = when {
+        result.stdout.isEmpty() -> result.stderr
+        result.stderr.isEmpty() -> result.stdout
+        result.stdout.endsWith('\n') -> result.stdout + result.stderr
+        else -> result.stdout + "\n" + result.stderr
+    }
+}
+
+internal fun List<EngineJob>.addResult(job: EngineJob): List<EngineJob> = buildList {
+    var chars = job.length
+    add(job)
+    for (earlier in this@addResult) {
+        chars += earlier.length
+        if (size >= 8 || chars > 4_194_304) break
+        add(earlier)
+    }
+}
+
+internal data class StepCounts(val done: Int, val cached: Int, val failed: Int, val total: Int) {
+    val completed get() = done + cached
+    val unfinished get() = total - completed - failed
+}
+
+internal fun summarizeSteps(steps: List<DockerStep>): StepCounts {
+    val counts = steps.groupingBy { it.state }.eachCount()
+    return StepCounts(counts["Done"] ?: 0, counts["Cached"] ?: 0, counts["Failed"] ?: 0,
+        steps.size - (counts["Log"] ?: 0))
+}

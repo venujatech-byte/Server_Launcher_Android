@@ -61,11 +61,19 @@ fun Docker(a: Actions, name: String) = key(a.workspace, a.connection?.session) {
     fun visit(next: EngineLocation) { path.add(next) }
     BackHandler(path.size > 1, ::back)
     var actions by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf<ExecutionOutput?>(null) }
-    val receipt = result
-    if (receipt != null) return@key ExecutionResult(name, receipt) { result = null }
+    var jobs by remember { mutableStateOf<List<EngineJob>>(emptyList()) }
+    var history by remember { mutableStateOf(false) }
+    var showing by remember { mutableStateOf<EngineJob?>(null) }
+    val receipt = showing
+    if (receipt != null) return@key DockerJobDetails(name, receipt) { showing = null }
+    if (history) return@key DockerJobHistory(name, jobs, { showing = it }, { jobs = emptyList() }) { history = false }
     if (actions) return@key DockerActions(a, name, current, { actions = false },
-        { actions = false; visit(it) }, { _, output -> actions = false; result = output })
+        { actions = false; visit(it) }, { operation, output ->
+            actions = false
+            val job = EngineJob(operation, System.currentTimeMillis(), output)
+            jobs = jobs.addResult(job)
+            showing = job
+        })
     key(current) {
         var refresh by remember { mutableIntStateOf(0) }
         var follow by remember { mutableStateOf(false) }
@@ -106,7 +114,11 @@ fun Docker(a: Actions, name: String) = key(a.workspace, a.connection?.session) {
                 contentPadding = PaddingValues(vertical = 8.dp)) {
                 item {
                     if (top) {
-                        SectionHeader(s(R.string.engine_inventory))
+                        Rows {
+                            ListRow(R.drawable.ic_list_tree, s(R.string.engine_jobs), s(R.string.engine_job_scope),
+                                Tone.Violet, { history = true }) { StatusChip(jobs.size.toString(), Tone.Violet, false) }
+                        }
+                        SectionHeader(s(R.string.engine_inventory), s(R.string.engine_actions)) { actions = true }
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             engineLists.chunked(3).forEach { group ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

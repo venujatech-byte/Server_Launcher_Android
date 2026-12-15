@@ -1,0 +1,26 @@
+<resources>
+    <string name="engine_jobs">Jobs</string>
+    <string name="engine_job_scope">Up to eight recent results in this Docker session. Output can contain sensitive data. Closing this workspace clears the list.</string>
+    <string name="engine_clear_jobs">Clear</string>
+    <string name="engine_job_summary">Overview</string>
+    <string name="engine_steps">Steps</string>
+    <string name="engine_raw">Raw</string>
+    <string name="engine_copy">Copy</string>
+    <string name="engine_save_log">Save log</string>
+    <string name="engine_copied">Captured output copied</string>
+    <string name="engine_no_copy">Output could not be copied. Use Save log instead.</string>
+    <string name="engine_confirm_copy">Copy the complete captured log?</string>
+    <string name="engine_privacy">Logs may include private URLs, credentials or server data. Other apps or devices might be able to read a shared clipboard.</string>
+    <string name="engine_progress">%1$d of %2$d reported build steps completed</string>
+    <string name="engine_cached">%1$d cached · %2$d failed · %3$d unfinished</string>
+    <string name="engine_job_end">Finished</string>
+    <string name="engine_outcome">Outcome</string>
+    <string name="engine_command_ok">Command succeeded</string>
+    <string name="engine_command_failed">Command failed</string>
+    <string name="engine_build_empty">No numbered BuildKit steps were captured. Open Raw for the full output.</string>
+    <string name="engine_build_parse">Reading reported build steps…</string>
+    <string name="engine_output_order">Standard output is followed by standard error. The original order between streams is unavailable.</string>
+    <string name="engine_reported">Captured output</string>
+    <string name="engine_job_unknown">Outcome unknown</string>
+    <string name="engine_retry_safely">The remote command may still be running. Check its result before starting it again.</string>
+</resources>

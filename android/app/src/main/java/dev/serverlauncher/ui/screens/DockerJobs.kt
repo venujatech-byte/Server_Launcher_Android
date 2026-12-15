@@ -1,0 +1,204 @@
+package dev.serverlauncher.ui.screens
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.PersistableBundle
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource as s
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.serverlauncher.R
+import dev.serverlauncher.data.*
+import dev.serverlauncher.ui.kit.*
+import dev.serverlauncher.ui.theme.*
+import java.text.DateFormat
+import java.util.Date
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import uniffi.server_launcher_core.DockerStep
+import uniffi.server_launcher_core.dockerBuildSteps
+
+private fun EngineJob.status() = when (result.exitCode) {
+    null -> R.string.engine_job_unknown
+    0L -> R.string.engine_command_ok
+    else -> R.string.engine_command_failed
+}
+
+private fun String.stepTone() = when (this) {
+    "Done", "Cached" -> Tone.Good
+    "Failed" -> Tone.Danger
+    "Canceled", "Incomplete" -> Tone.Warn
+    else -> Tone.Info
+}
+
+private fun Context.copyJobLog(output: String) {
+    val status = try {
+        // Keep well below the Binder transaction ceiling; SAF handles larger logs.
+        require(output.length <= 100_000)
+        val clip = ClipData.newPlainText("Docker log", output)
+        clip.description.extras = PersistableBundle().apply {
+            putBoolean("android.content.extra.IS_SENSITIVE", true)
+        }
+        checkNotNull(getSystemService(ClipboardManager::class.java)).setPrimaryClip(clip)
+        R.string.engine_copied
+    } catch (_: RuntimeException) { R.string.engine_no_copy }
+    Toast.makeText(this, status, Toast.LENGTH_SHORT).show()
+}
+
+@Composable
+internal fun DockerJobHistory(name: String, jobs: List<EngineJob>, open: (EngineJob) -> Unit,
+                              clear: () -> Unit, back: () -> Unit) {
+    BackHandler { back() }
+    ScreenScaffold(s(R.string.engine_jobs), name, back) {
+        WorkspaceNotice(s(R.string.engine_reported), s(R.string.engine_job_scope))
+        SectionHeader(s(R.string.engine_jobs), s(R.string.engine_clear_jobs), clear)
+        if (jobs.isEmpty()) Text(s(R.string.engine_empty), color = Muted, style = Body)
+        else Rows {
+            for (job in jobs) {
+                val time = DateFormat.getTimeInstance().format(Date(job.finished))
+                ListRow(R.drawable.ic_list_tree, s(job.action.label), time + " · " + s(job.status()),
+                    if (job.result.exitCode == 0L) Tone.Good else Tone.Warn, { open(job) })
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DockerJobDetails(name: String, job: EngineJob, back: () -> Unit) {
+    BackHandler { back() }
+    var tab by remember(job) { mutableIntStateOf(0) }
+    val build = job.action == EngineChange.Build
+    var raw by remember(job) { mutableStateOf(!build) }
+    var confirm by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val output = remember(job) { job.combined() }
+    val save = rememberTextExport("text/plain", "docker-${job.finished}.log")
+    val steps by produceState<List<DockerStep>?>(null, job) {
+        value = if (build && output.isNotBlank()) withContext(Dispatchers.Default) {
+            dockerBuildSteps(output, true)
+        } else emptyList()
+    }
+    val counts = remember(steps) { steps?.let(::summarizeSteps) }
+    val expanded = remember(job) { mutableStateMapOf<String, Boolean>() }
+    if (confirm) AlertDialog(onDismissRequest = { confirm = false },
+        title = { Text(s(R.string.engine_confirm_copy)) },
+        text = { Text(s(R.string.engine_privacy)) },
+        confirmButton = { TextButton({ confirm = false; context.copyJobLog(output) }) { Text(s(R.string.engine_copy)) } },
+        dismissButton = { TextButton({ confirm = false }) { Text(s(R.string.back)) } })
+    ScreenScaffold(s(job.action.label), name, back, scroll = false) {
+        SegmentedTabs(listOf(s(R.string.engine_job_summary), s(R.string.logs)), tab) { tab = it }
+        if (tab == 0) {
+            LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(vertical = 14.dp)) {
+                item {
+                    val outcome = job.result.exitCode
+                    StatusChip(s(job.status()), when (outcome) { null -> Tone.Warn; 0L -> Tone.Good; else -> Tone.Danger })
+                    if (outcome == null) Text(s(R.string.engine_retry_safely), Modifier.padding(vertical = 10.dp),
+                        style = Body, color = Orange)
+                }
+                if (build) item {
+                    val total = counts
+                    when {
+                        total == null -> Text(s(R.string.engine_build_parse), color = Muted, style = Body)
+                        total.total == 0 -> Text(s(R.string.engine_build_empty), color = Muted, style = Body)
+                        else -> Card {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(s(R.string.engine_progress, total.completed, total.total), color = Ink, style = Section)
+                                Box(Modifier.fillMaxWidth().height(7.dp).background(Neutral, CircleShape)) {
+                                    Box(Modifier.fillMaxHeight().fillMaxWidth(total.completed.toFloat() / total.total)
+                                        .background(Green, CircleShape))
+                                }
+                                Text(s(R.string.engine_cached, total.cached, total.failed, total.unfinished),
+                                    style = Body, color = Muted)
+                            }
+                        }
+                    }
+                }
+                item {
+                    KeyValueCard(s(R.string.engine_job_end) to DateFormat.getDateTimeInstance().format(Date(job.finished)),
+                        s(R.string.engine_outcome) to (job.result.exitCode?.let { s(R.string.execution_exit, it) }
+                            ?: s(R.string.execution_unknown)))
+                }
+                if (job.result.truncated) item {
+                    WorkspaceNotice(s(R.string.execution_limit), s(R.string.execution_limit_detail))
+                }
+                if (job.result.stdout.isNotEmpty() && job.result.stderr.isNotEmpty()) item {
+                    Text(s(R.string.engine_output_order), style = Body, color = Dim)
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (build) {
+                    JobButton(s(R.string.engine_steps), !raw) { raw = false }
+                    JobButton(s(R.string.engine_raw), raw) { raw = true }
+                }
+                Spacer(Modifier.weight(if (build) 0.08f else 1f))
+                JobButton(s(R.string.engine_copy), false, output.isNotEmpty()) { confirm = true }
+                JobButton(s(R.string.engine_save_log), false, output.isNotEmpty()) { save(output) }
+            }
+            if (job.result.truncated) Text(s(R.string.execution_limit), color = Orange, style = Small)
+            val chunks = remember(raw, output) { if (raw) outputChunks(output) else emptyList() }
+            key(raw) {
+                LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    when {
+                        output.isEmpty() -> item { Text(s(R.string.execution_empty), color = Dim, style = Body) }
+                        raw -> outputBlocks(chunks)
+                        steps == null -> item { Text(s(R.string.engine_build_parse), color = Muted, style = Body) }
+                        counts?.total == 0 -> item { Text(s(R.string.engine_build_empty), color = Muted, style = Body) }
+                        else -> stepGroups(steps.orEmpty(), expanded)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.JobButton(label: String, selected: Boolean, enabled: Boolean = true, hit: () -> Unit) {
+    TextButton(hit, Modifier.weight(1f).background(if (selected) Selected else Background, CircleShape),
+        enabled = enabled, contentPadding = PaddingValues(2.dp)) {
+        Text(label, textAlign = TextAlign.Center, color = if (selected) Blue else if (enabled) Ink else Dim,
+            style = Small)
+    }
+}
+
+private fun LazyListScope.stepGroups(steps: List<DockerStep>, expanded: MutableMap<String, Boolean>) {
+    for ((group, rows) in steps.groupBy { it.group }) {
+        item { SectionHeader(group) }
+        for (step in rows) {
+            val open = expanded[step.id] == true
+            item {
+                val hint = s(if (open) R.string.engine_hide else R.string.engine_expand)
+                Card(Modifier.semantics { stateDescription = hint }.tap { expanded[step.id] = !open }, radius = 10) {
+                    Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Glyph(if (open) R.drawable.ic_chevron_down else R.drawable.ic_chevron_right, Dim, 15)
+                        Text((step.number + " " + readableOutput(step.title)).trim(), Modifier.weight(1f), color = Ink,
+                            style = Mono, maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+                        if (step.elapsed.isNotBlank()) Text(step.elapsed, color = Dim, style = Small)
+                        StatusChip(step.state, step.state.stepTone(), false)
+                    }
+                }
+            }
+            if (open) outputBlocks(outputChunks(step.output))
+        }
+    }
+}
