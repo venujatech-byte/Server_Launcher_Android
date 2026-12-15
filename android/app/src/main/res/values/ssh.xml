@@ -1,0 +1,17 @@
+<resources>
+    <string name="authentication">Authentication</string>
+    <string name="method">Method</string>
+    <string name="password">Password</string>
+    <string name="ssh_key">SSH key</string>
+    <string name="identity">Identity</string>
+    <string name="key_label">%1$s&#160; ·&#160; ED25519</string>
+    <string name="keepalive">Keepalive interval</string>
+    <string name="off">Off</string>
+    <string name="seconds">%1$d seconds</string>
+    <string name="check_key">Check host key</string>
+    <string name="reject_key">Reject unexpected key changes</string>
+    <string name="require_unlock">Require vault unlock</string>
+    <string name="before_loading">Before loading the saved key</string>
+    <string name="keep_private">Keep private keys on this device</string>
+    <string name="trusted_channel">Confirm the fingerprint through a trusted channel before the first connection.</string>
+</resources>
