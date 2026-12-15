@@ -116,7 +116,40 @@ fn action_command(user: bool, name: &str, action: UnitAction) -> Option<String> 
     valid_unit(name).then(|| format!("{} {} -- {}", systemctl(user), action.verb(), literal(name)))
 }
 
-fn project_command(server: &SavedServer, key: &str, action: UnitAction) -> Option<String> {
+#[derive(Clone, Copy)]
+struct LaunchOptions {
+    restart_on_failure: bool,
+    restart_delay: u32,
+    stop_timeout: u32,
+}
+
+impl LaunchOptions {
+    fn properties(self) -> Option<String> {
+        if !(1..=60).contains(&self.restart_delay) || !(1..=120).contains(&self.stop_timeout) {
+            return None;
+        }
+        let mut props = format!(" --property=TimeoutStopSec={}s", self.stop_timeout);
+        if self.restart_on_failure {
+            props.push_str(&format!(
+                " --property=Restart=on-failure --property=RestartSec={}s --property=StartLimitIntervalSec=300s --property=StartLimitBurst=5",
+                self.restart_delay
+            ));
+        } else {
+            props.push_str(" --property=Restart=no");
+        }
+        Some(props)
+    }
+}
+
+fn project_command(
+    server: &SavedServer,
+    key: &str,
+    action: UnitAction,
+    options: Option<LaunchOptions>,
+) -> Option<String> {
+    if options.is_some() && !matches!(action, UnitAction::Start) {
+        return None;
+    }
     if !server.valid()
         || key.len() != 32
         || !key
@@ -132,8 +165,12 @@ fn project_command(server: &SavedServer, key: &str, action: UnitAction) -> Optio
             let (program, argv) = project_argv(server)?;
             let args = argv.into_iter().map(literal).collect::<Vec<_>>().join(" ");
             let cwd = literal(&server.cwd);
+            let properties = match options {
+                Some(policy) => policy.properties()?,
+                None => String::new(),
+            };
             Some(format!(
-                "systemd-run --user --no-ask-password --collect --property=Type=exec --unit={unit} --description={marker} --working-directory=\"$HOME\"/{cwd} -- {program} {args}"
+                "systemd-run --user --no-ask-password --collect --property=Type=exec{properties} --unit={unit} --description={marker} --working-directory=\"$HOME\"/{cwd} -- {program} {args}"
             ))
         }
         UnitAction::Stop | UnitAction::Restart => {
@@ -192,9 +229,39 @@ impl Session {
         server: SavedServer,
         action: UnitAction,
     ) -> Option<Arc<ReviewedTask>> {
+        self.review_project(server, action, None)
+    }
+
+    /// Manual start only. Does not install a persistent unit or enable boot.
+    pub fn prepare_project_with_options(
+        self: Arc<Self>,
+        server: SavedServer,
+        restart_on_failure: bool,
+        restart_delay: u32,
+        stop_timeout: u32,
+    ) -> Option<Arc<ReviewedTask>> {
+        self.review_project(
+            server,
+            UnitAction::Start,
+            Some(LaunchOptions {
+                restart_on_failure,
+                restart_delay,
+                stop_timeout,
+            }),
+        )
+    }
+}
+
+impl Session {
+    fn review_project(
+        self: Arc<Self>,
+        server: SavedServer,
+        action: UnitAction,
+        options: Option<LaunchOptions>,
+    ) -> Option<Arc<ReviewedTask>> {
         let epoch = store::project_epoch();
         let key = store::saved_project(&self.workspace, &server)?;
-        let review = self.review(project_command(&server, &key, action)?, None)?;
+        let review = self.review(project_command(&server, &key, action, options)?, None)?;
         (store::project_epoch() == epoch).then_some(review)
     }
 }
@@ -249,11 +316,11 @@ mod tests {
             command: "npm run dev".into(),
         };
         let id = "b".repeat(32);
-        let launch = project_command(&server, &id, UnitAction::Start).unwrap();
+        let launch = project_command(&server, &id, UnitAction::Start, None).unwrap();
         assert!(launch.contains("--property=Type=exec"));
         assert!(launch.ends_with("--working-directory=\"$HOME\"/'dev/docs' -- npm 'run' 'dev'"));
         for action in [UnitAction::Stop, UnitAction::Restart] {
-            let cmd = project_command(&server, &id, action).unwrap();
+            let cmd = project_command(&server, &id, action, None).unwrap();
             assert!(cmd.contains("--property=Transient"));
             assert!(cmd.contains(&format!("= 'Server Launcher {id}' &&")));
             assert!(!cmd.contains("8888"));
@@ -262,9 +329,67 @@ mod tests {
                 action.verb()
             )));
         }
-        assert!(project_command(&server, &id, UnitAction::Enable).is_none());
-        assert!(project_command(&server, "bad", UnitAction::Stop).is_none());
+        assert!(project_command(&server, &id, UnitAction::Enable, None).is_none());
+        assert!(project_command(&server, "bad", UnitAction::Stop, None).is_none());
         server.command = "npm start; something".into();
-        assert!(project_command(&server, &id, UnitAction::Start).is_none());
+        assert!(project_command(&server, &id, UnitAction::Start, None).is_none());
+    }
+
+    #[test]
+    fn manual_start_options_are_bounded_and_user_scoped() {
+        let server = SavedServer {
+            name: "Docs".into(),
+            cwd: "demo".into(),
+            port: 8800,
+            command: "npm start".into(),
+        };
+        let id = "c".repeat(32);
+        let policy = LaunchOptions {
+            restart_on_failure: true,
+            restart_delay: 60,
+            stop_timeout: 120,
+        };
+        let command = project_command(&server, &id, UnitAction::Start, Some(policy)).unwrap();
+        for expected in [
+            "systemd-run --user",
+            "--property=Restart=on-failure",
+            "--property=RestartSec=60s",
+            "--property=TimeoutStopSec=120s",
+            "--property=StartLimitBurst=5",
+            "--property=StartLimitIntervalSec=300s",
+        ] {
+            assert!(command.contains(expected));
+        }
+        for bad in ["sudo", " enable ", "--system", "--on-boot"] {
+            assert!(!command.contains(bad));
+        }
+        for action in [
+            UnitAction::Stop,
+            UnitAction::Restart,
+            UnitAction::Enable,
+            UnitAction::Disable,
+        ] {
+            assert!(project_command(&server, &id, action, Some(policy)).is_none());
+        }
+        for (restart_delay, stop_timeout) in
+            [(0, 1), (61, 1), (1, 0), (1, 121), (u32::MAX, u32::MAX)]
+        {
+            let bad = LaunchOptions {
+                restart_delay,
+                stop_timeout,
+                ..policy
+            };
+            assert!(project_command(&server, &id, UnitAction::Start, Some(bad)).is_none());
+        }
+        let manual = LaunchOptions {
+            restart_on_failure: false,
+            restart_delay: 1,
+            stop_timeout: 1,
+        };
+        let no_restart = project_command(&server, &id, UnitAction::Start, Some(manual)).unwrap();
+        assert!(no_restart.contains("Restart=no"));
+        assert!(!no_restart.contains("RestartSec"));
+        let default = project_command(&server, &id, UnitAction::Start, None).unwrap();
+        assert!(!default.contains("Restart=") && !default.contains("TimeoutStopSec"));
     }
 }
