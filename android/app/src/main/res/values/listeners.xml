@@ -1,4 +1,5 @@
 <resources>
+    <string name="no_listeners">No matching ports</string>
     <string name="listening">Listening ports</string>
     <string name="search_ports">Search by name or port</string>
     <string name="all_ports">All ports</string>
