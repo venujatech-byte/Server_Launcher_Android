@@ -53,6 +53,12 @@ private fun phoneRequest(a: Actions, local: Boolean, selected: ListedPhone?, pro
     }
 }
 
+private fun inventoryCurrent(captured: Long) = SystemClock.elapsedRealtime() - captured in 0L until 120_000L
+
+// Opening a review must not reset the original two-minute ADB target lifetime.
+internal fun WorkRequest.forInventory(captured: Long) = WorkRequest(workspace, kind, notice,
+    { inventoryCurrent(captured) && matches(it) }, prepare)
+
 @Composable
 private fun ConnectedPhones(a: Actions, local: Boolean, target: String, tabs: @Composable () -> Unit) {
     val available = !a.preview && if (local) a.integration?.linked == true
@@ -63,19 +69,20 @@ private fun ConnectedPhones(a: Actions, local: Boolean, target: String, tabs: @C
     var values by remember { mutableStateOf(emptyMap<PhoneProbe, String>()) }
     var review by remember { mutableStateOf<Pair<PhoneProbe, WorkRequest>?>(null) }
     var issue by remember { mutableStateOf<String?>(null) }
+    if (devices != null) SecureWindow() // A status command must show the exact device serial at review.
     fun clear() { devices = null; selected = null; values = emptyMap(); issue = null }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { clear(); review = null }
     fun begin(probe: PhoneProbe) {
         if (review != null || !available || a.covered) return
         if (probe == PhoneProbe.DEVICES) clear()
-        else if (selected == null || selected !in devices.orEmpty() ||
-            SystemClock.elapsedRealtime() - captured !in 0L..120_000L) {
+        else if (selected == null || selected !in devices.orEmpty() || !inventoryCurrent(captured)) {
             clear()
             issue = "Refresh the online device list before reading status."
             return
         }
         issue = null
-        review = probe to phoneRequest(a, local, selected, probe)
+        val request = phoneRequest(a, local, selected, probe)
+        review = probe to if (probe == PhoneProbe.DEVICES) request else request.forInventory(captured)
     }
     review?.let { (probe, request) ->
         WorkReview(a, target, request) { result ->

@@ -2,10 +2,14 @@ package dev.serverlauncher.ui.screens
 
 import android.hardware.Sensor
 import android.hardware.SensorManager
+import android.os.SystemClock
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.fragment.app.FragmentActivity
+import dev.serverlauncher.R
+import dev.serverlauncher.data.ActivityKind
+import dev.serverlauncher.data.ExecutionOutput
 import dev.serverlauncher.data.HttpDraft
 import dev.serverlauncher.data.HttpTemplate
 import dev.serverlauncher.ui.kit.ScreenScaffold
@@ -21,6 +25,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.shadows.ShadowSensor
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -109,6 +115,23 @@ class RuntimeWorkspaceRoboTest {
         ui.onNodeWithText("This phone").performClick()
         ui.onNodeWithText("Stop check").assertDoesNotExist()
         assertTrue(sensors.listeners.isEmpty())
+    }
+
+    @Test fun lateDeviceApprovalCannotOutliveTheListItCameFrom() {
+        val a = actions("phone")
+        var attempts = 0
+        val ticket = WorkRequest(a.workspace, ActivityKind.Device, R.string.device_read, { it === a }) {
+            PreparedWork("Synthetic device check") { attempts++; ExecutionOutput(exitCode = 0L) }
+        }.forInventory(SystemClock.elapsedRealtime())
+        assertFalse(ticket.matches(actions("remote")))
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(100))
+        assertTrue(ticket.matches(a))
+        owner.get().setContent { LauncherTheme { WorkReview(a, "This phone", ticket) {} } }
+        ui.waitUntil(5_000) { ui.onAllNodesWithText("Synthetic device check").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Run once").assertIsEnabled()
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(20))
+        ui.onNodeWithText("Run once").performClick()
+        ui.runOnIdle { assertFalse(ticket.matches(a)); assertEquals(0, attempts) }
     }
 
     @Test fun adbOnDisconnectedHostDoesNotFallBackToThePhone() {
