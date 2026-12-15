@@ -74,6 +74,14 @@ class PackageTest(unittest.TestCase):
                 else:
                     package.check_archive(path)
 
+    def test_apk_alignment_is_check_only_and_failure_stops_packaging(self):
+        sdk, apk = Path("/sdk"), Path("unsigned-fixture.apk")
+        with patch("subprocess.run", side_effect=OSError("misaligned")) as check, \
+                patch("subprocess.check_output") as cert, self.assertRaises(OSError):
+            package.verify_apk(sdk, apk, "unused")
+        check.assert_called_once_with([sdk / "zipalign", "-c", "-P", "16", "4", apk], check=True)
+        cert.assert_not_called()
+
     def test_missing_secrets_fail_before_any_tool(self):
         with patch.dict(os.environ, {"ANDROID_HOME": "/sdk", "RELEASE_VERSION": "0.0.1"}, clear=True), \
                 patch("sys.argv", ["package.py", "app.aab", "tool.jar", "signed"]), \

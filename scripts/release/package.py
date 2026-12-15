@@ -61,6 +61,8 @@ def check_manifest(xml, version):
 
 
 def verify_apk(sdk, path, fingerprint):
+    # Verify, never rewrite a signed APK. Include Android's 16 KiB native alignment.
+    subprocess.run([sdk / "zipalign", "-c", "-P", "16", "4", path], check=True)
     output = subprocess.check_output([sdk / "apksigner", "verify", "--print-certs", path], text=True)
     signers = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]+)$", output, re.M)
     require([s.lower() for s in signers] == [fingerprint], "Unexpected APK signing certificate")

@@ -53,7 +53,10 @@ and `JNA_JAR` to the same pre-downloaded jar.
 
 A fresh protected job accepts the unsigned bundle as data, checks the app ID,
 version, release manifest and both native ABIs, verifies the pinned bundletool
-digest, signs the AAB and generates APKs from that same AAB. The publisher
+digest, signs the AAB and generates APKs from that same AAB. Each APK must
+pass the certificate and [16 KiB ZIP alignment](https://developer.android.com/tools/zipalign)
+checks. ZIP alignment does not prove a native library runs on a device with
+16 KiB pages. The publisher
 rechecks the allocation, creates an annotated tag on the pushed SHA, and
 verifies the draft's asset digests before publishing. Only default-branch
 releases are eligible to become **Latest**. No fallback to debug signing.
