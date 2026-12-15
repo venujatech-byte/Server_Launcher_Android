@@ -1,10 +1,8 @@
 package dev.serverlauncher
 
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.compose.ui.res.stringResource
 import uniffi.server_launcher_core.fingerprint
 import uniffi.server_launcher_core.reviewHost
 
@@ -18,5 +16,5 @@ fun Launcher() {
         value = R.string.check_passed
         android.util.Log.i("LauncherSpike", "Offline key checks passed")
     }
-    Text(stringResource(status))
+    Gallery(status)
 }
