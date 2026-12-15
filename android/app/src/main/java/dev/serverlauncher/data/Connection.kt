@@ -14,6 +14,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import uniffi.server_launcher_core.*
 
+private fun Session.retireAndClose() {
+    // A UniFFI reference held by a transfer or stream may outlive the Kotlin handle.
+    try { retire() } finally { close() }
+}
+
 class Connection(val host: Host) {
     private val lock = Mutex()
     private var generation = 0
@@ -34,7 +39,7 @@ class Connection(val host: Host) {
 
     private fun reset() {
         generation++
-        session?.close()
+        session?.retireAndClose()
         session = null
         stats = null
     }
@@ -56,10 +61,10 @@ class Connection(val host: Host) {
             try {
                 if (session?.connected() != true) {
                     if (config.unlock && !unlocked) { error = R.string.unlock_needed; return }
-                    session?.close()
+                    session?.retireAndClose()
                     session = null
                     val next = connectSaved(host.id)
-                    if (generation != epoch) { next.close(); return }
+                    if (generation != epoch) { next.retireAndClose(); return }
                     session = next
                 }
                 val result = session?.summary()

@@ -21,12 +21,13 @@ import uniffi.server_launcher_core.HostKey
 
 @Composable
 fun Trust(a: Actions, name: String, address: String, port: Int, user: String, fingerprint: String,
-          key: HostKey? = null, back: () -> Unit = a.back, accept: (Boolean) -> Unit = { a.go(Page.Placeholder) }) {
+          key: HostKey? = null, back: () -> Unit = a.back, accept: (Boolean) -> Unit = { back() }) {
     val context = LocalContext.current
     val window = LocalActivity.current?.window
     DisposableEffect(window) {
-        window?.addFlags(FLAG_SECURE)
-        onDispose { window?.clearFlags(FLAG_SECURE) }
+        val acquired = window != null && (window.attributes.flags and FLAG_SECURE) == 0
+        if (acquired) window?.addFlags(FLAG_SECURE)
+        onDispose { if (acquired) window?.clearFlags(FLAG_SECURE) }
     }
     BackHandler(onBack = back)
     var confirm by remember(address, port, fingerprint, key?.previous) { mutableStateOf(false) }
@@ -44,8 +45,9 @@ fun Trust(a: Actions, name: String, address: String, port: Int, user: String, fi
             Text(s(if (changed) R.string.replace_key else R.string.fingerprint_compared), color = if (changed) Red else Blue)
         } })
     ScreenScaffold(s(R.string.verify_host),s(R.string.identity_crumb),back,
-        actions = { BottomActions(s(if (changed) R.string.replace_key else if (matched) R.string.save_host else R.string.trust_save),
-            { if (!matched && key != null) confirm = true else accept(false) },s(R.string.cancel_run),back,changed,R.drawable.ic_check) }) {
+        actions = { if (key == null) BottomActions(s(R.string.back),back)
+        else BottomActions(s(if (changed) R.string.replace_key else if (matched) R.string.save_host else R.string.trust_save),
+            { if (!matched) confirm = true else accept(false) },s(R.string.cancel_run),back,changed,R.drawable.ic_check) }) {
         if (changed) InfoBanner(Tone.Danger,status,s(R.string.replace_warning,name),R.drawable.ic_triangle_alert)
         else Card {
             ListRow(R.drawable.ic_shield,s(if (matched) R.string.verified else R.string.first_connection),
