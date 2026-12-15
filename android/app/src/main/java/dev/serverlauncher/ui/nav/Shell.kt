@@ -40,11 +40,11 @@ private val tabs = listOf(Page.Home, Page.Servers, Page.Console, Page.Docker, Pa
 private val icons = listOf(R.drawable.ic_house, R.drawable.ic_server, R.drawable.ic_terminal,
     R.drawable.ic_box, R.drawable.ic_layout_grid)
 
-data class Host(val id: String, val name: String, val os: String, val detail: String, val online: Boolean, val info: Remote? = null, val config: HostConfig? = null)
+data class Host(val id: String, val name: String, val os: String, val detail: String, val online: Boolean, val info: Remote? = null, val config: HostConfig? = null, val identity: Identity? = null)
 
 class Actions(val go: (Page) -> Unit, val back: () -> Unit, val panel: () -> Unit, val review: (Int) -> Unit,
               val save: (HostConfig) -> Unit, val delete: (String) -> Unit,
-              val trust: (Inspection,Boolean) -> Unit, val preview: Boolean)
+              val trust: (Inspection,Boolean) -> Unit, val preview: Boolean, val identity: (() -> Unit) -> Unit)
 
 @Composable
 fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start: Page? = null, panel: Boolean = false, initial: Workspaces? = null) = LauncherTheme {
@@ -60,7 +60,7 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
     val hosts = remember(data, fixtures) {
         data?.hosts?.map { config ->
             Host(config.id, config.name, config.address, "–", false, Remote(config.address, config.port.toInt(),
-                config.user, config.directory, "–", "–", false, "", data?.pins?.get(config.id).orEmpty()), config)
+                config.user, config.directory, "–", "–", false, "", data?.pins?.get(config.id).orEmpty()), config, data?.identities?.get(config.id))
         } ?: fixtures
     }
     val host = hosts.find { it.id == active }
@@ -82,7 +82,7 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
     }
     var serverIndex by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
-    fun commit(change: () -> Unit, done: () -> Unit) {
+    fun commit(change: () -> Unit, error: Int = R.string.save_error, done: () -> Unit) {
         if (busy) return
         if (data == null) return go(Page.Placeholder)
         busy = true
@@ -90,8 +90,9 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
             try {
                 data = withContext(Dispatchers.IO) { change(); workspaces() }
                 done()
-            } catch (_: VaultException) {
-                Toast.makeText(context, R.string.save_error, Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Toast.makeText(context, error, Toast.LENGTH_LONG).show()
             } finally { busy = false }
         }
     }
@@ -99,7 +100,8 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
         { serverIndex = it; go(Page.Review) },
         { config -> commit({ saveHost(config) }) { go(Page.Home) } },
         { id -> commit({ deleteHost(id) }) { go(Page.Home) } },
-        { inspection, replace -> commit({ inspection.trustAndSave(replace) }) { go(Page.Home) } }, data == null)
+        { inspection, replace -> commit({ inspection.trustAndSave(replace) }) { go(Page.Home) } }, data == null,
+        { operation -> commit(operation, R.string.key_error) {} })
     Scaffold(containerColor = Background, contentWindowInsets = if (start == null) WindowInsets.safeDrawing else WindowInsets(top = 40.dp), bottomBar = {
         val labels = androidx.compose.ui.res.stringArrayResource(R.array.nav)
         Row(Modifier.fillMaxWidth().background(Nav).windowInsetsPadding(if (start == null) WindowInsets.navigationBars else WindowInsets(bottom = 28.dp)).height(64.dp)) {
@@ -127,7 +129,7 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
                         }
                     }
                     if (data == null) { previewId = id; selected() }
-                    else commit({ setActive(id) }, ::selected)
+                    else commit({ setActive(id) }, done = ::selected)
                 }
             }
         }) {

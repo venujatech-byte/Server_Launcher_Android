@@ -1,0 +1,11 @@
+<resources>
+    <string name="save_first">Save the host first, then reopen SSH settings.</string>
+    <string name="create_key">Generate ED25519 key</string>
+    <string name="import_key">Import unencrypted ED25519 key</string>
+    <string name="import_password">Import a single-line password file</string>
+    <string name="password_saved">Password saved</string>
+    <string name="copy_key">Copy public key</string>
+    <string name="choose_identity">Choose identity</string>
+    <string name="key_error">Cannot store this identity. Check the format and whether a key is already stored.</string>
+    <string name="import_notice">The original file stays in its current location. Only import a file you control.</string>
+</resources>
