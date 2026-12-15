@@ -1,0 +1,17 @@
+<resources>
+    <string name="linux_space">Linux user space</string>
+    <string name="termux_crumb">This phone&#160; /&#160; Termux</string>
+    <string name="linux_shell">Open Linux shell</string>
+    <string name="open_termux">Open Termux</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="separate">Separate Android application</string>
+    <string name="ready">Ready</string>
+    <string name="connection">Connection</string>
+    <string name="run_commands">Run commands</string>
+    <string name="permission">Android permission</string>
+    <string name="external">External apps</string>
+    <string name="enabled">Enabled in Termux</string>
+    <string name="workdir">Working directory</string>
+    <string name="review_each">Review each command</string>
+    <string name="review_detail">You choose what runs. No root access or background command relay is required.</string>
+</resources>
