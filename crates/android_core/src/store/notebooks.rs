@@ -3,7 +3,7 @@
 use super::{Data, Invalid, Locked, VAULT, VaultError, update};
 use serde::de::{Deserializer, Error, MapAccess, Visitor};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use zeroize::Zeroizing;
 
 pub(super) type Books = BTreeMap<String, BTreeMap<String, Zeroizing<String>>>;
@@ -109,6 +109,37 @@ fn id(data: &Data, port: u16) -> Option<String> {
 #[uniffi::export]
 pub fn project_id(workspace: String, port: u16) -> Result<Option<String>, VaultError> {
     read(&workspace, |data| Ok(id(data, port)))
+}
+
+// This is a display index, not an edit or launch token. One authenticated
+// read for the entire active workspace avoids reopening the vault per row.
+fn project_index(data: &Data) -> Result<HashMap<u16, String>, VaultError> {
+    let mut ids = HashMap::new();
+    let mut keys = HashSet::new();
+    for server in data.servers.get(&data.active).into_iter().flatten() {
+        let port = server.config.port;
+        if ids.len() >= 64 || port == 0 || ids.contains_key(&port) {
+            return Err(Invalid);
+        }
+        let key = &server.key;
+        if project_key(key) {
+            if !keys.insert(key) {
+                return Err(Invalid);
+            }
+            ids.insert(port, key.clone());
+        } else {
+            // Reserve a legacy row's port for duplicate detection. Never
+            // assign an ID to an imported record simply by viewing it.
+            ids.insert(port, String::new());
+        }
+    }
+    ids.retain(|_, key| !key.is_empty());
+    Ok(ids)
+}
+
+#[uniffi::export]
+pub fn project_ids(workspace: String) -> Result<HashMap<u16, String>, VaultError> {
+    read(&workspace, project_index)
 }
 
 fn page<'a>(data: &'a Data, workspace: &str, key: &str) -> Result<Option<&'a str>, VaultError> {
@@ -325,6 +356,43 @@ mod tests {
         set_server(&mut data, "phone".into(), 8080, None).unwrap();
         set_server(&mut data, "phone".into(), 0, Some(project)).unwrap();
         assert_ne!(id(&data, 8080).unwrap(), original);
+    }
+
+    #[test]
+    fn inventory_skips_legacy_ids_and_rejects_collisions_without_writing() {
+        let mut data = empty();
+        let server = SavedServer {
+            name: "web".into(),
+            cwd: "demo".into(),
+            command: "npm start".into(),
+            port: 4100,
+        };
+        for port in 4100..4164 {
+            set_server(
+                &mut data,
+                "phone".into(),
+                0,
+                Some(SavedServer {
+                    port,
+                    ..server.clone()
+                }),
+            )
+            .unwrap();
+        }
+        let key = id(&data, 4100).unwrap();
+        let before = serde_json::to_vec(&data).unwrap();
+        let map = project_index(&data).unwrap();
+        assert_eq!(map.len(), 64);
+        assert_eq!(map[&4100], key);
+        assert_eq!(serde_json::to_vec(&data).unwrap(), before);
+        data.servers.get_mut("phone").unwrap()[1].key = key;
+        assert!(project_index(&data).is_err());
+        data.servers.get_mut("phone").unwrap()[1].key.clear();
+        assert_eq!(project_index(&data).unwrap().len(), 63);
+        data.servers.get_mut("phone").unwrap()[1].config.port = 4100;
+        assert!(project_index(&data).is_err());
+        data.active = "termux".into();
+        assert!(project_index(&data).unwrap().is_empty());
     }
 
     #[test]
