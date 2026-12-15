@@ -1,0 +1,211 @@
+package dev.serverlauncher.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource as s
+import androidx.compose.ui.unit.dp
+import dev.serverlauncher.R
+import dev.serverlauncher.data.*
+import dev.serverlauncher.ui.kit.*
+import dev.serverlauncher.ui.nav.Actions
+import dev.serverlauncher.ui.theme.*
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import kotlinx.coroutines.launch
+
+private fun ActivityKind.label() = when (this) {
+    ActivityKind.Workspace -> R.string.workspaces
+    ActivityKind.Host -> R.string.hosts
+    ActivityKind.Connection -> R.string.activity_connection
+    ActivityKind.Project -> R.string.servers
+    ActivityKind.Console -> R.string.terminal
+    ActivityKind.Command -> R.string.command
+    ActivityKind.Script -> R.string.scripts
+    ActivityKind.Service -> R.string.services
+    ActivityKind.Transfer -> R.string.activity_transfer
+    ActivityKind.Docker -> R.string.docker
+    ActivityKind.Desktop -> R.string.desktop
+    ActivityKind.Device -> R.string.devices
+    ActivityKind.Backup -> R.string.activity_backup
+    ActivityKind.Security -> R.string.activity_security
+    ActivityKind.Settings -> R.string.settings
+    ActivityKind.Http -> R.string.http
+    ActivityKind.Package -> R.string.apps
+    ActivityKind.Runtime -> R.string.runtime_title
+}
+
+private fun ActivityResultCode.presentation() = when (this) {
+    ActivityResultCode.Started -> Triple(R.string.activity_started, R.drawable.ic_play, Tone.Info)
+    ActivityResultCode.Success -> Triple(R.string.activity_success, R.drawable.ic_circle_check, Tone.Good)
+    ActivityResultCode.Cancelled -> Triple(R.string.activity_cancelled, R.drawable.ic_x, Tone.Quiet)
+    ActivityResultCode.Warning -> Triple(R.string.activity_warning, R.drawable.ic_triangle_alert, Tone.Warn)
+    ActivityResultCode.Failed -> Triple(R.string.activity_failed, R.drawable.ic_triangle_alert, Tone.Danger)
+}
+
+@Composable
+private fun LogScreen(a: Actions, name: String, title: String, back: () -> Unit, content: @Composable (Journal, Boolean) -> Unit) {
+    val state by ActivityLog.state.collectAsState()
+    if (a.preview || state.workspace != a.workspace || state.failed) {
+        ScreenScaffold(title, name, back) {
+            when {
+                a.preview -> WorkspaceNotice(s(R.string.logs), s(R.string.activity_unavailable))
+                state.workspace != a.workspace -> Text(s(R.string.activity_loading), style = Body, color = Muted)
+                else -> {
+                    WorkspaceNotice(s(R.string.activity_failed), s(R.string.activity_storage_error), true)
+                    BottomActions(s(R.string.refresh), { ActivityLog.open(a.workspace) }, icon = R.drawable.ic_refresh_cw)
+                }
+            }
+        }
+    } else content(state.journal, state.dropped)
+}
+
+@Composable
+fun ActivityLogs(a: Actions, name: String) {
+    var settings by remember { mutableStateOf(false) }
+    if (settings) {
+        BackHandler { settings = false }
+        LogPreferences(a, name) { settings = false }
+        return
+    }
+    LogScreen(a, name, s(R.string.logs), a.back) { journal, dropped ->
+        val scope = rememberCoroutineScope()
+        var query by remember { mutableStateOf("") }
+        var filter by remember { mutableIntStateOf(0) }
+        var clear by remember { mutableStateOf(false) }
+        var busy by remember { mutableStateOf(false) }
+        val export = rememberTextExport("text/plain", "server-launcher-activity.txt")
+        val names = ActivityKind.entries.associateWith { s(it.label()) }
+        val results = ActivityResultCode.entries.associateWith { s(it.presentation().first) }
+        val matching = remember(journal, query, filter, names, results) {
+            val search = query.trim()
+            journal.events.asReversed().filter { entry ->
+                (filter == 0 || filter == 1 && entry.result == ActivityResultCode.Warning ||
+                    filter == 2 && entry.result == ActivityResultCode.Failed) &&
+                    (names.getValue(entry.kind).contains(search, true) || results.getValue(entry.result).contains(search, true))
+            }
+        }
+        val zone = ZoneId.systemDefault()
+        val date = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+        val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.MEDIUM).withZone(zone)
+        val days = remember(matching, zone) {
+            matching.groupBy { Instant.ofEpochMilli(it.time).atZone(zone).toLocalDate() }
+        }
+        ScreenScaffold(s(R.string.logs), name, a.back, scroll = false, trailing = {
+            IconButton({ settings = true }) { Glyph(R.drawable.ic_settings, description = s(R.string.activity_storage)) }
+        }, actions = {
+            BottomActions(s(R.string.activity_export), { export(matching.report()) }, s(R.string.activity_clear),
+                { clear = true }, enabled = matching.isNotEmpty() && !busy,
+                secondaryEnabled = journal.events.isNotEmpty() && !busy)
+        }) {
+            LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                item {
+                    ProjectSearch(query, s(R.string.activity_search)) { query = it }
+                    Spacer(Modifier.height(14.dp))
+                    SegmentedTabs(listOf(s(R.string.activity_all), s(R.string.activity_warnings),
+                        s(R.string.activity_errors)), filter) { filter = it }
+                    Spacer(Modifier.height(12.dp))
+                    Text(s(when {
+                        !journal.options.enabled -> R.string.activity_paused
+                        journal.options.retain -> R.string.activity_encrypted
+                        else -> R.string.activity_memory
+                    }), style = Body, color = Muted)
+                }
+                if (dropped) item {
+                    WorkspaceNotice(s(R.string.activity_warning), s(R.string.activity_overflow))
+                }
+                if (matching.isEmpty()) item {
+                    WorkspaceNotice(s(R.string.activity_empty),
+                        s(if (journal.events.isEmpty()) R.string.activity_empty_hint else R.string.activity_filter_hint))
+                }
+                days.forEach { (day, events) ->
+                    item { SectionHeader(date.format(day)) }
+                    items(events) { event ->
+                        val (_, icon, tone) = event.result.presentation()
+                        Card(radius = 16) {
+                            ListRow(icon, names.getValue(event.kind), results.getValue(event.result), tone) {
+                                Text(time.format(Instant.ofEpochMilli(event.time)), style = Small, color = tone.fg)
+                            }
+                        }
+                    }
+                }
+                item {
+                    Text(s(R.string.activity_export_note, matching.size), style = Body, color = Dim)
+                }
+            }
+        }
+        if (clear) AlertDialog(onDismissRequest = { clear = false }, containerColor = SurfaceColor,
+            title = { Text(s(R.string.activity_clear)) }, text = { Text(s(R.string.activity_clear_detail, name)) },
+            dismissButton = { TextButton({ clear = false }) { Text(s(R.string.cancel_run)) } },
+            confirmButton = { TextButton({
+                clear = false
+                busy = true
+                scope.launch {
+                    try { ActivityLog.revise(a.workspace) { it.copy(events = emptyList()) } }
+                    finally { busy = false }
+                }
+            }) { Text(s(R.string.activity_clear), color = Red) } })
+    }
+}
+
+@Composable
+fun ActivityLogSettings(a: Actions, name: String) = LogPreferences(a, name, a.back)
+
+@Composable
+private fun LogPreferences(a: Actions, name: String, back: () -> Unit) {
+    LogScreen(a, name, s(R.string.activity_storage), back) { journal, _ ->
+        val scope = rememberCoroutineScope()
+        var draft by remember { mutableStateOf(journal.options) }
+        var busy by remember { mutableStateOf(false) }
+        val limits = listOf(100, 500, 1500)
+        val save = {
+            if (!busy) {
+                busy = true
+                val approved = draft
+                scope.launch {
+                    try {
+                        if (ActivityLog.revise(a.workspace) { it.configure(approved) }) back()
+                    } finally { busy = false }
+                }
+            }
+        }
+        ScreenScaffold(s(R.string.activity_storage), name, back, actions = {
+            BottomActions(s(R.string.activity_save), save, s(R.string.cancel_run), back,
+                enabled = !busy && draft != journal.options, secondaryEnabled = !busy)
+        }) {
+            Rows {
+                ToggleRow(R.drawable.ic_activity, s(R.string.activity_capture), s(R.string.activity_private), draft.enabled) {
+                    draft = draft.copy(enabled = it)
+                }
+                ToggleRow(R.drawable.ic_lock, s(R.string.activity_keep), s(R.string.activity_keep_detail), draft.retain) {
+                    draft = draft.copy(retain = it)
+                }
+            }
+            SectionHeader(s(R.string.activity_limit))
+            SegmentedTabs(limits.map { it.toString() }, limits.indexOf(draft.limit)) { draft = draft.copy(limit = limits[it]) }
+            Spacer(Modifier.height(12.dp))
+            if (draft.retain != journal.options.retain || draft.limit < journal.events.size) {
+                WorkspaceNotice(s(R.string.activity_storage), s(R.string.activity_rotation_notice))
+            }
+            SectionHeader(s(R.string.activity_sources))
+            Rows {
+                ActivityKind.entries.forEach { kind ->
+                    val included = kind in draft.sources
+                    ToggleRow(R.drawable.ic_list_tree, s(kind.label()),
+                        s(if (included) R.string.activity_included else R.string.activity_excluded), included) {
+                        draft = draft.copy(sources = if (it) draft.sources + kind else draft.sources - kind)
+                    }
+                }
+            }
+        }
+    }
+}
