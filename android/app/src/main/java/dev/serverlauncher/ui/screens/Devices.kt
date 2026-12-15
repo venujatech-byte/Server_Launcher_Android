@@ -15,6 +15,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -30,7 +31,7 @@ import uniffi.server_launcher_core.DeviceAction
 
 @Composable
 fun Devices(a: Actions, name: String): Unit = key(a.workspace) {
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by rememberSaveable(a.workspace) { mutableIntStateOf(0) }
     val local = a.workspace == "phone" || a.workspace == "termux"
     val target = if (local) "Termux" else "$name / SSH"
     val tabs: @Composable () -> Unit = {

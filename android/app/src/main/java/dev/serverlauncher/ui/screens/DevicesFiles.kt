@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.text.format.Formatter
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -14,12 +15,17 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.serverlauncher.R
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
@@ -61,67 +67,110 @@ internal fun DeviceFiles(a: Actions) {
     val context = LocalContext.current
     val resolver = context.contentResolver
     val scope = rememberCoroutineScope()
+    val activity = LocalActivity.current as ComponentActivity
+    val handoff = remember(activity) { ViewModelProvider(activity)[DeviceHandoff::class.java] }
+    var token by rememberSaveable(a.workspace) { mutableStateOf<String?>(null) }
     var document by remember { mutableStateOf<PickedDocument?>(null) }
-    var approved by remember { mutableStateOf<PickedDocument?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    var worker by remember { mutableStateOf<Job?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
-    val window = LocalActivity.current?.window
+    var resumed by remember { mutableStateOf(false) }
+    var retired by remember { mutableStateOf(false) }
+    val busy = worker != null || token != null
+    val access = LocalAccess.current
+    val window = activity.window
     DisposableEffect(window) {
-        val protected = window?.attributes?.flags?.and(FLAG_SECURE) != 0
-        if (!protected) window?.addFlags(FLAG_SECURE)
-        onDispose { if (!protected) window?.clearFlags(FLAG_SECURE) }
+        val protected = window.attributes.flags and FLAG_SECURE != 0
+        if (!protected) window.addFlags(FLAG_SECURE)
+        onDispose { if (!protected) window.clearFlags(FLAG_SECURE) }
+    }
+    LifecycleResumeEffect(Unit) {
+        resumed = true
+        onPauseOrDispose { resumed = false }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (a.preferences.appLock && access?.challenge?.current != true) {
+            retired = true
+            worker?.cancel()
+            document = null
+            notice = null
+        }
     }
 
-    fun pick(uri: Uri?, image: Boolean) {
-        if (uri == null || busy) return
-        busy = true
+    fun work(copy: Boolean = false, run: suspend () -> Unit) {
+        if (worker != null || retired) return
         notice = null
-        document = null
-        scope.launch {
-            try { document = withContext(Dispatchers.IO) { resolver.picked(uri, image) } }
+        worker = scope.launch(start = CoroutineStart.LAZY) {
+            try { run() }
             catch (e: Exception) {
                 if (e is CancellationException) throw e
-                notice = "Could not open this item. Choose a readable document or a smaller image."
-            } finally { busy = false }
+                notice = if (copy) "Copy incomplete. Check access, storage and the 12 MiB limit."
+                    else "Could not open this item. Choose a readable document or a smaller image."
+                ActivityLog.record(a.workspace, ActivityKind.Device, ActivityResultCode.Failed)
+            } finally { worker = null }
+        }
+        worker?.start()
+    }
+
+    fun pick(uri: Uri, image: Boolean) {
+        document = null
+        work { document = withContext(Dispatchers.IO) { resolver.picked(uri, image) } }
+    }
+    fun copy(source: Uri, destination: Uri) = work(copy = true) {
+        withContext(Dispatchers.IO) {
+            require(destination != source)
+            // Read first; provider sizes are hints, not security boundaries.
+            val bytes = requireNotNull(resolver.openInputStream(source)).use { it.readPickedBytes() }
+            ensureActive()
+            requireNotNull(resolver.openOutputStream(destination, "wt")).use { it.write(bytes) }
+        }
+        notice = "Copy saved."
+        ActivityLog.record(a.workspace, ActivityKind.Device)
+    }
+
+    // Activity results may arrive before the user returns to an unlocked, visible workspace.
+    // Record the URI only. A fresh, resumed screen consumes that approval exactly once.
+    val photo = rememberLauncherForActivityResult(PickVisualMedia()) {
+        handoff.receive(token, DevicePick.PHOTO, listOfNotNull(it))
+    }
+    val file = rememberLauncherForActivityResult(OpenDocument()) {
+        handoff.receive(token, DevicePick.DOCUMENT, listOfNotNull(it))
+    }
+    val destination = rememberLauncherForActivityResult(CreateDocument("application/octet-stream")) {
+        handoff.receive(token, DevicePick.COPY, listOfNotNull(it))
+    }
+    val pending = handoff.current
+    LaunchedEffect(token, pending?.id, pending?.result, resumed, retired, a.covered) {
+        val id = token ?: return@LaunchedEffect
+        if (!resumed || retired || a.covered) return@LaunchedEffect
+        if (pending?.id == id && pending.result == null) return@LaunchedEffect
+        val request = handoff.consume(id, a.workspace)
+        token = null
+        val uri = request?.result?.firstOrNull()
+        when {
+            request == null -> notice = "This picker request expired. Choose the item again."
+            uri == null -> notice = "Selection cancelled."
+            request.kind == DevicePick.COPY -> copy(requireNotNull(request.source), uri)
+            else -> pick(uri, request.kind == DevicePick.PHOTO)
         }
     }
 
-    val photo = rememberLauncherForActivityResult(PickVisualMedia()) { pick(it, true) }
-    val file = rememberLauncherForActivityResult(OpenDocument()) { pick(it, false) }
-    val destination = rememberLauncherForActivityResult(CreateDocument("application/octet-stream")) { uri ->
-        val source = approved
-        approved = null
-        if (uri != null && source != null && !busy) {
-            busy = true
-            scope.launch {
-                try {
-                    withContext(Dispatchers.IO) {
-                        require(uri.scheme == ContentResolver.SCHEME_CONTENT && uri != source.uri)
-                        // Read first; provider sizes are hints, not security boundaries.
-                        val bytes = requireNotNull(resolver.openInputStream(source.uri)).use { it.readPickedBytes() }
-                        ensureActive()
-                        requireNotNull(resolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
-                    }
-                    notice = "Copy saved."
-                    ActivityLog.record(a.workspace, ActivityKind.Device)
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    notice = "Copy incomplete. Check access, storage and the 12 MiB limit."
-                    ActivityLog.record(a.workspace, ActivityKind.Device, ActivityResultCode.Failed)
-                } finally { busy = false }
-            }
-        }
-    }
-    fun launch(block: () -> Unit) {
-        if (busy || approved != null || a.covered) return
+    fun launch(kind: DevicePick, source: Uri? = null, block: () -> Unit) {
+        if (busy || token != null || !resumed || retired || a.covered) return
+        val id = handoff.begin(a.workspace, kind, source)
+        token = id
+        notice = null
         try { block() }
-        catch (_: RuntimeException) { approved = null; notice = "The Android file picker is unavailable." }
+        catch (_: RuntimeException) {
+            handoff.clear(id)
+            token = null
+            notice = "The Android file picker is unavailable."
+        }
     }
     Rows {
         ListRow(R.drawable.ic_folder, "Choose a document", "Read only the selected file’s name and size",
-            onClick = { launch { file.launch(arrayOf("*/*")) } })
+            onClick = { launch(DevicePick.DOCUMENT) { file.launch(arrayOf("*/*")) } })
         ListRow(R.drawable.ic_smartphone, "Choose a photo", "Preview one selected image",
-            onClick = { launch { photo.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) } })
+            onClick = { launch(DevicePick.PHOTO) { photo.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) } })
     }
     Spacer(Modifier.height(16.dp))
     if (busy) Text("Working…", style = Body, color = Blue)
@@ -136,7 +185,7 @@ internal fun DeviceFiles(a: Actions) {
                 listOfNotNull(item.length?.let { Formatter.formatShortFileSize(context, it) }, item.dimensions)
                     .joinToString(" · ").ifEmpty { "Unknown size" })
             if ((item.length ?: 0) <= PICK_LIMIT) ListRow(R.drawable.ic_copy, "Save a copy",
-                "Choose a new destination", onClick = { launch { approved = item; destination.launch(item.name) } })
+                "Choose a new destination", onClick = { launch(DevicePick.COPY, item.uri) { destination.launch(item.name) } })
         }
         Spacer(Modifier.height(12.dp))
     }
