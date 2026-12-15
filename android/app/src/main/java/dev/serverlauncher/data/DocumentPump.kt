@@ -50,12 +50,26 @@ internal suspend fun sendBlocks(
     input: InputStream, expected: ULong?, send: suspend (ByteArray) -> Unit, progress: suspend (ULong) -> Unit,
 ): ULong {
     val buffer = ByteArray(FILE_BLOCK_SIZE)
-    return relayBlocks(expected, {
-        when (val n = runInterruptible { input.read(buffer) }) {
-            -1 -> byteArrayOf()
+    val context = currentCoroutineContext()
+    return relayBlocks(expected, { remaining ->
+        // SAF pipes may return a few KiB at a time. Group short reads for a known document
+        // into one acknowledged SFTP write. Do not delay an unknown-length stream.
+        val n = runInterruptible {
+            var used = 0
+            do {
+                context.ensureActive()
+                val room = buffer.size - used
+                val count = input.read(buffer,used,room)
+                if (count == -1) break
+                if (count !in 1..room) throw IOException()
+                used += count
+            } while (used < buffer.size && remaining != null && used.toULong() < remaining)
+            used
+        }
+        when (n) {
+            0 -> byteArrayOf()
             buffer.size -> buffer
-            in 1 until buffer.size -> buffer.copyOf(n)
-            else -> throw IOException()
+            else -> buffer.copyOf(n)
         }
     }, send, progress)
 }
@@ -63,20 +77,20 @@ internal suspend fun sendBlocks(
 internal suspend fun receiveBlocks(
     output: OutputStream, expected: ULong?, receive: suspend () -> ByteArray, progress: suspend (ULong) -> Unit,
 ): ULong {
-    val total = relayBlocks(expected, receive, { block -> runInterruptible { output.write(block) } }, progress)
+    val total = relayBlocks(expected, { receive() }, { block -> runInterruptible { output.write(block) } }, progress)
     runInterruptible { output.flush() }
     return total
 }
 
 /** One shared, sequential pump for uploads, downloads and same-host copies. */
 internal suspend fun relayBlocks(
-    expected: ULong?, receive: suspend () -> ByteArray, send: suspend (ByteArray) -> Unit,
+    expected: ULong?, receive: suspend (remaining: ULong?) -> ByteArray, send: suspend (ByteArray) -> Unit,
     progress: suspend (ULong) -> Unit,
 ): ULong {
     var total = 0uL
     while (true) {
         currentCoroutineContext().ensureActive()
-        val block = receive()
+        val block = receive(expected?.minus(total))
         if (block.isEmpty()) break
         val next = advance(total, block.size, expected)
         currentCoroutineContext().ensureActive()

@@ -57,6 +57,42 @@ class DocumentPumpTest {
         assertEquals(0uL, progress)
     }
 
+    @Test fun shortReadsUseOneWritePerBlockAndVerifyEof() = runBlocking {
+        val data = ByteArray(FILE_BLOCK_SIZE * 2 + 37) { it.toByte() }
+        fun fragments() = object : java.io.ByteArrayInputStream(data) {
+            override fun read(bytes: ByteArray, off: Int, len: Int) = super.read(bytes,off,minOf(4093,len))
+        }
+        val output = ByteArrayOutputStream()
+        val writes = mutableListOf<Int>()
+        val total = sendBlocks(fragments(),data.size.toULong(), { writes += it.size; output.write(it) }) {}
+        assertEquals(data.size.toULong(),total)
+        assertEquals(listOf(FILE_BLOCK_SIZE,FILE_BLOCK_SIZE,37),writes)
+        assertArrayEquals(data,output.toByteArray())
+        writes.clear()
+        sendBlocks(fragments(),null,{ writes += it.size }) {}
+        assertEquals(4093,writes.first())
+        assertThrows(IOException::class.java) { runBlocking {
+            sendBlocks(fragments(),FILE_BLOCK_SIZE.toULong(),{}) {}
+        } }
+        Unit
+    }
+
+    @Test fun stalledProviderCannotLoopWhileCombiningReads() {
+        var reads = 0
+        val input = object : java.io.InputStream() {
+            override fun read(): Int = error("unexpected scalar read")
+            override fun read(bytes: ByteArray, off: Int, len: Int): Int = when (++reads) {
+                1 -> 1
+                2 -> 0
+                else -> error("read after stall")
+            }
+        }
+        assertThrows(IOException::class.java) { runBlocking {
+            sendBlocks(input,5uL,{ fail("partial write") }) {}
+        } }
+        assertEquals(2,reads)
+    }
+
     @Test fun borrowedBufferIsStableUntilTheWriteCompletes() = runBlocking {
         val source = ByteArray(FILE_BLOCK_SIZE * 2 + 9) { (it / FILE_BLOCK_SIZE).toByte() }
         var count = 0

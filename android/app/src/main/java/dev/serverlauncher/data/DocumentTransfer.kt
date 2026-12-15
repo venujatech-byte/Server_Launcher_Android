@@ -86,7 +86,7 @@ internal suspend fun DocumentTransfer.copyDocument(
         is DocumentTransfer.Copy -> {
             session.beginRemoteDownload(request.source, request.file).use { source ->
                 request.publish(session) { target ->
-                    relayBlocks(request.expected, source::readBlock, target::writeBlock, progress)
+                    relayBlocks(request.expected, { source.readBlock() }, target::writeBlock, progress)
                 }
             }
         }
