@@ -18,7 +18,6 @@ private data class Action(val id: String, val title: String, val detail: String,
 
 @Composable
 fun Quick(a: Actions, name: String, samples: Samples?) {
-    val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("quick", 0)
     val registry = buildList {
         add(Action("terminal", s(R.string.open_terminal), s(R.string.ssh_detail, name), R.drawable.ic_terminal, Tone.Info))
         samples?.servers?.takeIf { it.isNotEmpty() }?.let { servers ->
@@ -27,12 +26,20 @@ fun Quick(a: Actions, name: String, samples: Samples?) {
             add(Action("group", s(R.string.start_group), s(R.string.group_count, servers.first().name, servers.size), R.drawable.ic_boxes, Tone.Info))
             add(Action("docs", s(R.string.docs), s(R.string.private_preview), R.drawable.ic_external_link, Tone.Good, external = true))
         }
+        if (!a.preview) {
+            add(Action("switch",s(R.string.switch_workspace),s(R.string.choose),R.drawable.ic_server,Tone.Info))
+            add(Action("add",s(R.string.add_host),s(R.string.hosts),R.drawable.ic_plus,Tone.Good,Page.Add))
+            add(Action("runtime",s(R.string.runtime_title),s(R.string.android_crumb),R.drawable.ic_smartphone,Tone.Violet,Page.Android))
+            if (a.connection != null) {
+                add(Action("listeners",s(R.string.listeners),s(R.string.workspace_ssh,name),R.drawable.ic_network,Tone.Aqua,Page.Listeners))
+                add(Action("edit",s(R.string.edit_remote),name,R.drawable.ic_settings,Tone.Info,Page.General))
+            }
+        }
         add(Action("theme", s(R.string.change_theme), s(R.string.appearance), R.drawable.ic_palette, Tone.Violet))
         add(Action("desktop", s(R.string.connect_desktop), s(R.string.rdp_detail, name), R.drawable.ic_monitor, Tone.Info))
     }
     var query by remember { mutableStateOf("") }
-    var recent by remember { mutableStateOf(prefs.getString("mru", if (samples == null) "" else "terminal,logs,start")
-        .orEmpty().split(",").filter(String::isNotEmpty)) }
+    val recent = if (a.preview) listOf("terminal","logs","start") else a.recent
     ScreenScaffold(s(R.string.quick_launch), s(R.string.quick_sub), a.back, trailing = { Glyph(R.drawable.ic_search) }) {
         SearchField(query, s(R.string.find_action), { query = it }) {
             IconButton({ query = "" }) { Glyph(R.drawable.ic_x, description = s(R.string.clear_search)) }
@@ -48,9 +55,8 @@ fun Quick(a: Actions, name: String, samples: Samples?) {
                 Rows {
                     group.forEach { item ->
                         ListRow(item.icon, item.title, item.detail, item.tone, {
-                            recent = (listOf(item.id) + recent.filterNot { it == item.id }).take(3)
-                            prefs.edit().putString("mru", recent.joinToString(",")).apply()
-                            a.go(item.route)
+                            if (!a.preview) a.record(item.id)
+                            if (item.id == "switch") a.panel() else a.go(item.route)
                         }) {
                             if (i == 0 || item.external) Glyph(R.drawable.ic_arrow_up_right, item.tone.fg, 18)
                             else Glyph(R.drawable.ic_chevron_right, Dim, 16)
