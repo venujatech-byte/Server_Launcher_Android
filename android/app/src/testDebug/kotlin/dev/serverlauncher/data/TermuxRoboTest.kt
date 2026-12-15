@@ -1,0 +1,249 @@
+package dev.serverlauncher.data
+import android.app.*
+import android.content.*
+import android.content.pm.*
+import android.os.Bundle
+import android.os.Looper
+import java.io.File
+import java.time.Duration
+import kotlinx.coroutines.*
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.*
+import org.robolectric.shadows.ShadowLooper
+
+private const val PKG = "com.termux"
+private const val RUN = PKG + ".RUN_COMMAND"
+private val SERVICE = ComponentName(PKG, "com.termux.app.RunCommandService")
+private class CapturingTermuxContext(app: Application) : ContextWrapper(app) {
+    var granted = true
+    var reject = false
+    val sent = mutableListOf<Intent>()
+    override fun checkSelfPermission(permission: String): Int {
+        check(permission == PERMISSION)
+        return if (granted) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED
+    }
+    override fun startService(service: Intent): ComponentName {
+        if (reject) throw SecurityException("Synthetic denied")
+        sent.add(service)
+        return requireNotNull(service.component)
+    }
+}
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+class TermuxRoboTest {
+    private lateinit var fake: CapturingTermuxContext
+    private lateinit var integration: Termux
+    private var visible = true
+    @Suppress("DEPRECATION") // The shadow only needs a synthetic permission record.
+    private fun install(owner: String = PKG, exposure: Boolean = true, time: Long = 22) {
+        val manager = shadowOf(fake.packageManager)
+        val ai = ApplicationInfo().also {
+            it.name = PKG; it.packageName = PKG; it.uid = 20123; it.enabled = true; it.targetSdkVersion = 35
+        }
+        manager.installPackage(PackageInfo().apply {
+            packageName = PKG; applicationInfo = ai
+            firstInstallTime = 11; lastUpdateTime = time
+            services = arrayOf(ServiceInfo().also {
+                it.packageName = PKG; it.name = SERVICE.className; it.applicationInfo = ai
+                it.enabled = true; it.exported = exposure; it.permission = PERMISSION
+            })
+        })
+        manager.addPermissionInfo(PermissionInfo().also { it.name = PERMISSION; it.packageName = owner })
+    }
+    @Before fun setup() {
+        fake = CapturingTermuxContext(RuntimeEnvironment.getApplication())
+        install()
+        fake.getSharedPreferences("integration", 0).edit().putString("linkedInstall", "20123:11:22").commit()
+        integration = Termux(fake) { visible }
+        integration.refresh()
+        assertTrue("installed", integration.installed)
+        assertTrue("permission", integration.allowed)
+        assertTrue("link", integration.linked)
+    }
+    @After fun finish() { integration.retire() }
+    private fun data(out: String = "hello\n", code: Int = 0) = Bundle().apply {
+        putInt("err", -1); putInt("exitCode", code); putString("stdout", out); putString("stderr", "")
+        putString("stdout_original_length", out.length.toString()); putString("stderr_original_length", "0")
+    }
+    private fun receipt(index: Int = fake.sent.lastIndex) =
+        requireNotNull(fake.sent[index].getParcelableExtra(RUN + "_PENDING_INTENT", PendingIntent::class.java))
+    private fun deliver(bundle: Bundle, index: Int = fake.sent.lastIndex) {
+        val intent = Intent(shadowOf(receipt(index)).savedIntent).putExtra("result", bundle)
+        CommandResult().onReceive(fake, intent)
+        ShadowLooper.idleMainLooper()
+    }
+    private fun CoroutineScope.run(request: TermuxRequest, timeout: Long = 60000L) =
+        async(start = CoroutineStart.UNDISPATCHED) { integration.executeReviewed(request, timeout) }
+
+    @Test fun productionReceiverIsPrivate() {
+        // AGP's debugUnitTest manifest is a test host; validate the actual app declaration too.
+        val source = listOf("src/main", "app/src/main", "android/app/src/main")
+            .map { File(it, "AndroidManifest.xml") }.first { it.isFile }
+        val parser = android.util.Xml.newPullParser()
+        val ns = "http://schemas.android.com/apk/res/android"
+        val names = setOf(".data.CommandResult", CommandResult::class.java.name)
+        var count = 0
+        source.inputStream().use {
+            parser.setInput(it, "UTF-8")
+            while (parser.next() != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                if (parser.eventType == org.xmlpull.v1.XmlPullParser.START_TAG &&
+                    parser.name == "receiver" && parser.getAttributeValue(ns, "name") in names) {
+                    assertEquals("false", parser.getAttributeValue(ns, "exported"))
+                    count++
+                }
+            }
+        }
+        assertEquals(1, count)
+    }
+
+    @Test fun realBundleAndOneShotIntent() = runBlocking {
+        val req = TermuxRequest("echo", listOf("a,b", "some text", "東京"))
+        val result = run(req)
+        val sent = fake.sent.single()
+        assertEquals(RUN, sent.action); assertEquals(SERVICE, sent.component)
+        assertEquals(TERMUX_BIN + "echo", sent.getStringExtra(RUN + "_PATH"))
+        assertEquals(TERMUX_HOME, sent.getStringExtra(RUN + "_WORKDIR"))
+        assertEquals(req.arguments, sent.getStringArrayExtra(RUN + "_ARGUMENTS")!!.toList())
+        assertTrue(sent.getBooleanExtra(RUN + "_BACKGROUND", false))
+        val callback = receipt()
+        assertEquals(CommandResult::class.java.name, shadowOf(callback).savedIntent.component!!.className)
+        assertFalse(callback.isImmutable)
+        // AGP's isolated test-host manifest omits app components. Exercise the actual receiver,
+        // real one-shot PendingIntent and framework fill-in Bundle, not a direct callback stub.
+        val receiver = CommandResult()
+        val filter = IntentFilter(requireNotNull(shadowOf(callback).savedIntent.action))
+        fake.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        try {
+            callback.send(fake, 0, Intent().putExtra("result", data()))
+            ShadowLooper.idleMainLooper()
+            yield()
+            assertTrue("Android delivered the pending intent to CommandResult", result.isCompleted)
+        } finally { fake.unregisterReceiver(receiver) }
+        assertEquals("hello\n", result.await().stdout)
+        assertFalse(integration.executeReviewed(req).successful)
+        assertEquals(1, fake.sent.size)
+        assertThrows(PendingIntent.CanceledException::class.java) { callback.send() }
+        Unit
+    }
+    @Test fun malformedResultFailsClosedAndOutOfOrderResultsAreCorrelated() = runBlocking {
+        val first = run(TermuxRequest("id")); val second = run(TermuxRequest("echo"))
+        assertNotEquals(shadowOf(receipt(0)).savedIntent.action, shadowOf(receipt(1)).savedIntent.action)
+        deliver(data("second", 2), 1)
+        assertFalse(first.isCompleted)
+        assertEquals(2, second.await().exitCode)
+        deliver(data().apply { putString("exitCode", "0") }, 0)
+        deliver(data(), 0)
+        assertFalse(first.await().successful)
+    }
+    @Test fun backgroundAndAndroidDenialDoNotLaunch() = runBlocking {
+        visible = false; assertFalse(integration.executeReviewed(TermuxRequest("ls")).successful)
+        visible = true; fake.reject = true
+        assertFalse(integration.executeReviewed(TermuxRequest("ls")).successful)
+        assertTrue(fake.sent.isEmpty())
+    }
+    @Test fun permissionAndPackageIdentityFence() {
+        fake.granted = false; integration.refresh()
+        assertFalse(integration.allowed); assertFalse(integration.linked)
+        fake.granted = true; integration.refresh()
+        assertTrue(integration.allowed); assertFalse(integration.linked)
+        install(owner = "invalid.owner"); integration.refresh()
+        assertFalse(integration.installed)
+        install(exposure = false); integration.refresh()
+        assertFalse(integration.installed)
+    }
+    @Test fun consentProbeAndProfilesUseActualRustPlans() = runBlocking {
+        // Only this test uses JNI. Point LAUNCHER_HOST_CORE at a trusted local host build
+        // of the same revision, not the Android .so. Never start a real Termux service.
+        val host = System.getenv("LAUNCHER_HOST_CORE")
+        Assume.assumeTrue("Optional host UniFFI test", !host.isNullOrBlank())
+        val library = File(requireNotNull(host))
+        require(library.isAbsolute && library.isFile && library.name == System.mapLibraryName("server_launcher_core"))
+        val key = "uniffi.component.server_launcher_core.libraryOverride"
+        val original = System.setProperty(key, library.absolutePath)
+        try { verifyPlans() } finally {
+            if (original == null) System.clearProperty(key) else System.setProperty(key, original)
+        }
+        Unit
+    }
+    private suspend fun CoroutineScope.verifyPlans() {
+        integration.disconnect()
+        val linked = async(start = CoroutineStart.UNDISPATCHED) { integration.verify() }
+        assertEquals(TERMUX_BIN + "echo", fake.sent.single().getStringExtra(RUN + "_PATH"))
+        deliver(data("launcher-ok\n")); assertTrue(linked.await())
+        val loaded = async(start = CoroutineStart.UNDISPATCHED) { integration.refreshProfiles() }
+        assertEquals(listOf("list", "--quiet"), fake.sent.last().getStringArrayExtra(RUN + "_ARGUMENTS")!!.toList())
+        deliver(data("debian\nubuntu\n")); loaded.await()
+        assertEquals(listOf("debian", "ubuntu"), integration.profiles)
+        assertFalse(integration.executeReviewed(TermuxRequest("sh", distro="not-installed")).successful)
+        val run = run(TermuxRequest("sh", distro="debian", stdin="echo hi\n"))
+        assertEquals("echo hi\n", fake.sent.last().getStringExtra(RUN + "_STDIN"))
+        deliver(data("hi\n")); assertTrue(run.await().successful)
+    }
+    @Test fun changingPackagesOrRevokingPermissionRetiresResults() = runBlocking {
+        val first = run(TermuxRequest("echo"))
+        fake.granted = false
+        integration.refresh()
+        assertFalse(first.await().successful)
+        assertFalse(integration.linked)
+        assertThrows(PendingIntent.CanceledException::class.java) { receipt().send() }
+        fake.granted = true
+        fake.getSharedPreferences("integration", 0).edit().putString("linkedInstall", "20123:11:22").commit()
+        integration.refresh()
+        val second = run(TermuxRequest("echo"))
+        install(time = 23)
+        deliver(data("result from previous installation"))
+        val answer = second.await()
+        assertFalse(answer.successful)
+        assertEquals("", answer.stdout)
+        assertFalse(integration.linked)
+    }
+
+    @Test fun stoppedSessionCannotResumeOrDisconnectNewSession() = runBlocking {
+        val first = run(TermuxRequest("echo"))
+        integration.retire()
+        assertFalse(first.await().successful)
+        assertThrows(PendingIntent.CanceledException::class.java) { receipt().send() }
+        val replacement = Termux(fake) { true }
+        try {
+            integration.refresh()
+            assertFalse(integration.linked)
+            assertFalse(integration.executeReviewed(TermuxRequest("echo")).successful)
+            integration.disconnect()
+            replacement.refresh()
+            assertTrue(replacement.linked)
+            assertEquals(1, fake.sent.size)
+        } finally { replacement.retire() }
+    }
+
+    @Test fun userDisconnectDoesNotCancelTheReviewCoroutine() = runBlocking {
+        val child = run(TermuxRequest("echo"))
+        integration.disconnect()
+        assertTrue(child.await().message.orEmpty().contains("still be running"))
+        assertFalse(child.isCancelled)
+        deliver(data("late reply"))
+        integration.refresh()
+        assertFalse(integration.linked)
+    }
+
+    @Test fun clientCancellationRetiresCapability() = runBlocking {
+        val result = run(TermuxRequest("echo"))
+        val callback = receipt()
+        result.cancelAndJoin()
+        assertTrue(result.isCancelled)
+        assertThrows(PendingIntent.CanceledException::class.java) { callback.send() }
+        deliver(data())
+    }
+    @Test fun timeoutDoesNotClaimItStoppedTermux() = runBlocking {
+        val result = run(TermuxRequest("echo"), 100)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(151))
+        assertTrue(result.await().message.orEmpty().contains("still be running"))
+        assertThrows(PendingIntent.CanceledException::class.java) { receipt().send() }
+        Unit
+    }
+}
