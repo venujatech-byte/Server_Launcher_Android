@@ -23,6 +23,7 @@ import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.theme.*
 import uniffi.server_launcher_core.PanelRow
+import uniffi.server_launcher_core.Session
 
 internal val EnginePage.title: Int get() = when (this) {
     EnginePage.Overview -> R.string.engine_overview
@@ -57,11 +58,12 @@ private val EnginePage.icon: Int get() = when (this) {
 @Composable
 fun Docker(a: Actions, name: String) {
     val session = a.verifiedSession
-    key(a.workspace, session) { DockerWorkspace(a, name, session != null) }
+    key(a.workspace, session) { DockerWorkspace(a, name, session) }
 }
 
 @Composable
-private fun DockerWorkspace(a: Actions, name: String, online: Boolean) {
+private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
+    val online = session != null
     val path = remember { mutableStateListOf(EngineLocation()) }
     val current = path.last()
     val page = current.page
@@ -74,19 +76,19 @@ private fun DockerWorkspace(a: Actions, name: String, online: Boolean) {
         ListRow(R.drawable.ic_file_text, s(R.string.recipe_title), s(R.string.recipe_stack), Tone.Info, { recipe = true })
     }
     var actions by remember { mutableStateOf(false) }
-    var jobs by remember { mutableStateOf<List<EngineJob>>(emptyList()) }
+    val jobs = if (online) a.connection?.dockerJobs.orEmpty() else emptyList()
     var history by remember { mutableStateOf(false) }
     var showing by remember { mutableStateOf<EngineJob?>(null) }
     val receipt = showing
     if (receipt != null) return DockerJobDetails(name, receipt) { showing = null }
-    if (history) return DockerJobHistory(name, jobs, { showing = it }, { jobs = emptyList() }) { history = false }
+    if (history) return DockerJobHistory(name, jobs, { showing = it }, { a.connection?.updateDockerJobs(session, null) }) { history = false }
     if (actions) return DockerActions(a, name, current, { actions = false },
         { actions = false; visit(it) }, { operation, output ->
             actions = false
             val job = EngineJob(operation, System.currentTimeMillis(), output)
-            jobs = jobs.addResult(job)
-            showing = job
+            if (a.connection?.updateDockerJobs(session, job) == true) showing = job
         })
+    if (page == EnginePage.Logs) SecureWindow()
     key(current) {
         var refresh by remember { mutableIntStateOf(0) }
         var follow by remember { mutableStateOf(false) }

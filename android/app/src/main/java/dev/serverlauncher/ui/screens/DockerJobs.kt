@@ -73,6 +73,7 @@ internal fun DockerJobHistory(name: String, jobs: List<EngineJob>, open: (Engine
 @Composable
 internal fun DockerJobDetails(name: String, job: EngineJob, live: Boolean = false, back: () -> Unit) {
     BackHandler { back() }
+    SecureWindow()
     var tab by remember(job.finished) { mutableIntStateOf(0) }
     val build = job.action == EngineChange.Build
     var raw by remember(job.finished) { mutableStateOf(!build) }

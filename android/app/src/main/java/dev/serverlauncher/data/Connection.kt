@@ -33,6 +33,16 @@ class Connection(val host: Host) {
     var busy by mutableStateOf(false)
         private set
 
+    // Result text can contain secrets. Never persist it or transfer it to a new connection.
+    internal var dockerJobs by mutableStateOf<List<EngineJob>>(emptyList())
+        private set
+
+    internal fun updateDockerJobs(owner: Session?, job: EngineJob?): Boolean {
+        if (owner == null || owner !== session) return false
+        dockerJobs = if (job == null) emptyList() else dockerJobs.addResult(job)
+        return true
+    }
+
     fun close() {
         pending?.cancel()
         reset()
@@ -40,6 +50,11 @@ class Connection(val host: Host) {
 
     private fun reset() {
         generation++
+        clearSession()
+    }
+
+    private fun clearSession() {
+        dockerJobs = emptyList()
         session?.retireAndClose()
         session = null
         stats = null
@@ -62,9 +77,8 @@ class Connection(val host: Host) {
             var attempting = false
             try {
                 if (session?.connected() != true) {
+                    clearSession()
                     if (config.unlock && !unlocked) { error = R.string.unlock_needed; return }
-                    session?.retireAndClose()
-                    session = null
                     attempting = true
                     val next = connectSaved(host.id)
                     if (generation != epoch) {
