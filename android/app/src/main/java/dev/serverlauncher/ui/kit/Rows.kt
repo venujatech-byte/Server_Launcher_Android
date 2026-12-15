@@ -10,6 +10,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -57,9 +58,10 @@ fun ListRow(icon: Int, title: String, subtitle: String, tone: Tone = Tone.Info,
         Badge(icon, tone, if (large) 48 else 36)
         Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
             Text(title, Modifier.offset(y = if (large) (-3).dp else 0.dp), style = if (large) type(17, 700) else Label, color = Ink,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = Body, color = if (large) Muted else Dim,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = Body, color = if (large) Muted else Dim,
+                // Help and security controls must not hide their implications behind an ellipsis.
+                maxLines = if (onClick == null) 12 else 4, overflow = TextOverflow.Ellipsis)
         }
         trailing()
     }
@@ -83,19 +85,25 @@ fun SectionHeader(title: String, action: String? = null, onClick: (() -> Unit)? 
 
 @Composable
 fun QuickTile(icon: Int, label: String, tint: Color, modifier: Modifier, onClick: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(18.dp)).background(SurfaceColor).tap(onClick)
-        .heightIn(min = 84.dp).padding(14.dp), Arrangement.SpaceBetween) {
-        Glyph(icon, tint, 22)
-        Text(label, Modifier.offset(y = (-2).dp), color = Ink, style = type(13, 600))
+    BoxWithConstraints(modifier.clip(RoundedCornerShape(18.dp)).background(SurfaceColor).tap(onClick)) {
+        val compact = maxWidth < 105.dp * LocalDensity.current.fontScale
+        Column(Modifier.fillMaxWidth().heightIn(min = 84.dp)
+            .padding(horizontal = if (compact) 8.dp else 14.dp, vertical = 14.dp), Arrangement.SpaceBetween) {
+            Glyph(icon, tint, 22)
+            Text(label, Modifier.padding(top = 6.dp), color = Ink, style = type(13, 600))
+        }
     }
 }
 
 @Composable
 fun StatTile(label: String, value: String, modifier: Modifier, color: Color = Ink) {
     Card(modifier, radius = 18) {
-        Column(Modifier.heightIn(min = 89.dp).padding(15.dp,16.dp,15.dp,18.dp), Arrangement.SpaceBetween) {
-            Text(label, color = Dim, style = Body)
-            Text(value, color = color, style = Title)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val inset = if (maxWidth < 106.dp * LocalDensity.current.fontScale) 8.dp else 15.dp
+            Column(Modifier.heightIn(min = 89.dp).padding(inset, 16.dp, inset, 18.dp), Arrangement.SpaceBetween) {
+                Text(label, color = Dim, style = Body)
+                Text(value, color = color, style = Title)
+            }
         }
     }
 }
