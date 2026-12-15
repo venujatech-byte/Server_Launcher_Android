@@ -17,8 +17,11 @@ android {
         applicationId = "dev.serverlauncher"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1"
+        // CI allocates the version before building the AAB so the bundle and split APKs agree.
+        versionCode = providers.gradleProperty("releaseVersionCode").getOrElse("1").toInt()
+            .also { require(it in 1..2_100_000_000) { "Invalid Android release version code" } }
+        versionName = providers.gradleProperty("releaseVersionName").getOrElse("0.0.1")
+            .also { require(it.matches(Regex("""[0-9]+[.][0-9]+[.][0-9]+"""))) { "Use a numeric release tag" } }
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     buildFeatures { compose = true }
@@ -33,6 +36,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation(platform("androidx.compose:compose-bom:2025.10.00"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.11.0")
