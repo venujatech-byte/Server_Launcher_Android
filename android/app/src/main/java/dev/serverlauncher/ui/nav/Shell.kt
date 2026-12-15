@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 enum class Page { Home, Servers, Console, Docker, More, Quick, Phone, Android, Termux, Setup,
-    Proot, Review, Overview, General, Ssh, Trust, Power, Listeners, Placeholder }
+    Proot, Review, Overview, Add, General, Ssh, Trust, Power, Listeners, Placeholder }
 
 @Serializable
 data class Route(val page: Page, val tab: Page)
@@ -37,7 +37,7 @@ private val tabs = listOf(Page.Home, Page.Servers, Page.Console, Page.Docker, Pa
 private val icons = listOf(R.drawable.ic_house, R.drawable.ic_server, R.drawable.ic_terminal,
     R.drawable.ic_box, R.drawable.ic_layout_grid)
 
-data class Host(val id: String, val name: String, val os: String, val detail: String, val online: Boolean)
+data class Host(val id: String, val name: String, val os: String, val detail: String, val online: Boolean, val info: Remote? = null)
 
 class Actions(val go: (Page) -> Unit, val back: () -> Unit, val panel: () -> Unit, val review: (Int) -> Unit)
 
@@ -87,7 +87,7 @@ fun Shell(hosts: List<Host>, linked: Boolean, samples: Samples? = null) = Launch
             ModalDrawerSheet(drawerState = drawer, modifier = Modifier.fillMaxWidth(PANEL_WIDTH_FRACTION),
                 drawerContainerColor = Background, drawerShape = androidx.compose.ui.graphics.RectangleShape,
                 windowInsets = WindowInsets(0)) {
-                Workspaces(hosts, active, linked, close, { go(Page.General) }) { id ->
+                Workspaces(hosts, active, linked, close, { go(Page.Add) }) { id ->
                     prefs.edit().putString("id", id).apply()
                     active = id
                     when (id) {
@@ -110,6 +110,7 @@ fun Shell(hosts: List<Host>, linked: Boolean, samples: Samples? = null) = Launch
 
 @Composable
 private fun Content(page: Page, actions: Actions, host: Host?, linked: Boolean, termux: Boolean, count: Int, samples: Samples?, serverIndex: Int) {
+    val info = host?.info
     val name = host?.name ?: s(if (termux) R.string.termux else R.string.phone)
     if (page == Page.Home) return Home(actions, host, name, count, samples,
         if (!termux) Page.Phone else if (linked) Page.Termux else Page.Setup)
@@ -120,6 +121,12 @@ private fun Content(page: Page, actions: Actions, host: Host?, linked: Boolean, 
     if (page == Page.Setup) return Setup(actions)
     if (page == Page.Proot && linked) return Proot(actions, samples?.servers?.firstOrNull()?.name)
     if (page == Page.Review && samples != null) return Review(actions, samples.servers[serverIndex])
+    if (page == Page.Overview && host != null && info != null) return Overview(actions, host, info)
+    if (page == Page.General || page == Page.Add) return General(actions, host.takeUnless { page == Page.Add }, info.takeUnless { page == Page.Add }, false) {}
+    if (page == Page.Ssh) return General(actions, host, info, true) { Ssh(actions,host) }
+    if (page == Page.Trust && host != null && info != null) return Trust(actions, host, info)
+    if (page == Page.Power && host != null && info != null) return Power(actions,host,info,samples)
+    if (page == Page.Listeners) return Listeners(actions, name, samples)
     ScreenScaffold(s(R.string.pending), name, actions.back)
     { }
 }
