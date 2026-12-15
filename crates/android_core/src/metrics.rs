@@ -19,7 +19,7 @@ pub struct MetricsStream {
     _stop: oneshot::Sender<()>,
 }
 
-fn sample(line: &[u8], previous: &mut Option<(u64, u64)>) -> Option<(f32, u64, u64)> {
+pub(crate) fn sample(line: &[u8], previous: &mut Option<(u64, u64)>) -> Option<(f32, u64, u64)> {
     let mut fields = std::str::from_utf8(line).ok()?.split_ascii_whitespace();
     let mut total = 0u64;
     let mut idle = 0u64;

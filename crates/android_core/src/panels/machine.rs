@@ -9,7 +9,7 @@ use super::{
 use crate::ssh::RemoteError::{self, Failed};
 use serde_json::Value;
 
-const THERMAL: &str = r#"for file in /sys/class/thermal/thermal_zone*/temp /sys/class/hwmon/hwmon*/temp*_input; do
+pub(super) const THERMAL: &str = r#"for file in /sys/class/thermal/thermal_zone*/temp /sys/class/hwmon/hwmon*/temp*_input; do
     [ -r "$file" ] || continue
     read -r value < "$file" || continue
     directory=$(dirname "$file") || continue
@@ -31,12 +31,14 @@ true"#;
 const CPU_INFO: &str = r#"LC_ALL=C awk -F ': *' '/^processor[ \t]*:/ {n++} /^model name[ \t]*:|^Hardware[ \t]*:/ {if(!model) model=$2} END {if(model) print "Model\t" model; if(n) print "Logical processors\t" n}' /proc/cpuinfo
 awk '{print "Load average (1 / 5 / 15 min)\t" $1 " / " $2 " / " $3}' /proc/loadavg"#;
 
+pub(super) fn process_id(target: &str) -> Option<u32> {
+    let pid = target.parse::<u32>().ok()?;
+    (pid != 0 && pid.to_string() == target).then_some(pid)
+}
+
 pub(super) fn query(panel: RemotePanel, target: &str) -> Option<String> {
     if panel == ProcessDetail {
-        let pid: u32 = target.parse().ok()?;
-        if pid == 0 || pid.to_string() != target {
-            return None;
-        }
+        let pid = process_id(target)?;
         return Some(format!(
             "awk '/^(Name|State|Pid|PPid|Uid|Gid|VmSize|VmRSS|VmSwap|Threads|voluntary_ctxt_switches|nonvoluntary_ctxt_switches):/ {{print}}' /proc/{pid}/status"
         ));
@@ -57,7 +59,7 @@ pub(super) fn query(panel: RemotePanel, target: &str) -> Option<String> {
     }.into())
 }
 
-fn bytes(count: u64) -> String {
+pub(super) fn bytes(count: u64) -> String {
     let mut size = count as f64;
     for unit in ["B", "KiB", "MiB", "GiB", "TiB", "PiB"] {
         if size < 1024.0 {
@@ -103,6 +105,16 @@ fn process(line: &str) -> Option<PanelRow> {
     ))
 }
 
+pub(super) fn temperature(line: &str) -> Option<(&str, &str, i32)> {
+    let mut fields = line.split('\t');
+    let id = fields.next()?;
+    let label = fields.next()?;
+    let raw = fields.next()?.parse::<i32>().ok()?;
+    (-273_150..=300_000)
+        .contains(&raw)
+        .then_some((id, label, raw))
+}
+
 fn sensor(panel: RemotePanel, line: &str) -> Option<PanelRow> {
     match panel {
         Processes => process(line),
@@ -145,13 +157,7 @@ fn sensor(panel: RemotePanel, line: &str) -> Option<PanelRow> {
             ))
         }
         Temperatures => {
-            let mut fields = line.split('\t');
-            let id = fields.next()?;
-            let label = fields.next()?;
-            let raw = fields.next()?.parse::<i32>().ok()?;
-            if !(-273_150..=300_000).contains(&raw) {
-                return None;
-            }
+            let (id, label, raw) = temperature(line)?;
             Some(row(
                 id,
                 label,

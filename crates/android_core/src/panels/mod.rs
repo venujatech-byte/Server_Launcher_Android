@@ -2,6 +2,7 @@
 //! workspace. A phone or PRoot runtime is never treated as a Docker host.
 mod docker;
 mod machine;
+mod readings;
 
 use crate::ssh::{RemoteError, Session};
 use std::sync::Arc;

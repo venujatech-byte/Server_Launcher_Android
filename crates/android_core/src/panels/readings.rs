@@ -1,0 +1,319 @@
+//! Supplementary, read-only host telemetry. Queries are bounded by the same
+//! active workspace, time and stdout limits as the other resource panels.
+//! No remote daemon, Bluetooth discovery, SSID lookup, process arguments,
+//! descriptor contents or memory addresses are needed for these readings.
+use super::{PanelRow, machine, row};
+use crate::{
+    metrics,
+    ssh::{RemoteError, Session},
+};
+use std::sync::Arc;
+
+#[derive(Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum MonitorSource {
+    Highlights,
+    Graphics,
+    Wireless,
+    Bluetooth,
+    DiskCounters,
+    ProcessMemory,
+    ProcessIo,
+    Descriptors,
+}
+use MonitorSource::*;
+
+// One finite sample, not a background task. Reuse the same CPU accounting
+// as the home chart, excluding guest times already counted under user/nice.
+const SNAPSHOT: &str = r#"snapshot() {
+    read -r cpu u n s i w h j t rest < /proc/stat || return 1
+    [ "$cpu" = cpu ] || return 1
+    awk -v counts="$u $n $s $i $w $h $j $t" '/^MemTotal:/ {m=$2} /^MemAvailable:/ {a=$2} END {if (!m || a=="") exit 1; print counts,m,a}' /proc/meminfo
+}
+snapshot && sleep 1 && snapshot || exit 1
+"#;
+
+const GRAPHICS: &str = r#"for dev in /sys/class/drm/card[0-9]*/device; do
+    [ -d "$dev" ] || continue
+    card=$(basename "$(dirname "$dev")")
+    case "$card" in *-*) continue;; esac
+    for key in gpu_busy_percent mem_info_vram_used mem_info_vram_total; do
+        [ -r "$dev/$key" ] || continue
+        read -r n < "$dev/$key" || continue
+        printf '%s\t%s\t%s\n' "$card" "$key" "$n"
+    done
+done
+true"#;
+
+const BLUETOOTH: &str = r#"for dev in /sys/class/rfkill/rfkill*; do
+    [ -r "$dev/type" ] && read -r type < "$dev/type" && [ "$type" = bluetooth ] || continue
+    read -r soft < "$dev/soft" && read -r hard < "$dev/hard" || continue
+    printf '%s\t%s\t%s\n' "$(basename "$dev")" "$soft" "$hard"
+done
+true"#;
+
+fn query(source: MonitorSource, target: &str) -> Option<String> {
+    match source {
+        ProcessMemory | ProcessIo | Descriptors => {
+            let pid = machine::process_id(target)?;
+            let command = match source {
+                // smaps_rollup is the kernel's aggregate, not raw maps.
+                ProcessMemory => {
+                    "awk '/^(Rss|Pss|Pss_Anon|Pss_File|Pss_Shmem|Shared_Clean|Shared_Dirty|Private_Clean|Private_Dirty|Anonymous|Swap|SwapPss):/ {print}' smaps_rollup"
+                }
+                ProcessIo => {
+                    "awk '/^(read_bytes|write_bytes|rchar|wchar|syscr|syscw):/ {print}' io"
+                }
+                Descriptors => "LC_ALL=C ls -1 fd",
+                _ => return None,
+            };
+            // Work relative to this proc directory. A reused numeric PID cannot
+            // redirect a subsequent step to a different process in this query.
+            Some(format!("cd /proc/{pid} && {command}"))
+        }
+        _ if !target.is_empty() => None,
+        Highlights => Some(format!("{SNAPSHOT}{}", machine::THERMAL)),
+        Graphics => Some(GRAPHICS.into()),
+        Wireless => Some("if [ -r /proc/net/wireless ]; then cat /proc/net/wireless; fi".into()),
+        Bluetooth => Some(BLUETOOTH.into()),
+        DiskCounters => Some("cat /proc/diskstats".into()),
+    }
+}
+
+fn highlights(text: &str) -> Option<Vec<PanelRow>> {
+    let mut lines = text.lines();
+    let mut previous = None;
+    metrics::sample(lines.next()?.as_bytes(), &mut previous);
+    let (busy, used, total) = metrics::sample(lines.next()?.as_bytes(), &mut previous)?;
+    let mut rows = vec![
+        row("cpu", "CPU", format!("{busy:.1}%"), "1 second sample", ""),
+        row(
+            "ram",
+            "Memory",
+            format!("{:.1}%", 100.0 * used as f64 / total as f64),
+            format!(
+                "{} / {}",
+                machine::bytes(used.checked_mul(1024)?),
+                machine::bytes(total.checked_mul(1024)?)
+            ),
+            "",
+        ),
+    ];
+    if let Some((_, label, milli)) = lines
+        .filter_map(machine::temperature)
+        .max_by_key(|entry| entry.2)
+    {
+        rows.push(row(
+            "temp",
+            "Highest sensor",
+            format!("{:.1} °C", milli as f64 / 1000.),
+            label,
+            "",
+        ));
+    }
+    Some(rows)
+}
+
+fn counter(source: MonitorSource, line: &str) -> Option<PanelRow> {
+    match source {
+        Graphics => {
+            let mut parts = line.split('\t');
+            let card = parts.next()?;
+            let key = parts.next()?;
+            let n = parts.next()?.parse::<u64>().ok()?;
+            let (label, value) = match key {
+                "gpu_busy_percent" if n <= 100 => ("GPU utilization", format!("{n}%")),
+                "mem_info_vram_used" => ("Used VRAM", machine::bytes(n)),
+                "mem_info_vram_total" => ("Total VRAM", machine::bytes(n)),
+                _ => return None,
+            };
+            Some(row(format!("{card}:{key}"), label, value, card, ""))
+        }
+        Bluetooth => {
+            let mut fields = line.split('\t');
+            let device = fields.next()?;
+            let state = match (fields.next()?, fields.next()?) {
+                ("0", "0") => "Unblocked",
+                ("1", "0") => "Software blocked",
+                ("0" | "1", "1") => "Hardware blocked",
+                _ => return None,
+            };
+            Some(row(device, device, state, "Bluetooth radio switch", ""))
+        }
+        Wireless => {
+            let (name, raw) = line.rsplit_once(':')?;
+            let name = name.trim();
+            let mut parts = raw.split_ascii_whitespace().skip(1);
+            let mut number = || parts.next()?.trim_end_matches('.').parse::<i32>().ok();
+            let quality = number()?;
+            let level = number()?;
+            let noise = number()?;
+            // These legacy counters are driver-specific; quality may not be a
+            // percentage and positive signal values are not reliably dBm.
+            Some(row(
+                name,
+                name,
+                format!("Signal {level}"),
+                format!("Quality {quality} · Noise {noise} · Driver units"),
+                "",
+            ))
+        }
+        DiskCounters => {
+            let mut fields = line.split_ascii_whitespace();
+            let name = fields.nth(2)?;
+            let read = fields.nth(2)?.parse::<u64>().ok()?.checked_mul(512)?;
+            let written = fields.nth(3)?.parse::<u64>().ok()?.checked_mul(512)?;
+            Some(row(
+                name,
+                name,
+                format!("Read {}", machine::bytes(read)),
+                format!("Written {}", machine::bytes(written)),
+                "",
+            ))
+        }
+        ProcessMemory | ProcessIo => {
+            let (key, raw) = line.split_once(':')?;
+            let raw = raw.trim();
+            let value = match (source, key) {
+                (ProcessIo, "syscr" | "syscw") => raw.parse::<u64>().ok()?.to_string(),
+                (ProcessIo, "read_bytes" | "write_bytes" | "rchar" | "wchar") => {
+                    machine::bytes(raw.parse().ok()?)
+                }
+                (ProcessMemory, _) => machine::bytes(
+                    raw.strip_suffix(" kB")?
+                        .parse::<u64>()
+                        .ok()?
+                        .checked_mul(1024)?,
+                ),
+                _ => return None,
+            };
+            Some(row(key, key, value, "", ""))
+        }
+        Descriptors => {
+            let n = line.parse::<u32>().ok()?;
+            let what = match n {
+                0 => "Standard input",
+                1 => "Standard output",
+                2 => "Standard error",
+                _ => "Open descriptor",
+            };
+            Some(row(n.to_string(), format!("FD {n}"), what, "", ""))
+        }
+        Highlights => None,
+    }
+}
+
+fn parse(source: MonitorSource, text: &str) -> Result<Vec<PanelRow>, RemoteError> {
+    if source == Highlights {
+        return highlights(text).ok_or(RemoteError::Failed);
+    }
+    // Guard against descriptor-heavy jobs turning a small response into
+    // hundreds of thousands of allocated strings across the JVM boundary.
+    if text.lines().nth(8192).is_some() {
+        return Err(RemoteError::Failed);
+    }
+    let mut rows: Vec<_> = text
+        .lines()
+        .filter_map(|line| counter(source, line))
+        .collect();
+    if rows.is_empty()
+        && (!text.is_empty() && source != Wireless
+            || matches!(source, ProcessMemory | ProcessIo | DiskCounters))
+    {
+        return Err(RemoteError::Failed);
+    }
+    if source == Descriptors {
+        rows.sort_unstable_by_key(|row| row.id.parse::<u32>().ok());
+    }
+    Ok(rows)
+}
+
+#[uniffi::export]
+impl Session {
+    pub async fn monitor(
+        self: Arc<Self>,
+        source: MonitorSource,
+        target: String,
+    ) -> Result<Vec<PanelRow>, RemoteError> {
+        let command = query(source, &target).ok_or(RemoteError::Failed)?;
+        parse(source, &self.exec(command).await?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cpu_working_set_and_maximum_real_sensor_are_consistent() {
+        let sample = "10 10 10 70 0 0 0 0 2048 1024\n15 10 10 85 0 0 0 0 2048 512\n/cpu\tCPU\t54000\n/gpu\tGPU\t41300";
+        let stats = parse(Highlights, sample).unwrap();
+        assert_eq!(stats[0].subtitle, "25.0%");
+        assert_eq!(stats[1].subtitle, "75.0%");
+        assert_eq!(stats[2].subtitle, "54.0 °C");
+        assert_eq!(stats[2].detail, "CPU");
+        assert_eq!(
+            parse(Highlights, sample.split("/cpu").next().unwrap())
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(parse(Highlights, "10 0 0 0 0 0 0 0 512 0\n10 0 0 0 0 0 0 0 512 0").is_err());
+        assert!(parse(Highlights, "no counters").is_err());
+    }
+
+    #[test]
+    fn optional_devices_do_not_invent_percentages_or_networks() {
+        for source in [Graphics, Wireless, Bluetooth] {
+            assert!(parse(source, "").unwrap().is_empty());
+            assert!(query(source, "lo").is_none());
+        }
+        assert!(counter(Graphics, "card0\tgpu_busy_percent\t123").is_none());
+        assert_eq!(
+            counter(Graphics, "card0\tgpu_busy_percent\t73")
+                .unwrap()
+                .subtitle,
+            "73%"
+        );
+        assert_eq!(
+            counter(Wireless, "eth1: 0000 55. -53. -256. 0 1")
+                .unwrap()
+                .subtitle,
+            "Signal -53"
+        );
+        assert_eq!(
+            counter(Bluetooth, "rfkill1\t1\t0").unwrap().subtitle,
+            "Software blocked"
+        );
+        assert_eq!(
+            counter(DiskCounters, "8 0 sda 4 5 12 6 7 9 8 2 5 6")
+                .unwrap()
+                .detail,
+            "Written 4.0 KiB"
+        );
+    }
+
+    #[test]
+    fn per_process_stats_require_a_single_decimal_pid() {
+        for source in [ProcessMemory, ProcessIo, Descriptors] {
+            for bad in ["", "001", "-", "2/../../tmp", "abc", "-1", "0", "1;false"] {
+                assert!(query(source, bad).is_none());
+            }
+            let cmd = query(source, "123").unwrap();
+            assert!(cmd.starts_with("cd /proc/123 && "));
+            assert!(!cmd.contains("cmdline"));
+            assert!(!cmd.contains("environ"));
+        }
+        assert_eq!(
+            counter(ProcessMemory, "Pss: 48 kB").unwrap().subtitle,
+            "48.0 KiB"
+        );
+        assert_eq!(
+            counter(ProcessIo, "read_bytes: 8192").unwrap().subtitle,
+            "8.0 KiB"
+        );
+        let rows = parse(Descriptors, "0\n1\n10\n9\n").unwrap();
+        assert_eq!(rows[2].title, "FD 9");
+        assert!(counter(Descriptors, "2 -> hidden").is_none());
+        assert!(parse(Descriptors, &"1\n".repeat(8193)).is_err());
+    }
+}
