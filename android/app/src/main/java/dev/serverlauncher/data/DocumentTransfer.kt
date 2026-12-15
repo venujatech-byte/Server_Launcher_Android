@@ -7,6 +7,7 @@ import java.io.IOException
 import kotlinx.coroutines.*
 import uniffi.server_launcher_core.RemoteEntry
 import uniffi.server_launcher_core.RemoteFileException
+import uniffi.server_launcher_core.RemoteTransfer
 import uniffi.server_launcher_core.Session
 
 /** A temporary, single-document SAF grant. Never persist the URI or forward it to SSH or Termux. */
@@ -41,6 +42,33 @@ internal sealed interface DocumentTransfer {
         override val name = file.name
         override val expected = file.size
     }
+    data class Copy(val source: String, val file: RemoteEntry, override val folder: String, override val name: String) : DocumentTransfer {
+        override val expected = file.size
+    }
+}
+
+private suspend fun DocumentTransfer.publish(
+    session: Session, write: suspend (RemoteTransfer) -> ULong,
+): ULong {
+    currentCoroutineContext().ensureActive()
+    return session.beginRemoteUpload(folder, name, expected).use { transfer ->
+        var publishing = false
+        try {
+            val total = write(transfer)
+            currentCoroutineContext().ensureActive()
+            // Never retry an ambiguous final ACK or reconnect automatically for cleanup.
+            publishing = true
+            transfer.endUpload(true)
+            total
+        } finally {
+            if (!publishing) withContext(NonCancellable) {
+                withTimeoutOrNull(2500) {
+                    try { transfer.endUpload(false) }
+                    catch (_: RemoteFileException) { /* Disconnected: a private .part may remain. */ }
+                }
+            }
+        }
+    }
 }
 
 internal suspend fun DocumentTransfer.copyDocument(
@@ -52,24 +80,13 @@ internal suspend fun DocumentTransfer.copyDocument(
             if (resolver.describeDocument(request.document.uri) != request.document) throw IOException()
             val source = resolver.openInputStream(request.document.uri) ?: throw IOException()
             source.use { stream ->
-                currentCoroutineContext().ensureActive()
-                session.beginRemoteUpload(request.folder, request.name, request.expected).use { transfer ->
-                    var publishing = false
-                    try {
-                        val total = sendBlocks(stream, request.expected, transfer::writeBlock, progress)
-                        currentCoroutineContext().ensureActive()
-                        // Never retry an ambiguous final ACK or reconnect automatically for cleanup.
-                        publishing = true
-                        transfer.endUpload(true)
-                        total
-                    } finally {
-                        if (!publishing) withContext(NonCancellable) {
-                            withTimeoutOrNull(2500) {
-                                try { transfer.endUpload(false) }
-                                catch (_: RemoteFileException) { /* Disconnected: a private .part may remain. */ }
-                            }
-                        }
-                    }
+                request.publish(session) { transfer -> sendBlocks(stream, request.expected, transfer::writeBlock, progress) }
+            }
+        }
+        is DocumentTransfer.Copy -> {
+            session.beginRemoteDownload(request.source, request.file).use { source ->
+                request.publish(session) { target ->
+                    relayBlocks(request.expected, source::readBlock, target::writeBlock, progress)
                 }
             }
         }

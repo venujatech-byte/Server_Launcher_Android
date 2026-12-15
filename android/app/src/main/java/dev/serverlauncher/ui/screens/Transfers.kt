@@ -16,22 +16,36 @@ import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.theme.*
 
 @Composable
-internal fun UploadReview(state: FileWorkspace, host: String, request: DocumentTransfer.Upload) {
-    var name by remember(request) { mutableStateOf(request.name) }
+internal fun UploadReview(state: FileWorkspace, host: String, requests: List<DocumentTransfer.Upload>) {
+    val folder = requests.first().folder
+    val names = remember(requests) { requests.map { it.name }.toMutableStateList() }
+    val existing = remember(folder,state.directory) { state.existing(folder) }
+    val size = remember(requests) { totalTransferSize(requests.map { it.expected }) }
+    val allowed = uploadNamesAllowed(folder,names,existing)
     val cancel = { state.review = null }
     AlertDialog(onDismissRequest = cancel, properties = fileDialog, containerColor = SurfaceColor,
         title = { Text(s(R.string.file_review_upload)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(s(R.string.file_review_details,request.document.displayName,fileSize(request.expected)),color = Muted,style = Body)
                 Text(s(R.string.file_target,host),style = Label,color = Ink)
-                Text(request.folder,style = Mono,color = Muted)
-                FieldRow(s(R.string.file_name),name,last = true,onValue = { name = it })
-                if (!validFileName(name)) Text(s(R.string.file_invalid),color = Red)
+                Text(folder,style = Mono,color = Muted)
+                Text(s(R.string.file_batch_size,names.size,fileSize(size)),color = Ink,style = Label)
+                Text(s(R.string.file_batch_policy),color = Muted,style = Body)
+                requests.forEachIndexed { index, request ->
+                    val name = names[index]
+                    Text(s(R.string.file_review_details,request.document.displayName,fileSize(request.expected)),color = Ink,style = Body)
+                    FieldRow(s(R.string.file_name),name,last = true,onValue = { names[index] = it })
+                    when {
+                        !validDestination(folder,name) -> Text(s(R.string.file_invalid_destination),color = Red)
+                        name in existing -> Text(s(R.string.file_exists),color = Red)
+                        names.count { it == name } > 1 -> Text(s(R.string.file_duplicate),color = Red)
+                        else -> Text(childPath(folder,name),style = Mono,color = Muted)
+                    }
+                }
             }
         },
         dismissButton = { TextButton(cancel) { Text(s(R.string.cancel_run)) } },
-        confirmButton = { TextButton({ cancel(); state.copy(request.copy(name = name)) },enabled = validFileName(name)) {
+        confirmButton = { TextButton({ state.approvedUpload(requests,names.toList()) },enabled = allowed && !state.busy) {
             Text(s(R.string.file_upload))
         } })
 }
@@ -41,7 +55,7 @@ internal fun Transfers(state: FileWorkspace) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         state.transfer?.let { task ->
             item {
-                SectionHeader(s(if (task.upload) R.string.file_sending else R.string.file_receiving),
+                SectionHeader(s(task.type.progress),
                     s(R.string.cancel_run), state::cancel)
                 Text(task.name,color = Ink,style = Label)
                 val size = task.expected
@@ -49,7 +63,14 @@ internal fun Transfers(state: FileWorkspace) {
                 else LinearProgressIndicator(progress = { (task.done.toDouble() / size.toDouble()).toFloat().coerceIn(0f,1f) },
                     modifier = Modifier.fillMaxWidth(),color = Blue)
                 Text(fileSize(task.done) + " / " + fileSize(size),style = Mono,color = Muted)
+                task.speed?.let { Text(s(R.string.file_speed,fileSize(it)),style = Mono,color = Muted) }
                 Text(s(R.string.file_keep_open),style = Body,color = Muted)
+            }
+        }
+        if (state.waiting.isNotEmpty()) {
+            item { Text(s(R.string.file_waiting,state.waiting.size),style = Label,color = Ink) }
+            items(state.waiting) { row ->
+                Rows { ListRow(row.type.icon,row.name,fileSize(row.expected),Tone.Info) }
             }
         }
         if (state.history.isNotEmpty()) {
@@ -57,18 +78,17 @@ internal fun Transfers(state: FileWorkspace) {
             items(state.history) { row ->
                 val (label, tone) = when (row.status) {
                     ActivityResultCode.Success -> R.string.file_finished to Tone.Good
-                    ActivityResultCode.Cancelled -> R.string.file_cancelled to Tone.Warn
+                    ActivityResultCode.Cancelled -> (if (row.skipped) R.string.file_skipped else R.string.file_cancelled) to Tone.Warn
                     else -> R.string.file_failed to Tone.Danger
                 }
                 Rows {
-                    ListRow(if (row.upload) R.drawable.ic_arrow_up_right else R.drawable.ic_smartphone,row.name,
-                        s(if (row.upload) R.string.file_upload else R.string.file_download) + " · " + fileSize(row.done),tone) {
+                    ListRow(row.type.icon,row.name,s(row.type.label) + " · " + fileSize(row.done),tone) {
                         StatusChip(s(label),tone,false)
                     }
                 }
-                if (row.status != ActivityResultCode.Success)
+                if (!row.skipped && row.status != ActivityResultCode.Success)
                     Text(s(R.string.file_keep_open),Modifier.padding(8.dp),style = Body,color = Muted)
             }
-        } else if (state.transfer == null) item { Text(s(R.string.file_no_history),color = Muted,style = Body) }
+        } else if (state.transfer == null && state.waiting.isEmpty()) item { Text(s(R.string.file_no_history),color = Muted,style = Body) }
     }
 }

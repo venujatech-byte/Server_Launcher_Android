@@ -1,0 +1,27 @@
+<resources>
+    <string name="file_copy">Copy on host</string>
+    <string name="file_copying">Copying on host</string>
+    <string name="file_move">Move or rename</string>
+    <string name="file_restrict">Restrict permissions</string>
+    <string name="file_preview">Preview text</string>
+    <string name="file_empty_document">Empty file</string>
+    <string name="file_destination_folder">Destination folder</string>
+    <string name="file_invalid_destination">Use an absolute folder path with no relative components and a single file name.</string>
+    <string name="file_choose_new">Choose a different name or folder.</string>
+    <string name="file_destination_path">To: %1$s</string>
+    <string name="file_confirm">Apply</string>
+    <string name="file_mode_change">Mode: %1$s → %2$s</string>
+    <string name="file_move_help">Move this file to a new name or existing folder on the same host. Existing files will not be replaced. Moving across file systems may not work.</string>
+    <string name="file_copy_help">Copy to a new private file on the same host. Data streams through this phone over SSH without saving a local file. This uses network data in both directions.</string>
+    <string name="file_restrict_help">Clear permissions to remove them. Owner read access stays on. This can affect other users and hard links. Restoring permissions requires an administrator or another tool.</string>
+    <string name="file_owner_account">Owner</string>
+    <string name="file_owner_group">Group</string>
+    <string name="file_others">Others</string>
+    <string name="file_grant_read">Read</string>
+    <string name="file_grant_write">Write</string>
+    <string name="file_grant_execute">Execute</string>
+    <string name="file_applied">Change saved on the host.</string>
+    <string name="file_refresh_failed">Change saved. Refresh to see the updated directory.</string>
+    <string name="file_protected">Protected file, system location or permission change. No further action was taken.</string>
+    <string name="file_not_text">Preview supports plain UTF-8 text up to 32 KiB without hidden controls.</string>
+</resources>

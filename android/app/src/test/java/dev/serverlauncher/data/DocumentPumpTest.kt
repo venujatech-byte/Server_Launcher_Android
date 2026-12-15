@@ -49,4 +49,42 @@ class DocumentPumpTest {
         } }
         assertEquals(0uL, progress)
     }
+
+    @Test fun relayUsesOneAcknowledgedBlockAtATime() = runBlocking {
+        val events = mutableListOf<String>()
+        val blocks = ArrayDeque(listOf(byteArrayOf(0,-1),byteArrayOf(2),byteArrayOf()))
+        val total = relayBlocks(3uL, { events += "read"; blocks.removeFirst() },
+            { events += "write:" + it.size }) { events += "ack:" + it }
+        assertEquals(3uL,total)
+        assertEquals(listOf("read","write:2","ack:2","read","write:1","ack:3","read"),events)
+    }
+
+    @Test fun cancellationNeverReportsUnacknowledgedRelayedBytes() {
+        var received = 0
+        var done = 0uL
+        assertThrows(CancellationException::class.java) { runBlocking {
+            relayBlocks(4uL,{ ++received; byteArrayOf(5,6) },
+                { if (received == 2) throw CancellationException() }) { done = it }
+        } }
+        assertEquals(2uL,done)
+        assertEquals(2,received)
+    }
+
+    @Test fun destinationCannotEscapeOrExceedRemoteLimits() {
+        for (path in listOf("",".","documents","/doc/..","/doc//nested","/bad/","/a/./b","//"))
+            assertFalse(validDestination(path,"note"))
+        assertFalse(validDestination("/ok","../other"))
+        assertFalse(validDestination("/" + List(20) { "a".repeat(220) }.joinToString("/"),"note"))
+        assertTrue(validDestination("/","note"))
+        assertTrue(validDestination("/data/two words","note"))
+    }
+
+    @Test fun permissionsOnlyRemoveGrantsAndKeepOwnerRead() {
+        assertTrue(canRestrictMode(420u,384u)) // 0644 to 0600
+        assertTrue(canRestrictMode(384u,256u))
+        assertFalse(canRestrictMode(384u,420u))
+        assertFalse(canRestrictMode(384u,128u))
+        assertFalse(canRestrictMode(384u,384u))
+        assertFalse(canRestrictMode(0xfffu,256u))
+    }
 }

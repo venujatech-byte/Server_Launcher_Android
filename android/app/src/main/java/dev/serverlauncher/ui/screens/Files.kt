@@ -35,10 +35,10 @@ fun Files(a: Actions, name: String) = key(a.workspace, a.connection) {
         onDispose { lifecycle.removeObserver(observer); state.cancel() }
     }
 
-    val choose = rememberLauncherForActivityResult(OpenDocument()) { uri ->
+    val choose = rememberLauncherForActivityResult(OpenMultipleDocuments()) { uris ->
         val folder = state.uploadFolder
         state.uploadFolder = null
-        if (uri != null && folder != null) state.reviewUpload(folder, uri)
+        if (uris.isNotEmpty() && folder != null) state.reviewUpload(folder, uris)
     }
     val save = rememberLauncherForActivityResult(CreateDocument("application/octet-stream")) { uri ->
         val selected = state.receive
@@ -65,6 +65,7 @@ fun Files(a: Actions, name: String) = key(a.workspace, a.connection) {
         picker { state.receive = selected; save.launch(selected.entry.name) }
     }
     state.review?.let { UploadReview(state, state.endpoint ?: name, it) }
+    state.preview?.let { SftpTextPreview(state.endpoint ?: name,it) { state.preview = null } }
     val host = a.connection?.host
     val config = host?.config
     val subtitle = state.endpoint?.let { s(R.string.file_workspace,it) } ?: name
@@ -74,7 +75,8 @@ fun Files(a: Actions, name: String) = key(a.workspace, a.connection) {
         }
         Spacer(Modifier.height(14.dp))
         if (state.error != 0) Text(s(state.error),Modifier.padding(8.dp),style = Body,color = Red)
-        if (state.busy && state.tab != 2) {
+        if (state.notice != 0) Text(s(state.notice),Modifier.padding(8.dp),style = Body,color = Muted)
+        if (state.busy && (state.tab != 2 || state.transfer == null)) {
             SectionHeader(s(R.string.file_busy),s(R.string.cancel_run),state::cancel)
         }
         when (state.tab) {

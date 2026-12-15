@@ -11,10 +11,23 @@ import kotlinx.coroutines.*
 import uniffi.server_launcher_core.*
 
 internal data class ReviewedFile(val folder: String, val entry: RemoteEntry)
+internal data class TextPreview(val file: ReviewedFile, val text: String)
+internal enum class TransferType(val label: Int, val progress: Int, val icon: Int) {
+    Upload(R.string.file_upload,R.string.file_sending,R.drawable.ic_arrow_up_right),
+    Download(R.string.file_download,R.string.file_receiving,R.drawable.ic_smartphone),
+    Copy(R.string.file_copy,R.string.file_copying,R.drawable.ic_copy),
+}
 internal data class TransferRow(
-    val name: String, val upload: Boolean, val expected: ULong?,
+    val name: String, val type: TransferType, val expected: ULong?,
     val done: ULong = 0uL, val status: ActivityResultCode = ActivityResultCode.Started,
+    val speed: ULong? = null, val skipped: Boolean = false,
 )
+
+private fun DocumentTransfer.row() = TransferRow(name,when (this) {
+    is DocumentTransfer.Upload -> TransferType.Upload
+    is DocumentTransfer.Download -> TransferType.Download
+    is DocumentTransfer.Copy -> TransferType.Copy
+},expected)
 
 /** Scoped to this workspace screen. A document picker result never changes the selected host. */
 internal class FileWorkspace(
@@ -35,24 +48,31 @@ internal class FileWorkspace(
     var busy by mutableStateOf(false)
         private set
     var error by mutableIntStateOf(0)
+    var preview by mutableStateOf<TextPreview?>(null)
+    var notice by mutableIntStateOf(0)
+        private set
     var transfer by mutableStateOf<TransferRow?>(null)
+        private set
+    var waiting by mutableStateOf<List<TransferRow>>(emptyList())
         private set
     var history by mutableStateOf<List<TransferRow>>(emptyList())
         private set
     var receive by mutableStateOf<ReviewedFile?>(null)
     var phone by mutableStateOf<PhoneGrant?>(null)
     var uploadFolder by mutableStateOf<String?>(null)
-    var review by mutableStateOf<DocumentTransfer.Upload?>(null)
+    var review by mutableStateOf<List<DocumentTransfer.Upload>?>(null)
 
     fun clearHistory() { history = emptyList() }
     fun cancel() { pending?.cancel() }
 
     fun onStop() {
         cancel()
+        preview = null
         review = null
         if (connection?.host?.config?.unlock == true) {
             directory = null
             transfer = null
+            waiting = emptyList()
             history = emptyList()
         }
     }
@@ -63,6 +83,8 @@ internal class FileWorkspace(
         is RemoteFileException.Missing -> R.string.file_missing
         is RemoteFileException.Permission -> R.string.permission_denied
         is RemoteFileException.Exists -> R.string.file_exists
+        is RemoteFileException.Protected -> R.string.file_protected
+        is RemoteFileException.NotText -> R.string.file_not_text
         is RemoteFileException.Changed -> R.string.file_changed
         is RemoteFileException.TimedOut -> R.string.file_timeout
         is RemoteFileException.Unavailable, is IllegalStateException -> R.string.file_unavailable
@@ -70,14 +92,24 @@ internal class FileWorkspace(
         else -> R.string.file_provider_error
     }
 
-    fun reviewUpload(folder: String, uri: Uri) {
+    fun reviewUpload(folder: String, uris: List<Uri>) {
         if (busy || !scope.isActive || actions.preview) return
+        if (uris.size !in 1..MAX_BATCH_FILES || uris.distinct().size != uris.size) {
+            error = R.string.file_batch_limit
+            return
+        }
         pending = scope.launch {
             busy = true
             error = 0
+            notice = 0
             try {
-                val doc = resolver.describeDocument(uri)
-                review = DocumentTransfer.Upload(folder, doc.displayName, doc)
+                val requests = uris.map { uri ->
+                    ensureActive()
+                    val doc = resolver.describeDocument(uri)
+                    DocumentTransfer.Upload(folder, doc.displayName, doc)
+                }
+                ensureActive()
+                review = requests
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { error = failure(e) }
             finally { busy = false }
@@ -88,24 +120,87 @@ internal class FileWorkspace(
         directory = session.listRemoteDirectory(path)
     }
 
-    fun newFolder(parent: String, name: String) = runRemote { session ->
+    fun newFolder(parent: String, name: String) = runRemote(log = true) { session ->
         session.createRemoteFolder(parent, name)
-        directory = session.listRemoteDirectory(parent)
+        refreshAfterChange(session,parent)
     }
 
-    fun copy(request: DocumentTransfer) = runRemote(request) { session ->
+    fun previewText(file: ReviewedFile) = runRemote { session ->
+        val text = session.previewRemoteText(file.folder,file.entry)
+        currentCoroutineContext().ensureActive()
+        preview = TextPreview(file,text)
+    }
+
+    fun move(file: ReviewedFile, destination: String, name: String) = runRemote(log = true) { session ->
+        session.moveRemoteFile(file.folder,file.entry,destination,name)
+        refreshAfterChange(session,destination)
+    }
+
+    fun restrict(file: ReviewedFile, mode: UInt) = runRemote(log = true) { session ->
+        session.restrictRemotePermissions(file.folder,file.entry,mode)
+        refreshAfterChange(session,file.folder)
+    }
+
+    private suspend fun refreshAfterChange(session: Session, path: String) {
+        // A failed directory refresh must never invite the user to repeat an acknowledged mutation.
+        notice = R.string.file_applied
+        directory = null
+        try {
+            val refreshed = session.listRemoteDirectory(path)
+            currentCoroutineContext().ensureActive()
+            directory = refreshed
+        }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { notice = R.string.file_refresh_failed }
+    }
+
+    fun approvedUpload(requests: List<DocumentTransfer.Upload>, names: List<String>) {
+        if (requests !== review || requests.size != names.size) return
+        val folder = requests.firstOrNull()?.folder ?: return
+        if (requests.any { it.folder != folder } || !uploadNamesAllowed(folder,names,existing(folder))) return
+        val approved = requests.mapIndexed { i, item -> item.copy(name = names[i]) }
+        review = null
+        queue(approved)
+    }
+
+    fun existing(folder: String): Set<String> =
+        directory?.takeIf { it.path == folder }?.entries?.mapTo(mutableSetOf()) { it.name }.orEmpty()
+
+    fun copy(request: DocumentTransfer) = queue(listOf(request))
+
+    private fun queue(batch: List<DocumentTransfer>) = runRemote(batch) { session ->
+        runTransferBatch(batch,
+            started = { index ->
+                transfer = batch[index].row()
+                waiting = waiting.drop(1)
+            },
+            copy = { request -> send(session,request) },
+            completed = { finish(ActivityResultCode.Success) })
+        val last = batch.last()
+        if (last !is DocumentTransfer.Download) refreshAfterChange(session,last.folder)
+    }
+
+    private suspend fun send(session: Session, request: DocumentTransfer) {
+        val start = SystemClock.elapsedRealtime()
         var last = 0L
         val total = request.copyDocument(resolver, session) { done ->
             val now = SystemClock.elapsedRealtime()
             if (now - last >= 100 || done == request.expected) {
                 last = now
-                withContext(Dispatchers.Main.immediate) { transfer = transfer?.copy(done = done) }
+                withContext(Dispatchers.Main.immediate) {
+                    transfer = transfer?.copy(done = done,speed = bytesPerSecond(done,now - start))
+                }
             }
         }
         transfer = transfer?.copy(done = total)
     }
 
-    private fun runRemote(request: DocumentTransfer? = null, operation: suspend (Session) -> Unit) {
+    private fun finish(status: ActivityResultCode) {
+        transfer?.let { history = listOf(it.copy(status = status)) + history.take(MAX_BATCH_FILES - 1) }
+        transfer = null
+    }
+
+    private fun runRemote(batch: List<DocumentTransfer> = emptyList(), log: Boolean = batch.isNotEmpty(), operation: suspend (Session) -> Unit) {
         val conn = connection ?: return
         if (busy || !scope.isActive || actions.preview) return
         val needsUnlock = conn.host.config?.unlock == true && conn.session?.connected() != true
@@ -114,12 +209,13 @@ internal class FileWorkspace(
             pending = scope.launch {
                 busy = true
                 error = 0
+                notice = 0
                 var status = ActivityResultCode.Failed
-                if (request != null) {
+                if (batch.isNotEmpty()) {
                     tab = 2
-                    transfer = TransferRow(request.name, request is DocumentTransfer.Upload, request.expected)
-                    ActivityLog.record(actions.workspace, ActivityKind.Transfer, ActivityResultCode.Started)
+                    waiting = batch.map { it.row() }
                 }
+                if (log) ActivityLog.record(actions.workspace, ActivityKind.Transfer, ActivityResultCode.Started)
                 try {
                     conn.load(unlocked = needsUnlock)
                     val session = conn.session
@@ -129,16 +225,19 @@ internal class FileWorkspace(
                         status = ActivityResultCode.Success
                     }
                 } catch (e: CancellationException) {
-                    status = ActivityResultCode.Cancelled
+                    // Directory refresh can be cancelled after the actual write was acknowledged.
+                    status = if (notice != 0) ActivityResultCode.Success else ActivityResultCode.Cancelled
                     throw e
                 } catch (e: Exception) {
                     error = failure(e)
                 } finally {
-                    transfer?.let {
-                        history = listOf(it.copy(status = status)) + history.take(19)
+                    finish(status)
+                    if (waiting.isNotEmpty()) {
+                        val skipped = waiting.map { it.copy(skipped = true, status = ActivityResultCode.Cancelled) }
+                        history = (skipped + history).take(MAX_BATCH_FILES)
+                        waiting = emptyList()
                     }
-                    if (request != null) ActivityLog.record(actions.workspace, ActivityKind.Transfer, status)
-                    transfer = null
+                    if (log) ActivityLog.record(actions.workspace, ActivityKind.Transfer, status)
                     busy = false
                 }
             }

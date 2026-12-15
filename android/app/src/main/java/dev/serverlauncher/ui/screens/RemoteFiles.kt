@@ -54,7 +54,10 @@ internal fun RemoteFiles(
     val endpoint = state.endpoint ?: return
     if (create) CreateFolder(endpoint,folder.path,{ create = false }) { name -> create = false; state.newFolder(folder.path,name) }
     selected?.let { entry ->
-        FileDetails(endpoint,entry,folder.path,{ selected = null }) { selected = null; download(ReviewedFile(folder.path,entry)) }
+        FileDetails(state,endpoint,ReviewedFile(folder.path,entry),{ selected = null }) {
+            selected = null
+            download(ReviewedFile(folder.path,entry))
+        }
     }
     SearchField(query,s(R.string.file_search),{ query = it }) {
         IconButton({ state.browse(folder.path) },enabled = !state.busy) {
@@ -111,8 +114,15 @@ private fun CreateFolder(endpoint: String, parent: String, cancel: () -> Unit, c
 }
 
 @Composable
-private fun FileDetails(endpoint: String, entry: RemoteEntry, folder: String, cancel: () -> Unit, download: () -> Unit) {
+private fun FileDetails(state: FileWorkspace, endpoint: String, file: ReviewedFile, cancel: () -> Unit, download: () -> Unit) {
+    val entry = file.entry
+    val folder = file.folder
     val regular = entry.kind == EntryKind.FILE
+    var change by remember(file) { mutableStateOf<SftpChange?>(null) }
+    change?.let { kind ->
+        SftpFileReview(state,endpoint,file,kind,{ change = null },cancel)
+        return
+    }
     AlertDialog(onDismissRequest = cancel, properties = fileDialog, containerColor = SurfaceColor,
         title = { Text(s(R.string.file_info)) },
         text = {
@@ -128,6 +138,17 @@ private fun FileDetails(endpoint: String, entry: RemoteEntry, folder: String, ca
                     s(R.string.file_owner) to (entry.owner?.toString().orEmpty() + " / " + entry.group?.toString().orEmpty()),
                     s(R.string.file_modified) to (modified ?: "–"))
                 Text(s(if (regular) R.string.file_save_copy else R.string.file_view_only),style = Body,color = Muted)
+                if (regular) {
+                    val permissions = entry.permissions
+                    if (entry.size?.let { it <= FILE_BLOCK_SIZE.toULong() } == true)
+                        TextButton({ cancel(); state.previewText(file) }) { Text(s(R.string.file_preview)) }
+                    TextButton({ change = SftpChange.Copy }) { Text(s(R.string.file_copy)) }
+                    if (permissions != null && permissions <= 511u) {
+                        TextButton({ change = SftpChange.Move }) { Text(s(R.string.file_move)) }
+                        if (canRestrictMode(permissions,256u))
+                            TextButton({ change = SftpChange.Restrict }) { Text(s(R.string.file_restrict)) }
+                    }
+                }
             }
         },
         dismissButton = { TextButton(cancel) { Text(s(R.string.back)) } },

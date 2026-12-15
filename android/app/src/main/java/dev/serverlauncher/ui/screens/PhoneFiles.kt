@@ -117,7 +117,7 @@ internal fun PhoneFiles(state: FileWorkspace, preview: Boolean, pick: () -> Unit
                                     if (next == null) state.error = R.string.file_invalid else state.phone = grant.copy(trail = next)
                                 }
                                 remote == null -> state.tab = 0
-                                else -> state.reviewUpload(remote.path,DocumentsContract.buildDocumentUriUsingTree(grant.tree,entry.id))
+                                else -> state.reviewUpload(remote.path,listOf(DocumentsContract.buildDocumentUriUsingTree(grant.tree,entry.id)))
                             }
                         })
                 }
