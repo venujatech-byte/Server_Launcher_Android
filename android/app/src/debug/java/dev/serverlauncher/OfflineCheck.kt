@@ -24,7 +24,14 @@ fun Launcher() {
     }
     if (LocalActivity.current?.intent?.getBooleanExtra("gallery", false) == true) {
         Box(Modifier.safeDrawingPadding()) { Gallery(status) }
-    } else Shell(listOf(
+     } else if (LocalActivity.current?.intent?.getBooleanExtra("capture", false) == true) {
+        Capture()
+    } else Fixtures()
+}
+
+@Composable
+fun Fixtures(page: Page? = null, panel: Boolean = false) {
+    Shell(listOf(
         Host("atlas", "Atlas", "Ubuntu 24.04", "18 ms", true, Remote("atlas.example.net",22,"deploy","/srv/storefront","4d 2h","14",true,"Last verified today at 09:39","SHA256:Q2g9ZUEV7efbUzcw1f3Kz7wqO/5ru8V3EbQ9Z7p1G2s")),
         Host("harbor", "Harbor", "Debian 12", "36 ms", true),
         Host("studio", "Studio", "Windows 11", "Last seen 15m", false)
@@ -41,5 +48,5 @@ fun Launcher() {
             Listener("PostgreSQL","127.0.0.1",5432,false,R.drawable.ic_database,Tone.Violet),
             Listener("DNS resolver","127.0.0.53",53,true,R.drawable.ic_network,Tone.Aqua)
         )
-    ))
+    ), start = page, panel = panel)
 }
