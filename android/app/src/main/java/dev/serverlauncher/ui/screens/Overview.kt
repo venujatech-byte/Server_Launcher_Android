@@ -19,11 +19,16 @@ data class Remote(val address: String, val port: Int, val user: String, val dire
 @Composable
 fun Overview(a: Actions, host: Host, info: Remote) {
     val pending = { a.go(Page.Placeholder) }
+    val check = rememberCheck(host.id)
+    if (check.review != null) return check.Result(a)
+    val test = { host.config?.let { check.test(it) } ?: a.go(Page.Trust) }
     ScreenScaffold(host.name,s(R.string.ssh_os,host.os),a.back,
-        trailing = { IconButton(pending) { Glyph(R.drawable.ic_refresh_cw, description = s(R.string.refresh)) } }) {
+        trailing = { IconButton(test) { Glyph(R.drawable.ic_refresh_cw, description = s(R.string.refresh)) } }) {
+        check.Message()
+        if (host.config?.strict == false) InfoBanner(Tone.Danger, s(R.string.unchecked), s(R.string.unchecked_detail))
         Card {
             ListRow(R.drawable.ic_server,host.name,s(R.string.address,info.address,info.port),Tone.Good,large = true) {
-                StatusChip(s(if (host.online) R.string.online else R.string.offline), if (host.online) Tone.Good else Tone.Quiet)
+                HostStatus(host)
             }
         }
         Spacer(Modifier.height(18.dp))
@@ -43,8 +48,8 @@ fun Overview(a: Actions, host: Host, info: Remote) {
         Spacer(Modifier.height(18.dp))
         Rows {
             ListRow(R.drawable.ic_shield,s(if (info.verified) R.string.verified else R.string.unchecked),
-                if (info.verified) s(R.string.saved_key) else "–",if (info.verified) Tone.Good else Tone.Danger,
-                { a.go(Page.Trust) }) { Glyph(if (info.verified) R.drawable.ic_check else R.drawable.ic_triangle_alert,
+                if (info.verified) s(R.string.saved_key) else if (info.fingerprint.isNotEmpty()) s(R.string.saved_fingerprint) else "–",if (info.verified) Tone.Good else Tone.Danger,
+                test) { Glyph(if (info.verified) R.drawable.ic_check else R.drawable.ic_triangle_alert,
                     if (info.verified) Green else Red) }
             ListRow(R.drawable.ic_settings,s(R.string.edit_remote),s(R.string.edit_detail),onClick = { a.go(Page.General) })
             ListRow(R.drawable.ic_power,s(R.string.power),s(R.string.power_sub),Tone.Danger,{ a.go(Page.Power) })

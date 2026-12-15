@@ -38,18 +38,21 @@ fun General(a: Actions, host: Host?, startSsh: Boolean) {
     var directory by remember { mutableStateOf(info?.directory.orEmpty()) }
     val valid = name.isNotBlank() && address.isNotBlank() && address.none(Char::isWhitespace) &&
         port.toIntOrNull() in 1..65535 && user.isNotBlank() && user.none(Char::isWhitespace) && directory.none(Char::isISOControl)
+    val check = rememberCheck(host?.id)
+    if (check.review != null) return check.Result(a)
+    fun draft() = config.copy(name = name.trim(), address = address, port = port.toUShort(), user = user, directory = directory)
     var tried by remember { mutableStateOf(false) }
     ScreenScaffold(s(R.string.edit_remote), host?.let { s(R.string.workspace_ssh,it.name) } ?: s(R.string.add_host),a.back,
         trailing = { IconButton({ if (host?.config != null) deleting = true else pending() }) {
             Glyph(R.drawable.ic_ellipsis, description = s(if (host?.config != null) R.string.remove_host else R.string.more))
         } },
-        actions = { BottomActions(s(R.string.save_host), { if (valid) a.save(config.copy(name = name.trim(), address = address,
-                port = port.toUShort(), user = user, directory = directory)) else tried = true },
-            s(R.string.test), { if (!valid) tried = true else if (info != null) a.go(Page.Trust) else pending() }, icon = R.drawable.ic_check, secondaryIcon = R.drawable.ic_activity) }) {
+        actions = { BottomActions(s(R.string.save_host), { if (valid) a.save(draft()) else tried = true },
+            s(R.string.test), { if (!valid) tried = true else if (!a.preview) check.test(draft()) else if (info != null) a.go(Page.Trust) else pending() }, icon = R.drawable.ic_check, secondaryIcon = R.drawable.ic_activity) }) {
         SegmentedTabs(listOf(s(R.string.general),s(R.string.ssh),s(R.string.rdp),s(R.string.vnc)),if (ssh) 1 else 0) {
             if (it < 2) ssh = it == 1 else pending()
         }
         Spacer(Modifier.height(18.dp))
+        check.Message()
         if (tried && !valid) Text(s(R.string.invalid),style = Body,color = Red)
         if (ssh) Ssh(a,host,config) { config = it } else {
             Card {

@@ -121,6 +121,7 @@ fn update<T>(change: impl FnOnce(&mut Data) -> Result<T, VaultError>) -> Result<
 pub struct Workspaces {
     pub hosts: Vec<HostConfig>,
     pub active: String,
+    pub pins: std::collections::HashMap<String, String>,
 }
 
 #[uniffi::export]
@@ -132,6 +133,11 @@ pub fn workspaces() -> Result<Workspaces, VaultError> {
         .ok_or(Locked)?
         .read()?;
     Ok(Workspaces {
+        pins: data
+            .hosts
+            .iter()
+            .filter_map(|h| Some((h.config.id.clone(), h.fingerprint.clone()?)))
+            .collect(),
         active: data.active,
         hosts: data.hosts.into_iter().map(|h| h.config).collect(),
     })
@@ -191,6 +197,48 @@ fn save(data: &mut Data, mut host: HostConfig) -> Result<String, VaultError> {
     }
     data.active = host.id.clone();
     Ok(host.id)
+}
+
+fn pin(data: &Data, host: &HostConfig) -> Option<String> {
+    data.hosts
+        .iter()
+        .find(|e| {
+            e.config.id == host.id && e.config.address == host.address && e.config.port == host.port
+        })
+        .and_then(|e| e.fingerprint.clone())
+}
+
+pub fn saved_key(host: &HostConfig) -> Result<Option<String>, VaultError> {
+    let guard = VAULT.lock().map_err(|_| Locked)?;
+    Ok(pin(&guard.as_ref().ok_or(Locked)?.read()?, host))
+}
+
+fn accept(
+    data: &mut Data,
+    host: HostConfig,
+    old: Option<&str>,
+    candidate: &str,
+    replace: bool,
+) -> Result<(), VaultError> {
+    if pin(data, &host).as_deref() != old || (old.is_some_and(|k| k != candidate) && !replace) {
+        return Err(Invalid);
+    }
+    let id = save(data, host)?;
+    data.hosts
+        .iter_mut()
+        .find(|h| h.config.id == id)
+        .ok_or(Invalid)?
+        .fingerprint = Some(candidate.to_owned());
+    Ok(())
+}
+
+pub fn trust(
+    host: HostConfig,
+    old: Option<&str>,
+    candidate: &str,
+    replace: bool,
+) -> Result<(), VaultError> {
+    update(|data| accept(data, host, old, candidate, replace))
 }
 
 #[uniffi::export]
@@ -345,7 +393,11 @@ mod tests {
         assert_eq!(read.extra["future"], 42);
         assert_eq!(read.hosts[0].extra["unknown"], true);
         assert_eq!(read.active, host.id);
-        read.hosts[0].fingerprint = Some("old".into());
+        accept(&mut read, host.clone(), None, "old", false).unwrap();
+        assert!(accept(&mut read, host.clone(), Some("old"), "changed", false).is_err());
+        assert_eq!(pin(&read, &host).as_deref(), Some("old"));
+        accept(&mut read, host.clone(), Some("old"), "changed", true).unwrap();
+        assert!(accept(&mut read, host.clone(), Some("old"), "stale", true).is_err());
         host.port = 2222;
         save(&mut read, host.clone()).unwrap();
         assert!(read.hosts[0].fingerprint.is_none());

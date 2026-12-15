@@ -23,15 +23,14 @@ fun Home(a: Actions, host: Host?, name: String, count: Int, samples: Samples?, l
             IconButton(a.panel, Modifier.offset(x = (-4).dp)) { Badge(R.drawable.ic_server, Tone.Info, 40) }
             Column(Modifier.weight(1f), Arrangement.spacedBy(7.dp)) {
                 Text(s(R.string.app_name), style = Title, color = Ink)
-                Text(s(R.string.saved_hosts, count), style = Body, color = Muted)
+                Text(if (count == 1) s(R.string.one_host) else s(R.string.saved_hosts, count), style = Body, color = Muted)
             }
             IconButton({ a.go(Page.Quick) }, Modifier.offset(x = 4.dp)) { Glyph(R.drawable.ic_search, size = 24, description = s(R.string.quick_launch)) }
         }
         Card(radius = 24) {
             ListRow(R.drawable.ic_server, name, host?.let { s(R.string.ssh_detail,it.os) } ?: s(R.string.space),
                 onClick = { a.go(if (host == null) local else Page.Overview) }, large = true) {
-                if (host != null) StatusChip(s(if (host.online) R.string.online else R.string.offline),
-                    if (host.online) Tone.Good else Tone.Quiet)
+                if (host != null) HostStatus(host)
             }
             if (host != null) Row(Modifier.padding(20.dp,6.dp,20.dp,22.dp), Arrangement.spacedBy(20.dp)) {
                 listOf(samples?.cpu, samples?.memory).forEachIndexed { i, values ->

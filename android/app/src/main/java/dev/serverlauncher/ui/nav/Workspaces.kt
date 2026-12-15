@@ -38,9 +38,9 @@ fun Workspaces(hosts: List<Host>, active: String?, linked: Boolean, devices: Lis
             filtered.forEach { host -> key(host.id) {
                 val tone = if (host.online) Tone.Good else Tone.Quiet
                 ListRow(if (host.online) R.drawable.ic_server else R.drawable.ic_monitor, host.name,
-                    host.os + "  ·  " + host.detail, tone, { choose(host.id) }) {
+                    if (host.config != null) host.os else host.os + "  ·  " + host.detail, tone, { choose(host.id) }) {
                     if (host.id == active) Glyph(R.drawable.ic_check, Green)
-                    else StatusChip(s(if (host.online) R.string.online else R.string.offline), tone)
+                    else HostStatus(host)
                 }
             } }
         }
@@ -54,4 +54,14 @@ fun Workspaces(hosts: List<Host>, active: String?, linked: Boolean, devices: Lis
             }
         }
     }
+}
+
+@Composable
+fun HostStatus(host: Host) {
+    val label = when {
+        host.online -> R.string.online
+        host.config != null -> R.string.not_checked
+        else -> R.string.offline
+    }
+    StatusChip(s(label), if (host.online) Tone.Good else Tone.Quiet)
 }

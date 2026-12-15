@@ -43,7 +43,8 @@ private val icons = listOf(R.drawable.ic_house, R.drawable.ic_server, R.drawable
 data class Host(val id: String, val name: String, val os: String, val detail: String, val online: Boolean, val info: Remote? = null, val config: HostConfig? = null)
 
 class Actions(val go: (Page) -> Unit, val back: () -> Unit, val panel: () -> Unit, val review: (Int) -> Unit,
-              val save: (HostConfig) -> Unit, val delete: (String) -> Unit)
+              val save: (HostConfig) -> Unit, val delete: (String) -> Unit,
+              val trust: (Inspection,Boolean) -> Unit, val preview: Boolean)
 
 @Composable
 fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start: Page? = null, panel: Boolean = false, initial: Workspaces? = null) = LauncherTheme {
@@ -56,11 +57,10 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
     var data by remember { mutableStateOf(initial) }
     var previewId by remember { mutableStateOf(fixtures.firstOrNull()?.id ?: "phone") }
     val active = data?.active ?: previewId
-    val unknown = s(R.string.not_checked)
-    val hosts = remember(data, fixtures, unknown) {
+    val hosts = remember(data, fixtures) {
         data?.hosts?.map { config ->
-            Host(config.id, config.name, "SSH", unknown, false, Remote(config.address, config.port.toInt(),
-                config.user, config.directory, "–", "–", false, unknown, ""), config)
+            Host(config.id, config.name, config.address, "–", false, Remote(config.address, config.port.toInt(),
+                config.user, config.directory, "–", "–", false, "", data?.pins?.get(config.id).orEmpty()), config)
         } ?: fixtures
     }
     val host = hosts.find { it.id == active }
@@ -98,7 +98,8 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
     val actions = Actions(::go, { nav.popBackStack() }, { scope.launch { drawer.open() } },
         { serverIndex = it; go(Page.Review) },
         { config -> commit({ saveHost(config) }) { go(Page.Home) } },
-        { id -> commit({ deleteHost(id) }) { go(Page.Home) } })
+        { id -> commit({ deleteHost(id) }) { go(Page.Home) } },
+        { inspection, replace -> commit({ inspection.trustAndSave(replace) }) { go(Page.Home) } }, data == null)
     Scaffold(containerColor = Background, contentWindowInsets = if (start == null) WindowInsets.safeDrawing else WindowInsets(top = 40.dp), bottomBar = {
         val labels = androidx.compose.ui.res.stringArrayResource(R.array.nav)
         Row(Modifier.fillMaxWidth().background(Nav).windowInsetsPadding(if (start == null) WindowInsets.navigationBars else WindowInsets(bottom = 28.dp)).height(64.dp)) {
@@ -156,7 +157,7 @@ private fun Content(page: Page, actions: Actions, host: Host?, linked: Boolean, 
     if (page == Page.Overview && host != null && info != null) return Overview(actions, host, info)
     if (page == Page.General || page == Page.Add || page == Page.Ssh)
         return General(actions, host.takeUnless { page == Page.Add }, page == Page.Ssh)
-    if (page == Page.Trust && host != null && info != null) return Trust(actions, host, info)
+    if (page == Page.Trust && host != null && info != null) return Trust(actions, host.name, info.address, info.port, info.user, info.fingerprint)
     if (page == Page.Power && host != null && info != null) return Power(actions,host,info,samples)
     if (page == Page.Listeners) return Listeners(actions, name, samples)
     ScreenScaffold(s(R.string.pending), name, actions.back)
