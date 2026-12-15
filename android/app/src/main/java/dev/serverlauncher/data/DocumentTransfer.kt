@@ -38,7 +38,7 @@ internal sealed interface DocumentTransfer {
     data class Upload(override val folder: String, override val name: String, val document: AndroidDocument) : DocumentTransfer {
         override val expected = document.size
     }
-    data class Download(override val folder: String, val file: RemoteEntry, val destination: Uri) : DocumentTransfer {
+    data class Download(override val folder: String, val file: RemoteEntry, val destination: AndroidDocument) : DocumentTransfer {
         override val name = file.name
         override val expected = file.size
     }
@@ -91,11 +91,14 @@ internal suspend fun DocumentTransfer.copyDocument(
             }
         }
         is DocumentTransfer.Download -> {
-            checkGrant(request.destination)
+            val target = request.destination
+            if (target.size != null && target.size != 0uL) throw IOException()
             session.beginRemoteDownload(request.folder, request.file).use { transfer ->
                 currentCoroutineContext().ensureActive()
-                val target = resolver.openOutputStream(request.destination, "wt") ?: throw IOException()
-                target.use { stream -> receiveBlocks(stream, request.expected, transfer::readBlock, progress) }
+                if (resolver.describeDocument(target.uri) != target) throw IOException()
+                currentCoroutineContext().ensureActive()
+                val output = resolver.openOutputStream(target.uri, "wt") ?: throw IOException()
+                output.use { stream -> receiveBlocks(stream, request.expected, transfer::readBlock, progress) }
             }
         }
     }

@@ -1,8 +1,5 @@
 package dev.serverlauncher.ui.screens
 
-import android.content.ActivityNotFoundException
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -14,7 +11,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.serverlauncher.R
-import dev.serverlauncher.data.DocumentTransfer
 import dev.serverlauncher.data.hasVerifiedRoute
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.Actions
@@ -22,48 +18,23 @@ import dev.serverlauncher.ui.nav.Page
 import dev.serverlauncher.ui.theme.*
 
 @Composable
-fun Files(a: Actions, name: String) = key(a.workspace, a.connection) {
+fun Files(a: Actions, name: String) = key(a.workspace) {
     val scope = rememberCoroutineScope()
     val resolver = LocalContext.current.contentResolver
-    val state = remember { FileWorkspace(a, scope, resolver) }
+    val state = remember(a.connection) { FileWorkspace(a, scope, resolver) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(state, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) state.onStop()
         }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); state.cancel() }
+        onDispose { lifecycle.removeObserver(observer); state.dispose() }
     }
 
-    val choose = rememberLauncherForActivityResult(OpenMultipleDocuments()) { uris ->
-        val folder = state.uploadFolder
-        state.uploadFolder = null
-        if (uris.isNotEmpty() && folder != null) state.reviewUpload(folder, uris)
-    }
-    val save = rememberLauncherForActivityResult(CreateDocument("application/octet-stream")) { uri ->
-        val selected = state.receive
-        state.receive = null
-        if (uri != null && selected != null) state.copy(DocumentTransfer.Download(selected.folder, selected.entry, uri))
-    }
-    fun picker(action: () -> Unit) {
-        if (a.preview || state.busy) return
-        try { action(); return }
-        catch (_: ActivityNotFoundException) { state.error = R.string.file_pick_failed }
-        catch (_: SecurityException) { state.error = R.string.file_provider_error }
-        state.receive = null
-        state.uploadFolder = null
-    }
-    val upload: () -> Unit = {
-        state.directory?.let { folder ->
-            picker {
-                state.uploadFolder = folder.path
-                choose.launch(arrayOf("*/*"))
-            }
-        }
-    }
-    val download: (ReviewedFile) -> Unit = { selected ->
-        picker { state.receive = selected; save.launch(selected.entry.name) }
-    }
+    val pick = rememberFilePicker(a,state)
+    val upload: () -> Unit = { state.directory?.let { pick(FileChoice.Upload(it.path)) } }
+    val download: (ReviewedFile) -> Unit = { pick(FileChoice.Download(it)) }
+    state.downloadReview?.let { ReviewDownload(state, state.endpoint ?: name, it) }
     state.review?.let { UploadReview(state, state.endpoint ?: name, it) }
     state.preview?.let { SftpTextPreview(state.endpoint ?: name,it) { state.preview = null } }
     val host = a.connection?.host
@@ -91,7 +62,7 @@ fun Files(a: Actions, name: String) = key(a.workspace, a.connection) {
                     BottomActions(s(R.string.missing_identity),{ a.go(Page.Ssh) })
                 else -> RemoteFiles(state,config.directory,upload,download)
             }
-            1 -> PhoneFiles(state,a.preview,upload)
+            1 -> PhoneFiles(state,a.preview,upload,{ pick(FileChoice.Folder) },{ a.go(Page.Devices) })
             else -> Transfers(state)
         }
     }

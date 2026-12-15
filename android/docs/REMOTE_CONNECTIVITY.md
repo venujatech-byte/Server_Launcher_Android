@@ -10,6 +10,12 @@
 
 File transfers use [Storage Access Framework](https://developer.android.com/training/data-storage/shared/documents-files) grants, not direct storage paths or a broad storage permission. Names and document URIs do not go into the activity journal. Uploads use exclusive staging and SFTP v3 rename, not the overwrite extension. The server must implement standard rename semantics. Changed metadata, missing acknowledgements and short reads are rejected; metadata comparisons do **not** establish cryptographic identity or prevent every server-side race. Listings are bounded to 2,048 entries and 256 response batches. Unsupported or duplicate names and oversized listings produce a partial-listing warning. Links and special files are not downloaded.
 
+### Returning from the Android picker
+
+Only a random picker ticket ID enters this helper’s saved state. The activity retains the selected source metadata and returned Android document handles in memory for up to five minutes. A different SSH account, host fingerprint, key fingerprint, authentication mode or workspace cannot consume the ticket. Cancellation, another lock before completion, timeout or process death requires a new selection. No URI grant is persisted.
+
+After unlock, review both endpoints again. Selecting a destination does not start a download. Android may already have created an empty document; cancelling leaves that document alone. The old SSH session is retired and the transfer must use a newly verified connection. A separately protected host may prompt again.
+
 ### Reviewed file actions
 
 Tap a regular file to see the SSH address, account and path. **Preview text** reads up to 32 KiB of plain UTF-8 text without rendering markup. It verifies EOF and metadata, rejects binary data and directional overrides, and discards the preview when the app goes into the background.

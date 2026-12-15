@@ -1,12 +1,9 @@
 package dev.serverlauncher.ui.screens
 
-import android.content.ActivityNotFoundException
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -51,26 +48,14 @@ internal data class PhoneGrant(val tree: Uri, val trail: PhoneTrail) {
 }
 
 @Composable
-internal fun PhoneFiles(state: FileWorkspace, preview: Boolean, pick: () -> Unit) {
+internal fun PhoneFiles(state: FileWorkspace, preview: Boolean, pick: () -> Unit, choose: () -> Unit, deviceFiles: () -> Unit) {
     val resolver = LocalContext.current.contentResolver
     val grant = state.phone
-    val chooser = rememberLauncherForActivityResult(OpenDocumentTree()) { tree ->
-        if (tree != null) try {
-            require(tree.scheme == ContentResolver.SCHEME_CONTENT && !tree.authority.isNullOrBlank() &&
-                DocumentsContract.isTreeUri(tree))
-            state.phone = PhoneGrant(tree,PhoneTrail.root(DocumentsContract.getTreeDocumentId(tree)))
-            state.error = 0
-        } catch (_: RuntimeException) { state.error = R.string.file_provider_error }
-    }
-    val choose: () -> Unit = {
-        if (!preview && !state.busy) try { chooser.launch(null) }
-        catch (_: ActivityNotFoundException) { state.error = R.string.file_pick_failed }
-        catch (_: SecurityException) { state.error = R.string.file_provider_error }
-    }
     if (grant == null) {
         InfoBanner(Tone.Info,s(R.string.file_phone_grant),s(R.string.file_phone_help),R.drawable.ic_smartphone)
         Spacer(Modifier.height(16.dp))
         if (!preview && !state.busy) BottomActions(s(R.string.file_choose_folder),choose,icon = R.drawable.ic_folder)
+        if (state.endpoint == null && !preview) TextButton(deviceFiles) { Text(s(R.string.file_device_preview)) }
         if (state.directory == null) TextButton({ state.tab = 0 }) { Text(s(R.string.file_browse)) }
         else if (!state.busy) TextButton(pick) { Text(s(R.string.file_phone_select)) }
         return

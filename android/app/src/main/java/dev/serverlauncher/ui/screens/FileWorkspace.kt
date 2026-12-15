@@ -42,6 +42,7 @@ internal class FileWorkspace(
         endpointLabel(it.address, it.port.toInt()) + " · " + account
     }
     private var pending: Job? = null
+    private var retired = false
     var tab by mutableIntStateOf(if (connection == null) 1 else 0)
     var directory by mutableStateOf<RemoteDirectory?>(null)
         private set
@@ -57,18 +58,19 @@ internal class FileWorkspace(
         private set
     var history by mutableStateOf<List<TransferRow>>(emptyList())
         private set
-    var receive by mutableStateOf<ReviewedFile?>(null)
+    var downloadReview by mutableStateOf<DocumentTransfer.Download?>(null)
     var phone by mutableStateOf<PhoneGrant?>(null)
-    var uploadFolder by mutableStateOf<String?>(null)
     var review by mutableStateOf<List<DocumentTransfer.Upload>?>(null)
 
     fun clearHistory() { history = emptyList() }
     fun cancel() { pending?.cancel() }
+    fun dispose() { retired = true; onStop() }
 
     fun onStop() {
         cancel()
         preview = null
         review = null
+        downloadReview = null
         if (connection?.host?.config?.unlock == true) {
             directory = null
             transfer = null
@@ -92,8 +94,34 @@ internal class FileWorkspace(
         else -> R.string.file_provider_error
     }
 
+    fun returned(reviewChoice: () -> Unit) {
+        val conn = connection ?: return
+        if (retired || busy || !scope.isActive || actions.preview) return
+        // Even a split-screen picker which never stopped this activity cannot reuse old authority.
+        conn.close()
+        if (conn.host.config?.unlock == true) actions.unlock { if (!retired && scope.isActive) reviewChoice() }
+        else reviewChoice()
+    }
+
+    fun reviewDownload(file: ReviewedFile, uri: Uri) {
+        if (retired || busy || !scope.isActive || actions.preview) return
+        pending = scope.launch {
+            busy = true
+            error = 0
+            notice = 0
+            try {
+                val target = resolver.describeDocument(uri)
+                ensureActive()
+                if (target.size != null && target.size != 0uL) error = R.string.file_exists
+                else downloadReview = DocumentTransfer.Download(file.folder,file.entry,target)
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { error = failure(e) }
+            finally { busy = false }
+        }
+    }
+
     fun reviewUpload(folder: String, uris: List<Uri>) {
-        if (busy || !scope.isActive || actions.preview) return
+        if (retired || busy || !scope.isActive || actions.preview) return
         if (uris.size !in 1..MAX_BATCH_FILES || uris.distinct().size != uris.size) {
             error = R.string.file_batch_limit
             return
@@ -202,10 +230,10 @@ internal class FileWorkspace(
 
     private fun runRemote(batch: List<DocumentTransfer> = emptyList(), log: Boolean = batch.isNotEmpty(), operation: suspend (Session) -> Unit) {
         val conn = connection ?: return
-        if (busy || !scope.isActive || actions.preview) return
+        if (retired || busy || !scope.isActive || actions.preview) return
         val needsUnlock = conn.host.config?.unlock == true && conn.session?.connected() != true
         val start: () -> Unit = start@{
-            if (busy || !scope.isActive) return@start
+            if (retired || busy || !scope.isActive) return@start
             pending = scope.launch {
                 busy = true
                 error = 0

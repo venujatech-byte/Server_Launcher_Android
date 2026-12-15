@@ -22,7 +22,12 @@
     <string name="file_speed">%1$s/s average</string>
     <string name="file_target">Destination on %1$s</string>
     <string name="file_review_details">From this phone: %1$s · %2$s</string>
-    <string name="file_save_copy">Choose a destination on this phone to start downloading. An interrupted transfer can leave a partial document.</string>
+    <string name="file_save_copy">Choose a new destination with Android, then review both ends before downloading.</string>
+    <string name="file_review_download">Review download</string>
+    <string name="file_phone_destination">Selected document</string>
+    <string name="file_empty_target">The picker may already have created an empty document. Cancelling or interrupting the transfer can leave an empty or partial file.</string>
+    <string name="file_pick_expired">The selection expired, changed or was not valid. Choose up to 20 documents and review again.</string>
+    <string name="file_device_preview">Local previews and copies: Devices → Files</string>
     <string name="file_phone_grant">Only files you choose</string>
     <string name="file_phone_help">Browse a folder with the Android picker, or choose up to 20 documents for upload. This screen does not save the folder grant.</string>
     <string name="file_choose_folder">Choose folder</string>

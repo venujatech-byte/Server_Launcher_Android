@@ -16,6 +16,28 @@ import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.theme.*
 
 @Composable
+internal fun ReviewDownload(state: FileWorkspace, host: String, request: DocumentTransfer.Download) {
+    val cancel = { state.downloadReview = null }
+    AlertDialog(onDismissRequest = cancel, properties = fileDialog, containerColor = SurfaceColor,
+        title = { Text(s(R.string.file_review_download)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(s(R.string.file_workspace,host),style = Label,color = Ink)
+                Text(childPath(request.folder,request.name),style = Mono,color = Ink)
+                Text(fileSize(request.expected),style = Body,color = Muted)
+                Text(s(R.string.file_phone_destination),style = Label,color = Ink)
+                Text(request.destination.displayName,style = Mono,color = Ink)
+                Text(request.destination.uri.authority.orEmpty(),style = Mono,color = Muted)
+                Text(s(R.string.file_empty_target),style = Body,color = Muted)
+            }
+        },
+        dismissButton = { TextButton(cancel) { Text(s(R.string.cancel_run)) } },
+        confirmButton = { TextButton({
+            if (state.downloadReview === request && !state.busy) { cancel(); state.copy(request) }
+        },enabled = !state.busy) { Text(s(R.string.file_download)) } })
+}
+
+@Composable
 internal fun UploadReview(state: FileWorkspace, host: String, requests: List<DocumentTransfer.Upload>) {
     val folder = requests.first().folder
     val names = remember(requests) { requests.map { it.name }.toMutableStateList() }
