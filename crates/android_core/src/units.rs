@@ -1,5 +1,7 @@
 //! Remote Linux only: a PRoot guest does not imply a running systemd.
 //! Mirrors materaudit's shared/systemd service rows and user/system scope.
+mod create;
+
 use crate::{
     ssh::{RemoteError, Session},
     store::{self, SavedServer},

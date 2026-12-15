@@ -132,10 +132,13 @@ pub(crate) fn valid_source(source: &str) -> bool {
 }
 
 fn script_command(source: &str, directory: &str) -> Option<String> {
+    interpreter(source, directory, "exec sh -s --")
+}
+
+fn interpreter(source: &str, directory: &str, shell: &'static str) -> Option<String> {
     if !valid_source(source) {
         return None;
     }
-    let shell = "exec sh -s --";
     if directory.is_empty() || directory == "." {
         return Some(shell.into());
     }
@@ -264,6 +267,15 @@ impl Session {
 
 #[uniffi::export]
 impl Session {
+    pub fn prepare_python_at(
+        self: Arc<Self>,
+        source: String,
+        directory: String,
+    ) -> Option<Arc<ReviewedTask>> {
+        let command = interpreter(&source, &directory, "exec python3 -")?;
+        self.review(command, Some(source))
+    }
+
     pub fn prepare_script(self: Arc<Self>, source: String) -> Option<Arc<ReviewedTask>> {
         self.prepare_script_at(source, String::new())
     }
@@ -313,6 +325,10 @@ mod tests {
     fn commands_and_directory_cannot_rewrite_each_other() {
         let source = "printf '%s' \"$HOME\"\n";
         assert_eq!(script_command(source, "").as_deref(), Some("exec sh -s --"));
+        assert_eq!(
+            interpreter("print('hello')", "/srv/docs", "exec python3 -").unwrap(),
+            "CDPATH= cd '/srv/docs' && exec python3 -"
+        );
         assert_eq!(
             script_command(source, "Bo's demo/$(date)").unwrap(),
             "CDPATH= cd \"$HOME\"/'Bo'\\''s demo/$(date)' && exec sh -s --"
