@@ -1,5 +1,6 @@
 package dev.serverlauncher
 
+import android.os.Looper
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
@@ -24,6 +25,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -65,6 +67,30 @@ class LauncherUiRoboTest {
         expect("Check project settings")
         press("Cancel")
         expect("Add server")
+    }
+
+    @Test fun editingPortRetargetsLoopbackButNotASelectedNodeFile() {
+        host.setContent { Fixtures(Page.Servers) }
+        press("Add server")
+        fun port(text: String) = ui.onNode(hasContentDescription("Port") and hasSetTextAction())
+            .performTextReplacement(text)
+        fun launch() = ui.onAllNodes(hasText("Launch") and hasClickAction()).onFirst().performClick()
+        fun command() = ui.onNode(hasContentDescription("Command to send") and hasSetTextAction())
+        port("8080")
+        launch()
+        button("Python · loopback only").performScrollTo().performClick()
+        command().assertTextEquals("python3 -m http.server 8080 --bind 127.0.0.1")
+        button("Basics").performScrollTo().performClick()
+        port("")
+        port("3000")
+        launch()
+        command().assertTextEquals("python3 -m http.server 3000 --bind 127.0.0.1")
+        button("Node.js").performScrollTo().performClick()
+        button("Basics").performScrollTo().performClick()
+        port("4000")
+        launch()
+        command().assertTextEquals("node index.js")
+        press("Cancel")
     }
 
     @Test fun portDetailAndServiceNavigation() {
@@ -155,7 +181,11 @@ class LauncherUiRoboTest {
         }
         ui.waitForIdle()
         check(ready.await(3, TimeUnit.SECONDS))
-        ui.waitUntil(3_000) { ui.onAllNodes(hasText("Synthetic preview")).fetchSemanticsNodes().isNotEmpty() }
+        ui.waitUntil(5_000) {
+            // The prepare callback posts back from Dispatchers.IO to Android's paused test looper.
+            shadowOf(Looper.getMainLooper()).idle()
+            ui.onAllNodes(hasText("Synthetic preview")).fetchSemanticsNodes().isNotEmpty()
+        }
         val run = button("Run once").assertIsEnabled().fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
         check(invoked == 0)
         if (interrupted) {
@@ -174,7 +204,7 @@ class LauncherUiRoboTest {
             } finally {
                 reply.complete(Unit)
             }
-            ui.waitForIdle()
+            ui.waitUntil(5_000) { shadowOf(Looper.getMainLooper()).idle(); released == 1 }
             check(released == 1 && delivered == 1 && completed?.exitCode == null)
             expect("Result unknown")
         } else {

@@ -10,7 +10,9 @@ import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
 import dev.serverlauncher.data.ProjectFile
+import dev.serverlauncher.data.loopbackLaunch
 import dev.serverlauncher.data.parseProjectFile
+import dev.serverlauncher.data.projectNameValid
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.theme.*
@@ -24,8 +26,14 @@ internal fun ProjectEditor(a: Actions, subtitle: String, old: SavedServer?, canc
     var cwd by remember { mutableStateOf(old?.cwd ?: preset?.cwd ?: if (a.deviceWorkspace) a.integration?.directory.orEmpty() else "") }
     var port by remember { mutableStateOf((old?.port?.toString() ?: preset?.port?.toString()).orEmpty()) }
     var command by remember { mutableStateOf(old?.command ?: preset?.command ?: "npm run dev") }
-    var remove by remember { mutableStateOf(false) }
+    var bindPort by remember { mutableStateOf(command == loopbackLaunch(port)) }
     var error by remember { mutableIntStateOf(0) }
+    fun setLaunch(text: String) {
+        command = text
+        bindPort = text == loopbackLaunch(port)
+        error = 0
+    }
+    var remove by remember { mutableStateOf(false) }
     var tab by remember { mutableIntStateOf(0) }
     var imported by remember { mutableStateOf(false) }
     val read = rememberTextImport(16 * 1024, arrayOf("application/json", "text/plain")) { data ->
@@ -33,16 +41,15 @@ internal fun ProjectEditor(a: Actions, subtitle: String, old: SavedServer?, canc
         name = file.name
         cwd = file.cwd
         port = file.port.toString()
-        command = file.command
+        setLaunch(file.command)
         imported = true
-        error = 0
         tab = 0
     }
     val save = {
         val number = port.toUShortOrNull()
         val item = number?.let { SavedServer(name.trim(), it, cwd.trim(), command.trim()) }
         when {
-            number == null || number.toInt() == 0 || name.isBlank() -> {
+            number == null || number.toInt() == 0 || !projectNameValid(name.trim()) -> {
                 error = R.string.project_basics_error
                 tab = 0
             }
@@ -66,8 +73,13 @@ internal fun ProjectEditor(a: Actions, subtitle: String, old: SavedServer?, canc
         if (tab == 0) {
             Rows {
                 FieldRow(s(R.string.display_name), name, onValue = { name = it; error = 0 })
-                FieldRow(s(R.string.port), port, last = true,
-                    onValue = { if (it.length <= 5 && it.all { c -> c in '0'..'9' }) port = it; error = 0 })
+                FieldRow(s(R.string.port), port, last = true, onValue = {
+                    if (it.length <= 5 && it.all { c -> c in '0'..'9' }) {
+                        port = it
+                        if (bindPort) command = loopbackLaunch(port).orEmpty()
+                        error = 0
+                    }
+                })
             }
             Spacer(Modifier.height(16.dp))
             Rows {
@@ -79,10 +91,19 @@ internal fun ProjectEditor(a: Actions, subtitle: String, old: SavedServer?, canc
         } else {
             Rows {
                 FieldRow(s(R.string.relative_directory), cwd, onValue = { cwd = it; error = 0 })
-                FieldRow(s(R.string.command), command, last = true, onValue = { command = it; error = 0 })
+                FieldRow(s(R.string.command), command, last = true, onValue = ::setLaunch)
             }
             Spacer(Modifier.height(16.dp))
             Text(s(R.string.project_launch_hint), style = Body, color = Muted)
+            SectionHeader(s(R.string.project_templates))
+            Rows {
+                ListRow(R.drawable.ic_box, "npm", "npm start", Tone.Info, { setLaunch("npm start") })
+                ListRow(R.drawable.ic_terminal, "Node.js", "node index.js", Tone.Good, { setLaunch("node index.js") })
+                val python = loopbackLaunch(port)
+                ListRow(R.drawable.ic_globe, s(R.string.project_python),
+                    python ?: s(R.string.project_set_port), Tone.Violet,
+                    { if (python == null) tab = 0 else setLaunch(python) })
+            }
             Spacer(Modifier.height(16.dp))
             InfoBanner(Tone.Warn, s(R.string.project_command_notice), s(R.string.project_warning))
         }

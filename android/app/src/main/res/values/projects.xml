@@ -28,10 +28,13 @@
     <string name="project_basics">Basics</string>
     <string name="project_launch">Launch</string>
     <string name="project_check_input">Check project settings</string>
-    <string name="project_basics_error">Enter a name and a port from 1 to 65535.</string>
+    <string name="project_basics_error">Enter a name (up to 100 UTF-8 bytes) and a port from 1 to 65535.</string>
     <string name="project_port_conflict">A project in this workspace already uses that port.</string>
     <string name="project_launch_error">Use a supported command and a path relative to home. Avoid spaces and parent folders.</string>
-    <string name="project_launch_hint">Examples: npm start or npm run dev. Use a project path like Projects/site. Do not enter secrets.</string>
+    <string name="project_launch_hint">Use a path like Projects/site. Pick an example below or enter an npm script (npm run dev) or Node file (.js, .cjs, .mjs). Do not enter secrets.</string>
+    <string name="project_templates">Replace command with</string>
+    <string name="project_python">Python · loopback only</string>
+    <string name="project_set_port">Set a port in Basics first</string>
     <string name="project_command_notice">Only run trusted code</string>
     <string name="project_delete_notice">Remove “%1$s” from this workspace? This does not stop a running process or delete project files.</string>
 </resources>
