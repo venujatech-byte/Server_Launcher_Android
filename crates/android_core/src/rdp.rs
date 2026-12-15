@@ -1,5 +1,6 @@
 //! RDP on the verified SSH owner's remote loopback. The caller
 //! supplies a separately verified SHA-256 certificate pin for every login.
+mod bitmap;
 mod bounds;
 mod certificate;
 mod handshake;
@@ -105,12 +106,13 @@ impl Session {
                 let (framed, result) =
                     handshake::connect(route.guard(channel.into_stream()), login).await?;
                 let size = Size::checked(result.desktop_size.width, result.desktop_size.height)?;
+                let io_channel = result.io_channel_id;
                 let stage = screen::stage(result);
                 route.run(
                     size,
                     interactive,
                     async move { lease.until_retired().await },
-                    move |requests| screen::serve(framed, stage, size, requests),
+                    move |requests| screen::serve(framed, stage, size, io_channel, requests),
                 )
             };
             tokio::select! {

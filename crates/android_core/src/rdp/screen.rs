@@ -1,12 +1,12 @@
 //! Decode only on demand into one capped, opaque BGRA framebuffer. No
 //! unbounded display queue: coalesce already buffered PDUs into one region.
-use super::{Failed, Offline, Permission, Result, Size, bounds::Fragments, input};
+use super::{Failed, Offline, Permission, Result, Size, bounds::Bounds, input};
 use crate::desktop::{DesktopRect, Requests, deliver};
 use ironrdp::{
     connector::ConnectionResult,
     graphics::image_processing::PixelFormat,
     pdu::{
-        Action, find_size,
+        find_size,
         geometry::{InclusiveRectangle as Area, Rectangle},
         rdp::session_info::LogonErrorNotificationType as Logon,
     },
@@ -38,6 +38,7 @@ pub(super) async fn serve<S: AsyncRead + AsyncWrite + Send + Sync + Unpin>(
     framed: TokioFramed<S>,
     mut stage: ActiveStage,
     Size(width, height): Size,
+    io_channel: u16,
     Requests {
         mut frames,
         mut events,
@@ -46,10 +47,10 @@ pub(super) async fn serve<S: AsyncRead + AsyncWrite + Send + Sync + Unpin>(
     let (mut reader, writer) = split_tokio_framed(framed);
     let writer = Mutex::new(writer);
     let updates = async {
-        let mut fragments = Fragments::default();
+        let mut bounds = Bounds::new(io_channel);
         let mut image = DecodedImage::new(PixelFormat::BgrA32, width, height);
         while let Some(reply) = frames.recv().await {
-            let poll = update(&mut reader, &writer, &mut stage, &mut image, &mut fragments);
+            let poll = update(&mut reader, &writer, &mut stage, &mut image, &mut bounds);
             if !deliver(reply, 15, poll).await {
                 break;
             }
@@ -82,7 +83,7 @@ async fn update<R: AsyncRead + Send + Sync + Unpin, W: AsyncWrite + Send + Sync 
     writer: &Mutex<TokioFramed<W>>,
     stage: &mut ActiveStage,
     image: &mut DecodedImage,
-    fragments: &mut Fragments,
+    bounds: &mut Bounds,
 ) -> Result<Vec<DesktopRect>> {
     let mut damage: Option<Area> = None;
     let deadline = Instant::now() + Duration::from_secs(1);
@@ -102,10 +103,7 @@ async fn update<R: AsyncRead + Send + Sync + Unpin, W: AsyncWrite + Send + Sync 
             Err(_) => reader.read_pdu().await,
         }
         .map_err(|_| Offline)?;
-        fragments.check_time()?;
-        if action == Action::FastPath {
-            fragments.inspect(&packet)?;
-        }
+        bounds.inspect(action, &packet)?;
         let outputs = stage
             .process(image, action, &packet, reader.last_read_at())
             .map_err(|_| Failed)?;
@@ -147,7 +145,7 @@ async fn update<R: AsyncRead + Send + Sync + Unpin, W: AsyncWrite + Send + Sync 
             }
         }
     }
-    fragments.check_time()?;
+    bounds.check_time()?;
     Ok(damage.map(|area| pixels(image, area)).into_iter().collect())
 }
 

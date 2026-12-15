@@ -176,7 +176,7 @@ fn viewer(interactive: bool) -> (Arc<DesktopViewer>, DuplexStream, oneshot::Send
             async move {
                 let _ = done.await;
             },
-            move |requests| screen::serve(framed, stage, size, requests),
+            move |requests| screen::serve(framed, stage, size, 1003, requests),
         )
         .unwrap();
     (viewer, peer, retire)
@@ -238,3 +238,62 @@ async fn view_only_idle_partial_and_retirement_never_send_input() {
 
 #[cfg(target_os = "linux")]
 mod tls;
+
+#[tokio::test]
+async fn slow_path_accepts_concatenated_bitmap_rows_with_shared_bounds() {
+    use ironrdp::pdu::{
+        mcs::SendDataIndication,
+        rdp::{
+            client_info::CompressionType,
+            headers::{
+                CompressionFlags, ShareControlHeader, ShareControlPdu, ShareDataHeader,
+                ShareDataPdu, StreamPriority,
+            },
+        },
+    };
+    let frame = encode_vec(&ShareControlHeader {
+        pdu_source: 1001,
+        share_id: 1,
+        share_control_pdu: ShareControlPdu::Data(ShareDataHeader {
+            stream_priority: StreamPriority::Medium,
+            compression_flags: CompressionFlags::empty(),
+            compression_type: CompressionType::K64,
+            share_data_pdu: ShareDataPdu::Update(bitmap()[5..].to_vec()),
+        }),
+    })
+    .unwrap();
+    let packet = encode_vec(&X224(SendDataIndication {
+        initiator_id: 1001,
+        channel_id: 1003,
+        user_data: frame.repeat(2).into(),
+    }))
+    .unwrap();
+    let (viewer, mut peer, _retire) = viewer(false);
+    peer.write_all(&packet).await.unwrap();
+    let frame = viewer.clone().next_frame().await.unwrap();
+    assert_eq!(frame.len(), 1);
+    assert_eq!(
+        frame[0].bgra,
+        [7, 8, 9, 255, 10, 11, 12, 255, 1, 2, 3, 255, 4, 5, 6, 255]
+    );
+    viewer.disconnect();
+}
+
+#[tokio::test]
+async fn split_fast_path_header_reaches_the_same_decoder() {
+    let (viewer, mut peer, _retire) = viewer(false);
+    let raw = bitmap();
+    let (first, last) = raw[5..].split_at(13);
+    for (kind, data) in [(0x21, first), (0x11, last)] {
+        let n = u8::try_from(data.len()).unwrap();
+        peer.write_all(&[0, n + 5, kind, n, 0]).await.unwrap();
+        peer.write_all(data).await.unwrap();
+    }
+    let frame = viewer.clone().next_frame().await.unwrap();
+    assert_eq!(frame.len(), 1);
+    assert_eq!(
+        frame[0].bgra,
+        [7, 8, 9, 255, 10, 11, 12, 255, 1, 2, 3, 255, 4, 5, 6, 255]
+    );
+    viewer.disconnect();
+}

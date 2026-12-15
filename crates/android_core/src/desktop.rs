@@ -24,7 +24,7 @@ use tokio::{
 use zeroize::Zeroizing;
 
 type Result<T> = std::result::Result<T, RemoteError>;
-const MAX_PIXELS: usize = 2_359_296;
+pub(crate) const MAX_PIXELS: usize = 2_359_296;
 #[derive(uniffi::Record)]
 pub struct DesktopRect {
     pub x: u16,
