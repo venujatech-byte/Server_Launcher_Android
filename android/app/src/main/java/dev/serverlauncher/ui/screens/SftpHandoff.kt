@@ -7,11 +7,13 @@ import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.nav.Actions
 import java.lang.ref.WeakReference
 
-internal enum class SftpPick { Documents, Destination, Folder }
+internal enum class SftpPick { Documents, Destination, Folder, Identity }
+internal enum class IdentityFile { Key, Password, EncryptedKey, Passphrase }
 internal sealed interface FileChoice {
     data class Upload(val folder: String) : FileChoice
     data class Download(val file: ReviewedFile) : FileChoice
     data object Folder : FileChoice
+    class Identity(val method: IdentityFile, val encryptedKey: Uri? = null) : FileChoice
 }
 
 /** Bind a result to the selected route and authentication policy, never an SSH session or password. */
@@ -20,13 +22,19 @@ internal data class FileScope(
     val user: String?, val pin: String?, val strict: Boolean?, val passwordAuth: Boolean?, val unlock: Boolean?,
     val accountFingerprint: String?, val hasPassword: Boolean,
 ) {
-    fun verified() = workspace.isNotBlank() && id == workspace && strict == true &&
-        address != null && hasVerifiedRoute(strict,address,pin) && port != null && port != 0.toUShort() &&
-        !user.isNullOrBlank() && unlock != null && when (passwordAuth) {
-            true -> hasPassword
-            false -> !accountFingerprint.isNullOrBlank()
-            null -> false
+    fun permits(choice: FileChoice): Boolean {
+        if (choice == FileChoice.Folder) return true
+        if (workspace.isBlank() || id != workspace || strict != true || address == null ||
+            port == null || port == 0.toUShort() || user.isNullOrBlank() || unlock == null || passwordAuth == null) return false
+        // First-time local enrollment needs a saved account, not an existing key, pin or session.
+        if (choice is FileChoice.Identity) {
+            val needsKey = choice.method == IdentityFile.Passphrase
+            return validRemoteAddress(address) && passwordAuth == (choice.method == IdentityFile.Password) &&
+                (if (passwordAuth) !hasPassword else accountFingerprint == null) &&
+                (if (needsKey) choice.encryptedKey?.let(::validGrantUri) == true else choice.encryptedKey == null)
         }
+        return hasVerifiedRoute(strict,address,pin) && if (passwordAuth) hasPassword else !accountFingerprint.isNullOrBlank()
+    }
 
     override fun toString() = "FileScope"
 
@@ -50,11 +58,12 @@ internal class SftpHandoff : PickerHandoff<FileScope,SftpPick,FileChoice>() {
         private set
 
     fun begin(scope: FileScope, choice: FileChoice): String {
-        require(choice == FileChoice.Folder || scope.verified())
+        require(scope.permits(choice))
         val kind = when (choice) {
             FileChoice.Folder -> SftpPick.Folder
             is FileChoice.Upload -> SftpPick.Documents
             is FileChoice.Download -> SftpPick.Destination
+            is FileChoice.Identity -> SftpPick.Identity
         }
         cancelled = null
         return issue(scope,kind,choice,if (kind == SftpPick.Documents) MAX_BATCH_FILES else 1)
@@ -93,7 +102,8 @@ internal class SftpHandoff : PickerHandoff<FileScope,SftpPick,FileChoice>() {
         if (uris.isEmpty()) {
             cancelled = id
             clear(pending.id)
-        } else if (uris.size > pending.limit || uris.distinct().size != uris.size) clear(pending.id)
+        } else if (uris.size > pending.limit || uris.distinct().size != uris.size ||
+            (pending.source as? FileChoice.Identity)?.encryptedKey == uris.first()) clear(pending.id)
         else super.receive(id,kind,uris)
     }
 

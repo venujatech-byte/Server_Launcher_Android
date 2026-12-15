@@ -9,10 +9,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
-import android.net.Uri
 import uniffi.server_launcher_core.*
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
@@ -29,7 +26,12 @@ fun Ssh(a: Actions, host: Host?, config: HostConfig, update: (HostConfig) -> Uni
     Rows {
         FieldRow(s(R.string.method),s(if (password) R.string.password else R.string.ssh_key),
             onClick = { update(config.copy(passwordAuth = !password)) }) { Glyph(R.drawable.ic_chevron_down,Blue) }
-        IdentityField(a,host,password)
+        val saved = host?.takeIf {
+            val target = it.config
+            a.preview || it.id == a.workspace && target == a.connection?.host?.config &&
+                target?.strict == true && target.unlock == config.unlock && target.passwordAuth == password
+        }
+        IdentityField(a,saved,password)
         FieldRow(s(R.string.keepalive),if (index == 0) s(R.string.off) else s(R.string.seconds,intervals[index]),
             last = true,onClick = { update(config.copy(keepalive = intervals[(index + 1) % intervals.size].toUShort())) }) { Glyph(R.drawable.ic_chevron_down,Blue) }
     }
@@ -49,30 +51,8 @@ private fun IdentityField(a: Actions, host: Host?, password: Boolean) {
     val context = LocalContext.current
     val identity = host?.identity
     val publicKey = identity?.publicKey
-    var show by remember { mutableStateOf(false) }
-    var encrypted by remember { mutableStateOf<Uri?>(null) }
-    fun importFile(uri: Uri, pass: Uri? = null) {
-        if (host != null) a.identity {
-            require(uri.scheme == "content" && (pass == null || pass.scheme == "content"))
-            val resolver = context.contentResolver
-            checkNotNull(resolver.openFileDescriptor(uri,"r")).use { file ->
-                pass?.let { checkNotNull(resolver.openFileDescriptor(it,"r")) }.use {
-                    importIdentity(host.id,file.fd,password,it?.fd)
-                }
-            }
-        }
-    }
-    val picker = rememberLauncherForActivityResult(OpenDocument()) { it?.let { uri -> importFile(uri) } }
-    val keyPicker = rememberLauncherForActivityResult(OpenDocument()) { encrypted = it }
-    val passPicker = rememberLauncherForActivityResult(OpenDocument()) { pass ->
-        if (pass != null) encrypted?.let { importFile(it,pass) }
-        encrypted = null
-    }
-    if (encrypted != null) AlertDialog(onDismissRequest = { encrypted = null },
-        properties = androidx.compose.ui.window.DialogProperties(securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn),
-        title = { Text(s(R.string.passphrase_file)) }, text = { Text(s(R.string.import_notice)) },
-        dismissButton = { TextButton({ encrypted = null }) { Text(s(R.string.cancel_run)) } },
-        confirmButton = { TextButton({ passPicker.launch(arrayOf("*/*")) }) { Text(s(R.string.open)) } })
+    var show by remember(host?.config) { mutableStateOf(false) }
+    val pick = rememberIdentityPicker(a,host)
     val label = when {
         password && identity?.hasPassword == true -> s(R.string.password_saved)
         !password && host != null && (publicKey != null || a.preview) -> s(R.string.key_label,host.name)
@@ -83,7 +63,7 @@ private fun IdentityField(a: Actions, host: Host?, password: Boolean) {
         if (a.preview) a.go(Page.Placeholder) else if (host != null) show = true
     }) { Glyph(R.drawable.ic_key,Blue) }
     if (show && host != null) AlertDialog(onDismissRequest = { show = false },
-        properties = androidx.compose.ui.window.DialogProperties(securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn),
+        properties = identityDialog,
         title = { Text(s(R.string.identity)) },
         text = {
             Column {
@@ -100,10 +80,10 @@ private fun IdentityField(a: Actions, host: Host?, password: Boolean) {
                         show = false
                         a.identity { generateKey(host.id) }
                     }) { Text(s(R.string.create_key)) }
-                    TextButton({ show = false; picker.launch(arrayOf("*/*")) }) {
+                    TextButton({ show = false; pick(if (password) IdentityFile.Password else IdentityFile.Key) }) {
                         Text(s(if (password) R.string.import_password else R.string.import_key))
                     }
-                    if (!password) TextButton({ show = false; keyPicker.launch(arrayOf("*/*")) }) {
+                    if (!password) TextButton({ show = false; pick(IdentityFile.EncryptedKey) }) {
                         Text(s(R.string.encrypted_key))
                     }
                     Text(s(R.string.import_notice),style = Body)

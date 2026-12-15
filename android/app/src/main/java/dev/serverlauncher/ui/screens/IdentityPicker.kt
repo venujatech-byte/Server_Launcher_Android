@@ -1,0 +1,79 @@
+package dev.serverlauncher.ui.screens
+
+import android.net.Uri
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource as s
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import dev.serverlauncher.R
+import dev.serverlauncher.data.accountEndpoint
+import dev.serverlauncher.ui.nav.Actions
+import dev.serverlauncher.ui.nav.Host
+import dev.serverlauncher.ui.theme.*
+import kotlinx.coroutines.isActive
+import uniffi.server_launcher_core.importIdentity
+
+internal val identityDialog = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)
+private class Selection(val choice: FileChoice.Identity, val uri: Uri)
+
+/** No document bytes are opened on picker return. Confirm the saved account first. */
+@Composable
+internal fun rememberIdentityPicker(a: Actions, host: Host?): (IdentityFile) -> Unit {
+    val target = FileScope.current(a).let { if (host == null) it.copy(id = null) else it }
+    val current by rememberUpdatedState(target)
+    val lifetime = rememberCoroutineScope()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val resolver = LocalContext.current.contentResolver
+    var review by remember(target) { mutableStateOf<Selection?>(null) }
+    var failed by remember(target) { mutableStateOf(false) }
+    val pick = rememberScopedPicker(a,target,false,{ failed = true }) { choice,documents ->
+        if (choice is FileChoice.Identity && target.permits(choice)) review = Selection(choice,documents.single())
+        else failed = true
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { review = null }
+    if (failed) Text(s(R.string.identity_pick_expired),style = Body,color = Red)
+    val selected = review
+    val config = host?.config
+    if (selected != null && config != null) {
+        val method = selected.choice.method
+        val next = method == IdentityFile.EncryptedKey
+        val title = when (method) {
+            IdentityFile.EncryptedKey -> R.string.passphrase_file
+            IdentityFile.Passphrase -> R.string.encrypted_key
+            IdentityFile.Key -> R.string.import_key
+            IdentityFile.Password -> R.string.import_password
+        }
+        val confirm = confirm@{
+            if (review !== selected) return@confirm
+            review = null
+            if (a.preview || a.covered || current != target || lifecycle.currentState != Lifecycle.State.RESUMED) {
+                failed = true
+            } else if (next) {
+                pick(FileChoice.Identity(IdentityFile.Passphrase,selected.uri))
+            } else a.identity {
+                // Recheck after the optional device unlock and any slow document-provider call.
+                check(lifetime.isActive && current == target)
+                val key = selected.choice.encryptedKey
+                checkNotNull(resolver.openFileDescriptor(key ?: selected.uri,"r")).use { file ->
+                    key?.let { checkNotNull(resolver.openFileDescriptor(selected.uri,"r")) }.use { pass ->
+                        check(lifetime.isActive && current == target)
+                        importIdentity(config.id,file.fd,config.passwordAuth,pass?.fd)
+                    }
+                }
+            }
+        }
+        AlertDialog(onDismissRequest = { review = null },properties = identityDialog,containerColor = SurfaceColor,
+            title = { Text(s(title)) },
+            text = { Text(accountEndpoint(config.address,config.port.toInt(),config.user) + "\n\n" + s(R.string.import_notice)) },
+            dismissButton = { TextButton({ review = null }) { Text(s(R.string.cancel_run)) } },
+            confirmButton = { TextButton(confirm) { Text(s(if (next) R.string.open else R.string.identity_import)) } })
+    }
+    return { method -> failed = false; pick(FileChoice.Identity(method)) }
+}

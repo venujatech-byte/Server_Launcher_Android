@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
@@ -26,7 +27,7 @@ import dev.serverlauncher.ui.theme.*
 @Composable
 fun General(a: Actions, host: Host?, startSsh: Boolean) {
     val info = host?.info
-    var tab by remember(host?.id) { mutableIntStateOf(if (startSsh) 1 else 0) }
+    var tab by rememberSaveable(host?.id) { mutableIntStateOf(if (startSsh) 1 else 0) }
     var config by remember(host?.id) { mutableStateOf(host?.config ?: HostConfig(
         "",host?.name.orEmpty(),info?.address.orEmpty(),info?.port?.toUShort() ?: 22u,
         info?.user.orEmpty(),info?.directory.orEmpty(),true,host != null,30u,false)) }
@@ -51,7 +52,8 @@ fun General(a: Actions, host: Host?, startSsh: Boolean) {
     if (check.review != null) return check.Result(a)
     fun draft() = config.copy(name = name.trim(), address = address, port = port.toUShort(), user = user, directory = directory, strict = true)
     val hasCredential = host?.identity?.let { it.hasPassword || it.publicKey != null } == true
-    val moved = hasCredential && (config.address != address || config.port != port.toUShortOrNull() || config.user != user)
+    val targetChanged = config.address != address || config.port != port.toUShortOrNull() || config.user != user
+    val moved = hasCredential && targetChanged
     var tried by remember { mutableStateOf(false) }
     val session = a.verifiedSession
     val scope = rememberCoroutineScope()
@@ -89,7 +91,7 @@ fun General(a: Actions, host: Host?, startSsh: Boolean) {
         if (moved) Text(s(R.string.recheck_identity),style = Body,color = Muted)
         else if (!config.strict) Text(s(R.string.trust_needed),style = Body,color = Muted)
         if (tried && !valid) Text(s(R.string.invalid),style = Body,color = Red)
-        if (tab == 1) Ssh(a,host,config) { config = it } else {
+        if (tab == 1) Ssh(a,host.takeUnless { targetChanged },config) { config = it } else {
             Card {
                 Spacer(Modifier.height(1.dp))
                 FieldRow(s(R.string.display_name),name,onValue = { name = it })

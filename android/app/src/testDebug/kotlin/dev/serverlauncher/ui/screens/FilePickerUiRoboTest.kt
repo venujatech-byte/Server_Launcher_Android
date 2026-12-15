@@ -14,6 +14,7 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.core.app.ActivityOptionsCompat
 import androidx.fragment.app.FragmentActivity
@@ -53,8 +54,10 @@ class FilePickerUiRoboTest {
 
     @Test fun pickerResultWaitsForAppLockAndFreshReview() = pickerReturn(vaultPassword = false)
     @Test fun pickerResultWaitsForVaultUnlockAndFreshReview() = pickerReturn(vaultPassword = true)
+    @Test fun twoDocumentEnrollmentRequiresASeparateConfirmation() = pickerReturn(true,enroll = true)
+    @Test fun aChangedAccountCannotAcceptTheLockedPickerResult() = pickerReturn(true,enroll = true,changed = true)
 
-    private fun pickerReturn(vaultPassword: Boolean) {
+    private fun pickerReturn(vaultPassword: Boolean, enroll: Boolean = false, changed: Boolean = false) {
         val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val host = owner.get()
         val prefs = host.getSharedPreferences("picker",0)
@@ -72,19 +75,23 @@ class FilePickerUiRoboTest {
         }
         val caller = object : ActivityResultRegistryOwner { override val activityResultRegistry = registry }
         var unlocked by mutableStateOf(true)
-        var pick: ((FileChoice) -> Unit)? = null
+        var pick: (() -> Unit)? = null
         var screen: FileWorkspace? = null
+        var confirmations = 0
         try {
             host.setContent {
                 val holder = rememberSaveableStateHolder()
                 if (unlocked) holder.SaveableStateProvider("workspace") {
                     CompositionLocalProvider(LocalActivityResultRegistryOwner provides caller) {
                         val a = remember {
-                            val cfg = HostConfig("id","Demo","demo.test",22u,"demo","",true,false,30u,true)
-                            val remote = Remote(cfg.address,22,"demo","","","",true,"","SHA256:" + "A".repeat(43))
-                            val connection = Connection(Host("id","Demo","","",false,remote,cfg,Identity(null,null,true)))
+                            val address = if (changed && launches > 0) "changed.test" else "demo.test"
+                            val cfg = HostConfig("id","Demo",address,22u,"demo","",true,false,30u,!enroll)
+                            val pin = if (enroll) "" else "SHA256:" + "A".repeat(43)
+                            val remote = Remote(cfg.address,22,"demo","","","",true,"",pin)
+                            val connection = Connection(Host("id","Demo","","",false,remote,cfg,Identity(null,null,!enroll)))
                             Actions(go = {},back = {},panel = {},review = {},workspace = "id",save = {},delete = {},
-                                unlock = { error("unexpected unlock") },trust = { _,_,_ -> },preview = false,identity = {},
+                                unlock = { error("unexpected unlock") },trust = { _,_,_ -> },preview = false,
+                                identity = { confirmations++ }, // Never execute an import or read the descriptor.
                                 connection = connection,covered = false,recent = emptyList(),record = {},integration = null,
                                 servers = emptyList(),saveServer = { _,_,_ -> },openServer = {},
                                 preferences = LauncherPreferences(prefs).also { it.vaultPassword = vaultPassword },
@@ -92,14 +99,19 @@ class FilePickerUiRoboTest {
                         }
                         val scope = rememberCoroutineScope()
                         val state = remember { FileWorkspace(a,scope,host.contentResolver) }
-                        val launch = rememberFilePicker(a,state)
-                        SideEffect { pick = launch; screen = state }
+                        if (enroll) {
+                            val launch = rememberIdentityPicker(a,a.connection?.host)
+                            SideEffect { pick = { launch(IdentityFile.EncryptedKey) }; screen = state }
+                        } else {
+                            val launch = rememberFilePicker(a,state)
+                            SideEffect { pick = { launch(FileChoice.Upload("/srv/demo")) }; screen = state }
+                        }
                         DisposableEffect(Unit) { onDispose { state.dispose(); screen = null; pick = null } }
                     }
                 }
             }
             ui.waitForIdle()
-            ui.runOnIdle { checkNotNull(pick)(FileChoice.Upload("/srv/demo")) }
+            ui.runOnIdle { checkNotNull(pick)() }
             ui.waitForIdle()
             assertEquals(1,launches)
             ui.runOnIdle { unlocked = false }
@@ -113,6 +125,28 @@ class FilePickerUiRoboTest {
             ui.runOnIdle { unlocked = true }
             ui.waitForIdle()
             assertNotNull(screen)
+            if (enroll) {
+                assertEquals(0,confirmations)
+                if (changed) {
+                    ui.onNodeWithText("The account or document selection changed",substring = true).assertIsDisplayed()
+                    ui.onNodeWithText("Open").assertDoesNotExist()
+                    return
+                }
+                ui.onNodeWithText("demo.test:22 · demo",substring = true).assertIsDisplayed()
+                ui.onNode(hasText("Open") and hasClickAction()).performClick()
+                ui.waitForIdle()
+                assertEquals(2,launches)
+                val second = Intent().setData(Uri.parse("content://selected.test/document/2"))
+                assertTrue(registry.dispatchResult(code,Activity.RESULT_OK,second))
+                ui.waitForIdle()
+                assertEquals(0,confirmations)
+                ui.onNodeWithText("demo.test:22 · demo",substring = true).assertIsDisplayed()
+                ui.onNode(hasText("Import") and hasClickAction()).performClick()
+                ui.waitForIdle()
+                assertEquals(1,confirmations)
+                ui.onNodeWithText("Import").assertDoesNotExist()
+                return
+            }
             ui.waitUntil(10_000) { screen?.review != null || (screen?.error ?: 0) != 0 }
             val restored = checkNotNull(screen)
             assertEquals(0,restored.error)

@@ -107,6 +107,49 @@ class SftpHandoffRoboTest {
         assertNull(gate.current)
     }
 
+    @Test fun firstEnrollmentNeedsTheExactSavedAccountButNoExistingKeyPinOrSession() {
+        val first = route.copy(pin = null,accountFingerprint = null)
+        val key = FileChoice.Identity(IdentityFile.Key)
+        val password = FileChoice.Identity(IdentityFile.Password)
+        val gate = SftpHandoff()
+        assertTrue(first.permits(key))
+        assertFalse(first.permits(upload))
+        assertFalse(first.permits(password))
+        assertFalse(route.permits(key))
+        assertFalse(first.copy(id = null).permits(key))
+        assertFalse(first.copy(strict = false).permits(key))
+        assertFalse(first.copy(address = "host.test:22").permits(key))
+        val account = first.copy(passwordAuth = true)
+        assertTrue(account.permits(password))
+        assertFalse(account.copy(hasPassword = true).permits(password))
+        val id = gate.begin(first,key)
+        assertTrue(gate.start(id,first))
+        gate.receive(id,SftpPick.Documents,listOf(picked))
+        assertNull(gate.current?.result)
+        gate.receive(id,SftpPick.Identity,listOf(picked))
+        assertNull(gate.consume(id,account))
+        assertNull(gate.consume(id,first))
+    }
+
+    @Test fun encryptedKeyNeedsADistinctPassphraseDocumentAndFreshApproval() {
+        val first = route.copy(pin = null,accountFingerprint = null)
+        val gate = SftpHandoff()
+        val step = FileChoice.Identity(IdentityFile.Passphrase,picked)
+        assertFalse(first.permits(FileChoice.Identity(IdentityFile.Passphrase)))
+        assertFalse(first.permits(FileChoice.Identity(IdentityFile.Key,picked)))
+        assertFalse(first.permits(FileChoice.Identity(IdentityFile.Passphrase,Uri.parse("file:///no"))))
+        val duplicate = gate.begin(first,step)
+        gate.start(duplicate,first)
+        gate.receive(duplicate,SftpPick.Identity,listOf(picked))
+        assertNull(gate.current)
+        val valid = gate.begin(first,step)
+        gate.start(valid,first)
+        val second = Uri.parse("content://selected/document/two")
+        gate.receive(valid,SftpPick.Identity,listOf(second))
+        assertEquals(listOf(second),gate.consume(valid,first)?.result)
+        assertNull(gate.consume(valid,first))
+    }
+
     @Test fun returningToTheCredentialGateAndRelockingRevokesThePicker() {
         val owner = object : LifecycleOwner { override val lifecycle = LifecycleRegistry(this) }
         val gate = SftpHandoff()

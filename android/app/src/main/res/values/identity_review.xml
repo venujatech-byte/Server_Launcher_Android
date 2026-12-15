@@ -1,0 +1,4 @@
+<resources>
+    <string name="identity_import">Import</string>
+    <string name="identity_pick_expired">The account or document selection changed or expired. Check the saved host and choose again.</string>
+</resources>

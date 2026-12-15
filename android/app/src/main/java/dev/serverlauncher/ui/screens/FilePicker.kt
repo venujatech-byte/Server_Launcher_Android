@@ -1,6 +1,7 @@
 package dev.serverlauncher.ui.screens
 
 import android.content.ActivityNotFoundException
+import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
@@ -19,10 +20,55 @@ import dev.serverlauncher.ui.nav.Actions
 
 @Composable
 internal fun rememberFilePicker(a: Actions, state: FileWorkspace): (FileChoice) -> Unit {
+    return rememberScopedPicker(a,FileScope.current(a),state.busy,{ state.error = it }) { choice,uris ->
+        when (choice) {
+            FileChoice.Folder -> try {
+                val uri = uris.single()
+                require(DocumentsContract.isTreeUri(uri))
+                state.phone = PhoneGrant(uri,PhoneTrail.root(DocumentsContract.getTreeDocumentId(uri)))
+                state.tab = 1
+                state.error = 0
+            } catch (_: RuntimeException) { state.error = R.string.file_provider_error }
+            is FileChoice.Download -> state.returned { state.reviewDownload(choice.file,uris.single()) }
+            is FileChoice.Upload -> state.returned { state.reviewUpload(choice.folder,uris) }
+            is FileChoice.Identity -> state.error = R.string.file_pick_expired
+        }
+    }
+}
+
+/** Only register the requested contract. A callback cannot authorize a newer picker. */
+@Composable
+private fun rememberDocumentLaunch(gate: SftpHandoff, id: String, choice: FileChoice?): () -> Unit {
+    when (choice) {
+        null -> return {}
+        is FileChoice.Upload -> {
+            val picker = rememberLauncherForActivityResult(OpenMultipleDocuments()) { gate.receive(id,SftpPick.Documents,it) }
+            return { picker.launch(arrayOf("*/*")) }
+        }
+        is FileChoice.Download -> {
+            val picker = rememberLauncherForActivityResult(CreateDocument("application/octet-stream")) {
+                gate.receive(id,SftpPick.Destination,listOfNotNull(it))
+            }
+            return { picker.launch(choice.file.entry.name) }
+        }
+        FileChoice.Folder -> {
+            val picker = rememberLauncherForActivityResult(OpenDocumentTree()) { gate.receive(id,SftpPick.Folder,listOfNotNull(it)) }
+            return { picker.launch(null) }
+        }
+        is FileChoice.Identity -> {
+            val picker = rememberLauncherForActivityResult(OpenDocument()) { gate.receive(id,SftpPick.Identity,listOfNotNull(it)) }
+            return { picker.launch(arrayOf("*/*")) }
+        }
+    }
+}
+
+@Composable
+internal fun rememberScopedPicker(
+    a: Actions, scope: FileScope, busy: Boolean, fail: (Int) -> Unit, review: (FileChoice,List<Uri>) -> Unit,
+): (FileChoice) -> Unit {
     val activity = LocalActivity.current as ComponentActivity
     val access = LocalAccess.current
     val gate = remember(activity) { ViewModelProvider(activity)[SftpHandoff::class.java] }
-    val scope = FileScope.current(a)
     // Only the opaque random ID enters Compose's saved state, never a URI or remote path.
     var token by rememberSaveable(a.workspace) { mutableStateOf<String?>(null) }
     var resumed by remember { mutableStateOf(false) }
@@ -39,37 +85,24 @@ internal fun rememberFilePicker(a: Actions, state: FileWorkspace): (FileChoice) 
     }
     val id = token
     if (id != null) key(id) {
-        // A callback closes over this immutable id. Returning to a newer picker cannot authorize it.
-        val choose = rememberLauncherForActivityResult(OpenMultipleDocuments()) { uris ->
-            gate.receive(id,SftpPick.Documents,uris)
-        }
-        val save = rememberLauncherForActivityResult(CreateDocument("application/octet-stream")) { uri ->
-            gate.receive(id,SftpPick.Destination,listOfNotNull(uri))
-        }
-        val tree = rememberLauncherForActivityResult(OpenDocumentTree()) { uri ->
-            gate.receive(id,SftpPick.Folder,listOfNotNull(uri))
-        }
-        val pending = gate.current
-        LaunchedEffect(scope,resumed,retired,a.covered,pending?.id,pending?.result) {
+        val pending = gate.current?.takeIf { it.id == id }
+        val launch = rememberDocumentLaunch(gate,id,pending?.source)
+        LaunchedEffect(scope,resumed,retired,a.covered,a.preview,busy,pending?.id,pending?.result) {
             if (!resumed || retired || a.covered) return@LaunchedEffect
             if (a.preview || pending?.id != id || pending.workspace != scope) {
                 gate.clear(id)
                 token = null
-                if (gate.cancelled != id) state.error = R.string.file_pick_expired
+                if (gate.cancelled != id) fail(R.string.file_pick_expired)
                 return@LaunchedEffect
             }
             if (pending.result == null) {
                 gate.observe(activity.lifecycle,access?.challenge)
                 if (!gate.start(id,scope)) return@LaunchedEffect
                 try {
-                    when (val choice = pending.source) {
-                        FileChoice.Folder -> tree.launch(null)
-                        is FileChoice.Upload -> choose.launch(arrayOf("*/*"))
-                        is FileChoice.Download -> save.launch(choice.file.entry.name)
-                    }
+                    launch()
                     return@LaunchedEffect
-                } catch (_: ActivityNotFoundException) { state.error = R.string.file_pick_failed }
-                catch (_: SecurityException) { state.error = R.string.file_provider_error }
+                } catch (_: ActivityNotFoundException) { fail(R.string.file_pick_failed) }
+                catch (_: SecurityException) { fail(R.string.file_provider_error) }
                 gate.clear(id)
                 token = null
                 return@LaunchedEffect
@@ -77,27 +110,17 @@ internal fun rememberFilePicker(a: Actions, state: FileWorkspace): (FileChoice) 
             val result = gate.consume(id,scope)
             token = null
             val uris = result?.result
-            if (result == null || uris.isNullOrEmpty() || state.busy) {
-                state.error = R.string.file_pick_expired
+            if (result == null || uris.isNullOrEmpty() || busy) {
+                fail(R.string.file_pick_expired)
                 return@LaunchedEffect
             }
-            when (val choice = result.source) {
-                FileChoice.Folder -> try {
-                    val uri = uris.single()
-                    require(DocumentsContract.isTreeUri(uri))
-                    state.phone = PhoneGrant(uri,PhoneTrail.root(DocumentsContract.getTreeDocumentId(uri)))
-                    state.tab = 1
-                    state.error = 0
-                } catch (_: RuntimeException) { state.error = R.string.file_provider_error }
-                is FileChoice.Download -> state.returned { state.reviewDownload(choice.file,uris.single()) }
-                is FileChoice.Upload -> state.returned { state.reviewUpload(choice.folder,uris) }
-            }
+            review(result.source,uris)
         }
     }
 
     return { choice ->
-        if (!a.preview && resumed && !retired && !a.covered && !state.busy && token == null) {
-            if (choice != FileChoice.Folder && !scope.verified()) state.error = R.string.trust_needed
+        if (!a.preview && resumed && !retired && !a.covered && !busy && token == null) {
+            if (!scope.permits(choice)) fail(R.string.trust_needed)
             else token = gate.begin(scope,choice)
         }
     }
