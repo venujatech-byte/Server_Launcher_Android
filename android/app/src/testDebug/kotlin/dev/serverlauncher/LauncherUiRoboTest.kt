@@ -14,6 +14,9 @@ import dev.serverlauncher.ui.screens.*
 import dev.serverlauncher.ui.theme.LauncherTheme
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -117,15 +120,20 @@ class LauncherUiRoboTest {
 
     @Test fun doubleSubmissionRunsOnlyOnce() = checkReview(interrupted = false)
     @Test fun returningFromBackgroundRequiresFreshReview() = checkReview(interrupted = true)
+    @Test fun stoppingWaitDoesNotReleaseInFlightTaskOrAcceptItsLateReply() =
+        checkReview(interrupted = false, stop = true)
 
-    private fun checkReview(interrupted: Boolean) {
+    private fun checkReview(interrupted: Boolean, stop: Boolean = false) {
         var released = 0
         var invoked = 0
+        var delivered = 0
+        val reply = CompletableDeferred<Unit>()
         var completed by mutableStateOf<ExecutionOutput?>(null)
         val ready = CountDownLatch(1)
         val request = WorkRequest("fixture", ActivityKind.Command, R.string.project_warning, { true }) {
             PreparedWork("Synthetic preview", { released++ }) {
                 invoked++
+                if (stop) withContext(NonCancellable) { reply.await() }
                 ExecutionOutput("Synthetic success", exitCode = 0L)
             }.also { ready.countDown() }
         }
@@ -141,7 +149,7 @@ class LauncherUiRoboTest {
         host.setContent {
             LauncherTheme {
                 val result = completed
-                if (result == null) WorkReview(actions, "Test", request) { completed = it }
+                if (result == null) WorkReview(actions, "Test", request) { delivered++; completed = it }
                 else ExecutionResult("Test", result) {}
             }
         }
@@ -156,6 +164,19 @@ class LauncherUiRoboTest {
             // Even a queued pre-pause callback must not submit the now-stale action.
             ui.runOnIdle { run() }
             check(invoked == 0 && released == 1)
+        } else if (stop) {
+            try {
+                ui.runOnIdle { run() }
+                val leave = button("Stop waiting").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+                ui.runOnIdle { leave(); leave() }
+                expect("Result unknown")
+                check(released == 0 && invoked == 1 && delivered == 1)
+            } finally {
+                reply.complete(Unit)
+            }
+            ui.waitForIdle()
+            check(released == 1 && delivered == 1 && completed?.exitCode == null)
+            expect("Result unknown")
         } else {
             ui.runOnIdle { run(); run() }
             expect("Synthetic success")

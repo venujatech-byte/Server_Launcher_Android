@@ -120,7 +120,7 @@ internal fun WorkReview(a: Actions, name: String, request: WorkRequest, done: (E
         if (!running) {
             ready?.release?.invoke()
             ready = null
-            error = R.string.execution_expired
+            if (error == 0) error = R.string.execution_expired
         }
     }
     DisposableEffect(request, lifecycle) {
@@ -128,8 +128,9 @@ internal fun WorkReview(a: Actions, name: String, request: WorkRequest, done: (E
         lifecycle.addObserver(watch)
         onDispose {
             lifecycle.removeObserver(watch)
-            gate.retire()
-            ready?.release?.invoke()
+            gate.finish()
+            // Once admitted, the coroutine owns the prepared task until execute() returns.
+            if (!running) ready?.release?.invoke()
             ready = null
         }
     }
@@ -160,7 +161,10 @@ internal fun WorkReview(a: Actions, name: String, request: WorkRequest, done: (E
     }
     val currentRoute = valid()
     LaunchedEffect(currentRoute) { if (!currentRoute) retire() }
-    val cancel = { retire(); finish(if (running) ExecutionOutput() else null) }
+    val cancel: () -> Unit = {
+        retire()
+        if (gate.finish()) finish(if (running) ExecutionOutput() else null)
+    }
     BackHandler { cancel() }
     val run = {
         val work = ready
@@ -172,10 +176,14 @@ internal fun WorkReview(a: Actions, name: String, request: WorkRequest, done: (E
                 ActivityLog.record(request.workspace, request.kind, ActivityResultCode.Started)
                 scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     val result = try {
-                        work.execute()
+                        work.execute().also { currentCoroutineContext().ensureActive() }
                     } catch (cancelled: CancellationException) {
-                        ActivityLog.record(request.workspace, request.kind, ActivityResultCode.Warning)
-                        throw cancelled
+                        // A timeout inside execute may cancel its own child without cancelling us.
+                        if (!currentCoroutineContext().isActive) {
+                            ActivityLog.record(request.workspace, request.kind, ActivityResultCode.Warning)
+                            throw cancelled
+                        }
+                        ExecutionOutput()
                     } catch (_: Exception) {
                         ExecutionOutput()
                     } finally {
@@ -183,7 +191,7 @@ internal fun WorkReview(a: Actions, name: String, request: WorkRequest, done: (E
                         ready = null
                     }
                     ActivityLog.record(request.workspace, request.kind, result.outcome)
-                    finish(result)
+                    if (gate.finish()) finish(if (valid()) result else ExecutionOutput())
                 }
             }
         }

@@ -1,6 +1,6 @@
 package dev.serverlauncher.data
 
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 internal data class ExecutionOutput(
     val stdout: String = "",
@@ -19,13 +19,20 @@ internal data class ExecutionOutput(
 
 /** A reviewed request may be consumed once, and only during the foreground review window. */
 internal class ReviewGate(private val opened: Long) {
-    private val consumed = AtomicBoolean(false)
-    fun retire() { consumed.set(true) }
+    private val state = AtomicInteger(OPEN)
+    fun retire() { state.compareAndSet(OPEN, RETIRED) }
+    /** A tap on Stop waiting and a late operation result must not both navigate. */
+    fun finish(): Boolean = state.getAndSet(FINISHED) != FINISHED
 
     fun admit(now: Long, current: Boolean): Boolean =
-        consumed.compareAndSet(false, true) && current && now >= opened && now - opened < WINDOW
+        state.compareAndSet(OPEN, RETIRED) && current && now >= opened && now - opened < WINDOW
 
-    companion object { const val WINDOW = 115_000L }
+    companion object {
+        private const val OPEN = 0
+        private const val RETIRED = 1
+        private const val FINISHED = 2
+        const val WINDOW = 115_000L
+    }
 }
 
 // Avoid laying out a single giant Text node for untrusted or newline-heavy command output.

@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReviewGateTest {
+    @Test fun completionIsSingleUseEvenAfterRetirementOrStaleAction() {
+        val gate = ReviewGate(0)
+        assertTrue(gate.admit(1, true))
+        gate.retire()
+        assertTrue(gate.finish())
+        gate.retire()
+        assertFalse(gate.finish())
+        assertFalse(gate.admit(2, true))
+        val dismissed = ReviewGate(0)
+        assertTrue(dismissed.finish())
+        assertFalse(dismissed.admit(1, true))
+        assertFalse(dismissed.finish())
+    }
+
     @Test fun signedOffOnceAndOnlyWhenStillCurrent() {
         val gate = ReviewGate(1000)
         assertTrue(gate.admit(1200, true))
