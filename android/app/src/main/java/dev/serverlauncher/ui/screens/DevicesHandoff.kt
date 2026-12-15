@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import java.util.UUID
 import kotlinx.coroutines.*
 
+internal const val GALLERY_LIMIT = 9
 internal enum class DevicePick { DOCUMENT, PHOTO, COPY }
 
 /** The opaque id, never a URI, bitmap, file name or bytes, goes into Android's saved state.
@@ -42,11 +43,13 @@ internal class DeviceHandoff : ViewModel() {
     fun receive(id: String?, kind: DevicePick, uris: List<Uri>) {
         val ticket = current ?: return
         if (ticket.id != id || ticket.kind != kind || ticket.result != null) return
-        if (uris.size > 1 || uris.any { it.scheme != "content" || it.toString().length > 8192 }) {
+        // Older Android document pickers need not honor the requested maximum.
+        val limit = if (kind == DevicePick.PHOTO) GALLERY_LIMIT else 1
+        if (uris.size > limit || uris.any { it.scheme != "content" || it.toString().length > 8192 }) {
             clear(ticket.id)
             return
         }
-        ticket.result = uris.toList()
+        ticket.result = uris.distinct()
     }
 
     fun consume(id: String, workspace: String): Ticket? {

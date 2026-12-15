@@ -1,6 +1,8 @@
 package dev.serverlauncher.ui.screens
 
+import android.graphics.Bitmap
 import android.net.Uri
+import java.io.ByteArrayOutputStream
 import android.os.Looper
 import java.time.Duration
 import org.junit.Assert.*
@@ -56,5 +58,31 @@ class DevicesHandoffRoboTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(6))
         assertNull(gate.current)
         assertNull(gate.consume(second, "phone"))
+    }
+
+    @Test fun galleryLimitIsEnforcedEvenOnTheDocumentPickerFallback() {
+        val gate = DeviceHandoff()
+        val photos = (0..GALLERY_LIMIT).map { Uri.parse("content://photos/item/$it") }
+        val first = gate.begin("phone", DevicePick.PHOTO, null)
+        gate.receive(first, DevicePick.PHOTO, photos)
+        assertNull(gate.consume(first, "phone"))
+        val second = gate.begin("phone", DevicePick.PHOTO, null)
+        gate.receive(second, DevicePick.PHOTO, photos.take(GALLERY_LIMIT))
+        assertEquals(GALLERY_LIMIT, gate.consume(second, "phone")!!.result!!.size)
+        val third = gate.begin("phone", DevicePick.PHOTO, null)
+        gate.receive(third, DevicePick.PHOTO, listOf(source, source))
+        assertEquals(listOf(source), gate.consume(third, "phone")!!.result)
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun previewDecodesOneDownsampledSyntheticBitmap() {
+        val bitmap = Bitmap.createBitmap(2048, 512, Bitmap.Config.ARGB_8888)
+        val png = ByteArrayOutputStream()
+        assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, png))
+        bitmap.recycle()
+        val (image, original) = photoPreview(png.toByteArray())
+        assertEquals("2048 × 512", original)
+        assertEquals(1024, image.width)
+        assertEquals(256, image.height)
     }
 }

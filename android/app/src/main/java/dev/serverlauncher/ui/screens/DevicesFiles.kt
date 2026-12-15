@@ -1,7 +1,6 @@
 package dev.serverlauncher.ui.screens
 
 import android.content.ContentResolver
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.text.format.Formatter
@@ -11,15 +10,12 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.*
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -30,6 +26,7 @@ import dev.serverlauncher.R
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.Actions
+import dev.serverlauncher.ui.nav.Page
 import dev.serverlauncher.ui.theme.*
 import kotlinx.coroutines.*
 
@@ -49,17 +46,11 @@ private fun ContentResolver.picked(uri: Uri, image: Boolean): PickedDocument {
             if (size >= 0 && !it.isNull(size)) length = it.getLong(size).takeIf { bytes -> bytes >= 0 }
         }
     }
-    var dimensions: String? = null
-    val thumbnail = if (image && (length ?: 0L) <= PICK_LIMIT) {
+    val preview = if (image && (length ?: 0L) <= PICK_LIMIT) {
         val bytes = requireNotNull(openInputStream(uri)).use { it.readPickedBytes() }
-        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-        opts.inSampleSize = imageSample(opts.outWidth, opts.outHeight)
-        dimensions = opts.outWidth.toString() + " × " + opts.outHeight
-        opts.inJustDecodeBounds = false
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
+        photoPreview(bytes)
     } else null
-    return PickedDocument(uri, safeDocumentName(name), length, thumbnail, dimensions)
+    return PickedDocument(uri, safeDocumentName(name), length, preview?.first, preview?.second)
 }
 
 @Composable
@@ -71,6 +62,8 @@ internal fun DeviceFiles(a: Actions) {
     val handoff = remember(activity) { ViewModelProvider(activity)[DeviceHandoff::class.java] }
     var token by rememberSaveable(a.workspace) { mutableStateOf<String?>(null) }
     var document by remember { mutableStateOf<PickedDocument?>(null) }
+    var photos by remember { mutableStateOf(emptyList<Uri>()) }
+    var selected by remember { mutableIntStateOf(0) }
     var worker by remember { mutableStateOf<Job?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var resumed by remember { mutableStateOf(false) }
@@ -91,6 +84,7 @@ internal fun DeviceFiles(a: Actions) {
         if (a.preferences.appLock && access?.challenge?.current != true) {
             retired = true
             worker?.cancel()
+            photos = emptyList()
             document = null
             notice = null
         }
@@ -129,8 +123,8 @@ internal fun DeviceFiles(a: Actions) {
 
     // Activity results may arrive before the user returns to an unlocked, visible workspace.
     // Record the URI only. A fresh, resumed screen consumes that approval exactly once.
-    val photo = rememberLauncherForActivityResult(PickVisualMedia()) {
-        handoff.receive(token, DevicePick.PHOTO, listOfNotNull(it))
+    val photo = rememberLauncherForActivityResult(PickMultipleVisualMedia(GALLERY_LIMIT)) {
+        handoff.receive(token, DevicePick.PHOTO, it)
     }
     val file = rememberLauncherForActivityResult(OpenDocument()) {
         handoff.receive(token, DevicePick.DOCUMENT, listOfNotNull(it))
@@ -147,10 +141,15 @@ internal fun DeviceFiles(a: Actions) {
         token = null
         val uri = request?.result?.firstOrNull()
         when {
-            request == null -> notice = "This picker request expired. Choose the item again."
+            request == null -> notice = "This request expired or the selection was invalid. Choose up to nine images or one document."
             uri == null -> notice = "Selection cancelled."
             request.kind == DevicePick.COPY -> copy(requireNotNull(request.source), uri)
-            else -> pick(uri, request.kind == DevicePick.PHOTO)
+            else -> {
+                val image = request.kind == DevicePick.PHOTO
+                photos = if (image) request.result.orEmpty() else emptyList()
+                selected = 0
+                pick(uri, image)
+            }
         }
     }
 
@@ -169,18 +168,28 @@ internal fun DeviceFiles(a: Actions) {
     Rows {
         ListRow(R.drawable.ic_folder, "Choose a document", "Read only the selected file’s name and size",
             onClick = { launch(DevicePick.DOCUMENT) { file.launch(arrayOf("*/*")) } })
-        ListRow(R.drawable.ic_smartphone, "Choose a photo", "Preview one selected image",
+        ListRow(R.drawable.ic_smartphone, "Choose photos", "Up to nine images · tap the preview to zoom",
             onClick = { launch(DevicePick.PHOTO) { photo.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) } })
+        ListRow(R.drawable.ic_folder, "Browse a folder", "Open Files and select This phone",
+            onClick = { if (!busy && !a.covered) a.go(Page.Files) })
     }
     Spacer(Modifier.height(16.dp))
     if (busy) Text("Working…", style = Body, color = Blue)
     notice?.let { Text(it, style = Body, color = Muted) }
-    document?.let { item ->
-        SectionHeader("Selected on this phone", "Clear") { if (!busy) { document = null; notice = null } }
-        Card {
-            item.preview?.let {
-                Image(it, item.name, Modifier.fillMaxWidth().heightIn(max = 260.dp), contentScale = ContentScale.Fit)
+    if (photos.isNotEmpty() || document != null) {
+        SectionHeader("Selected on this phone", "Clear") {
+            if (!busy) { document = null; photos = emptyList(); notice = null }
+        }
+        if (photos.size > 1) PhotoPager(selected, photos.size, busy) { index ->
+            if (!busy && !a.covered && index in photos.indices) {
+                selected = index
+                pick(photos[index], true)
             }
+        }
+    }
+    document?.let { item ->
+        Card {
+            item.preview?.let { SelectedPhoto(it, item.name) }
             ListRow(R.drawable.ic_file_text, item.name,
                 listOfNotNull(item.length?.let { Formatter.formatShortFileSize(context, it) }, item.dimensions)
                     .joinToString(" · ").ifEmpty { "Unknown size" })
@@ -189,5 +198,5 @@ internal fun DeviceFiles(a: Actions) {
         }
         Spacer(Modifier.height(12.dp))
     }
-    InfoBanner(Tone.Info, "Only selected items", "No folder or photo-library access is requested. Preview and copy are limited to 12 MiB. Files are not uploaded to the active host.")
+    InfoBanner(Tone.Info, "Only selected items", "Preview and copy are limited to 12 MiB per item. No photo-library permission is needed. Files stay on the phone unless you choose another provider.")
 }
