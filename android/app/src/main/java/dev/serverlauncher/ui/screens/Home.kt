@@ -49,6 +49,11 @@ fun Home(a: Actions, host: Host?, name: String, count: Int, samples: Samples?, l
         Shortcuts(a)
         Spacer(Modifier.height(18.dp))
         SectionHeader(s(R.string.servers), s(R.string.see_all)) { a.go(Page.Servers) }
+        if (count == 0) {
+            Text(s(R.string.no_hosts), color = Muted, style = Body)
+            Spacer(Modifier.height(12.dp))
+            BottomActions(s(R.string.add_host), { a.go(Page.Add) }, icon = R.drawable.ic_plus)
+        }
         if (samples != null && host != null) Rows {
             samples.servers.forEachIndexed { i, item ->
                 val tone = if (item.running) Tone.Good else Tone.Quiet
