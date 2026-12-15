@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io::Write, path::PathBuf, sync::Mutex};
 use zeroize::Zeroizing;
 
+mod notebooks;
+
 const MAGIC: &[u8] = b"SLA\x01";
 const HEADER: usize = 4 + 12 + 48; // version, Keystore IV, wrapped 256-bit key with tag
 type Key = Zeroizing<[u8; 32]>;
@@ -115,6 +117,9 @@ fn set_server(
                 .iter_mut()
                 .find(|s| s.config.port == port)
                 .ok_or(Invalid)?;
+            if saved.key.is_empty() {
+                saved.key = format!("{:032x}", u128::from_be_bytes(random()?));
+            }
             saved.config = value;
         }
     } else {
@@ -192,6 +197,8 @@ struct Data {
     recent: Vec<String>,
     #[serde(default)]
     servers: BTreeMap<String, Vec<StoredServer>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    android_notebooks: notebooks::Books,
     #[serde(flatten)]
     extra: Extra,
 }
@@ -511,6 +518,7 @@ pub fn delete_host(id: String) -> Result<(), VaultError> {
             .ok_or(Invalid)?;
         data.hosts.remove(i);
         data.servers.remove(&id);
+        data.android_notebooks.remove(&id);
         if data.active == id {
             data.active = "phone".into();
         }
@@ -801,6 +809,7 @@ pub extern "system" fn Java_dev_serverlauncher_data_Storage_openNative(
                     active: "phone".into(),
                     recent: Vec::new(),
                     servers: BTreeMap::new(),
+                    android_notebooks: BTreeMap::new(),
                     extra: Extra::new(),
                 })
                 .ok()?;
