@@ -14,18 +14,18 @@ import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
 
 data class Server(val name: String, val kind: String, val port: Int, val running: Boolean, val icon: Int, val command: String, val directory: String)
-data class Samples(val cpu: List<Float>, val memory: List<Float>, val servers: List<Server>, val sessions: Int, val jobs: Int, val ports: List<Listener>)
+data class Samples(val cpu: List<Float>, val memory: List<Float>, val servers: List<Server>, val sessions: Int, val jobs: Int, val ports: List<Listener>, val devices: List<Pair<String,String>>, val tcpCount: Int, val udpCount: Int, val managedPorts: Set<Int>)
 
 @Composable
 fun Home(a: Actions, host: Host?, name: String, count: Int, samples: Samples?, local: Page) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-        Row(Modifier.heightIn(min = 76.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(a.panel) { Badge(R.drawable.ic_server, Tone.Info, 40) }
-            Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.heightIn(min = 76.dp).padding(bottom = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(a.panel, Modifier.offset(x = (-4).dp)) { Badge(R.drawable.ic_server, Tone.Info, 40) }
+            Column(Modifier.weight(1f), Arrangement.spacedBy(7.dp)) {
                 Text(s(R.string.app_name), style = Title, color = Ink)
                 Text(s(R.string.saved_hosts, count), style = Body, color = Muted)
             }
-            IconButton({ a.go(Page.Quick) }) { Glyph(R.drawable.ic_search, size = 24, description = s(R.string.quick_launch)) }
+            IconButton({ a.go(Page.Quick) }, Modifier.offset(x = 4.dp)) { Glyph(R.drawable.ic_search, size = 24, description = s(R.string.quick_launch)) }
         }
         Card(radius = 24) {
             ListRow(R.drawable.ic_server, name, host?.let { s(R.string.ssh_detail,it.os) } ?: s(R.string.space),

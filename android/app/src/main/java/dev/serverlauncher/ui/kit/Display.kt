@@ -20,13 +20,13 @@ fun ScreenScaffold(title: String, subtitle: String, onBack: () -> Unit,
                    leading: Int = R.drawable.ic_arrow_left, trailing: @Composable () -> Unit = {}, actions: @Composable () -> Unit = {},
                    content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().background(Background).padding(horizontal = 16.dp)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 76.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onBack) { Glyph(leading, Ink, 22, stringResource(if (leading == R.drawable.ic_arrow_left) R.string.back else R.string.workspaces)) }
-            Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(bottom = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onBack, Modifier.offset(x = (-8).dp)) { Glyph(leading, Ink, 22, stringResource(if (leading == R.drawable.ic_arrow_left) R.string.back else R.string.workspaces)) }
+            Column(Modifier.weight(1f).padding(start = 1.dp), Arrangement.spacedBy(7.dp)) {
                 Text(title, color = Ink, style = Title)
                 Text(subtitle, color = Muted, style = Body)
             }
-            trailing()
+            Box(Modifier.offset(x = 4.dp)) { trailing() }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 18.dp),
             content = content)
@@ -67,12 +67,12 @@ fun Stepper(labels: List<String>, current: Int) {
 @Composable
 fun MonoBlock(header: String, lines: List<String>, copy: () -> Unit) = Card(color = Inset) {
     Column(Modifier.heightIn(min = 120.dp).padding(horizontal = 18.dp, vertical = 5.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.offset(y = (-5).dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(6.dp).background(Green, CircleShape))
             Text(header, Modifier.weight(1f).padding(start = 10.dp), style = Small, color = Muted)
             IconButton(copy) { Glyph(R.drawable.ic_copy, Dim, 17, stringResource(R.string.copy)) }
         }
-        for (line in lines) Text(line, Modifier.padding(bottom = 6.dp), style = Mono, color = Muted)
+        for (line in lines) Text(line, Modifier.padding(bottom = 7.dp), style = Mono, color = Muted)
     }
 }
 

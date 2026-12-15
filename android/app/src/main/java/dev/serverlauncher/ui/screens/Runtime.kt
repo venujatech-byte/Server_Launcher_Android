@@ -21,7 +21,7 @@ fun Runtime(a: Actions, project: String = "–", proot: Boolean = false, content
         trailing = { IconButton(pending) { Glyph(R.drawable.ic_ellipsis, description = s(R.string.more)) } },
         actions = {
             if (proot) BottomActions(s(R.string.linux_shell), pending, icon = R.drawable.ic_terminal)
-            else BottomActions(s(R.string.open_termux), pending, s(R.string.disconnect), pending, icon = R.drawable.ic_external_link)
+            else BottomActions(s(R.string.open_termux), pending, s(R.string.disconnect), pending, icon = R.drawable.ic_external_link, secondaryIcon = R.drawable.ic_link)
         }) {
         SegmentedTabs(listOf(s(R.string.android), s(R.string.termux), s(R.string.proot)), if (proot) 2 else 1) {
             a.go(listOf(Page.Android,Page.Termux,Page.Proot)[it])

@@ -11,7 +11,7 @@ import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.theme.*
 
 @Composable
-fun Workspaces(hosts: List<Host>, active: String?, linked: Boolean, close: () -> Unit,
+fun Workspaces(hosts: List<Host>, active: String?, linked: Boolean, devices: List<Pair<String,String>>, openDevice: () -> Unit, close: () -> Unit,
                add: () -> Unit, choose: (String) -> Unit) {
     var query by remember { mutableStateOf("") }
     val filtered by remember(hosts) { derivedStateOf {
@@ -43,6 +43,15 @@ fun Workspaces(hosts: List<Host>, active: String?, linked: Boolean, close: () ->
                     else StatusChip(s(if (host.online) R.string.online else R.string.offline), tone)
                 }
             } }
+        }
+        val matches = devices.filter { it.first.contains(query,true) }
+        if (matches.isNotEmpty()) {
+            Spacer(Modifier.height(18.dp))
+            SectionHeader(s(R.string.connected_devices))
+            Rows {
+                for ((name,detail) in matches)
+                    ListRow(R.drawable.ic_smartphone, name, detail, onClick = openDevice)
+            }
         }
     }
 }

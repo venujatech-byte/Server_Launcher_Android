@@ -47,6 +47,7 @@ fun Fixtures(page: Page? = null, panel: Boolean = false) {
             Listener("nginx","0.0.0.0",443,false,R.drawable.ic_server,Tone.Info),
             Listener("PostgreSQL","127.0.0.1",5432,false,R.drawable.ic_database,Tone.Violet),
             Listener("DNS resolver","127.0.0.53",53,true,R.drawable.ic_network,Tone.Aqua)
-        )
+        ), devices = listOf("Pixel 8" to "Paired through Atlas"),
+        tcpCount = 12, udpCount = 4, managedPorts = setOf(5173,3000)
     ), start = page, panel = panel)
 }

@@ -14,18 +14,20 @@ import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
 
 @Composable
-fun Setup(a: Actions) {
+fun Setup(a: Actions, installed: Boolean) {
     val pending = { a.go(Page.Placeholder) }
     ScreenScaffold(s(R.string.link_termux),s(R.string.android_crumb),a.back,
         trailing = { IconButton(pending) { Glyph(R.drawable.ic_ellipsis,description = s(R.string.more)) } },
         actions = { BottomActions(s(R.string.check_access),pending,s(R.string.not_now),a.back,icon = R.drawable.ic_refresh_cw) }) {
-        Stepper(listOf(s(R.string.install),s(R.string.allow),s(R.string.verify_step)), 0)
+        Stepper(listOf(s(R.string.install),s(R.string.allow),s(R.string.verify_step)), if (installed) 1 else 0)
         Spacer(Modifier.height(18.dp))
         Card { ListRow(R.drawable.ic_terminal,s(R.string.integration),s(R.string.use_termux),Tone.Violet,large = true) }
         Spacer(Modifier.height(18.dp))
         SectionHeader(s(R.string.confirm_choices))
         Rows {
-            ListRow(R.drawable.ic_check,s(R.string.install_termux),s(R.string.trusted),Tone.Quiet,pending)
+            ListRow(R.drawable.ic_check,s(R.string.install_termux),s(R.string.trusted),if (installed) Tone.Good else Tone.Quiet,pending) {
+                Glyph(if (installed) R.drawable.ic_check else R.drawable.ic_external_link, if (installed) Green else Blue)
+            }
             ListRow(R.drawable.ic_key,s(R.string.grant),s(R.string.only_app),onClick = pending) {
                 Text(s(R.string.allow),style = Small,color = Blue)
             }

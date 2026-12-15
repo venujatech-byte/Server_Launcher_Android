@@ -50,7 +50,7 @@ fun SegmentedTabs(labels: List<String>, selected: Int, select: (Int) -> Unit) {
 fun FieldRow(label: String, value: String, last: Boolean = false, onValue: ((String) -> Unit)? = null,
              onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}) {
     Column(Modifier.tap(onClick).padding(horizontal = 18.dp)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 67.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = if (onValue == null) 67.dp else 66.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
                 Text(label, style = type(12), color = Dim)
                 if (onValue == null) Text(value, style = type(15), color = Ink)
@@ -86,10 +86,11 @@ fun KeyValueCard(vararg pairs: Pair<String,String>, highlight: Tone? = null) = C
 
 @Composable
 fun BottomActions(primary: String, run: () -> Unit, secondary: String? = null, cancel: (() -> Unit)? = null,
-                  danger: Boolean = false, icon: Int? = null) {
+                  danger: Boolean = false, icon: Int? = null, secondaryIcon: Int? = null) {
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
-        if (secondary != null && cancel != null) Box(Modifier.weight(1f).clip(CircleShape).background(Secondary)
-            .clickable(onClick = cancel).heightIn(min = 48.dp), Alignment.Center) {
+        if (secondary != null && cancel != null) Row(Modifier.weight(1f).clip(CircleShape).background(Secondary)
+            .clickable(onClick = cancel).heightIn(min = 48.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+            if (secondaryIcon != null) Glyph(secondaryIcon, Ink, 17)
             Text(secondary, style = type(14,600), color = Ink)
         }
         val color = if (danger) Red else Ink
