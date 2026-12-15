@@ -1,26 +1,14 @@
 package dev.serverlauncher.ui.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.os.PersistableBundle
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
-import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.serverlauncher.R
@@ -43,10 +31,11 @@ fun HTTP(a: Actions, name: String): Unit = key(a.workspace) {
     val scope = rememberCoroutineScope()
     var raw by remember { mutableStateOf<String?>(null) }
     var saved by remember { mutableStateOf(emptyList<HttpTemplate>()) }
+    // Only timing and status for the exact saved route, never the response or request body.
+    var statuses by remember { mutableStateOf(emptyMap<HttpTemplate, HttpStatus>()) }
     var loaded by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
-    var filter by remember { mutableStateOf("") }
     var draft by remember { mutableStateOf<HttpDraft?>(null) }
     var pending by remember { mutableStateOf<HttpPlan?>(null) }
     var confirmation by remember { mutableStateOf<HttpTemplate?>(null) }
@@ -67,6 +56,7 @@ fun HTTP(a: Actions, name: String): Unit = key(a.workspace) {
             }
             raw = snapshot
             saved = templates
+            statuses = statuses.filterKeys { it in templates }
             loaded = true
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -83,7 +73,8 @@ fun HTTP(a: Actions, name: String): Unit = key(a.workspace) {
         notice = null
         tab = 0
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { closeEditor() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (a.preferences.appLock) closeEditor() }
+    LaunchedEffect(a.covered) { if (a.covered) { pending = null; confirmation = null } }
     BackHandler(enabled = draft != null, onBack = ::closeEditor)
 
     fun change(next: HttpDraft) {
@@ -94,7 +85,8 @@ fun HTTP(a: Actions, name: String): Unit = key(a.workspace) {
         notice = null
     }
     fun update(template: HttpTemplate) {
-        if (!loaded || saving) return
+        if (!loaded || saving || a.covered || confirmation !== template) return
+        confirmation = null
         saving = true
         val remaining = saved.filterNot { it.name.equals(template.name, ignoreCase = true) }
         val next = if (removing) remaining else listOf(template) + remaining
@@ -107,6 +99,7 @@ fun HTTP(a: Actions, name: String): Unit = key(a.workspace) {
                 }
                 raw = encoded
                 saved = next
+                statuses = statuses.filterKeys { it in next }
                 if (deleting) closeEditor() else notice = "Saved to this workspace."
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -115,7 +108,10 @@ fun HTTP(a: Actions, name: String): Unit = key(a.workspace) {
         }
     }
     fun send(plan: HttpPlan) {
-        if (a.preview || worker != null || pending !== plan) return
+        if (a.preview || a.covered || worker != null || pending !== plan) return
+        val route = saved.singleOrNull {
+            it.name == draft?.name && it.method == draft?.method && it.address == draft?.address
+        }
         pending = null
         result = null
         error = null
@@ -126,6 +122,7 @@ fun HTTP(a: Actions, name: String): Unit = key(a.workspace) {
             try {
                 val reply = plan.send()
                 result = reply
+                if (route != null) statuses = statuses + (route to HttpStatus(reply.status, reply.elapsedMs))
                 ActivityLog.record(a.workspace, ActivityKind.Http,
                     if (reply.status in 200..299) ActivityResultCode.Success else ActivityResultCode.Warning)
             } catch (e: CancellationException) {
@@ -168,21 +165,7 @@ fun HTTP(a: Actions, name: String): Unit = key(a.workspace) {
         error?.let { Text(it, color = Red, style = Body, modifier = Modifier.padding(bottom = 12.dp)) }
         notice?.let { Text(it, color = Blue, style = Body, modifier = Modifier.padding(bottom = 12.dp)) }
         if (editor == null) {
-            SearchField(filter, "Search saved requests", { filter = it.take(128) })
-            Spacer(Modifier.height(18.dp))
-            SectionHeader("Saved routes")
-            val shown = saved.filter { it.name.contains(filter, true) || it.address.contains(filter, true) }
-            if (shown.isEmpty()) Text(if (loaded && saved.isEmpty()) "Save a route to use it again."
-                else if (loaded) "No matching requests." else "No requests loaded.", style = Body, color = Muted)
-            else Rows {
-                shown.forEach { entry ->
-                    ListRow(R.drawable.ic_globe, entry.name, entry.method + "  " + entry.address, Tone.Info, {
-                        change(HttpDraft(entry.name, entry.method, entry.address))
-                    })
-                }
-            }
-            Spacer(Modifier.height(20.dp))
-            InfoBanner(Tone.Info, "Direct connection", "Requests leave this phone, not an SSH host. Localhost means this phone. Redirects are not followed.")
+            HttpRoutes(a, saved, statuses, loaded, ::change)
         } else {
             if (!running) {
                 HttpEditor(editor, ::change)
@@ -214,65 +197,7 @@ fun HTTP(a: Actions, name: String): Unit = key(a.workspace) {
         HttpConfirm(title, template.name + "\n" + template.method + " " + template.address +
             if (removing) "" else "\n\nCheck the route and name contain no secrets. Nothing will be sent.",
             if (removing) "Remove" else "Save", { confirmation = null }) {
-            confirmation = null
             update(template)
         }
     }
-}
-
-@Composable
-private fun HttpEditor(draft: HttpDraft, change: (HttpDraft) -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    Rows {
-        FieldRow("Name", draft.name, onValue = { if (it.length <= 64) change(draft.copy(name = it)) })
-        Box {
-            FieldRow("Method", draft.method, onClick = { menu = true }) { Glyph(R.drawable.ic_chevron_down, Blue) }
-            DropdownMenu(menu, { menu = false }) {
-                httpMethods.forEach { method ->
-                    DropdownMenuItem({ Text(method) }, { change(draft.copy(method = method)); menu = false })
-                }
-            }
-        }
-        FieldRow("Endpoint · HTTPS or local HTTP", draft.address, true, onValue = {
-            if (it.length <= 4096) change(draft.copy(address = it))
-        })
-    }
-}
-
-@Composable
-private fun HttpInput(value: String, hint: String, limit: Int, change: (String) -> Unit) {
-    Card(color = Inset) {
-        BasicTextField(value, { if (it.length <= limit) change(it) },
-            Modifier.fillMaxWidth().heightIn(min = 150.dp, max = 300.dp).padding(16.dp),
-            textStyle = Mono.copy(color = Ink), cursorBrush = SolidColor(Accent),
-            decorationBox = { input -> Box { if (value.isEmpty()) Text(hint, style = Body, color = Dim); input() } })
-    }
-}
-
-@Composable
-private fun HttpResponse(reply: HttpReply?, running: Boolean) {
-    val context = LocalContext.current
-    if (reply == null) Text(if (running) "Waiting for a response…" else "No response yet.", color = Muted, style = Body)
-    else {
-        StatusChip("HTTP " + reply.status + "  ·  " + reply.elapsedMs + " ms",
-            if (reply.status in 200..299) Tone.Good else Tone.Warn)
-        Spacer(Modifier.height(12.dp))
-        if (reply.truncated) Text("Bounded preview. Part of the response was omitted.", color = Orange, style = Body)
-        val text = reply.headers + "\n" + if (reply.binary) "Binary body not displayed." else reply.body
-        MonoBlock("Response preview", listOf(text)) {
-            val data = ClipData.newPlainText("HTTP preview", text)
-            data.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
-            context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(data)
-        }
-    }
-}
-
-@Composable
-private fun HttpConfirm(title: String, text: String, action: String, close: () -> Unit, confirm: () -> Unit) {
-    AlertDialog(onDismissRequest = close,
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-        title = { Text(title) },
-        text = { Text(text, modifier = Modifier.verticalScroll(rememberScrollState()), style = Mono) },
-        dismissButton = { TextButton(close) { Text("Cancel") } },
-        confirmButton = { TextButton(confirm) { Text(action) } })
 }

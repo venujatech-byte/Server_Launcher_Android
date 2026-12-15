@@ -78,7 +78,8 @@ internal data class HttpDraft(
             require(url.isHttps || !privateHeader.containsMatchIn(name)) { "Sensitive headers require HTTPS." }
             fields.add(name, value)
         }
-        require(body.toByteArray().size <= PREVIEW_BYTES && body.toByteArray().decodeToString() == body &&
+        val bytes = body.toByteArray()
+        require(bytes.size <= PREVIEW_BYTES && bytes.decodeToString() == body &&
             body.none { it.isISOControl() && it !in "\t\r\n" || it.category == CharCategory.FORMAT }) {
             "Use up to 64 KiB of UTF-8 text without hidden control characters."
         }
@@ -91,7 +92,7 @@ internal data class HttpDraft(
                 "Choose a valid UTF-8 Content-Type."
             }
             fields.set("Content-Type", contentType)
-            body.toByteArray().toRequestBody(media)
+            bytes.toRequestBody(media)
         } else null
         fields.set("Accept-Encoding", "identity")
         val request = Request.Builder().url(url).method(method, payload).headers(fields.build())
