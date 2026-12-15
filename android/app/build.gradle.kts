@@ -5,7 +5,12 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization") version "2.2.20"
 }
 
+// SDK 36 host UI tests require a Java 21 runtime and a separate instrumented Android SDK.
+// Opt in explicitly; ordinary CI releases do not download Robolectric or run host-native tests.
+val launcherUiTests = providers.gradleProperty("launcherUiTests").orNull == "true"
+
 android {
+    testOptions { unitTests.isIncludeAndroidResources = launcherUiTests }
     namespace = "dev.serverlauncher"
     compileSdk = 36
     compileOptions {
@@ -36,6 +41,11 @@ android {
 }
 
 dependencies {
+    if (launcherUiTests) {
+        add("testDebugImplementation", "org.robolectric:robolectric:4.16.1")
+        add("testDebugImplementation", "androidx.compose.ui:ui-test-junit4:1.9.3")
+        add("testDebugRuntimeOnly", "net.java.dev.jna:jna:5.17.0@jar")
+    }
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation("junit:junit:4.13.2")
     implementation(platform("androidx.compose:compose-bom:2025.10.00"))
@@ -46,6 +56,12 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
     implementation("net.java.dev.jna:jna:5.17.0@aar")
+}
+
+if (!launcherUiTests) {
+    tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+        if (name == "compileDebugUnitTestKotlin") exclude("**/*RoboTest.kt")
+    }
 }
 
 for (variant in listOf("debug", "release")) {
