@@ -1,6 +1,8 @@
 package dev.serverlauncher.ui.screens
 
 import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.activity.ComponentActivity
@@ -31,9 +33,14 @@ internal fun rememberFilePicker(a: Actions, state: FileWorkspace): (FileChoice) 
             } catch (_: RuntimeException) { state.error = R.string.file_provider_error }
             is FileChoice.Download -> state.returned { state.reviewDownload(choice.file,uris.single()) }
             is FileChoice.Upload -> state.returned { state.reviewUpload(choice.folder,uris) }
-            is FileChoice.Identity -> state.error = R.string.file_pick_expired
+            is FileChoice.Identity, FileChoice.FramePng -> state.error = R.string.file_pick_expired
         }
     }
+}
+
+internal object CreateFramePng : CreateDocument("image/png") {
+    override fun createIntent(context: Context, input: String) =
+        super.createIntent(context,input).addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_LOCAL_ONLY,true)
 }
 
 /** Only register the requested contract. A callback cannot authorize a newer picker. */
@@ -50,6 +57,12 @@ private fun rememberDocumentLaunch(gate: SftpHandoff, id: String, choice: FileCh
                 gate.receive(id,SftpPick.Destination,listOfNotNull(it))
             }
             return { picker.launch(choice.file.entry.name) }
+        }
+        FileChoice.FramePng -> {
+            val picker = rememberLauncherForActivityResult(CreateFramePng) {
+                gate.receive(id,SftpPick.FramePng,listOfNotNull(it))
+            }
+            return { picker.launch("remote-frame.png") }
         }
         FileChoice.Folder -> {
             val picker = rememberLauncherForActivityResult(OpenDocumentTree()) { gate.receive(id,SftpPick.Folder,listOfNotNull(it)) }

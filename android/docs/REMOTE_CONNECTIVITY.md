@@ -50,6 +50,14 @@ The private client requests a fixed, 32-bit lossless bitmap display. It has no d
 
 The private viewer accepts a fixed screen up to 4,096 pixels on each axis and at most 2,359,296 pixels in total. Each update is limited to 1,024 rectangles and the same aggregate pixel bound. Android reuses one display bitmap and a stripe buffer of at most 256 KiB, updating only received rectangles. Polling is capped at 25 updates per second, not a guaranteed frame rate. Unsupported authentication, protocol responses, image sizes and interrupted sessions fail closed. The SSH host controls which process owns the loopback service; an SSH pin does not verify a separate VNC server identity.
 
+### Save one private viewer frame
+
+1. **Before connecting**, select **Prepare a PNG export → Choose PNG** and create a new local PNG with the [system document picker](https://developer.android.com/training/data-storage/shared/documents-files#create-file). The picker can end SSH and lock the app. Unlock normally and, if shown, use **Reconnect to verified SSH**. The picker can leave an empty document even if you cancel.
+2. Start a private RDP or VNC review for this account within five minutes. Selecting a destination does not connect, capture or save anything by itself. The app does not save the document grant, and it does not open the picker while viewing: leaving the app ends that session.
+3. After the first screen arrives, choose **Review PNG**. This freezes a separate copy of the **entire remote frame**, even when zoomed, not the phone screen. Check the image, account, filename and provider. Choose **Discard frame** to return without writing, or **Save PNG** for one attempt. A PNG is **not encrypted** by this app; use a trusted location. An interrupted save can leave an empty or partial file. Check it yourself before sharing.
+
+View-only does not enable input. There is no background capture, automatic screenshot, clipboard copy, app cache image or folder permission. A single temporary review bitmap uses at most 9 MiB of pixels. The encoder streams to a newly created empty, size-reporting document without requesting truncation. Cancellation blocks subsequent writes but cannot recall bytes already sent to a provider.
+
 ### External viewers
 
 - **Check viewers** only asks Android which installed apps accept the selected link. It is not a network test. For the matching saved Linux host, the separate SSH listeners page can inspect listening sockets. An open port does not prove a desktop is available or secure.

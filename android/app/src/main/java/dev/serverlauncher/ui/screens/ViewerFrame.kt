@@ -6,16 +6,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
+import dev.serverlauncher.data.MAX_VIEWER_PIXELS
+import dev.serverlauncher.data.validFrameSize
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import uniffi.server_launcher_core.DesktopRect
 
-private const val MAX_PIXELS = 2_359_296
-
 /** One mutable display. Only the UI thread changes it; the draw phase observes revision. */
 internal class ViewerFrame(val width: Int, val height: Int) {
     init {
-        require(width in 1..4096 && height in 1..4096 && width * height <= MAX_PIXELS)
+        require(validFrameSize(width,height))
     }
     private val bitmap = Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLACK) }
     val image = bitmap.asImageBitmap()
@@ -25,7 +25,7 @@ internal class ViewerFrame(val width: Int, val height: Int) {
 
     fun paint(rects: List<DesktopRect>) {
         require(rects.size in 1..1024)
-        var remaining = MAX_PIXELS
+        var remaining = MAX_VIEWER_PIXELS
         // Reject an invalid frame before touching any visible pixels.
         for (rect in rects) {
             val w = rect.width.toInt()

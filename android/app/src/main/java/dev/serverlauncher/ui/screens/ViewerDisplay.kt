@@ -31,12 +31,13 @@ private val keys = listOf(
 )
 
 @Composable
-internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label: String) {
+internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label: String, review: (() -> Unit)? = null) {
     var zoom by remember { mutableIntStateOf(1) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         val mode = s(if (run.interactive) R.string.vnc_control else R.string.vnc_view_only)
         Text(s(R.string.vnc_resolution,mode,frame.width,frame.height),
             Modifier.weight(1f),style = Small,color = if (run.interactive) Orange else Green)
+        if (review != null) TextButton(review) { Text(s(R.string.png_review)) }
         TextButton({ zoom = if (zoom == 4) 1 else zoom * 2 }) {
             Text(if (zoom == 4) s(R.string.vnc_fit) else s(R.string.vnc_zoom,zoom * 2))
         }

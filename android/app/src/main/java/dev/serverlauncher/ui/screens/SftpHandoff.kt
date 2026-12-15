@@ -7,12 +7,13 @@ import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.nav.Actions
 import java.lang.ref.WeakReference
 
-internal enum class SftpPick { Documents, Destination, Folder, Identity }
+internal enum class SftpPick { Documents, Destination, Folder, Identity, FramePng }
 internal enum class IdentityFile { Key, Password, EncryptedKey, Passphrase }
 internal sealed interface FileChoice {
     data class Upload(val folder: String) : FileChoice
     data class Download(val file: ReviewedFile) : FileChoice
     data object Folder : FileChoice
+    data object FramePng : FileChoice
     class Identity(val method: IdentityFile, val encryptedKey: Uri? = null) : FileChoice
 }
 
@@ -61,6 +62,7 @@ internal class SftpHandoff : PickerHandoff<FileScope,SftpPick,FileChoice>() {
         require(scope.permits(choice))
         val kind = when (choice) {
             FileChoice.Folder -> SftpPick.Folder
+            FileChoice.FramePng -> SftpPick.FramePng
             is FileChoice.Upload -> SftpPick.Documents
             is FileChoice.Download -> SftpPick.Destination
             is FileChoice.Identity -> SftpPick.Identity

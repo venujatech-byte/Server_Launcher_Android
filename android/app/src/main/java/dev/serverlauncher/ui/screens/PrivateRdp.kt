@@ -24,7 +24,7 @@ internal fun RdpPanel(
     val mode = security
     val nla = mode == RdpSecurity.NLA
     val title = s(if (nla) R.string.rdp_nla_title else R.string.rdp_xrdp_title)
-    ViewerPanel(run,title,s(R.string.rdp_display),record,dismiss) {
+    ViewerPanel(run,title,s(R.string.rdp_display),account,record,dismiss) {
         // A previous profile, an SSH key, or an external client cannot approve this certificate.
         var certificate by remember { mutableStateOf<ByteArray?>(null) }
         val approved = certificate

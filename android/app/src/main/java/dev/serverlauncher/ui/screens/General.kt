@@ -83,7 +83,8 @@ fun General(a: Actions, host: Host?, startSsh: Boolean) {
             s(R.string.test), { if (!valid) tried = true else if (!a.preview) check.test(draft()) else if (info != null) a.go(Page.Trust) else pending() }, icon = R.drawable.ic_check, secondaryIcon = R.drawable.ic_activity) }) {
         SegmentedTabs(listOf(s(R.string.general),s(R.string.ssh),s(R.string.rdp),s(R.string.vnc)),tab) { tab = it }
         if (tab >= 2) {
-            DesktopForm(a, if (tab == 2) ViewerProtocol.RDP else ViewerProtocol.VNC, address)
+            DesktopForm(a, if (tab == 2) ViewerProtocol.RDP else ViewerProtocol.VNC, address,
+                png = rememberFramePicker(a))
             return@ScreenScaffold
         }
         Spacer(Modifier.height(18.dp))

@@ -23,7 +23,10 @@ import uniffi.server_launcher_core.readNotebook
 import uniffi.server_launcher_core.saveNotebook
 
 @Composable
-fun Desktop(a: Actions, name: String) = key(a.workspace,a.connection) {
+fun Desktop(a: Actions, name: String) = DesktopBody(a,name,rememberFramePicker(a))
+
+@Composable
+private fun DesktopBody(a: Actions, name: String, png: FramePicker?) = key(a.workspace,a.connection) {
     val book = remember { DesktopBook(a.workspace,::readNotebook,::saveNotebook) }
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -98,7 +101,7 @@ fun Desktop(a: Actions, name: String) = key(a.workspace,a.connection) {
             }
         }
         DesktopForm(a, protocol, a.connection?.host?.config?.address.orEmpty(), selection,
-            if (snapshot == null) null else { item -> change(true,item) })
+            if (snapshot == null) null else { item -> change(true,item) },png)
         if (expanded) AlertDialog(onDismissRequest = { expanded = false },properties = viewerDialog,
             title = { Text(s(R.string.viewer_profiles)) },
             text = {
@@ -119,7 +122,7 @@ fun Desktop(a: Actions, name: String) = key(a.workspace,a.connection) {
 @Composable
 internal fun DesktopForm(
     a: Actions, protocol: ViewerProtocol, initialAddress: String, profile: DesktopProfile? = null,
-    save: ((DesktopProfile?) -> Unit)? = null,
+    save: ((DesktopProfile?) -> Unit)? = null, png: FramePicker? = null,
 ) = key(a.workspace, protocol, initialAddress, profile) {
     var nickname by remember { mutableStateOf(profile?.nickname.orEmpty()) }
     var address by remember { mutableStateOf(profile?.address ?: initialAddress) }
@@ -164,6 +167,6 @@ internal fun DesktopForm(
         dismissButton = { TextButton({ remove = false }) { Text(s(R.string.cancel_run)) } },
         confirmButton = { TextButton({ remove = false; save(null) }) { Text(s(R.string.viewer_remove),color = Red) } })
     if (error != 0) Text(s(error),style = Body,color = Red)
-    if (!copyOnly) PrivateViewer(a,protocol,address,port)
+    if (!copyOnly) PrivateViewer(a,protocol,address,port,png)
     ViewerHandoff(a,protocol,address,route,copyOnly)
 }

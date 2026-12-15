@@ -26,6 +26,7 @@ internal fun vncPasswordAllowed(value: CharSequence) =
 /** A single foreground review. Never retry login, reconnect or queue input behind a slow send. */
 internal class ViewerRun(
     private val scope: CoroutineScope, private val ssh: Session, val port: UShort,
+    val destination: AndroidDocument? = null,
     private val current: () -> Boolean,
 ) {
     var started by mutableStateOf(false)
@@ -38,9 +39,13 @@ internal class ViewerRun(
         private set
 
     private var closed = false
-    private var viewer: DesktopViewer? = null
+    @Volatile private var viewer: DesktopViewer? = null
     private var reader: Job? = null
     private var input: Job? = null
+
+    fun viewerAlive() = try { viewer?.connected() == true } catch (_: IllegalStateException) { false }
+    fun canCapture(display: ViewerFrame) = !closed && frame === display && display.revision != 0 &&
+        current() && viewerAlive()
 
     fun startVnc(password: ByteArray, control: Boolean) {
         if (port.toInt() !in 5900..5999 ||
@@ -138,11 +143,11 @@ internal class ViewerRun(
     }
 
     private fun release() {
+        val device = viewer
+        viewer = null
         input?.cancel()
         frame?.clear()
         frame = null
-        val device = viewer ?: return
-        viewer = null
-        try { device.disconnect() } finally { device.close() }
+        if (device != null) try { device.disconnect() } finally { device.close() }
     }
 }

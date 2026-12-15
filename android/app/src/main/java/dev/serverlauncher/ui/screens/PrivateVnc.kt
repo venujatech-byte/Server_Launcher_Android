@@ -17,7 +17,7 @@ import dev.serverlauncher.ui.theme.*
 @Composable
 internal fun VncPanel(
     run: ViewerRun, account: String, pin: String, record: (ActivityResultCode) -> Unit, dismiss: () -> Unit,
-) = ViewerPanel(run,s(R.string.vnc_private),s(R.string.vnc_display),record,dismiss) {
+) = ViewerPanel(run,s(R.string.vnc_private),s(R.string.vnc_display),account,record,dismiss) {
     VncApproval(account,pin,run.port) { password,input ->
         run.startVnc(password,input)
         if (run.started) record(ActivityResultCode.Started)

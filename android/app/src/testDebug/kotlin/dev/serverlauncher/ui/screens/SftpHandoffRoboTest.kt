@@ -21,6 +21,25 @@ class SftpHandoffRoboTest {
     private val upload = FileChoice.Upload("/srv/project")
     private val picked = Uri.parse("content://selected/document/one")
 
+    @Test fun pngIsAnExplicitSeparateSingleFileGrantForOneVerifiedRoute() {
+        val gate = SftpHandoff()
+        val id = gate.begin(route,FileChoice.FramePng)
+        assertTrue(gate.start(id,route))
+        gate.stop()
+        gate.receive(id,SftpPick.Destination,listOf(picked))
+        assertNull(gate.current?.result)
+        gate.receive(id,SftpPick.FramePng,listOf(picked))
+        assertNull(gate.consume(id,route.copy(user = "changed")))
+        assertNull(gate.consume(id,route))
+        assertThrows(IllegalArgumentException::class.java) {
+            gate.begin(route.copy(pin = null),FileChoice.FramePng)
+        }
+        val next = gate.begin(route,FileChoice.FramePng)
+        assertTrue(gate.start(next,route))
+        gate.receive(next,SftpPick.FramePng,listOf(picked,Uri.parse("content://other/file")))
+        assertNull(gate.current)
+    }
+
     @Test fun exactRouteAndKindReturnOnlyOnceAfterAnOrdinaryPickerStop() {
         val gate = SftpHandoff()
         val id = gate.begin(route,upload)

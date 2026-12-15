@@ -1,6 +1,7 @@
 package dev.serverlauncher.ui.screens
 
 import android.graphics.Color
+import android.net.Uri
 import android.os.Looper
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.activity.compose.setContent
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.fragment.app.FragmentActivity
 import dev.serverlauncher.R
 import dev.serverlauncher.data.ActivityResultCode
+import dev.serverlauncher.data.AndroidDocument
 import dev.serverlauncher.ui.theme.LauncherTheme
 import kotlinx.coroutines.*
 import org.junit.Assert.*
@@ -80,6 +82,7 @@ class VncPanelRoboTest {
 
     @Test fun defaultViewOnlyDisconnectsOnPause() = exercise(false)
     @Test fun controlRequiresOptInAndStopsOnExit() = exercise(true)
+    @Test fun reviewOnlyWithPreparedPngAndAbortedOnPause() = exercise(false,true)
 
     @Test fun refusedOrRetiredHandshakeDoesNotRetryOrKeepItsInput() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -128,12 +131,13 @@ class VncPanelRoboTest {
         } finally { run.close(); scope.cancel() }
     }
 
-    private fun exercise(interactive: Boolean) {
+    private fun exercise(interactive: Boolean, png: Boolean = false) {
         val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val activity = owner.get()
         val ssh = Owner()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val run = ViewerRun(scope,ssh,5901u) { true }
+        val destination = if (png) AndroidDocument(Uri.parse("content://pick/document/1"),"review.png",0u) else null
+        val run = ViewerRun(scope,ssh,5901u,destination) { true }
         val log = mutableListOf<ActivityResultCode>()
         var open by mutableStateOf(true)
         try {
@@ -181,8 +185,21 @@ class VncPanelRoboTest {
                 run.key(0xff0du)
                 assertEquals(0,ssh.peer.clicks)
                 assertEquals(0,ssh.peer.keys)
+                if (png) {
+                    press("Review PNG")
+                    ui.onNodeWithContentDescription("Frozen remote frame").assertIsDisplayed()
+                    ui.onNodeWithText("review.png",substring = true).assertExists()
+                    ui.onNodeWithText("Save PNG").assertIsDisplayed()
+                    ui.onNodeWithContentDescription("Remote VNC screen").assertDoesNotExist()
+                    press("Discard frame")
+                    ui.onNodeWithContentDescription("Remote VNC screen").assertIsDisplayed()
+                    assertEquals(0xff030201.toInt(),image.getPixel(0,0))
+                    press("Review PNG")
+                    assertTrue(activity.window.attributes.flags and FLAG_SECURE != 0)
+                } else ui.onNodeWithText("Review PNG").assertDoesNotExist()
                 owner.pause()
                 ui.waitForIdle()
+                ui.onNodeWithText("Save PNG").assertDoesNotExist()
             }
             assertFalse(open)
             assertNull(run.frame)

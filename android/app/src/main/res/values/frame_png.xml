@@ -1,0 +1,21 @@
+<resources>
+    <string name="png_prepare">Prepare a PNG export</string>
+    <string name="png_setup_warning">Choose one new local PNG before connecting. The picker can close SSH and lock the app. It may create an empty file even if you cancel. An interrupted save can leave a partial file. No image is saved until you review and confirm a frame.</string>
+    <string name="png_choose">Choose PNG</string>
+    <string name="png_checking">Checking the empty PNG…</string>
+    <string name="png_ready">PNG prepared</string>
+    <string name="png_forget">Forget</string>
+    <string name="png_next">Start a private session within five minutes. Review one frame before saving. Leaving the app clears this choice.</string>
+    <string name="png_connect">Reconnect to verified SSH</string>
+    <string name="png_review">Review PNG</string>
+    <string name="png_bad_file">Choose a new empty .png document on this device. This provider or file is not supported.</string>
+    <string name="png_preview">Frozen remote frame</string>
+    <string name="png_target">%1$s\nProvider: %2$s</string>
+    <string name="png_warning">This full image may contain private data. It will be saved unencrypted outside the vault. Interrupting a save may leave a partial file.</string>
+    <string name="png_save">Save PNG</string>
+    <string name="png_discard">Discard frame</string>
+    <string name="png_busy">Saving this frame…</string>
+    <string name="png_done">Saved the reviewed PNG.</string>
+    <string name="png_error">Could not confirm the PNG save. Check the destination for an empty or partial file.</string>
+    <string name="png_unavailable">A frame could not be captured. Disconnect or try again when the screen is available.</string>
+</resources>

@@ -22,7 +22,7 @@ import dev.serverlauncher.ui.theme.*
 
 @Composable
 internal fun ViewerPanel(
-    run: ViewerRun, title: String, label: String,
+    run: ViewerRun, title: String, label: String, account: String,
     record: (ActivityResultCode) -> Unit, dismiss: () -> Unit, approval: @Composable () -> Unit,
 ) {
     SecureWindow()
@@ -51,7 +51,7 @@ internal fun ViewerPanel(
             }
             when {
                 run.failure != 0 -> Text(s(run.failure),style = Body,color = Red)
-                frame != null && visible -> ViewerDisplay(run,frame,label)
+                frame != null && visible -> key(run) { ViewerContent(run,frame,label,account) }
                 run.started -> Text(s(R.string.connecting),style = Body,color = Muted)
                 else -> key(run) { approval() }
             }

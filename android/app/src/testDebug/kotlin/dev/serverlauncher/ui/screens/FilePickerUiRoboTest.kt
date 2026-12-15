@@ -1,11 +1,15 @@
 package dev.serverlauncher.ui.screens
 
 import android.app.Activity
+import android.content.ComponentName
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ProviderInfo
 import android.database.MatrixCursor
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.setContent
@@ -26,6 +30,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import uniffi.server_launcher_core.HostConfig
@@ -43,9 +48,10 @@ class FilePickerUiRoboTest {
         override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
                            selectionArgs: Array<out String>?, sortOrder: String?) =
             MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply {
-                addRow(arrayOf<Any>("example.txt", 24L))
+                if (uri.lastPathSegment == "png") addRow(arrayOf<Any>("review.png",0L))
+                else addRow(arrayOf<Any>("example.txt", 24L))
             }
-        override fun getType(uri: Uri) = "text/plain"
+        override fun getType(uri: Uri) = if (uri.lastPathSegment == "png") "image/png" else "text/plain"
         override fun insert(uri: Uri, values: ContentValues?): Uri = error("unexpected insert")
         override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = error("unexpected delete")
         override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int =
@@ -56,19 +62,40 @@ class FilePickerUiRoboTest {
     @Test fun pickerResultWaitsForVaultUnlockAndFreshReview() = pickerReturn(vaultPassword = true)
     @Test fun twoDocumentEnrollmentRequiresASeparateConfirmation() = pickerReturn(true,enroll = true)
     @Test fun aChangedAccountCannotAcceptTheLockedPickerResult() = pickerReturn(true,enroll = true,changed = true)
+    @Test fun aPngSetupOnlyReturnsAnEmptyFileAfterUnlock() = pickerReturn(true,png = true)
+    @Test fun aChangedHostRejectsPngSetup() = pickerReturn(false,png = true,changed = true)
 
-    private fun pickerReturn(vaultPassword: Boolean, enroll: Boolean = false, changed: Boolean = false) {
+    private fun pickerReturn(
+        vaultPassword: Boolean, enroll: Boolean = false, changed: Boolean = false, png: Boolean = false,
+    ) {
         val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val host = owner.get()
         val prefs = host.getSharedPreferences("picker",0)
         prefs.edit().putBoolean("protection",!vaultPassword).commit()
         Robolectric.setupContentProvider(Docs::class.java,"selected.test")
+        if (png) shadowOf(host.packageManager).apply {
+            addOrUpdateProvider(ProviderInfo().apply {
+                packageName = host.packageName
+                name = Docs::class.java.name
+                authority = "selected.test"
+                exported = true
+            })
+            addIntentFilterForProvider(ComponentName(host,Docs::class.java),
+                IntentFilter(DocumentsContract.PROVIDER_INTERFACE))
+        }
+        var setup: FramePicker? = null
         var code = 0
         var launches = 0
         val registry = object : ActivityResultRegistry() {
             override fun <I,O> onLaunch(requestCode: Int, contract: ActivityResultContract<I,O>, input: I,
                                         options: ActivityOptionsCompat?) {
-                check(contract.createIntent(host,input).action == Intent.ACTION_OPEN_DOCUMENT)
+                val intent = contract.createIntent(host,input)
+                if (png) {
+                    check(intent.action == Intent.ACTION_CREATE_DOCUMENT && intent.type == "image/png")
+                    check(intent.hasCategory(Intent.CATEGORY_OPENABLE))
+                    check(intent.getBooleanExtra(Intent.EXTRA_LOCAL_ONLY,false))
+                    check(intent.getStringExtra(Intent.EXTRA_TITLE) == "remote-frame.png")
+                } else check(intent.action == Intent.ACTION_OPEN_DOCUMENT)
                 code = requestCode
                 launches++
             }
@@ -99,7 +126,10 @@ class FilePickerUiRoboTest {
                         }
                         val scope = rememberCoroutineScope()
                         val state = remember { FileWorkspace(a,scope,host.contentResolver) }
-                        if (enroll) {
+                        if (png) {
+                            val ready = checkNotNull(rememberFramePicker(a))
+                            SideEffect { pick = ready.choose; screen = state; setup = ready }
+                        } else if (enroll) {
                             val launch = rememberIdentityPicker(a,a.connection?.host)
                             SideEffect { pick = { launch(IdentityFile.EncryptedKey) }; screen = state }
                         } else {
@@ -118,13 +148,28 @@ class FilePickerUiRoboTest {
             ui.waitForIdle()
             assertNull(screen)
             owner.pause().stop()
-            val picked = Intent().setData(Uri.parse("content://selected.test/document/1"))
+            val id = if (png) "png" else "1"
+            val picked = Intent().setData(Uri.parse("content://selected.test/document/$id"))
             assertTrue(registry.dispatchResult(code,Activity.RESULT_OK,picked))
             assertNull(screen)
             owner.restart().start().resume()
             ui.runOnIdle { unlocked = true }
             ui.waitForIdle()
             assertNotNull(screen)
+            if (png) {
+                ui.waitUntil(10_000) { (setup?.error ?: 0) != 0 || setup?.document != null }
+                val returned = checkNotNull(setup)
+                if (changed) {
+                    assertNotEquals(0,returned.error)
+                    assertNull(returned.take())
+                } else {
+                    assertEquals(0,returned.error)
+                    assertEquals("review.png",returned.take()?.displayName)
+                    assertNull(returned.take())
+                }
+                assertEquals(1,launches)
+                return
+            }
             if (enroll) {
                 assertEquals(0,confirmations)
                 if (changed) {
