@@ -3,6 +3,7 @@ package dev.serverlauncher
 import androidx.compose.runtime.Composable
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.screens.*
+import dev.serverlauncher.ui.theme.Tone
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
@@ -24,7 +25,7 @@ fun Launcher() {
     if (LocalActivity.current?.intent?.getBooleanExtra("gallery", false) == true) {
         Box(Modifier.safeDrawingPadding()) { Gallery(status) }
     } else Shell(listOf(
-        Host("atlas", "Atlas", "Ubuntu 24.04", "18 ms", true),
+        Host("atlas", "Atlas", "Ubuntu 24.04", "18 ms", true, Remote("atlas.example.net",22,"deploy","/srv/storefront","4d 2h","14",true,"Last verified today at 09:39","SHA256:Q2g9ZUEV7efbUzcw1f3Kz7wqO/5ru8V3EbQ9Z7p1G2s")),
         Host("harbor", "Harbor", "Debian 12", "36 ms", true),
         Host("studio", "Studio", "Windows 11", "Last seen 15m", false)
     ), linked = true, samples = Samples(
@@ -33,6 +34,12 @@ fun Launcher() {
             Server("Storefront", "Vite", 5173, true, R.drawable.ic_globe, "npm run dev", "/home/dev/storefront"),
             Server("Orders API", "Node.js", 3000, true, R.drawable.ic_box, "npm start", "/home/dev/orders"),
             Server("Inventory", "PostgreSQL", 5432, false, R.drawable.ic_database, "postgres", "/home/dev/inventory")
+        ), sessions = 2, jobs = 1, ports = listOf(
+            Listener("Storefront","127.0.0.1",5173,false,R.drawable.ic_globe,Tone.Good),
+            Listener("Orders API","127.0.0.1",3000,false,R.drawable.ic_box,Tone.Good),
+            Listener("nginx","0.0.0.0",443,false,R.drawable.ic_server,Tone.Info),
+            Listener("PostgreSQL","127.0.0.1",5432,false,R.drawable.ic_database,Tone.Violet),
+            Listener("DNS resolver","127.0.0.53",53,true,R.drawable.ic_network,Tone.Aqua)
         )
     ))
 }
