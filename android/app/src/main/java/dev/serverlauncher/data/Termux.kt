@@ -159,6 +159,7 @@ class Termux internal constructor(private val context: Context, private val visi
         pending[id] = callback
         return try {
             currentCoroutineContext().ensureActive()
+            if (!request.claim()) return TermuxResult(message = "Review the command again before another run.")
             if (!send(request, callback)) return TermuxResult(message = context.getString(R.string.termux_failed))
             val result = withTimeoutOrNull(timeoutMillis) { response.await() }
             refresh()

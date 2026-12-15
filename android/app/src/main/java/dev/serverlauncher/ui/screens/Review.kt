@@ -10,6 +10,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
+import dev.serverlauncher.data.ActivityKind
+import dev.serverlauncher.data.ActivityLog
+import dev.serverlauncher.data.ActivityResultCode
 import uniffi.server_launcher_core.SavedServer
 import uniffi.server_launcher_core.distroSpec
 import uniffi.server_launcher_core.termuxSpec
@@ -42,6 +45,8 @@ fun Review(a: Actions, server: Server) {
         else if (spec == null) a.go(if (alias == null) Page.Home else Page.Proot)
         else if (!sent) {
             sent = app.foreground(spec)
+            ActivityLog.record(a.workspace, ActivityKind.Project,
+                if (sent) ActivityResultCode.Started else ActivityResultCode.Failed)
             if (sent) a.back()
         }
     }

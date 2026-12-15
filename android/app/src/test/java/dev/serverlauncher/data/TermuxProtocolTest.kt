@@ -96,6 +96,15 @@ class TermuxProtocolTest {
             result("debian\nalpine\ndebian\nmy-Ubuntu_1.2\n").installedProfiles())
     }
 
+    @Test fun aReviewedRequestCanOnlyBeDispatchedOnce() {
+        val request = TermuxRequest("echo", listOf("hello"))
+        val accepted = (1..32).toList().parallelStream().filter { request.claim() }.count()
+        assertEquals(1L, accepted)
+        assertFalse(request.claim())
+        assertFalse(TermuxRequest("../echo").claim())
+        assertTrue(TermuxRequest("echo", listOf("hello")).claim())
+    }
+
     @Test fun callbacksAreSingleUseAndCorrelated() = runBlocking {
         val a = TermuxCallbacks.register("a")
         val b = TermuxCallbacks.register("b")

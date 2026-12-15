@@ -9,6 +9,9 @@ import androidx.compose.ui.*
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
+import dev.serverlauncher.data.ActivityKind
+import dev.serverlauncher.data.ActivityLog
+import dev.serverlauncher.data.ActivityResultCode
 import uniffi.server_launcher_core.distroShell
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
@@ -30,7 +33,11 @@ fun Runtime(a: Actions, project: String = "–", proot: Boolean = false, content
     var reviewShell by remember(selected) { mutableStateOf(false) }
     val runShell: () -> Unit = {
         if (app == null) pending()
-        else if (!app.checkingProfiles && shell == null) scope.launch { app.refreshProfiles() }
+        else if (!app.checkingProfiles && shell == null) scope.launch {
+            app.refreshProfiles()
+            ActivityLog.record(a.workspace, ActivityKind.Runtime,
+                if (app.profileError == null) ActivityResultCode.Success else ActivityResultCode.Failed)
+        }
         else if (!app.checkingProfiles && !shellSent) reviewShell = true
     }
     if (reviewShell && app != null && shell != null) AlertDialog(
@@ -45,6 +52,8 @@ fun Runtime(a: Actions, project: String = "–", proot: Boolean = false, content
             reviewShell = false
             if (!shellSent && !app.checkingProfiles && app.selectedProfile == selected) {
                 shellSent = app.foreground(shell)
+                ActivityLog.record(a.workspace, ActivityKind.Runtime,
+                    if (shellSent) ActivityResultCode.Started else ActivityResultCode.Failed)
                 if (shellSent) a.back()
             }
         }) { Text(s(R.string.once)) } },
@@ -60,7 +69,11 @@ fun Runtime(a: Actions, project: String = "–", proot: Boolean = false, content
                 else -> R.string.linux_shell
             }), runShell, icon = R.drawable.ic_terminal)
             else BottomActions(s(R.string.open_termux), { app?.open() ?: pending() }, s(R.string.disconnect), {
-                if (app == null) pending() else { app.disconnect(); a.go(Page.Android) }
+                if (app == null) pending() else {
+                    app.disconnect()
+                    ActivityLog.record(a.workspace, ActivityKind.Runtime)
+                    a.go(Page.Android)
+                }
             }, icon = R.drawable.ic_external_link, secondaryIcon = R.drawable.ic_link)
         }) {
         SegmentedTabs(listOf(s(R.string.android), s(R.string.termux), s(R.string.proot)), if (proot) 2 else 1) {

@@ -15,6 +15,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
+import dev.serverlauncher.data.ActivityKind
+import dev.serverlauncher.data.ActivityLog
+import dev.serverlauncher.data.ActivityResultCode
 import dev.serverlauncher.data.PERMISSION
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
@@ -58,7 +61,10 @@ fun Setup(a: Actions, previewInstalled: Boolean, onLinked: () -> Unit = { a.go(P
                     failure = null
                     scope.launch {
                         try {
-                            if (app.verify()) onLinked() else failure = app.linkError
+                            val verified = app.verify()
+                            ActivityLog.record(a.workspace, ActivityKind.Runtime,
+                                if (verified) ActivityResultCode.Success else ActivityResultCode.Failed)
+                            if (verified) onLinked() else failure = app.linkError
                         } finally { busy = false }
                     }
                 }

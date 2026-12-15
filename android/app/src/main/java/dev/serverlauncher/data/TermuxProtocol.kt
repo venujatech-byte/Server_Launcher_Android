@@ -2,6 +2,7 @@ package dev.serverlauncher.data
 
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 
 internal const val TERMUX_HOME = "/data/data/com.termux/files/home"
@@ -19,6 +20,9 @@ class TermuxRequest(
     val workingDirectory: String? = null,
     val interactive: Boolean = false,
 ) {
+    private val dispatched = AtomicBoolean()
+    internal fun claim() = validationError == null && dispatched.compareAndSet(false, true)
+
     val arguments: List<String> = Collections.unmodifiableList(arguments.toList())
     private val program = if (distro == null) executable.removePrefix(TERMUX_BIN) else executable
     private val home = if (distro == null) TERMUX_HOME else "/root"
