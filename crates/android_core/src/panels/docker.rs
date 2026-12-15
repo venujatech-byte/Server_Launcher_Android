@@ -1,4 +1,5 @@
 mod plans;
+mod timeline;
 
 use super::{
     PanelRow,
