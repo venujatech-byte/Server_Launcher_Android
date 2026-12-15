@@ -1,0 +1,20 @@
+<resources>
+    <string name="link_termux">Link Termux</string>
+    <string name="check_access">Check access</string>
+    <string name="not_now">Not now</string>
+    <string name="install">Install</string>
+    <string name="allow">Allow</string>
+    <string name="verify_step">Verify</string>
+    <string name="integration">Optional integration</string>
+    <string name="use_termux">Use Termux for local tools.</string>
+    <string name="confirm_choices">Confirm these choices</string>
+    <string name="install_termux">Install Termux</string>
+    <string name="trusted">Use a trusted source.</string>
+    <string name="grant">Grant command access</string>
+    <string name="only_app">Allow only this app.</string>
+    <string name="external_enable">Enable external apps</string>
+    <string name="review_setting">Review the Termux setting.</string>
+    <string name="open">Open</string>
+    <string name="trusted_apps">Only connect apps you trust</string>
+    <string name="trusted_detail">Linking lets Server Launcher request actions with Termux’s permissions.</string>
+</resources>
