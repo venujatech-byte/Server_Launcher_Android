@@ -1,6 +1,7 @@
 package dev.serverlauncher.ui.nav
 
 import android.widget.Toast
+import dev.serverlauncher.data.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uniffi.server_launcher_core.*
@@ -44,7 +45,7 @@ data class Host(val id: String, val name: String, val os: String, val detail: St
 
 class Actions(val go: (Page) -> Unit, val back: () -> Unit, val panel: () -> Unit, val review: (Int) -> Unit,
               val save: (HostConfig) -> Unit, val delete: (String) -> Unit,
-              val trust: (Inspection,Boolean) -> Unit, val preview: Boolean, val identity: (() -> Unit) -> Unit)
+              val trust: (Inspection,Boolean) -> Unit, val preview: Boolean, val identity: (() -> Unit) -> Unit, val connection: Connection?)
 
 @Composable
 fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start: Page? = null, panel: Boolean = false, initial: Workspaces? = null) = LauncherTheme {
@@ -63,7 +64,17 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
                 config.user, config.directory, "–", "–", false, "", data?.pins?.get(config.id).orEmpty()), config, data?.identities?.get(config.id))
         } ?: fixtures
     }
-    val host = hosts.find { it.id == active }
+    val saved = hosts.find { it.id == active }
+    val connection = rememberConnection(saved)
+    val stats = connection?.stats
+    val uptime = stats?.seconds?.toLong()?.let {
+        if (it >= 86400) s(R.string.uptime_days, it / 86400, it / 3600 % 24)
+        else s(R.string.uptime_hours, it / 3600, it / 60 % 60)
+    }
+    val host = if (saved == null || stats == null) saved else saved.copy(
+        online = true, os = stats.os ?: saved.os, detail = s(R.string.latency_ms, stats.latencyMs.toLong()),
+        info = saved.info?.copy(uptime = uptime ?: "–", services = stats.services?.toString() ?: "–",
+            verified = saved.config?.strict == true))
     val close = { scope.launch { drawer.close() }; Unit }
     fun tabFor(page: Page) = when (page) {
             Page.More, Page.Termux, Page.Android, Page.Proot, Page.Setup -> Page.More
@@ -101,7 +112,7 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
         { config -> commit({ saveHost(config) }) { go(Page.Home) } },
         { id -> commit({ deleteHost(id) }) { go(Page.Home) } },
         { inspection, replace -> commit({ inspection.trustAndSave(replace) }) { go(Page.Home) } }, data == null,
-        { operation -> commit(operation, R.string.key_error) {} })
+        { operation -> commit(operation, R.string.key_error) {} }, connection)
     Scaffold(containerColor = Background, contentWindowInsets = if (start == null) WindowInsets.safeDrawing else WindowInsets(top = 40.dp), bottomBar = {
         val labels = androidx.compose.ui.res.stringArrayResource(R.array.nav)
         Row(Modifier.fillMaxWidth().background(Nav).windowInsetsPadding(if (start == null) WindowInsets.navigationBars else WindowInsets(bottom = 28.dp)).height(64.dp)) {
@@ -120,7 +131,7 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
             ModalDrawerSheet(drawerState = drawer, modifier = Modifier.fillMaxWidth(PANEL_WIDTH_FRACTION),
                 drawerContainerColor = Background, drawerShape = androidx.compose.ui.graphics.RectangleShape,
                 windowInsets = WindowInsets(0)) {
-                Workspaces(hosts, active, linked, samples?.devices.orEmpty(), { go(Page.Placeholder) }, close, { go(Page.Add) }) { id ->
+                Workspaces(hosts.map { if (it.id == active && host != null) host else it }, active, linked, samples?.devices.orEmpty(), { go(Page.Placeholder) }, close, { go(Page.Add) }) { id ->
                     fun selected() {
                         when (id) {
                             "phone" -> go(Page.Phone)

@@ -1,0 +1,14 @@
+<resources>
+    <string name="connecting">Connecting to SSH…</string>
+    <string name="auth_rejected">SSH authentication failed. Check the account and identity.</string>
+    <string name="missing_identity">Choose a saved key or password in SSH settings.</string>
+    <string name="trust_needed">Review the host key before connecting.</string>
+    <string name="connection_failed">SSH connection failed. Check the host and port.</string>
+    <string name="remote_failed">The host could not complete this command.</string>
+    <string name="permission_denied">The host denied permission.</string>
+    <string name="unlock_needed">Unlock required for this host.</string>
+    <string name="unchecked_warning">Host key checking is off. An impostor could receive your credentials. Confirm the server identity before connecting.</string>
+    <string name="connect_anyway">Connect without verification</string>
+    <string name="uptime_days">%1$d d %2$d h</string>
+    <string name="uptime_hours">%1$d h %2$d m</string>
+</resources>

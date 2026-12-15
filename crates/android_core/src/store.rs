@@ -38,14 +38,14 @@ pub struct HostConfig {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Entry {
+pub(crate) struct Entry {
     #[serde(flatten)]
-    config: HostConfig,
-    fingerprint: Option<String>,
+    pub(crate) config: HostConfig,
+    pub(crate) fingerprint: Option<String>,
     #[serde(default)]
-    key: Option<Zeroizing<Vec<u8>>>,
+    pub(crate) key: Option<Zeroizing<Vec<u8>>>,
     #[serde(default)]
-    password: Option<Zeroizing<String>>,
+    pub(crate) password: Option<Zeroizing<String>>,
     #[serde(flatten)]
     extra: Extra,
 }
@@ -110,6 +110,18 @@ impl Vault {
             .and_then(|d| d.sync_all())
             .map_err(|_| Write)
     }
+}
+
+pub(crate) fn login(id: &str) -> Result<Entry, VaultError> {
+    let guard = VAULT.lock().map_err(|_| Locked)?;
+    let data = guard.as_ref().ok_or(Locked)?.read()?;
+    if data.active != id {
+        return Err(Invalid);
+    }
+    data.hosts
+        .into_iter()
+        .find(|h| h.config.id == id)
+        .ok_or(Invalid)
 }
 
 fn update<T>(change: impl FnOnce(&mut Data) -> Result<T, VaultError>) -> Result<T, VaultError> {

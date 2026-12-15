@@ -98,3 +98,242 @@ pub async fn inspect_host(host: HostConfig) -> Result<Option<Arc<Inspection>>, V
         .await
         .map_err(|_| VaultError::Locked)?
 }
+
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum RemoteError {
+    #[error("Unlock required")]
+    Locked,
+    #[error("Check host key")]
+    Trust,
+    #[error("Missing identity")]
+    Missing,
+    #[error("Authentication rejected")]
+    Denied,
+    #[error("SSH connection failed")]
+    Offline,
+    #[error("Remote command failed")]
+    Failed,
+    #[error("Permission denied")]
+    Permission,
+}
+use RemoteError::*;
+use russh::{
+    ChannelMsg,
+    keys::{PrivateKey, PrivateKeyWithHashAlg},
+};
+
+struct Verify {
+    strict: bool,
+    pin: Option<String>,
+}
+impl Verify {
+    fn accepts(&self, fingerprint: &str) -> bool {
+        !self.strict || self.pin.as_deref() == Some(fingerprint)
+    }
+}
+impl client::Handler for Verify {
+    type Error = russh::Error;
+    async fn check_server_key(
+        &mut self,
+        key: &PublicKeyOrCertificate,
+    ) -> Result<bool, Self::Error> {
+        Ok(match key {
+            PublicKeyOrCertificate::PublicKey { key, .. } => {
+                self.accepts(&key.fingerprint(HashAlg::Sha256).to_string())
+            }
+            _ => false,
+        })
+    }
+}
+
+#[derive(uniffi::Object)]
+pub struct Session {
+    handle: client::Handle<Verify>,
+    latency_ms: u64,
+}
+
+#[uniffi::export]
+pub async fn connect_saved(id: String) -> Result<Arc<Session>, RemoteError> {
+    RUNTIME
+        .spawn(async move {
+            let h = store::login(&id).map_err(|_| Locked)?;
+            let cfg = h.config;
+            if cfg.unlock {
+                return Err(Locked);
+            }
+            if cfg.strict && h.fingerprint.is_none() {
+                return Err(Trust);
+            }
+            let verify = Verify {
+                strict: cfg.strict,
+                pin: h.fingerprint,
+            };
+            let options = client::Config {
+                keepalive_interval: (cfg.keepalive > 0)
+                    .then(|| Duration::from_secs(cfg.keepalive.into())),
+                inactivity_timeout: Some(Duration::from_secs(180)),
+                ..Default::default()
+            };
+            let at = Instant::now();
+            let mut handle = tokio::time::timeout(
+                Duration::from_secs(5),
+                client::connect(Arc::new(options), (cfg.address.as_str(), cfg.port), verify),
+            )
+            .await
+            .map_err(|_| Offline)?
+            .map_err(|e| {
+                if matches!(e, russh::Error::UnknownKey) {
+                    Trust
+                } else {
+                    Offline
+                }
+            })?;
+            let latency_ms = at.elapsed().as_millis() as u64;
+            let authenticate = async {
+                if cfg.password_auth {
+                    let mut value = h.password.ok_or(Missing)?;
+                    handle
+                        .authenticate_password(cfg.user, std::mem::take(&mut *value))
+                        .await
+                        .map_err(|_| Denied)
+                } else {
+                    let key =
+                        PrivateKey::from_bytes(&h.key.ok_or(Missing)?).map_err(|_| Missing)?;
+                    handle
+                        .authenticate_publickey(
+                            cfg.user,
+                            PrivateKeyWithHashAlg::new(Arc::new(key), None),
+                        )
+                        .await
+                        .map_err(|_| Denied)
+                }
+            };
+            if !tokio::time::timeout(Duration::from_secs(8), authenticate)
+                .await
+                .map_err(|_| Offline)??
+                .success()
+            {
+                return Err(Denied);
+            }
+            Ok(Arc::new(Session { handle, latency_ms }))
+        })
+        .await
+        .map_err(|_| Offline)?
+}
+
+impl Session {
+    async fn run(&self, command: &'static str) -> Result<String, RemoteError> {
+        let mut channel = self
+            .handle
+            .channel_open_session()
+            .await
+            .map_err(|_| Offline)?;
+        channel.exec(true, command).await.map_err(|_| Failed)?;
+        channel.eof().await.map_err(|_| Failed)?;
+        let mut out = Vec::new();
+        let mut status = None;
+        let mut permission = false;
+        while let Some(msg) = channel.wait().await {
+            match msg {
+                ChannelMsg::Data { data } => {
+                    if out.len() + data.len() > 1024 * 1024 {
+                        return Err(Failed);
+                    }
+                    out.extend_from_slice(&data);
+                }
+                ChannelMsg::ExtendedData { data, .. } => {
+                    let text = String::from_utf8_lossy(&data).to_ascii_lowercase();
+                    permission |= [
+                        "permission denied",
+                        "authentication required",
+                        "access denied",
+                        "not authorized",
+                    ]
+                    .iter()
+                    .any(|s| text.contains(s));
+                }
+                ChannelMsg::ExitStatus { exit_status } => status = Some(exit_status),
+                ChannelMsg::Close => break,
+                _ => {}
+            }
+        }
+        if status != Some(0) {
+            return Err(if permission { Permission } else { Failed });
+        }
+        String::from_utf8(out).map_err(|_| Failed)
+    }
+
+    async fn exec(self: Arc<Self>, command: &'static str) -> Result<String, RemoteError> {
+        RUNTIME
+            .spawn(async move {
+                tokio::time::timeout(Duration::from_secs(10), self.run(command))
+                    .await
+                    .map_err(|_| Offline)?
+            })
+            .await
+            .map_err(|_| Offline)?
+    }
+}
+
+const SUMMARY: &str = r#"grep '^PRETTY_NAME=' /etc/os-release 2>/dev/null
+awk '{print "uptime=" int($1)}' /proc/uptime 2>/dev/null
+units=$(systemctl list-units --type=service --state=running --no-legend --no-pager 2>/dev/null) && printf '%s\n' "$units" | awk 'NF {n++} END {print "services=" n+0}'
+true"#;
+
+#[derive(uniffi::Record)]
+pub struct Summary {
+    pub os: Option<String>,
+    pub seconds: Option<u64>,
+    pub services: Option<u32>,
+    pub latency_ms: u64,
+}
+
+fn parse_summary(text: &str, latency_ms: u64) -> Summary {
+    let field = |prefix: &str| text.lines().find_map(|l| l.strip_prefix(prefix));
+    let os = field("PRETTY_NAME=")
+        .map(|s| s.trim_matches(['"', '\'']))
+        .filter(|s| s.len() <= 120 && !s.is_empty() && !s.contains(char::is_control))
+        .map(str::to_owned);
+    Summary {
+        os,
+        seconds: field("uptime=").and_then(|s| s.parse().ok()),
+        services: field("services=").and_then(|s| s.parse().ok()),
+        latency_ms,
+    }
+}
+
+#[uniffi::export]
+impl Session {
+    pub async fn summary(self: Arc<Self>) -> Result<Summary, RemoteError> {
+        let ms = self.latency_ms;
+        let out = match self.exec(SUMMARY).await {
+            Ok(value) => value,
+            Err(Failed) => String::new(),
+            Err(e) => return Err(e),
+        };
+        Ok(parse_summary(&out, ms))
+    }
+
+    pub fn connected(&self) -> bool {
+        !self.handle.is_closed()
+    }
+}
+
+#[test]
+fn strict_pin_and_summary() {
+    let mut policy = Verify {
+        strict: true,
+        pin: None,
+    };
+    assert!(!policy.accepts("unknown"));
+    policy.pin = Some("saved".into());
+    assert!(policy.accepts("saved"));
+    assert!(!policy.accepts("changed"));
+    policy.strict = false;
+    assert!(policy.accepts("changed"));
+    let stats = parse_summary("PRETTY_NAME=\"Debian 12\"\nuptime=1234\nservices=0", 7);
+    assert_eq!(stats.os.as_deref(), Some("Debian 12"));
+    assert_eq!(stats.seconds, Some(1234));
+    assert_eq!(stats.services, Some(0));
+    assert!(parse_summary("uptime=-1", 0).seconds.is_none());
+}

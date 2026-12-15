@@ -3,6 +3,9 @@ package dev.serverlauncher.ui.screens
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import kotlinx.coroutines.launch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -22,9 +25,36 @@ fun Overview(a: Actions, host: Host, info: Remote) {
     val check = rememberCheck(host.id)
     if (check.review != null) return check.Result(a)
     val test = { host.config?.let { check.test(it) } ?: a.go(Page.Trust) }
+    val connection = a.connection
+    val scope = rememberCoroutineScope()
+    var warning by remember { mutableStateOf(false) }
+    val configured = if (host.config?.passwordAuth == true) host.identity?.hasPassword == true else host.identity?.publicKey != null
+    val pinned = info.fingerprint.isNotBlank()
+    LaunchedEffect(connection) {
+        if (configured && pinned && host.config?.strict == true && !host.config.unlock) connection?.load(true)
+    }
+    if (warning) AlertDialog(onDismissRequest = { warning = false },
+        title = { Text(s(R.string.unchecked)) }, text = { Text(s(R.string.unchecked_warning)) },
+        dismissButton = { TextButton({ warning = false }) { Text(s(R.string.cancel_run)) } },
+        confirmButton = { TextButton({
+            warning = false
+            scope.launch { connection?.load(true, true) }
+        }) { Text(s(R.string.connect_anyway),color = Red) } })
+    val refresh: () -> Unit = {
+        when {
+            connection == null || !configured || host.config?.strict == true && !pinned -> test()
+            host.config?.strict == false -> warning = true
+            !connection.busy -> scope.launch { connection.load(true) }
+        }
+    }
     ScreenScaffold(host.name,s(R.string.ssh_os,host.os),a.back,
-        trailing = { IconButton(test) { Glyph(R.drawable.ic_refresh_cw, description = s(R.string.refresh)) } }) {
+        trailing = { IconButton(refresh) { Glyph(R.drawable.ic_refresh_cw, description = s(R.string.refresh)) } }) {
         check.Message()
+        if (connection != null) {
+            if (connection.busy) Text(s(R.string.connecting),style = Body,color = Blue)
+            else if (connection.error != 0) Text(s(connection.error),style = Body,color = Red)
+            else if (!configured) Text(s(R.string.missing_identity),style = Body,color = Muted)
+        }
         if (host.config?.strict == false) InfoBanner(Tone.Danger, s(R.string.unchecked), s(R.string.unchecked_detail))
         Card {
             ListRow(R.drawable.ic_server,host.name,s(R.string.address,info.address,info.port),Tone.Good,large = true) {
@@ -48,7 +78,7 @@ fun Overview(a: Actions, host: Host, info: Remote) {
         Spacer(Modifier.height(18.dp))
         Rows {
             ListRow(R.drawable.ic_shield,s(if (info.verified) R.string.verified else R.string.unchecked),
-                if (info.verified) s(R.string.saved_key) else if (info.fingerprint.isNotEmpty()) s(R.string.saved_fingerprint) else "–",if (info.verified) Tone.Good else Tone.Danger,
+                if (info.verified) s(if (a.preview) R.string.saved_key else R.string.saved_fingerprint) else if (info.fingerprint.isNotEmpty()) s(R.string.saved_fingerprint) else "–",if (info.verified) Tone.Good else Tone.Danger,
                 test) { Glyph(if (info.verified) R.drawable.ic_check else R.drawable.ic_triangle_alert,
                     if (info.verified) Green else Red) }
             ListRow(R.drawable.ic_settings,s(R.string.edit_remote),s(R.string.edit_detail),onClick = { a.go(Page.General) })
