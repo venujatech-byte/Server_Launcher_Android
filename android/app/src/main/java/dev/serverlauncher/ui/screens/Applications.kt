@@ -151,22 +151,27 @@ private fun PackageBrowser(a: Actions, target: String, local: Boolean, distro: S
                 1 -> BottomActions("Search catalog", { begin(AppOperation.SEARCH) }, icon = R.drawable.ic_search)
             }
         }) {
-        selector()
-        SegmentedTabs(listOf("Installed", "Catalog", "Downloads"), tab) { tab = it; issue = null }
-        Spacer(Modifier.height(12.dp))
-        if (tab != 2) {
-            ProjectSearch(if (tab == 0) filter else query,
-                if (tab == 0) "Filter installed packages" else "Package name") {
-                if (tab == 0) filter = it.take(100) else query = it.take(48)
-                issue = null
-            }
-        }
         val visible = remember(tab, installed, catalog, query, filter, lastQuery) {
             if (tab == 0) installed?.let { rows -> if (filter.isEmpty()) rows else rows.filter { it.name.contains(filter, true) } }
             else catalog?.takeIf { query.trim() == lastQuery }
         }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 14.dp),
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 14.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // On small displays the PRoot controls alone can fill the viewport.
+            item {
+                Column {
+                    selector()
+                    SegmentedTabs(listOf("Installed", "Catalog", "Downloads"), tab) { tab = it; issue = null }
+                    Spacer(Modifier.height(12.dp))
+                    if (tab != 2) {
+                        ProjectSearch(if (tab == 0) filter else query,
+                            if (tab == 0) "Filter installed packages" else "Package name") {
+                            if (tab == 0) filter = it.take(100) else query = it.take(48)
+                            issue = null
+                        }
+                    }
+                }
+            }
             issue?.let { item { WorkspaceNotice("Check input", it, true) } }
             if (tab == 2) {
                 item { WorkspaceNotice("Recent operations", "This session only. A download is not proof of installation. Open an operation to see its output.") }
@@ -181,7 +186,7 @@ private fun PackageBrowser(a: Actions, target: String, local: Boolean, distro: S
                         else "Search by name. Repository indexes may be stale. No package is installed by a search.")
                 }
                 if (visible != null) {
-                    item { Text(if (visible.isEmpty()) "No results." else "Showing " + visible.size + " packages",
+                    item { Text(if (visible.isEmpty()) "No results." else "Packages: ${visible.size}",
                         style = Body, color = Muted) }
                     items(visible) { item ->
                         Card {
