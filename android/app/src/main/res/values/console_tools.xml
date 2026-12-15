@@ -3,7 +3,6 @@
     <string name="console_commands">Commands</string>
     <string name="console_profile">PRoot · %1$s</string>
     <string name="console_invalid">Use a name when saving and up to 32 KB of plain text. Remove hidden control characters, parent paths or line breaks in single commands.</string>
-    <string name="console_python_local">Choose a local Python 3 environment for this script.</string>
     <string name="console_new_command">New command</string>
     <string name="console_new_script">New script</string>
     <string name="console_import">Import file</string>

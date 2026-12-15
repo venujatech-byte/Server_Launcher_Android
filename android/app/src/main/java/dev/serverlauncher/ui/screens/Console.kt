@@ -24,7 +24,7 @@ import uniffi.server_launcher_core.readNotebook
 internal fun snippetRequest(a: Actions, item: Snippet, kind: ActivityKind, profile: String? = null): WorkRequest {
     if (a.connection != null) return remoteRequest(a, kind, R.string.execution_command_warning) { session ->
         if (item.interpreter == Interpreter.Shell) session.prepareScriptAt(item.source, item.directory)
-        else null
+        else session.preparePythonAt(item.source, item.directory)
     }
     val integration = a.integration
     val request = TermuxRequest(if (item.interpreter == Interpreter.Python) "python3" else "sh",
@@ -80,7 +80,6 @@ fun Console(a: Actions, name: String, initialTab: Int = 0) {
         error = when {
             !item.valid(script = script, saving = false) -> R.string.console_invalid
             !available -> R.string.execution_unavailable
-            remote && item.interpreter != Interpreter.Shell -> R.string.console_python_local
             else -> 0
         }
         if (error == 0) {

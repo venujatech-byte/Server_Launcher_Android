@@ -1,0 +1,16 @@
+<resources>
+    <string name="unit_create">Create user service</string>
+    <string name="unit_name">Unit name</string>
+    <string name="unit_workdir">Working directory · absolute path</string>
+    <string name="unit_program">Executable · absolute path</string>
+    <string name="unit_args">Arguments · separate with spaces</string>
+    <string name="unit_restart">Restart on failure</string>
+    <string name="unit_retry">Wait five seconds before retrying</string>
+    <string name="unit_review_file">Review unit file</string>
+    <string name="unit_review_install">Review installation</string>
+    <string name="unit_save_file">Export file</string>
+    <string name="unit_user_only">User account only</string>
+    <string name="unit_template_detail">Use plain paths and non-secret arguments. No shell syntax. You can export the file or separately approve installation on a non-root SSH account.</string>
+    <string name="unit_grammar">Enter a simple unit name, absolute paths without spaces and up to 32 plain arguments. No quotes, variables or parent paths.</string>
+    <string name="unit_install_notice">Creates a new user unit and reloads the user manager. It does not overwrite, enable or start a service. If reload fails, the file may already exist. Check before retrying.</string>
+</resources>

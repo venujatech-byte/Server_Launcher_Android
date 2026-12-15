@@ -1,0 +1,16 @@
+<resources>
+    <string name="project_overview">Overview</string>
+    <string name="project_actions">Actions</string>
+    <string name="project_start">Review start</string>
+    <string name="project_managed">Managed user service</string>
+    <string name="project_unconfirmed">No matching managed service was confirmed.</string>
+    <string name="project_managed_detail">Requires an active systemd user manager on the SSH host. Start creates a temporary user service. Stop and restart apply only to a matching project service.</string>
+    <string name="project_terminal_detail">Termux owns the interactive session. View its live output and stop it there.</string>
+    <string name="project_missing_id">Save the project again to give it a stable service identity. No process is selected by port.</string>
+    <string name="project_local_browser">Open local preview</string>
+    <string name="project_local_notice">Continue to %1$s on this phone? Another app could own this port. Only open a service you recognize.</string>
+    <string name="project_no_browser">No compatible browser found.</string>
+    <string name="project_saved_actions">Folder actions</string>
+    <string name="project_action_hint">Commands saved with the working directory “%1$s” appear here. Each run requires review.</string>
+    <string name="project_run_adhoc">Run a one-time command after review</string>
+</resources>

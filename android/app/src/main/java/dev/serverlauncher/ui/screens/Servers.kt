@@ -16,9 +16,6 @@ import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
-import uniffi.server_launcher_core.SavedServer
 
 @Composable
 fun Servers(a: Actions, name: String, project: String? = null) {
@@ -27,17 +24,16 @@ fun Servers(a: Actions, name: String, project: String? = null) {
     var selected by rememberSaveable(a.workspace, project) { mutableStateOf(initial) }
     var editing by rememberSaveable(a.workspace, project) { mutableStateOf(project == a.project(0)) }
     val server = a.servers.firstOrNull { it.port.toInt() == selected }
-    val close = { selected = null; editing = false }
+    val close = { selected = null; editing = false; if (project != null) a.back() }
     if (selected != null && server == null) {
         LaunchedEffect(selected) { close() }
         return
     }
     if (editing) {
-        val cancel = { editing = false }
+        val cancel = { editing = false; if (project == a.project(0)) a.back() }
         BackHandler { cancel() }
         ProjectEditor(a, subtitle, server, cancel) { savedPort ->
-            selected = savedPort
-            editing = false
+            if (savedPort == null) close() else { selected = savedPort; editing = false }
         }
         return
     }
@@ -90,49 +86,6 @@ fun Servers(a: Actions, name: String, project: String? = null) {
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, back: () -> Unit, edit: () -> Unit) {
-    var refresh by remember { mutableIntStateOf(0) }
-    val snapshot = projectStatus(a, refresh)
-    val export = rememberTextExport("application/json", "server-${server.port}.json")
-    val local = a.connection == null
-    ScreenScaffold(server.name, subtitle, back, trailing = {
-        IconButton(edit) { Glyph(R.drawable.ic_settings, description = s(R.string.edit_server)) }
-    }, actions = {
-        if (local) BottomActions(s(R.string.review_command), { a.review(server.port.toInt()) }, icon = R.drawable.ic_play)
-        else BottomActions(s(R.string.project_ssh_status), { a.go(Page.Overview) }, icon = R.drawable.ic_server)
-    }) {
-        SectionHeader(s(R.string.project_listener), s(R.string.refresh)) { if (!snapshot.checking) refresh++ }
-        Card {
-            val state = snapshot.ports.portState(server.port.toInt())
-            val detail = when {
-                snapshot.checking -> R.string.project_checking
-                state == PortState.Listening -> R.string.project_listening
-                state == PortState.Quiet -> R.string.project_quiet
-                else -> R.string.not_checked
-            }
-            ListRow(R.drawable.ic_network, s(R.string.port_detail, s(R.string.tcp), server.port.toInt()),
-                s(detail), if (state == PortState.Listening) Tone.Good else Tone.Quiet,
-                if (local) null else ({ a.go(Page.Listeners) }))
-        }
-        Spacer(Modifier.height(12.dp))
-        Text(s(R.string.project_port_note), style = Body, color = Muted)
-        Spacer(Modifier.height(16.dp))
-        Rows {
-            FieldRow(s(R.string.display_name), server.name)
-            FieldRow(s(R.string.relative_directory), server.cwd)
-            FieldRow(s(R.string.command), server.command, last = true)
-        }
-        Spacer(Modifier.height(16.dp))
-        Rows {
-            ListRow(R.drawable.ic_terminal, s(R.string.open_terminal), subtitle, onClick = { a.go(Page.Console) })
-            ListRow(R.drawable.ic_file_text, s(R.string.project_export), s(R.string.project_export_hint), Tone.Violet, {
-                export(Json.encodeToString(ProjectFile(server.name, server.port.toInt(), server.cwd, server.command)))
-            })
         }
     }
 }

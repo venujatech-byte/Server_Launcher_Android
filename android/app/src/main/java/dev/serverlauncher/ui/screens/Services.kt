@@ -33,6 +33,11 @@ fun Services(a: Actions, name: String) {
     var refresh by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(ServiceState.All) }
+    var creating by remember { mutableStateOf(false) }
+    if (creating) {
+        CreateUserUnit(a, target) { creating = false; refresh++ }
+        return
+    }
     selected?.let { unit ->
         UnitDetail(a, target, user, unit) { selected = null; refresh++ }
         return
@@ -47,7 +52,9 @@ fun Services(a: Actions, name: String) {
                 it.substate.contains(term, true))
         }
     }
-    ScreenScaffold(s(R.string.service_title), target, a.back, scroll = false, trailing = {
+    ScreenScaffold(s(R.string.service_title), target, a.back, scroll = false, actions = {
+        if (user && !a.preview) BottomActions(s(R.string.unit_create), { creating = true }, icon = R.drawable.ic_plus)
+    }, trailing = {
         IconButton({ refresh++ }, enabled = a.connection?.session != null) {
             Glyph(R.drawable.ic_refresh_cw, description = s(R.string.refresh))
         }
