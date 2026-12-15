@@ -50,6 +50,96 @@ pub(crate) struct Entry {
     extra: Extra,
 }
 
+#[derive(Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct SavedServer {
+    pub name: String,
+    pub port: u16,
+    pub cwd: String,
+    pub command: String,
+}
+
+impl SavedServer {
+    pub fn valid(&self) -> bool {
+        !self.name.trim().is_empty()
+            && self.name.len() <= 100
+            && !self.name.contains(char::is_control)
+            && self.port != 0
+            && matches!(self.command.as_str(), "npm run dev" | "npm start")
+            && self.cwd.len() <= 512
+            && !self.cwd.is_empty()
+            && self.cwd.split('/').all(|p| {
+                !matches!(p, "" | "." | "..")
+                    && !p.starts_with('-')
+                    && p.chars().all(|c| c.is_alphanumeric() || "._-".contains(c))
+            })
+    }
+}
+
+fn set_server(
+    data: &mut Data,
+    workspace: String,
+    port: u16,
+    server: Option<SavedServer>,
+) -> Result<(), VaultError> {
+    if data.active != workspace {
+        return Err(Invalid);
+    }
+    let list = data.servers.entry(workspace).or_default();
+    if let Some(value) = server {
+        if !value.valid() || list.iter().any(|s| s.port != port && s.port == value.port) {
+            return Err(Invalid);
+        }
+        if port == 0 {
+            if list.len() >= 64 {
+                return Err(Invalid);
+            }
+            list.push(value);
+        } else {
+            *list.iter_mut().find(|s| s.port == port).ok_or(Invalid)? = value;
+        }
+    } else {
+        list.remove(list.iter().position(|s| s.port == port).ok_or(Invalid)?);
+    }
+    Ok(())
+}
+
+#[uniffi::export]
+pub fn save_server(
+    workspace: String,
+    port: u16,
+    server: Option<SavedServer>,
+) -> Result<(), VaultError> {
+    update(|data| set_server(data, workspace, port, server))
+}
+
+#[uniffi::export]
+pub fn local_running(port: u16) -> bool {
+    std::net::TcpStream::connect_timeout(
+        &([127, 0, 0, 1], port).into(),
+        std::time::Duration::from_millis(250),
+    )
+    .is_ok()
+}
+
+#[test]
+fn server_scope() {
+    let mut data: Data =
+        serde_json::from_str(r#"{"format_version":1,"hosts":[],"active":"phone"}"#).unwrap();
+    let mut item = SavedServer {
+        name: "Docs".into(),
+        cwd: "Projects/docs".into(),
+        port: 8000,
+        command: "npm start".into(),
+    };
+    assert!(set_server(&mut data, "termux".into(), 0, Some(item.clone())).is_err());
+    set_server(&mut data, "phone".into(), 0, Some(item.clone())).unwrap();
+    assert!(set_server(&mut data, "phone".into(), 0, Some(item.clone())).is_err());
+    item.cwd = "../other".into();
+    assert!(set_server(&mut data, "phone".into(), 8000, Some(item)).is_err());
+    set_server(&mut data, "phone".into(), 8000, None).unwrap();
+    assert!(data.servers["phone"].is_empty());
+}
+
 #[derive(Serialize, Deserialize)]
 struct Data {
     format_version: u32,
@@ -57,6 +147,8 @@ struct Data {
     active: String,
     #[serde(default)]
     recent: Vec<String>,
+    #[serde(default)]
+    servers: BTreeMap<String, Vec<SavedServer>>,
     #[serde(flatten)]
     extra: Extra,
 }
@@ -140,6 +232,7 @@ pub struct Workspaces {
     pub hosts: Vec<HostConfig>,
     pub active: String,
     pub recent: Vec<String>,
+    pub servers: Vec<SavedServer>,
     pub pins: std::collections::HashMap<String, String>,
     pub identities: std::collections::HashMap<String, Identity>,
 }
@@ -163,6 +256,7 @@ pub fn workspaces() -> Result<Workspaces, VaultError> {
             .iter()
             .filter_map(|h| Some((h.config.id.clone(), h.fingerprint.clone()?)))
             .collect(),
+        servers: data.servers.get(&data.active).cloned().unwrap_or_default(),
         active: data.active,
         recent: data.recent,
         hosts: data.hosts.into_iter().map(|h| h.config).collect(),
@@ -308,6 +402,7 @@ pub fn delete_host(id: String) -> Result<(), VaultError> {
             .position(|h| h.config.id == id)
             .ok_or(Invalid)?;
         data.hosts.remove(i);
+        data.servers.remove(&id);
         if data.active == id {
             data.active = "phone".into();
         }
@@ -489,6 +584,7 @@ pub extern "system" fn Java_dev_serverlauncher_data_Storage_openNative(
                     hosts: vec![],
                     active: "phone".into(),
                     recent: Vec::new(),
+                    servers: BTreeMap::new(),
                     extra: Extra::new(),
                 })
                 .ok()?;

@@ -1,0 +1,9 @@
+<resources>
+    <string name="add_server">Add server</string>
+    <string name="edit_server">Edit server</string>
+    <string name="delete_server">Delete server</string>
+    <string name="save_server">Save server</string>
+    <string name="relative_directory">Project path relative to home</string>
+    <string name="server_error">Enter a name, a unique port from 1 to 65535 and a relative project path without spaces or parent folders.</string>
+    <string name="project_warning">Only run scripts from projects you trust. The script determines its listening address and port.</string>
+</resources>

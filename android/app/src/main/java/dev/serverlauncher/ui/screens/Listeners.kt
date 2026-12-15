@@ -50,7 +50,7 @@ fun Listeners(a: Actions, name: String, samples: Samples?) {
     }
     val rows = samples?.ports ?: result
     val sockets = rows.orEmpty()
-    val managed = samples?.managedPorts.orEmpty()
+    val managed = samples?.managedPorts ?: a.servers.map { it.port.toInt() }.toSet()
     val visible by remember(sockets,managed) { derivedStateOf {
         sockets.filter { (filter == 0 || (it.port in managed) == (filter == 1)) &&
             (it.name.contains(query,true) || it.port.toString().contains(query)) }
