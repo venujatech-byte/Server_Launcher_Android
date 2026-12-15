@@ -27,7 +27,7 @@ private fun serviceTone(state: String) = when (state) {
 
 @Composable
 fun Services(a: Actions, name: String) {
-    val target = if (a.connection == null) name else s(R.string.workspace_ssh, name)
+    val target = if (a.deviceWorkspace) name else s(R.string.workspace_ssh, name)
     var user by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable(a.workspace) { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }

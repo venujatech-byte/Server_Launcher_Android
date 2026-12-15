@@ -35,7 +35,7 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
     var refresh by remember { mutableIntStateOf(0) }
     var review by remember { mutableStateOf<WorkRequest?>(null) }
     var output by remember { mutableStateOf<ExecutionOutput?>(null) }
-    val local = a.workspace == "phone" || a.workspace == "termux"
+    val local = a.deviceWorkspace
     val id by produceState<String?>(null, a.workspace, server, refresh) {
         value = null
         if (!a.preview) try {

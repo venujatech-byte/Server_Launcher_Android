@@ -22,7 +22,7 @@ import uniffi.server_launcher_core.readNotebook
 
 /** Called only after the user selects a specific entry or types a one-shot request. */
 internal fun snippetRequest(a: Actions, item: Snippet, kind: ActivityKind, profile: String? = null): WorkRequest {
-    if (a.connection != null) return remoteRequest(a, kind, R.string.execution_command_warning) { session ->
+    if (!a.deviceWorkspace) return remoteRequest(a, kind, R.string.execution_command_warning) { session ->
         if (item.interpreter == Interpreter.Shell) session.prepareScriptAt(item.source, item.directory)
         else session.preparePythonAt(item.source, item.directory)
     }
@@ -30,7 +30,7 @@ internal fun snippetRequest(a: Actions, item: Snippet, kind: ActivityKind, profi
     val request = TermuxRequest(if (item.interpreter == Interpreter.Python) "python3" else "sh",
         stdin = item.source, distro = profile, workingDirectory = item.directory.ifBlank { null })
     return WorkRequest(a.workspace, kind, R.string.execution_command_warning, {
-        it.workspace in listOf("phone", "termux") && it.connection == null &&
+        it.deviceWorkspace && it.connection == null &&
             it.integration === integration && integration?.linked == true &&
             (profile == null || profile in integration.profiles)
     }) {
@@ -54,7 +54,7 @@ fun Console(a: Actions, name: String, initialTab: Int = 0) {
     var query by remember { mutableStateOf("") }
     var request by remember { mutableIntStateOf(0) }
     var error by remember { mutableIntStateOf(0) }
-    val remote = a.connection != null
+    val remote = !a.deviceWorkspace
     val label = when {
         remote -> s(R.string.workspace_ssh, name)
         profile != null -> s(R.string.console_profile, profile.orEmpty())

@@ -40,7 +40,7 @@ internal class WorkRequest(
 )
 
 internal fun remoteRequest(a: Actions, kind: ActivityKind, notice: Int, prepare: (Session) -> ReviewedTask?): WorkRequest {
-    val session = a.connection?.session
+    val session = a.connection?.takeIf { !a.deviceWorkspace && it.host.id == a.workspace }?.session
     return WorkRequest(a.workspace, kind, notice, {
         session != null && it.connection?.session === session && it.connection.host.config?.strict == true
     }) {

@@ -8,6 +8,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
@@ -32,12 +33,12 @@ fun Listeners(a: Actions, name: String, samples: Samples?) {
     var transport by remember { mutableIntStateOf(0) }
     var request by remember { mutableIntStateOf(0) }
     var selected by remember { mutableStateOf<Listener?>(null) }
-    val subtitle = if (a.connection == null && !a.preview) name else s(R.string.workspace_ssh, name)
+    val subtitle = if (a.deviceWorkspace) name else s(R.string.workspace_ssh, name)
     selected?.let { item ->
         ListenerDetail(a, subtitle, item) { selected = null }
         return
     }
-    val state = if (samples != null) RemoteRead(samples.ports) else remoteRead(a, name, request) { session ->
+    val state = if (samples != null && !a.deviceWorkspace) RemoteRead(samples.ports) else remoteRead(a, name, request) { session ->
         session.listeners().map { row ->
             Listener(row.name, row.address, row.port.toInt(), row.udp,
                 if (row.udp) R.drawable.ic_network else R.drawable.ic_server, if (row.udp) Tone.Aqua else Tone.Info)
@@ -53,11 +54,15 @@ fun Listeners(a: Actions, name: String, samples: Samples?) {
         }
     }
     ScreenScaffold(s(R.string.listening), subtitle, a.back, scroll = false, trailing = {
-        IconButton({ request++ }, enabled = !a.preview && a.connection?.session != null) {
+        if (!a.preview && !a.deviceWorkspace) IconButton({ request++ }, enabled = a.connection?.session != null) {
             Glyph(R.drawable.ic_refresh_cw, description = s(R.string.refresh))
         }
     }) {
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            if (rows == null) {
+                item { RemoteReadStatus(a, state) }
+                return@LazyColumn
+            }
             item {
                 ProjectSearch(query, s(R.string.search_ports)) { query = it }
                 Spacer(Modifier.height(14.dp))
@@ -65,14 +70,23 @@ fun Listeners(a: Actions, name: String, samples: Samples?) {
                 Spacer(Modifier.height(12.dp))
                 SegmentedTabs(listOf(s(R.string.listener_protocols), s(R.string.tcp), s(R.string.udp)), transport) { transport = it }
                 Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatTile(s(R.string.tcp), (samples?.tcpCount ?: rows?.count { !it.udp })?.toString() ?: "–", Modifier.weight(1f))
-                    StatTile(s(R.string.udp), (samples?.udpCount ?: rows?.count { it.udp })?.toString() ?: "–", Modifier.weight(1f))
-                    StatTile(s(R.string.managed), rows?.count(::matches)?.toString() ?: "–", Modifier.weight(1f), Blue)
+                val counts = listOf(
+                    s(R.string.tcp) to (samples?.tcpCount ?: rows.count { !it.udp }),
+                    s(R.string.udp) to (samples?.udpCount ?: rows.count { it.udp }),
+                    s(R.string.managed) to rows.count(::matches)
+                )
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    if (maxWidth < 302.dp * LocalDensity.current.fontScale || maxWidth >= 640.dp) {
+                        Text(counts.joinToString("  ·  ") { (label, count) -> "$label $count" },
+                            Modifier.padding(horizontal = 4.dp), style = Body, color = Muted)
+                    } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        counts.forEachIndexed { index, (label, count) ->
+                            StatTile(label, count.toString(), Modifier.weight(1f), if (index == 2) Blue else Ink)
+                        }
+                    }
                 }
                 SectionHeader(s(R.string.now))
-                RemoteReadStatus(a, state)
-                if (rows != null && visible.isEmpty()) Text(s(R.string.no_listeners), style = Body, color = Muted)
+                if (visible.isEmpty()) Text(s(R.string.no_listeners), style = Body, color = Muted)
             }
             items(visible, key = { "${it.udp}:${it.address}:${it.port}" }) { item ->
                 Card(radius = 16) {

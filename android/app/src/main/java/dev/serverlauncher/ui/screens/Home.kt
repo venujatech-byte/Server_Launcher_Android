@@ -101,7 +101,7 @@ fun Home(a: Actions, host: Host?, name: String, count: Int, samples: Samples?, l
 fun Shortcuts(a: Actions, local: Boolean = false) {
     val defaults = when {
         local -> listOf(Page.Files, Page.Console, Page.Scripts)
-        a.connection == null && !a.preview -> listOf(Page.Console, Page.Files, Page.Scripts)
+        a.deviceWorkspace -> listOf(Page.Console, Page.Files, Page.Scripts)
         else -> listOf(Page.Console, Page.Files, Page.Desktop)
     }
     val tiles = a.shortcuts.ifEmpty { defaults.map { shortcutByName.getValue(it.name) } }

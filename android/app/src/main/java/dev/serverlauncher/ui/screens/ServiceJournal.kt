@@ -31,7 +31,8 @@ internal fun <T> remoteRead(
 ): RemoteRead<T> {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val session = a.connection?.session
-    if (a.connection == null) return RemoteRead(error = R.string.select_linux)
+    if (a.deviceWorkspace) return RemoteRead(error = R.string.select_linux)
+    if (a.connection == null) return RemoteRead(error = R.string.connect_first)
     if (session == null) return RemoteRead(error = a.connection.error.takeIf { it != 0 } ?: R.string.connect_first)
     return key(a.workspace, session, lifecycle, identity, refresh, follow, a.covered) {
         produceState(RemoteRead<T>()) {
@@ -63,7 +64,7 @@ internal fun RemoteReadStatus(a: Actions, state: RemoteRead<*>) {
     when {
         state.error != 0 -> Rows {
             ListRow(R.drawable.ic_link, s(R.string.project_ssh_status), s(state.error), Tone.Warn,
-                if (a.connection == null) a.panel else ({ a.go(Page.Overview) }))
+                if (a.deviceWorkspace) a.panel else ({ a.go(Page.Overview) }))
         }
         state.value == null -> Text(s(R.string.service_loading), style = Body, color = Muted)
     }

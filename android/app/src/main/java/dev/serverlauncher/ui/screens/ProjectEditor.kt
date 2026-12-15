@@ -21,7 +21,7 @@ import uniffi.server_launcher_core.termuxSpec
 internal fun ProjectEditor(a: Actions, subtitle: String, old: SavedServer?, cancel: () -> Unit,
                            preset: ProjectFile? = null, done: (Int?) -> Unit) {
     var name by remember { mutableStateOf((old?.name ?: preset?.name).orEmpty()) }
-    var cwd by remember { mutableStateOf(old?.cwd ?: preset?.cwd ?: if (a.connection == null) a.integration?.directory.orEmpty() else "") }
+    var cwd by remember { mutableStateOf(old?.cwd ?: preset?.cwd ?: if (a.deviceWorkspace) a.integration?.directory.orEmpty() else "") }
     var port by remember { mutableStateOf((old?.port?.toString() ?: preset?.port?.toString()).orEmpty()) }
     var command by remember { mutableStateOf(old?.command ?: preset?.command ?: "npm run dev") }
     var remove by remember { mutableStateOf(false) }

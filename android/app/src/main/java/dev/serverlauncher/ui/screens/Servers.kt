@@ -20,7 +20,7 @@ import dev.serverlauncher.ui.theme.*
 @Composable
 fun Servers(a: Actions, name: String, project: String? = null) {
     val initial = a.servers.firstOrNull { a.project(it.port.toInt()) == project }?.port?.toInt()
-    val subtitle = if (a.connection == null) name else s(R.string.workspace_ssh, name)
+    val subtitle = if (a.deviceWorkspace) name else s(R.string.workspace_ssh, name)
     var selected by rememberSaveable(a.workspace, project) { mutableStateOf(initial) }
     var editing by rememberSaveable(a.workspace, project) { mutableStateOf(project == a.project(0)) }
     val server = a.servers.firstOrNull { it.port.toInt() == selected }
@@ -57,20 +57,20 @@ fun Servers(a: Actions, name: String, project: String? = null) {
     }
     val create = { selected = null; editing = true }
     ScreenScaffold(s(R.string.project_directory_title), subtitle, a.panel, leading = R.drawable.ic_server,
-        trailing = { IconButton({ refresh++ }, enabled = !snapshot.checking && a.servers.isNotEmpty()) {
+        trailing = { if (a.servers.isNotEmpty() && !a.preview) IconButton({ refresh++ }, enabled = !snapshot.checking) {
             Glyph(R.drawable.ic_refresh_cw, description = s(R.string.refresh))
         } },
         actions = { BottomActions(s(R.string.add_server), create, icon = R.drawable.ic_plus,
             enabled = a.servers.size < 64) }, scroll = false) {
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item {
+            if (a.servers.isNotEmpty()) item {
                 ProjectSearch(query, s(R.string.project_search)) { query = it }
                 Spacer(Modifier.height(14.dp))
                 SegmentedTabs(listOf(s(R.string.project_all, matches.size), s(R.string.project_open_count, open),
                     s(R.string.project_quiet_count, quiet)), filter) { filter = it }
             }
             if (a.servers.size >= 64) item { WorkspaceNotice(s(R.string.servers), s(R.string.project_limit)) }
-            if (a.connection != null && snapshot.ports == null && !snapshot.checking && a.servers.isNotEmpty()) item {
+            if (!a.deviceWorkspace && !a.preview && snapshot.ports == null && !snapshot.checking && a.servers.isNotEmpty()) item {
                 Rows { ListRow(R.drawable.ic_link, s(R.string.project_ssh_status), s(R.string.connect_first),
                     Tone.Warn, { a.go(Page.Overview) }) }
             }
