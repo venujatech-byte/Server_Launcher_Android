@@ -112,6 +112,9 @@ private fun Content(page: Page, actions: Actions, host: Host?, linked: Boolean, 
     val name = host?.name ?: s(if (termux) R.string.termux else R.string.phone)
     if (page == Page.Home) return Home(actions, host, name, count, samples,
         if (!termux) Page.Phone else if (linked) Page.Termux else Page.Setup)
+    if (page == Page.Quick) return Quick(actions, name, samples)
+    if (page == Page.More) return More(actions, name, linked, host != null)
+    if (page == Page.Phone || page == Page.Android) return Phone(actions, linked, page == Page.Android)
     ScreenScaffold(s(R.string.pending), name, actions.back)
     { }
 }
