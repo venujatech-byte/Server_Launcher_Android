@@ -93,6 +93,10 @@ pub(super) fn normalize(input: &[u8]) -> Result<Zeroizing<Vec<u8>>, VaultError> 
 pub(super) struct Slots(pub [u8; SIZE]);
 
 impl Slots {
+    pub fn load(path: &Path) -> Result<Self, VaultError> {
+        Self::parse(&files::read_bounded(path, SIZE)?)
+    }
+
     pub fn parse(bytes: &[u8]) -> Result<Self, VaultError> {
         if !bytes.starts_with(FORMAT) {
             return Err(Locked);

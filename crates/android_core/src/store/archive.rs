@@ -1,8 +1,6 @@
 //! Only authenticated ciphertext crosses the document-picker boundary. Restore
 //! approvals hold a sealed candidate and the exact old generation, never keys.
 use super::*;
-use std::io::Read;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -12,7 +10,6 @@ mod portable;
 #[cfg(test)]
 mod tests;
 
-const LIMIT: usize = 16 * 1024 * 1024;
 const EXPIRY: Duration = Duration::from_secs(180);
 
 fn now() -> Result<u64, VaultError> {
@@ -33,44 +30,12 @@ fn verified_auth() -> Result<(), VaultError> {
     Ok(())
 }
 
-pub(super) fn read_file(path: &Path) -> Result<Vec<u8>, VaultError> {
-    let file = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-        .map_err(|_| Locked)?;
-    let metadata = file.metadata().map_err(|_| Locked)?;
-    if !metadata.is_file() || metadata.len() > LIMIT as u64 {
-        return Err(Locked);
-    }
-    let mut bytes = Vec::new();
-    file.take(LIMIT as u64 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| Locked)?;
-    if bytes.len() > LIMIT || bytes.len() as u64 != metadata.len() {
-        return Err(Locked);
-    }
-    Ok(bytes)
-}
-
 pub(super) fn authenticated(v: &Vault, bytes: &[u8]) -> Result<Data, VaultError> {
     let data = v.decode(bytes)?;
     if data.format_version != 2 {
         return Err(Locked);
     }
     Ok(data)
-}
-
-pub(super) fn atomic_file(path: &Path, bytes: &[u8]) -> Result<(), VaultError> {
-    let dir = path.parent().ok_or(Write)?;
-    let mut file = tempfile::NamedTempFile::new_in(dir).map_err(|_| Write)?;
-    file.write_all(bytes)
-        .and_then(|_| file.as_file().sync_all())
-        .map_err(|_| Write)?;
-    file.persist(path).map_err(|_| Write)?;
-    fs::File::open(dir)
-        .and_then(|f| f.sync_all())
-        .map_err(|_| Write)
 }
 
 fn safety_path(v: &Vault) -> PathBuf {
@@ -100,19 +65,9 @@ fn safety_copy(v: &Vault, expected: &[u8]) -> Result<(), VaultError> {
 }
 
 pub(super) fn seal_candidate(v: &Vault, data: &Data) -> Result<Vec<u8>, VaultError> {
-    // Reuse the active vault's writer, but only in an app-private staging directory.
-    let dir = tempfile::tempdir_in(v.path.parent().ok_or(Write)?).map_err(|_| Write)?;
-    let staging = Vault {
-        path: dir.path().join("candidate"),
-        key: v.key.clone(),
-        header: v.header,
-    };
-    staging.write(data)?;
-    let encrypted = read_file(&staging.path)?;
-    let decoded = authenticated(v, &encrypted)?;
-    if Zeroizing::new(serde_json::to_vec(&decoded).map_err(|_| Write)?)
-        != Zeroizing::new(serde_json::to_vec(data).map_err(|_| Write)?)
-    {
+    // A proposal is not a write. Check the exact typed round-trip in memory.
+    let encrypted = v.seal(data)?;
+    if authenticated(v, &encrypted)? != *data {
         return Err(Write);
     }
     Ok(encrypted)

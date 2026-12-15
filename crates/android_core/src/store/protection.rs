@@ -2,7 +2,7 @@
 //! complete private directory with one rename. If it exists, no SLA1 open or
 //! create path is allowed, including during recovery or after interrupted I/O.
 use super::*;
-use archive::{atomic_file, authenticated, read_file, seal_candidate};
+use archive::{authenticated, seal_candidate};
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -59,11 +59,12 @@ pub(super) fn enabled_at(path: &Path) -> Result<bool, VaultError> {
         return Err(Locked);
     }
     if exists(&directory(path))? {
-        Snapshot::protected(path)?;
+        let (vault, _) = protected_files(path)?;
+        files::read_header(&vault, PROTECTED)?;
         return Ok(true);
     }
     if exists(path)? {
-        Snapshot::legacy(path)?;
+        files::read_header(path, MAGIC)?;
     } else {
         // A lost active file with surviving history is not a new installation.
         for suffix in ["history", "pre-restore", "bak.1"] {
@@ -79,6 +80,14 @@ pub(super) fn enabled_at(path: &Path) -> Result<bool, VaultError> {
 pub fn vault_protection_enabled() -> Result<bool, VaultError> {
     let _guard = VAULT.lock().map_err(|_| Locked)?;
     enabled_at(base()?)
+}
+
+fn protected_files(base: &Path) -> Result<(PathBuf, Slots), VaultError> {
+    let dir = directory(base);
+    if !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+        return Err(Locked);
+    }
+    Ok((dir.join("vault"), Slots::load(&dir.join("slots"))?))
 }
 
 #[derive(PartialEq)]
@@ -102,16 +111,11 @@ impl Snapshot {
     }
 
     fn protected(base: &Path) -> Result<Self, VaultError> {
-        let dir = directory(base);
-        if !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
-            return Err(Locked);
-        }
-        let path = dir.join("vault");
+        let (path, slots) = protected_files(base)?;
         let raw = read_file(&path)?;
         if raw.len() < HEADER + 40 || !raw.starts_with(PROTECTED) {
             return Err(Locked);
         }
-        let slots = Slots::parse(&read_file(&dir.join("slots"))?)?;
         Ok(Self {
             path,
             raw,
@@ -127,15 +131,14 @@ impl Snapshot {
             .map_err(|_| Locked)
     }
 
-    fn verify(&self, v: &Vault) -> Result<(), VaultError> {
+    fn verify(&self, v: &Vault) -> Result<Data, VaultError> {
         if self.path != v.path {
             return Err(Locked);
         }
         if let Some(slots) = &self.slots {
             slots.authenticate(&v.header, &v.key)?;
         }
-        authenticated(v, &self.raw)?;
-        Ok(())
+        authenticated(v, &self.raw)
     }
 
     fn unlock(&self, factor: Factor, value: &[u8]) -> Result<(Vault, Key), VaultError> {
@@ -210,11 +213,7 @@ impl Lease {
             }
         } else {
             let v = guard.as_ref().ok_or(Locked)?;
-            source.verify(v)?;
-            if !matches!(
-                authenticated(v, &source.raw)?.active.as_str(),
-                "phone" | "termux"
-            ) {
+            if !matches!(source.verify(v)?.active.as_str(), "phone" | "termux") {
                 return Err(Invalid);
             }
         }
@@ -300,7 +299,7 @@ fn activate(
     slots.authenticate(&next.header, &next.key)?;
     let slot_path = dir.path().join("slots");
     atomic_file(&slot_path, &slots.0)?;
-    if Slots::parse(&read_file(&slot_path)?)? != slots {
+    if Slots::load(&slot_path)? != slots {
         return Err(Write);
     }
     archive::migrate_history(old, &next)?;

@@ -228,3 +228,14 @@ fn options_can_only_reference_one_exact_project_in_their_own_workspace() {
     assert_eq!(read_file(&v.path).unwrap(), before);
     assert!(!safety_path(&v).exists());
 }
+
+#[test]
+fn reviewing_data_needs_no_staging_file() {
+    let (dir, mut vault) = fixture();
+    let absent = dir.path().join("absent");
+    vault.path = absent.join("vault");
+    let source = data();
+    let proposal = seal_candidate(&vault, &source).unwrap();
+    assert!(authenticated(&vault, &proposal).unwrap() == source);
+    assert!(!absent.exists());
+}

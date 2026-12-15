@@ -1,6 +1,6 @@
 use chacha20poly1305::{
     KeyInit, XChaCha20Poly1305, XNonce,
-    aead::{Aead, Payload},
+    aead::{Aead, AeadInPlace, Payload},
 };
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -8,6 +8,8 @@ use std::{collections::BTreeMap, fs, io::Write, path::PathBuf, sync::Mutex};
 use zeroize::Zeroizing;
 
 mod archive;
+mod files;
+use files::{LIMIT, atomic_file, read_file};
 mod kdf;
 mod notebooks;
 mod protection;
@@ -57,7 +59,7 @@ pub enum VaultError {
 }
 use VaultError::*;
 
-#[derive(Clone, Debug, Serialize, Deserialize, uniffi::Record)]
+#[derive(PartialEq, Clone, Debug, Serialize, Deserialize, uniffi::Record)]
 pub struct HostConfig {
     pub id: String,
     pub name: String,
@@ -71,7 +73,7 @@ pub struct HostConfig {
     pub password_auth: bool,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(PartialEq, Serialize, Deserialize)]
 pub(crate) struct Entry {
     #[serde(flatten)]
     pub(crate) config: HostConfig,
@@ -95,7 +97,7 @@ pub struct SavedServer {
 }
 
 // Preserve desktop and future fields in the vault without exposing them over UniFFI.
-#[derive(Serialize, Deserialize)]
+#[derive(PartialEq, Serialize, Deserialize)]
 struct StoredServer {
     #[serde(default)]
     key: String,
@@ -244,7 +246,7 @@ fn server_scope() {
     assert!(data.servers["phone"].is_empty());
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(PartialEq, Serialize, Deserialize)]
 struct Data {
     format_version: u32,
     hosts: Vec<Entry>,
@@ -267,7 +269,7 @@ struct Vault {
 
 impl Vault {
     fn read(&self) -> Result<Data, VaultError> {
-        let buf = fs::read(&self.path).map_err(|_| Locked)?;
+        let buf = read_file(&self.path)?;
         let mut data = self.decode(&buf)?;
         match data.format_version {
             1 => self.migrate(&mut data, &buf)?,
@@ -322,27 +324,25 @@ impl Vault {
         self.write(data)
     }
 
-    fn write(&self, data: &Data) -> Result<(), VaultError> {
+    // One zeroizing buffer for the SLA1/SLA2 header, nonce, body and tag.
+    // Return only ciphertext. A failed serialization or seal clears the body.
+    fn seal(&self, data: &Data) -> Result<Vec<u8>, VaultError> {
         let nonce = random::<24>()?;
-        let bytes = Zeroizing::new(serde_json::to_vec(data).map_err(|_| Write)?);
-        let msg = Payload {
-            msg: &bytes,
-            aad: &self.header,
-        };
-        let enc = XChaCha20Poly1305::new((&*self.key).into())
-            .encrypt((&nonce).into(), msg)
+        let mut sealed = Zeroizing::new(Vec::from(self.header));
+        sealed.extend_from_slice(&nonce);
+        serde_json::to_writer(&mut *sealed, data).map_err(|_| Write)?;
+        if sealed.len() > LIMIT - 16 {
+            return Err(Write);
+        }
+        let tag = XChaCha20Poly1305::new((&*self.key).into())
+            .encrypt_in_place_detached((&nonce).into(), &self.header, &mut sealed[HEADER + 24..])
             .map_err(|_| Write)?;
-        let dir = self.path.parent().ok_or(Write)?;
-        let mut f = tempfile::NamedTempFile::new_in(dir).map_err(|_| Write)?;
-        f.write_all(&self.header)
-            .and_then(|_| f.write_all(&nonce))
-            .and_then(|_| f.write_all(&enc))
-            .and_then(|_| f.as_file().sync_all())
-            .map_err(|_| Write)?;
-        f.persist(&self.path).map_err(|_| Write)?;
-        fs::File::open(dir)
-            .and_then(|d| d.sync_all())
-            .map_err(|_| Write)
+        sealed.extend_from_slice(&tag);
+        Ok(std::mem::take(&mut *sealed))
+    }
+
+    fn write(&self, data: &Data) -> Result<(), VaultError> {
+        atomic_file(&self.path, &self.seal(data)?)
     }
 }
 
@@ -629,14 +629,14 @@ pub fn delete_host(id: String) -> Result<(), VaultError> {
 
 use russh::keys::{HashAlg, PrivateKey, ssh_key::private::Ed25519Keypair};
 
-#[derive(Serialize, Deserialize)]
+#[derive(PartialEq, Serialize, Deserialize)]
 struct Protected {
     iv: Vec<u8>,
     ciphertext: Vec<u8>,
     identity: Identity,
 }
 
-#[derive(Clone, Serialize, Deserialize, uniffi::Record)]
+#[derive(PartialEq, Clone, Serialize, Deserialize, uniffi::Record)]
 pub struct Identity {
     pub public_key: Option<String>,
     pub fingerprint: Option<String>,
@@ -883,11 +883,7 @@ pub extern "system" fn Java_dev_serverlauncher_data_Storage_openNative(
         if create {
             getrandom::fill(&mut *key).ok()?;
         } else {
-            use std::io::Read;
-            fs::File::open(&path).ok()?.read_exact(&mut header).ok()?;
-            if !header.starts_with(MAGIC) {
-                return None;
-            }
+            header = files::read_header(&path, MAGIC).ok()?;
         }
         let input = env
             .byte_array_from_slice(if create { &key[..] } else { &header[16..] })
