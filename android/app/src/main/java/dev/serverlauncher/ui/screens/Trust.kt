@@ -34,6 +34,7 @@ fun Trust(a: Actions, name: String, address: String, port: Int, user: String, fi
     val tone = if (changed) Tone.Danger else if (matched) Tone.Good else Tone.Warn
     val status = s(if (changed) R.string.key_changed else if (matched) R.string.confirmed_key else R.string.not_trusted)
     if (confirm) AlertDialog(onDismissRequest = { confirm = false },
+        properties = androidx.compose.ui.window.DialogProperties(securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn),
         title = { Text(s(R.string.replace_key)) },
         text = { Text(s(R.string.replace_warning,name) + "\n\n" + fingerprint) },
         dismissButton = { TextButton({ confirm = false }) { Text(s(R.string.cancel_run)) } },
