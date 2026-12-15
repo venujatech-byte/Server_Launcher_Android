@@ -91,9 +91,22 @@ private fun DockerForm(
                     if (it.length <= 512) { draft = draft.copy(second = it); trusted = false; confirm = false }
                 })
             }
-            if (action == EngineChange.NewContainer) FieldRow(s(R.string.engine_ports), draft.ports,
-                last = true, onValue = { if (it.length <= 11) draft = draft.copy(ports = it) })
+            if (action == EngineChange.NewContainer) {
+                val limits = draft.resources
+                FieldRow(s(R.string.engine_ports), draft.ports, onValue = { if (it.length <= 11) draft = draft.copy(ports = it) })
+                FieldRow(s(R.string.engine_cpu), limits.cpu, onValue = {
+                    if (it.length <= 3) draft = draft.copy(resources = draft.resources.copy(cpu = it))
+                })
+                FieldRow(s(R.string.engine_memory), limits.memory, onValue = {
+                    if (it.length <= 7) draft = draft.copy(resources = draft.resources.copy(memory = it))
+                })
+                ToggleRow(R.drawable.ic_refresh_cw, s(R.string.engine_restart_policy),
+                    s(R.string.engine_restart_hint), limits.restart) {
+                    draft = draft.copy(resources = draft.resources.copy(restart = it))
+                }
+            }
         }
+        if (!draft.resources.valid) Text(s(R.string.engine_limits_hint), color = Orange, style = Body)
         Spacer(Modifier.height(14.dp))
         InfoBanner(Tone.Warn, s(R.string.engine_actions), s(action.note), R.drawable.ic_triangle_alert)
         if (action.compose || action == EngineChange.Build || action == EngineChange.Save || action == EngineChange.Load)

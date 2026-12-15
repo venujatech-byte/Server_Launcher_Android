@@ -43,7 +43,10 @@ internal enum class EngineChange(
     Shell(R.string.engine_exec, plan = DockerPlan.EXEC, second = R.string.engine_shell_script, note = R.string.engine_exec_note);
 
     val compose get() = first == R.string.engine_yaml
-    val destructive get() = this in setOf(RemoveContainer, RemoveImage, RemoveNetwork, RemoveVolume, Down)
+    val destructive get() = when (this) {
+        RemoveContainer, RemoveImage, RemoveNetwork, RemoveVolume, Down -> true
+        else -> false
+    }
 }
 
 internal fun EnginePage.changes(): List<EngineChange> = run {
@@ -66,15 +69,18 @@ internal fun EnginePage.changes(): List<EngineChange> = run {
 
 internal data class EngineInput(
     val operation: EngineChange, val location: EngineLocation,
-    val first: String = "", val second: String = "", val ports: String = ""
+    val first: String = "", val second: String = "", val ports: String = "",
+    val resources: ContainerLimits = ContainerLimits()
 ) {
+    private val creating get() = operation == EngineChange.NewContainer
     val target get() = if (operation.first == null) location.id else first
     val ready get() = operation in location.page.changes() && target.isNotBlank() &&
-        (operation.second == null || second.isNotBlank()) && (operation == EngineChange.NewContainer || ports.isEmpty())
+        (operation.second == null || second.isNotBlank()) &&
+        if (creating) resources.valid else ports.isEmpty() && resources == ContainerLimits()
 
     fun prepare(session: Session): ReviewedTask? {
         if (!ready) return null
         operation.action?.let { return session.prepareDocker(it, target) }
-        return operation.plan?.let { session.prepareDockerPlan(it, target, second, ports) }
+        return operation.plan?.let { session.prepareDockerPlan(it, target, second, if (creating) resources.options(ports) else null) }
     }
 }

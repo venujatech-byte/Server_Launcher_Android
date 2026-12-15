@@ -47,4 +47,9 @@
     <string name="engine_confirm_compose">I trust this file and its includes on the selected host.</string>
     <string name="engine_form_warning">Use a path under your SSH home directory with simple names, no spaces or parent directory references.</string>
     <string name="engine_nameless">No tag</string>
+    <string name="engine_cpu">CPU limit · whole cores (optional)</string>
+    <string name="engine_memory">Memory limit · MiB (optional)</string>
+    <string name="engine_limits_hint">Use 1–256 CPU cores and 64–1,048,576 MiB. Leave either field blank for the engine default.</string>
+    <string name="engine_restart_policy">Restart unless stopped</string>
+    <string name="engine_restart_hint">After the first start, let Docker restart this container until you stop it.</string>
 </resources>

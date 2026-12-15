@@ -14,6 +14,22 @@ class DockerChangeTest {
         assertTrue(EnginePage.Disk.changes().isEmpty())
     }
 
+    @Test fun customLimitsAreAcceptedOnlyForNewContainers() {
+        val defaults = ContainerLimits()
+        assertEquals(0, defaults.options("").cpus.toInt())
+        val limits = ContainerLimits("1", "512", true)
+        val new = EngineInput(EngineChange.NewContainer, EngineLocation(EnginePage.Containers),
+            "demo:stable", "app", "8080:80", limits)
+        assertTrue(new.ready)
+        assertEquals(512, limits.options(new.ports).memoryMib.toInt())
+        assertTrue(limits.options(new.ports).restartUnlessStopped)
+        for (bad in listOf("0", "63", "-512", "512m", "1048577", "1;2"))
+            assertFalse(new.copy(resources = limits.copy(memory = bad)).ready)
+        assertFalse(limits.copy(cpu = "257").valid)
+        assertFalse(EngineInput(EngineChange.Pull, EngineLocation(EnginePage.Images),
+            first = "demo:stable", resources = limits).ready)
+    }
+
     @Test fun identityIsNotReplacedByAnEditedLabel() {
         val current = EngineLocation(EnginePage.Container, "abc123", "display-name")
         val input = EngineInput(EngineChange.Stop, current, first = "other-id")

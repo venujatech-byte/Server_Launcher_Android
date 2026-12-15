@@ -9,6 +9,9 @@ use crate::{
 };
 use std::sync::Arc;
 
+mod resources;
+use resources::ContainerOptions;
+
 #[derive(Clone, Copy, uniffi::Enum)]
 pub enum DockerPlan {
     CreateNetwork,
@@ -48,20 +51,6 @@ pub(super) fn tagged(reference_text: &str) -> bool {
             .rsplit('/')
             .next()
             .is_some_and(|last| last.contains(':'))
-}
-
-fn binding(raw: &str) -> Option<String> {
-    if raw.is_empty() {
-        return Some(String::new());
-    }
-    let (source, dest) = raw.split_once(':')?;
-    for port in [source, dest] {
-        let value = port.parse::<u16>().ok()?;
-        if value == 0 || value.to_string() != port {
-            return None;
-        }
-    }
-    Some(format!(" --publish 127.0.0.1:{source}:{dest}/tcp"))
 }
 
 pub(super) fn in_home(relative: &str) -> Option<String> {
@@ -128,9 +117,14 @@ fn archive(image: &str, path: &str) -> Option<String> {
     ))
 }
 
-fn plan(action: DockerPlan, target: &str, value: &str, options: &str) -> Option<String> {
+fn plan(
+    action: DockerPlan,
+    target: &str,
+    value: &str,
+    options: Option<ContainerOptions>,
+) -> Option<String> {
     use DockerPlan::*;
-    if !options.is_empty() && !matches!(action, CreateContainer) {
+    if options.is_some() && !matches!(action, CreateContainer) {
         return None;
     }
     let suffix = match action {
@@ -143,7 +137,7 @@ fn plan(action: DockerPlan, target: &str, value: &str, options: &str) -> Option<
         CreateContainer if reference(target) && resource(value) => format!(
             "container create --pull=never --name {}{} -- {}",
             literal(value),
-            binding(options)?,
+            options.unwrap_or_default().flags()?,
             literal(target)
         ),
         Tag if image_id(target) && tagged(value) => {
@@ -194,9 +188,9 @@ impl Session {
         action: DockerPlan,
         target: String,
         value: String,
-        options: String,
+        options: Option<ContainerOptions>,
     ) -> Option<Arc<ReviewedTask>> {
-        let command = plan(action, &target, &value, &options)?;
+        let command = plan(action, &target, &value, options)?;
         let source = matches!(action, DockerPlan::Exec).then_some(value);
         self.review_docker(command, source)
     }
@@ -208,7 +202,17 @@ mod tests {
 
     #[test]
     fn refuses_ambient_flags_and_public_bindings() {
-        let create = plan(CreateContainer, "alpine:3.20", "demo", "8080:80").unwrap();
+        let ports = |s: &str| ContainerOptions {
+            ports: s.into(),
+            ..Default::default()
+        };
+        let create = plan(
+            CreateContainer,
+            "alpine:3.20",
+            "demo",
+            Some(ports("8080:80")),
+        )
+        .unwrap();
         assert!(create.contains("--pull=never"));
         assert!(create.contains("--publish 127.0.0.1:8080:80/tcp"));
         for bad in [
@@ -218,15 +222,15 @@ mod tests {
             "0.0.0.0:80:80",
             "80:80 --privileged",
         ] {
-            assert!(plan(CreateContainer, "a", "b", bad).is_none());
+            assert!(plan(CreateContainer, "a", "b", Some(ports(bad))).is_none());
         }
-        assert!(plan(CreateVolume, "cache", "", "--driver=other").is_none());
-        assert!(plan(CreateNetwork, "net", "host", "").is_none());
-        assert!(plan(Push, "user/repo", "", "").is_none());
-        assert!(plan(Push, "user/repo:v2", "", "").is_some());
-        assert!(plan(Build, ".", "test:main", "").is_none());
+        assert!(plan(CreateVolume, "cache", "", Some(ports("80:80"))).is_none());
+        assert!(plan(CreateNetwork, "net", "host", None).is_none());
+        assert!(plan(Push, "user/repo", "", None).is_none());
+        assert!(plan(Push, "user/repo:v2", "", None).is_some());
+        assert!(plan(Build, ".", "test:main", None).is_none());
         assert!(
-            plan(Build, "demo", "test:main", "")
+            plan(Build, "demo", "test:main", None)
                 .unwrap()
                 .contains("test ! -L Dockerfile")
         );
@@ -242,13 +246,13 @@ mod tests {
             (RemoveNetwork, &id),
             (RemoveVolume, "cache"),
         ] {
-            let cmd = plan(action, target, "", "").unwrap();
+            let cmd = plan(action, target, "", None).unwrap();
             assert!(!cmd.contains("--force"));
-            assert!(plan(action, "--all", "", "").is_none());
-            assert!(plan(action, target, "unexpected", "").is_none());
+            assert!(plan(action, "--all", "", None).is_none());
+            assert!(plan(action, target, "unexpected", None).is_none());
         }
-        assert!(plan(Tag, &digest, "repo/image:test", "").is_some());
-        let exec = plan(Exec, &id, "printf test", "").unwrap();
+        assert!(plan(Tag, &digest, "repo/image:test", None).is_some());
+        let exec = plan(Exec, &id, "printf test", None).unwrap();
         assert!(exec.ends_with("sh -s --"));
         assert!(!exec.contains("printf test"));
     }
@@ -256,7 +260,7 @@ mod tests {
     #[test]
     fn archives_and_compose_files_are_explicit_and_workspace_relative() {
         let digest = format!("sha256:{}", "c".repeat(64));
-        let save = plan(Save, &digest, "out/app.tar", "").unwrap();
+        let save = plan(Save, &digest, "out/app.tar", None).unwrap();
         assert!(save.contains("mktemp ./.launcher-image"));
         assert!(save.contains("ln -T -- \"$tmp\" './app.tar'"));
         for path in [
@@ -266,14 +270,14 @@ mod tests {
             "a/;demo.tar",
             "file.zip",
         ] {
-            assert!(plan(Load, path, "", "").is_none());
-            assert!(plan(Save, &digest, path, "").is_none());
+            assert!(plan(Load, path, "", None).is_none());
+            assert!(plan(Save, &digest, path, None).is_none());
         }
         for action in [ComposeUp, ComposeDown, ComposeRestart, ComposeLogs] {
-            let command = plan(action, "projects/demo.yaml", "demo", "").unwrap();
+            let command = plan(action, "projects/demo.yaml", "demo", None).unwrap();
             assert!(command.contains("--file './demo.yaml' --project-name 'demo'"));
             assert!(!command.contains("--volumes"));
-            assert!(plan(action, "demo.yaml", "test;false", "").is_none());
+            assert!(plan(action, "demo.yaml", "test;false", None).is_none());
         }
     }
 }
