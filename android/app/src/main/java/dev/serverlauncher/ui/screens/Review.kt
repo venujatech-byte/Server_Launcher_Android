@@ -94,8 +94,8 @@ fun Review(a: Actions, server: Server) {
         if (expired) Text(s(R.string.execution_expired), color = Red, style = Body)
         else if (invalid) Text(s(R.string.termux_invalid_spec), color = Red, style = Body)
         else MonoBlock(s(R.string.command), listOf("$ " + command, details)) {
-            context.getSystemService(android.content.ClipboardManager::class.java)
-                ?.setPrimaryClip(android.content.ClipData.newPlainText(null, command))
+            if (!context.copySensitive(context.getString(R.string.command), command))
+                android.widget.Toast.makeText(context, "Clipboard unavailable.", android.widget.Toast.LENGTH_SHORT).show()
         }
         Spacer(Modifier.height(18.dp))
         InfoBanner(Tone.Warn, s(R.string.one_run), s(if (app == null) R.string.one_run_body else R.string.project_warning))

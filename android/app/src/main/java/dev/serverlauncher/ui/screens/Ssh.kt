@@ -70,9 +70,8 @@ private fun IdentityField(a: Actions, host: Host?, password: Boolean) {
                 if (!password && publicKey != null) {
                     Text(identity?.fingerprint.orEmpty(),style = Mono)
                     TextButton({
-                        context.getSystemService(android.content.ClipboardManager::class.java)
-                            ?.setPrimaryClip(android.content.ClipData.newPlainText(null,publicKey))
-                        show = false
+                        if (context.copySensitive(context.getString(R.string.copy_key), publicKey)) show = false
+                        else android.widget.Toast.makeText(context, "Clipboard unavailable.", android.widget.Toast.LENGTH_SHORT).show()
                     }) { Text(s(R.string.copy_key)) }
                 } else if (password && identity?.hasPassword == true) Text(s(R.string.password_saved))
                 else {

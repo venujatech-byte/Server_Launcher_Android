@@ -1,8 +1,5 @@
 package dev.serverlauncher.ui.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.os.PersistableBundle
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -71,12 +68,8 @@ private fun HttpPart(title: String, text: String) {
     val context = LocalContext.current
     var message by remember(text) { mutableStateOf<String?>(null) }
     SectionHeader(title, "Copy preview") {
-        message = try {
-            val data = ClipData.newPlainText(title, readableOutput(text))
-            data.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
-            requireNotNull(context.getSystemService(ClipboardManager::class.java)).setPrimaryClip(data)
-            "Copied the visible preview."
-        } catch (_: RuntimeException) { "Clipboard unavailable." }
+        message = if (context.copySensitive(title, readableOutput(text)))
+            "Copied the visible preview." else "Clipboard unavailable."
     }
     message?.let { Text(it, style = Small, color = Muted) }
     ReviewText(text)

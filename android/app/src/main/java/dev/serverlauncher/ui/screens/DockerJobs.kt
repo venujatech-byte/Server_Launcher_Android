@@ -1,9 +1,6 @@
 package dev.serverlauncher.ui.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
-import android.os.PersistableBundle
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -49,16 +46,9 @@ private fun String.stepTone() = when (this) {
 }
 
 private fun Context.copyJobLog(output: String) {
-    val status = try {
-        // Keep well below the Binder transaction ceiling; SAF handles larger logs.
-        require(output.length <= 100_000)
-        val clip = ClipData.newPlainText("Docker log", output)
-        clip.description.extras = PersistableBundle().apply {
-            putBoolean("android.content.extra.IS_SENSITIVE", true)
-        }
-        checkNotNull(getSystemService(ClipboardManager::class.java)).setPrimaryClip(clip)
-        R.string.engine_copied
-    } catch (_: RuntimeException) { R.string.engine_no_copy }
+    // Keep below the Binder transaction ceiling; larger logs can still be saved to a file.
+    val status = if (output.length <= 100_000 && copySensitive("Docker log", output))
+        R.string.engine_copied else R.string.engine_no_copy
     Toast.makeText(this, status, Toast.LENGTH_SHORT).show()
 }
 

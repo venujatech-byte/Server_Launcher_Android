@@ -51,8 +51,8 @@ fun Trust(a: Actions, name: String, address: String, port: Int, user: String, fi
         Spacer(Modifier.height(18.dp))
         SectionHeader(s(R.string.fingerprint))
         MonoBlock(key?.algorithm ?: s(R.string.ed_sample),fingerprint.chunked(26)) {
-            context.getSystemService(android.content.ClipboardManager::class.java)
-                ?.setPrimaryClip(android.content.ClipData.newPlainText(null,fingerprint))
+            if (!context.copySensitive(context.getString(R.string.fingerprint), fingerprint))
+                android.widget.Toast.makeText(context, "Clipboard unavailable.", android.widget.Toast.LENGTH_SHORT).show()
         }
         if (changed) {
             Text(s(R.string.previous_key),color = Muted,style = Body)

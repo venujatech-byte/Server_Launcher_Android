@@ -3,9 +3,6 @@ package dev.serverlauncher.ui.screens
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.os.PersistableBundle
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -62,18 +59,6 @@ private fun Context.openViewer(route: ViewerRoute, viewer: Viewer): Boolean = tr
 
 internal val viewerDialog = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)
 
-private fun Context.copyEndpoint(route: ViewerRoute): Boolean = try {
-    val clip = ClipData.newPlainText("Desktop",route.endpoint)
-    clip.description.extras = PersistableBundle().apply {
-        // Advisory Android 13+ preview suppression. It does not prevent other apps reading the clip.
-        putBoolean("android.content.extra.IS_SENSITIVE",true)
-    }
-    val clipboard = getSystemService(ClipboardManager::class.java)
-    if (clipboard == null) false else { clipboard.setPrimaryClip(clip); true }
-} catch (_: SecurityException) {
-    false
-}
-
 @Composable
 internal fun ViewerHandoff(a: Actions, protocol: ViewerProtocol, address: String, route: ViewerRoute?, copyOnly: Boolean) =
     key(route,copyOnly) {
@@ -119,8 +104,8 @@ internal fun ViewerHandoff(a: Actions, protocol: ViewerProtocol, address: String
         dismissButton = { TextButton({ confirmCopy = false }) { Text(s(R.string.cancel_run)) } },
         confirmButton = { TextButton({
             confirmCopy = false
-            copied = context.copyEndpoint(route)
-            if (!copied) error = R.string.viewer_copy_failed
+            copied = context.copySensitive("Desktop", route.endpoint)
+            error = if (copied) 0 else R.string.viewer_copy_failed
         }) { Text(s(R.string.copy)) } })
     val choices = review
     if (route != null && choices != null && !phoneOnly) {
