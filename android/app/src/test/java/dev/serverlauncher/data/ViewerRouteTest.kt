@@ -4,12 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ViewerRouteTest {
-    @Test fun addressAndPortAreTheEntirePayload() {
+    @Test fun onlyEndpointAndApprovedOptionsReachTheViewer() {
         val rdp = ViewerRoute.from(ViewerProtocol.RDP, "host.test", "3389")!!
-        assertEquals("rdp://full%20address=s:host.test:3389", rdp.uri)
+        assertEquals("rdp://full%20address=s:host.test:3389&authentication%20level=i:1&audiomode=i:2", rdp.uri)
         val vnc = ViewerRoute.from(ViewerProtocol.VNC, "2001:db8::4", "05901")!!
         assertEquals("vnc://[2001:db8::4]:5901", vnc.uri)
-        assertEquals("rdp://full%20address=s:[::1]:65535", ViewerRoute.from(ViewerProtocol.RDP, "::1", "65535")?.uri)
+        assertEquals("[::1]:65535", ViewerRoute.from(ViewerProtocol.RDP, "::1", "65535")?.endpoint)
     }
 
     @Test fun rejectsCredentialsAndAdditionalViewerProperties() {

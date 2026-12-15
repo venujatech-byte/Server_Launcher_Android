@@ -1,0 +1,34 @@
+<resources>
+    <string name="viewer_profiles">Saved profiles</string>
+    <string name="viewer_count">%1$d saved in this workspace</string>
+    <string name="viewer_new">New profile</string>
+    <string name="viewer_list">Choose a profile</string>
+    <string name="viewer_unlock">Unlock saved profiles</string>
+    <string name="viewer_loading">Opening your workspace…</string>
+    <string name="viewer_storage_error">Could not read or save the profile. Check the workspace and choose a unique nickname. Reload before editing.</string>
+    <string name="viewer_nickname">Nickname · required only to save</string>
+    <string name="viewer_bad_name">Use 1–48 characters without slashes or control characters.</string>
+    <string name="viewer_edit">Profile settings</string>
+    <string name="viewer_save">Save profile</string>
+    <string name="viewer_remove">Remove profile</string>
+    <string name="viewer_remove_message">Remove “%1$s” from this workspace? This does not change the remote computer.</string>
+    <string name="viewer_audio">RDP audio playback</string>
+    <string name="viewer_audio_off">Muted</string>
+    <string name="viewer_audio_phone">This phone</string>
+    <string name="viewer_audio_host">Remote desktop</string>
+    <string name="viewer_low">Reduce visual effects</string>
+    <string name="viewer_low_hint">Request less wallpaper and animation traffic.</string>
+    <string name="viewer_manual">Manual connection</string>
+    <string name="viewer_manual_hint">Copy the endpoint instead of opening an app.</string>
+    <string name="viewer_copy">Copy address</string>
+    <string name="viewer_copy_only">Use the address and port in your own trusted viewer. Apply connection and display preferences there.</string>
+    <string name="viewer_clip_warning">This copies only the address and port. Other apps may read the clipboard.</string>
+    <string name="viewer_copied">Address and port copied</string>
+    <string name="viewer_copy_failed">Android could not copy the address.</string>
+    <string name="viewer_diagnostics">Diagnostics</string>
+    <string name="viewer_check">Check viewers</string>
+    <string name="viewer_local_check">Checks installed apps only. It does not contact the host or verify its certificate.</string>
+    <string name="viewer_listeners">View host listeners over SSH</string>
+    <string name="viewer_vnc_confirm">Encrypted path confirmed</string>
+    <string name="viewer_vnc_hint">I use an encrypted viewer connection or a trusted VPN for this host.</string>
+</resources>

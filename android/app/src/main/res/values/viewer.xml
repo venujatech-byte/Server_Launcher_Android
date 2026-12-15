@@ -4,12 +4,12 @@
     <string name="viewer_security">Check the connection in your viewer</string>
     <string name="viewer_rdp_security">Verify the RDP certificate with the host administrator before signing in. SSH trust does not verify this certificate.</string>
     <string name="viewer_vnc_security">VNC may be unencrypted. Use a trusted VPN or an encrypted connection configured in your viewer.</string>
-    <string name="viewer_privacy">Only the address and port go to the viewer. No saved credentials, SSH tunnel or clipboard are shared. The viewer handles authentication and sharing settings.</string>
+    <string name="viewer_privacy">The viewer receives the address, port and selected RDP preferences, never saved credentials or an SSH tunnel. Check authentication and sharing settings in the viewer.</string>
     <string name="viewer_choose">Choose a viewer</string>
     <string name="viewer_preview">Viewer launch is unavailable in previews.</string>
     <string name="viewer_invalid">Enter a hostname or IP address and a port from 1 to 65535.</string>
     <string name="viewer_missing">No compatible viewer found. Install a trusted viewer that supports this protocol’s Android links, then try again.</string>
     <string name="viewer_confirm">Open %1$s in a viewer?</string>
-    <string name="viewer_disclose">Select a trusted app by its package name. It will receive this endpoint.</string>
+    <string name="viewer_disclose">Select a trusted app by package name. Check the endpoint and security settings there before signing in. Some viewers ignore link options.</string>
     <string name="viewer_changed">The viewer is no longer available. Choose an app again.</string>
 </resources>

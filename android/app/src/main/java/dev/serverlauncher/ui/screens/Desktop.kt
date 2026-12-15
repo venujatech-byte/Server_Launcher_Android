@@ -1,11 +1,5 @@
 package dev.serverlauncher.ui.screens
 
-import android.content.ActivityNotFoundException
-import android.content.ComponentName
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -14,107 +8,161 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.serverlauncher.R
-import dev.serverlauncher.data.ActivityKind
-import dev.serverlauncher.data.ActivityLog
-import dev.serverlauncher.data.ActivityResultCode
-import dev.serverlauncher.data.ViewerProtocol
-import dev.serverlauncher.data.ViewerRoute
+import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.theme.*
-
-private data class Viewer(val component: ComponentName, val uid: Int)
-
-private fun ViewerRoute.intent() = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
-
-@Suppress("DEPRECATION") // The int overload also works before API 33.
-private fun Context.viewers(route: ViewerRoute): List<Viewer> =
-    packageManager.queryIntentActivities(route.intent(), PackageManager.MATCH_DEFAULT_ONLY)
-        .mapNotNull { it.activityInfo }
-        .filter { it.exported && it.enabled && it.applicationInfo.enabled &&
-            it.packageName != packageName && (it.permission == null ||
-                checkSelfPermission(it.permission) == PackageManager.PERMISSION_GRANTED) }
-        .map { Viewer(ComponentName(it.packageName, it.name), it.applicationInfo.uid) }
-        .distinctBy { it.component.packageName }
-        .sortedBy { it.component.packageName }
-
-private fun Context.openViewer(route: ViewerRoute, viewer: Viewer): Boolean = try {
-    // An app could have disappeared or been replaced with another UID during the review.
-    if (viewer !in viewers(route)) false else {
-        startActivity(route.intent().setComponent(viewer.component))
-        true
-    }
-} catch (_: ActivityNotFoundException) {
-    false
-} catch (_: SecurityException) {
-    false
-}
+import kotlinx.coroutines.*
+import uniffi.server_launcher_core.readNotebook
+import uniffi.server_launcher_core.saveNotebook
 
 @Composable
-fun Desktop(a: Actions, name: String) {
-    var protocol by remember(a.workspace) { mutableStateOf(ViewerProtocol.RDP) }
-    ScreenScaffold(s(R.string.remote_viewer), name, a.back) {
-        SegmentedTabs(listOf(s(R.string.rdp),s(R.string.vnc)), protocol.ordinal) {
-            protocol = ViewerProtocol.entries[it]
+fun Desktop(a: Actions, name: String) = key(a.workspace,a.connection) {
+    val book = remember { DesktopBook(a.workspace,::readNotebook,::saveNotebook) }
+    val scope = rememberCoroutineScope()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val protected = a.connection?.host?.config?.unlock == true
+    var snapshot by remember { mutableStateOf<DesktopBook.Snapshot?>(null) }
+    var selection by remember { mutableStateOf<DesktopProfile?>(null) }
+    var protocol by remember { mutableStateOf(ViewerProtocol.RDP) }
+    var expanded by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
+    var job by remember { mutableStateOf<Job?>(null) }
+
+    fun change(write: Boolean, desired: DesktopProfile? = null) {
+        if (busy || a.preview || !scope.isActive) return
+        val original = snapshot
+        val previous = selection
+        job = scope.launch {
+            busy = true
+            error = false
+            try {
+                snapshot = withContext(Dispatchers.IO) {
+                    if (write) book.commit(requireNotNull(original),previous,desired) else book.load()
+                }
+                selection = desired
+                if (write) ActivityLog.record(a.workspace,ActivityKind.Settings)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                snapshot = null
+                selection = null
+                error = true
+            } finally { busy = false }
         }
-        DesktopForm(a, protocol, a.connection?.host?.config?.address.orEmpty())
     }
-}
-
-@Composable
-internal fun DesktopForm(a: Actions, protocol: ViewerProtocol, initialAddress: String) = key(a.workspace, protocol, initialAddress) {
-    val context = LocalContext.current
-    var address by remember { mutableStateOf(initialAddress) }
-    var port by remember { mutableStateOf(protocol.defaultPort.toString()) }
-    var error by remember { mutableIntStateOf(0) }
-    var review by remember { mutableStateOf<Pair<ViewerRoute,List<Viewer>>?>(null) }
-    SectionHeader(s(R.string.viewer_endpoint))
-    Rows {
-        FieldRow(s(R.string.hostname), address, onValue = { address = it; error = 0 })
-        FieldRow(s(R.string.port), port, last = true, onValue = { port = it; error = 0 })
-    }
-    Spacer(Modifier.height(16.dp))
-    InfoBanner(Tone.Warn, s(R.string.viewer_security),
-        s(if (protocol == ViewerProtocol.RDP) R.string.viewer_rdp_security else R.string.viewer_vnc_security))
-    Text(s(R.string.viewer_privacy), Modifier.padding(12.dp), color = Muted, style = Body)
-    if (error != 0) Text(s(error), Modifier.padding(12.dp), color = Red, style = Body)
-    BottomActions(s(R.string.viewer_choose), {
-        val route = ViewerRoute.from(protocol, address, port)
-        if (a.preview) error = R.string.viewer_preview
-        else if (route == null) error = R.string.viewer_invalid
-        else {
-            val apps = try { context.viewers(route) } catch (_: SecurityException) { emptyList() }
-            if (apps.isEmpty()) error = R.string.viewer_missing
-            else {
-                error = 0
-                review = route to apps
+    LaunchedEffect(book) { if (!protected) change(false) }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (protected && event == Lifecycle.Event.ON_STOP) {
+                job?.cancel()
+                snapshot = null
+                selection = null
+                expanded = false
             }
         }
-    }, icon = R.drawable.ic_external_link)
-    review?.let { (route, apps) ->
-        AlertDialog(onDismissRequest = { review = null },
-            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-            title = { Text(s(R.string.viewer_confirm, protocol.name)) },
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    ScreenScaffold(s(R.string.remote_viewer), name, a.back) {
+        val saved = snapshot?.profiles?.items.orEmpty()
+        if (busy) Text(s(R.string.viewer_loading),style = Body,color = Muted)
+        if (error) Text(s(R.string.viewer_storage_error),style = Body,color = Red)
+        if (snapshot == null && !busy && !a.preview) {
+            TextButton({
+                if (protected) a.unlock { change(false) } else change(false)
+            }) { Text(s(if (protected) R.string.viewer_unlock else R.string.retry)) }
+        }
+        if (saved.isNotEmpty()) {
+            SectionHeader(s(R.string.viewer_profiles),s(R.string.viewer_new)) {
+                if (!busy) { selection = null; expanded = false }
+            }
+            Rows {
+                ListRow(R.drawable.ic_monitor,selection?.nickname ?: s(R.string.viewer_list),
+                    s(R.string.viewer_count,saved.size),onClick = { if (!busy) expanded = true }) {
+                    Glyph(R.drawable.ic_chevron_down,Blue)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+        SegmentedTabs(listOf(s(R.string.rdp),s(R.string.vnc)), protocol.ordinal) {
+            if (!busy && protocol.ordinal != it) {
+                selection = null
+                protocol = ViewerProtocol.entries[it]
+            }
+        }
+        DesktopForm(a, protocol, a.connection?.host?.config?.address.orEmpty(), selection,
+            if (snapshot == null) null else { item -> change(true,item) })
+        if (expanded) AlertDialog(onDismissRequest = { expanded = false },properties = viewerDialog,
+            title = { Text(s(R.string.viewer_profiles)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(route.endpoint, style = Mono)
-                    Text(s(R.string.viewer_disclose), Modifier.padding(vertical = 12.dp), style = Body)
-                    for (app in apps) TextButton({
-                        review = null
-                        val launched = context.openViewer(route, app)
-                        // The external app does not report whether the desktop authenticated.
-                        ActivityLog.record(a.workspace, ActivityKind.Desktop,
-                            if (launched) ActivityResultCode.Started else ActivityResultCode.Failed)
-                        if (!launched) error = R.string.viewer_changed
-                    }) { Text(app.component.packageName) }
+                    for (item in saved) ListRow(R.drawable.ic_monitor,item.nickname,
+                        item.protocol.name + " · " + endpointLabel(item.address,item.port),onClick = {
+                            selection = item
+                            protocol = item.protocol
+                            expanded = false
+                        })
                 }
             },
-            confirmButton = { TextButton({ review = null }) { Text(s(R.string.cancel_run)) } })
+            containerColor = SurfaceColor,
+            confirmButton = { TextButton({ expanded = false }) { Text(s(R.string.back)) } })
     }
+}
+
+@Composable
+internal fun DesktopForm(
+    a: Actions, protocol: ViewerProtocol, initialAddress: String, profile: DesktopProfile? = null,
+    save: ((DesktopProfile?) -> Unit)? = null,
+) = key(a.workspace, protocol, initialAddress, profile) {
+    var nickname by remember { mutableStateOf(profile?.nickname.orEmpty()) }
+    var address by remember { mutableStateOf(profile?.address ?: initialAddress) }
+    var port by remember { mutableStateOf((profile?.port ?: protocol.defaultPort).toString()) }
+    var copyOnly by remember { mutableStateOf(profile?.copyOnly == true) }
+    var audio by remember { mutableIntStateOf(profile?.audio ?: 2) }
+    var lowBandwidth by remember { mutableStateOf(profile?.lowBandwidth == true) }
+    var error by remember { mutableIntStateOf(0) }
+    var remove by remember { mutableStateOf(false) }
+    val route = remember(address,port,audio,lowBandwidth) { ViewerRoute.from(protocol,address,port,audio,lowBandwidth) }
+    SectionHeader(s(if (profile == null) R.string.viewer_endpoint else R.string.viewer_edit))
+    Rows {
+        if (save != null) FieldRow(s(R.string.viewer_nickname),nickname,onValue = { nickname = it; error = 0 })
+        FieldRow(s(R.string.hostname),address,onValue = { address = it; error = 0 })
+        FieldRow(s(R.string.port),port,last = true,onValue = { port = it; error = 0 })
+    }
+    Spacer(Modifier.height(10.dp))
+    Rows {
+        if (protocol == ViewerProtocol.RDP) {
+            val modes = listOf(R.string.viewer_audio_phone,R.string.viewer_audio_host,R.string.viewer_audio_off)
+            FieldRow(s(R.string.viewer_audio),s(modes[audio]),onClick = { audio = (audio + 1) % modes.size }) {
+                Glyph(R.drawable.ic_chevron_down,Blue)
+            }
+            ToggleRow(R.drawable.ic_activity,s(R.string.viewer_low),s(R.string.viewer_low_hint),lowBandwidth) { lowBandwidth = it }
+        }
+        ToggleRow(R.drawable.ic_copy,s(R.string.viewer_manual),s(R.string.viewer_manual_hint),copyOnly) { copyOnly = it }
+    }
+    if (save != null) Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceBetween) {
+        TextButton({
+            val label = nickname.trim()
+            when {
+                route == null -> error = R.string.viewer_invalid
+                label.length !in 1..48 || !validFileName(label) -> error = R.string.viewer_bad_name
+                else -> save(DesktopProfile(label,protocol,address,port.toInt(),copyOnly,audio,lowBandwidth))
+            }
+        }) { Text(s(R.string.viewer_save)) }
+        if (profile != null) TextButton({ remove = true }) { Text(s(R.string.viewer_remove),color = Red) }
+    }
+    if (remove && profile != null && save != null) AlertDialog(onDismissRequest = { remove = false },
+        properties = viewerDialog, title = { Text(s(R.string.viewer_remove)) },
+        text = { Text(s(R.string.viewer_remove_message,profile.nickname)) },
+        dismissButton = { TextButton({ remove = false }) { Text(s(R.string.cancel_run)) } },
+        confirmButton = { TextButton({ remove = false; save(null) }) { Text(s(R.string.viewer_remove),color = Red) } })
+    if (error != 0) Text(s(error),style = Body,color = Red)
+    ViewerHandoff(a,protocol,address,route,copyOnly)
 }
