@@ -1,0 +1,17 @@
+name: Request Android release
+
+on:
+  push:
+    branches: ['**']
+
+# The signing and publishing code always comes from the default branch.
+permissions: {}
+
+jobs:
+  request:
+    name: Confirm Android push
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "Requested Android release for $GITHUB_SHA"

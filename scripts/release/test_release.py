@@ -121,7 +121,7 @@ class ReleaseTest(unittest.TestCase):
                 return tag["sha"]
             return json.dumps(tag if "/git/" in args[2] else draft)
 
-        with patch.object(release, "command", side_effect=api):
+        with patch.object(release, "command", side_effect=api), patch("builtins.print"):
             release.publish(directory, self.version, self.sha, self.body, None, False, False)
         self.assertEqual(json.loads(calls[0][1])["message"], self.body)
         self.assertEqual(json.loads(calls[1][1])["ref"], "refs/tags/0.0.1")

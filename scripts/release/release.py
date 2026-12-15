@@ -159,8 +159,9 @@ def main():
             branch = os.environ["SOURCE_BRANCH"]
             body = (command("git", "for-each-ref", f"refs/tags/{name}", "--format=%(contents)")
                     if name in refs else notes(sha, branch, marker, previous))
+            newer = any(int(t[4:]) > int(name[4:]) and not r["draft"] for t, r in published.items())
             publish(Path(sys.argv[2]), name, sha, body, row,
-                    branch == os.environ["DEFAULT_BRANCH"], name in refs)
+                    not newer and branch == os.environ["DEFAULT_BRANCH"], name in refs)
     else:
         raise SystemExit("Usage: release.py plan | publish DIRECTORY")
 

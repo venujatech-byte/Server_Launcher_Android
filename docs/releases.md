@@ -1,0 +1,87 @@
+# Android releases from a branch push
+
+## Before the first push
+
+1. Protect the default branch (`main`) and review changes to both workflows and
+   `scripts/release`. Use GitHub-hosted runners. Enable Actions and permit the
+   repository token to create annotated tags and releases from the publisher.
+   Keep any required repository or organization rules in force.
+2. In **Settings → Environments**, create **android-release**. Under deployment
+   branches, select **only the default branch**. The signing controller runs there,
+   not in the source branch. **Every writer to any branch can submit code for
+   signing.** Only use automatic approval if every branch writer is trusted to
+   ship the app. Otherwise require an environment reviewer to check the source
+   SHA and branch shown in the workflow run name before signing. Do not add the
+   keystore or passwords as repository-level secrets.
+3. Reuse your release signing key for updates. If this is the first distribution
+   and you do not have a key yet, create one **outside the checkout** on a trusted
+   machine, and back it and its password up separately. For example:
+
+   ```sh
+   keytool -genkeypair -keystore server-launcher.p12 -storetype PKCS12 \
+     -alias serverlauncher -keyalg RSA -keysize 3072 -validity 10000
+   keytool -exportcert -keystore server-launcher.p12 -alias serverlauncher | sha256sum
+   ```
+
+   Put these four **secrets** in the environment:
+   - `ANDROID_KEYSTORE_BASE64`: single-line Base64 of the binary keystore, not its path.
+   - `ANDROID_KEY_ALIAS`: for the example, `serverlauncher`.
+   - `ANDROID_STORE_PASSWORD` and `ANDROID_KEY_PASSWORD`: one line each.
+     For the example PKCS12 file use the same password in both.
+
+   Add `ANDROID_CERT_SHA256` as an environment **variable**: the 64 hex digits
+   from the second command (or the SHA-256 certificate fingerprint with colons).
+   Never paste keys or passwords into an issue, workflow, commit or chat.
+4. Put both workflows and the release scripts on the default branch. Branches
+   must include `.github/workflows/android-push.yml` and the Gradle version
+   properties. Merge these changes into older branches before pushing them.
+
+## What ships
+
+A push to any branch, including names with slashes, requests a build. Pull
+requests, deletions and tag pushes do not. The **Build and publish Android**
+controller uses the default branch's trusted scripts. It assigns the next global
+`0.0.N` tag and Android versionCode `N`, beginning at `0.0.1`/1 in an empty
+history. It runs Rust and Kotlin tests and builds the exact source SHA on an
+isolated runner with read-only repository access and no signing credentials.
+
+A fresh protected job accepts the unsigned bundle as data, checks the app ID,
+version, release manifest and both native ABIs, verifies the pinned bundletool
+digest, signs the AAB and generates APKs from that same AAB. The publisher
+rechecks the allocation, creates an annotated tag on the pushed SHA, and
+verifies the draft's asset digests before publishing. Only default-branch
+releases are eligible to become **Latest**. No fallback to debug signing.
+
+Each GitHub release has:
+
+- `server-launcher-0.0.N.apk`: the standalone APK to install on a compatible
+  arm64-v8a or x86_64 phone/emulator (Android 8.0+).
+- `server-launcher-0.0.N.apks`: signed device splits. Use
+  `java -jar bundletool.jar install-apks --apks=server-launcher-0.0.N.apks`
+  with an authorized device. Do not install an individual split.
+- `server-launcher-0.0.N.aab`: the signed Android App Bundle, not a standalone APK.
+- `SHA256SUMS`: verify all three downloads with `sha256sum -c SHA256SUMS`.
+- `CHANGELOG.md`: full commit subjects and short hashes since the previous
+  published Android tag, including the entire reachable history on the first
+  release. For divergent branches this is Git's `previous..pushed_SHA` range.
+  The same notes are in the annotated tag and the release body (large histories
+  use the attached file for the full list).
+
+## Retries and checks
+
+- Watch **Request Android release** and then **Build and publish Android**.
+  [GitHub's queue](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+  serializes versions and permits 100 pending runs. Re-run the request for a
+  canceled push. A queued release is not a published one.
+- After fixing signing configuration or an interrupted build, re-run **all
+  jobs** of the controller. An existing successful push is skipped. A prior
+  annotated tag for the same push can resume its own unpublished draft.
+  Conflicting or changed tags stop the workflow; inspect them rather than
+  force-moving or deleting a release. A failed publication can reserve a number.
+- Run `python3 -B -m unittest discover -s scripts/release -v` from the repository
+  root. These tests use temporary Git fixtures and mocked GitHub operations.
+  They do not exercise your signing key or publish a release.
+- References: [bundletool](https://developer.android.com/tools/bundletool),
+  [signing](https://developer.android.com/studio/publish/app-signing),
+  [workflow_run](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run),
+  [environment protections](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments).
