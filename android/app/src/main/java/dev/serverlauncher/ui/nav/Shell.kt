@@ -72,11 +72,11 @@ fun Shell(hosts: List<Host>, linked: Boolean, samples: Samples? = null, start: P
     val actions = Actions(::go, { nav.popBackStack() }, { scope.launch { drawer.open() } }, { serverIndex = it; go(Page.Review) })
     Scaffold(containerColor = Background, contentWindowInsets = if (start == null) WindowInsets.safeDrawing else WindowInsets(top = 40.dp), bottomBar = {
         val labels = androidx.compose.ui.res.stringArrayResource(R.array.nav)
-        Row(Modifier.fillMaxWidth().background(Nav).windowInsetsPadding(if (start == null) WindowInsets.navigationBars else WindowInsets(bottom = 29.dp)).height(64.dp)) {
+        Row(Modifier.fillMaxWidth().background(Nav).windowInsetsPadding(if (start == null) WindowInsets.navigationBars else WindowInsets(bottom = 28.dp)).height(64.dp)) {
             tabs.forEachIndexed { i, tab ->
                 val selected = current.tab == tab
-                Column(Modifier.weight(1f).fillMaxHeight().selectable(selected, role = Role.Tab) { go(tab) },
-                    Arrangement.spacedBy(5.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+                Column(Modifier.weight(1f).fillMaxHeight().padding(top = 9.dp).selectable(selected, role = Role.Tab) { go(tab) },
+                    Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                     Box(Modifier.size(58.dp,32.dp).background(if (selected) Selected else Nav, CircleShape),
                         Alignment.Center) { Glyph(icons[i], if (selected) Blue else Dim, 21) }
                     Text(labels[i], color = if (selected) Ink else Muted, style = type(12, if (selected) 600 else 400))
@@ -88,7 +88,7 @@ fun Shell(hosts: List<Host>, linked: Boolean, samples: Samples? = null, start: P
             ModalDrawerSheet(drawerState = drawer, modifier = Modifier.fillMaxWidth(PANEL_WIDTH_FRACTION),
                 drawerContainerColor = Background, drawerShape = androidx.compose.ui.graphics.RectangleShape,
                 windowInsets = WindowInsets(0)) {
-                Workspaces(hosts, active, linked, close, { go(Page.Add) }) { id ->
+                Workspaces(hosts, active, linked, samples?.devices.orEmpty(), { go(Page.Placeholder) }, close, { go(Page.Add) }) { id ->
                     prefs.edit().putString("id", id).apply()
                     active = id
                     when (id) {
@@ -119,7 +119,7 @@ private fun Content(page: Page, actions: Actions, host: Host?, linked: Boolean, 
     if (page == Page.More) return More(actions, name, linked, host != null)
     if (page == Page.Phone || page == Page.Android) return Phone(actions, linked, page == Page.Android)
     if (page == Page.Termux && linked) return Runtime(actions, samples?.servers?.firstOrNull()?.let { "Projects / " + it.name } ?: "–")
-    if (page == Page.Setup) return Setup(actions)
+    if (page == Page.Setup) return Setup(actions, linked)
     if (page == Page.Proot && linked) return Proot(actions, samples?.servers?.firstOrNull()?.name)
     if (page == Page.Review && samples != null) return Review(actions, samples.servers[serverIndex])
     if (page == Page.Overview && host != null && info != null) return Overview(actions, host, info)

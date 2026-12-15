@@ -34,6 +34,7 @@ fun Review(a: Actions, server: Server) {
                     }
                 }
             }
+            Spacer(Modifier.height(1.dp))
             FieldRow(s(R.string.directory),server.directory,last = true,onClick = pending) { Glyph(R.drawable.ic_folder,Blue) }
         }
         Spacer(Modifier.height(18.dp))

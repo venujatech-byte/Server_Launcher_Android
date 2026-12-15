@@ -20,7 +20,7 @@ fun Listeners(a: Actions, name: String, samples: Samples?) {
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableIntStateOf(0) }
     val items = samples?.ports.orEmpty()
-    val managed = remember(samples) { samples?.servers.orEmpty().map { it.port }.toSet() }
+    val managed = samples?.managedPorts.orEmpty()
     val visible by remember(items,managed) { derivedStateOf {
         items.filter { (filter == 0 || (it.port in managed) == (filter == 1)) &&
             (it.name.contains(query,true) || it.port.toString().contains(query)) }
@@ -35,9 +35,9 @@ fun Listeners(a: Actions, name: String, samples: Samples?) {
         SegmentedTabs(listOf(s(R.string.all_ports),s(R.string.managed),s(R.string.other)),filter) { filter = it }
         Spacer(Modifier.height(18.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatTile(s(R.string.tcp),items.count { !it.udp }.toString(),Modifier.weight(1f))
-            StatTile(s(R.string.udp),items.count { it.udp }.toString(),Modifier.weight(1f))
-            StatTile(s(R.string.managed),items.count { it.port in managed }.toString(),Modifier.weight(1f),Blue)
+            StatTile(s(R.string.tcp),samples?.tcpCount?.toString() ?: "–",Modifier.weight(1f))
+            StatTile(s(R.string.udp),samples?.udpCount?.toString() ?: "–",Modifier.weight(1f))
+            StatTile(s(R.string.managed),samples?.managedPorts?.size?.toString() ?: "–",Modifier.weight(1f),Blue)
         }
         Spacer(Modifier.height(18.dp))
         SectionHeader(s(R.string.now),s(R.string.refresh),pending)

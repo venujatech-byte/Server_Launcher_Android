@@ -1,4 +1,5 @@
 <resources>
+    <string name="connected_devices">Connected devices</string>
     <string name="app_name">Server Launcher</string>
     <string name="back">Back</string>
     <string name="copy">Copy</string>
@@ -27,9 +28,9 @@
     <string name="terminal">Terminal</string>
     <string name="files">Files</string>
     <string name="desktop">Desktop</string>
-    <string name="saved_hosts">Workspace  /  %1$d saved hosts</string>
+    <string name="saved_hosts">Workspace&#160; / &#160;%1$d saved hosts</string>
     <string name="quick_launch">Quick launch</string>
-    <string name="ssh_detail">%1$s  ·  SSH</string>
+    <string name="ssh_detail">%1$s&#160; · &#160;SSH</string>
     <string name="cpu">CPU</string>
     <string name="memory">Memory</string>
     <string name="percent">%1$d%%</string>
@@ -37,7 +38,7 @@
     <string name="edit">Edit</string>
     <string name="servers">Your servers</string>
     <string name="see_all">See all</string>
-    <string name="port_detail">%1$s  ·  Port %2$d</string>
+    <string name="port_detail">%1$s&#160; · &#160;Port %2$d</string>
     <string name="running">Running</string>
     <string name="stopped">Stopped</string>
     <string name="scripts">Scripts</string>

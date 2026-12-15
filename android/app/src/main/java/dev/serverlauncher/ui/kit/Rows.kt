@@ -53,7 +53,7 @@ fun ListRow(icon: Int, title: String, subtitle: String, tone: Tone = Tone.Info,
         Arrangement.spacedBy(if (large) 15.dp else 12.dp), Alignment.CenterVertically) {
         Badge(icon, tone, if (large) 48 else 36)
         Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
-            Text(title, style = if (large) type(18, 700) else Label, color = Ink,
+            Text(title, Modifier.offset(y = if (large) (-3).dp else 0.dp), style = if (large) type(17, 700) else Label, color = Ink,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle, style = Body, color = if (large) Muted else Dim,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -69,7 +69,7 @@ fun Rows(content: @Composable ColumnScope.() -> Unit) = Card {
 
 @Composable
 fun SectionHeader(title: String, action: String? = null, onClick: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).offset(y = (-9).dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f).padding(start = 4.dp), style = Section, color = Ink)
         if (action != null) Text(action, Modifier.tap(onClick).padding(4.dp, 12.dp), color = Blue, style = type(13, 600))
     }
@@ -80,14 +80,14 @@ fun QuickTile(icon: Int, label: String, tint: Color, modifier: Modifier, onClick
     Column(modifier.clip(RoundedCornerShape(18.dp)).background(SurfaceColor).clickable(onClick = onClick)
         .heightIn(min = 84.dp).padding(14.dp), Arrangement.SpaceBetween) {
         Glyph(icon, tint, 22)
-        Text(label, color = Ink, style = type(13, 600))
+        Text(label, Modifier.offset(y = (-2).dp), color = Ink, style = type(13, 600))
     }
 }
 
 @Composable
 fun StatTile(label: String, value: String, modifier: Modifier, color: Color = Ink) {
     Card(modifier, radius = 18) {
-        Column(Modifier.heightIn(min = 89.dp).padding(15.dp), Arrangement.SpaceBetween) {
+        Column(Modifier.heightIn(min = 89.dp).padding(15.dp,16.dp,15.dp,18.dp), Arrangement.SpaceBetween) {
             Text(label, color = Dim, style = Body)
             Text(value, color = color, style = Title)
         }
@@ -97,11 +97,11 @@ fun StatTile(label: String, value: String, modifier: Modifier, color: Color = In
 @Composable
 fun InfoBanner(tone: Tone, title: String, body: String, icon: Int = R.drawable.ic_shield) {
     Row(Modifier.fillMaxWidth().background(tone.bg, RoundedCornerShape(18.dp))
-        .heightIn(min = 86.dp).padding(16.dp, 14.dp), Arrangement.spacedBy(12.dp)) {
+        .heightIn(min = 86.dp).padding(16.dp, 14.dp, 15.dp, 8.dp), Arrangement.spacedBy(13.dp)) {
         Glyph(icon, tone.fg)
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = Label, color = tone.fg)
-            Text(body, style = Body, color = Muted)
+        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text(title, style = type(14,600), color = tone.fg)
+            Text(body, style = type(14), color = Muted)
         }
     }
 }
