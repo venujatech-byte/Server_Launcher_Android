@@ -1,4 +1,7 @@
 <resources>
+    <string name="power_sent">The host accepted the command.</string>
+    <string name="power_unknown">The connection closed before confirmation. Check the host before trying again.</string>
+    <string name="connect_first">Connect from the SSH overview first.</string>
     <string name="restart">Restart host</string>
     <string name="shutdown">Shut down</string>
     <string name="review_restart">Review restart</string>
