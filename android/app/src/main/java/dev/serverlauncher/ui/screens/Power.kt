@@ -56,7 +56,7 @@ fun Power(a: Actions,host: Host,info: Remote,samples: Samples?) {
             }
         }
         Spacer(Modifier.height(18.dp))
-        KeyValueCard(s(R.string.sessions) to (samples?.sessions?.toString() ?: "–"),
+        KeyValueCard(s(R.string.sessions) to (samples?.sessions?.toString() ?: a.connection?.stats?.sessions?.toString() ?: "–"),
             s(R.string.running_servers) to (samples?.servers?.count { it.running }?.toString() ?: running?.let { ports -> a.servers.count { it.port.toInt() in ports }.toString() } ?: "–"),
             s(R.string.jobs) to (samples?.jobs?.takeIf { it > 0 }?.let { s(R.string.in_progress,it) } ?: s(R.string.none)),
             highlight = Tone.Warn)
