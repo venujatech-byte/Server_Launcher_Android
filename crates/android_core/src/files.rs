@@ -10,6 +10,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 mod channel;
 #[cfg(test)]
 mod tests;
+mod transfer;
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error, uniffi::Error)]
 pub enum RemoteFileError {

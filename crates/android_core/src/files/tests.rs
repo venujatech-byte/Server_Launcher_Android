@@ -4,7 +4,9 @@ use russh_sftp::protocol::{self, Handle, Name, Packet, Version};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 // A synthetic, in-memory SFTP peer. No host, phone, filesystem or credentials are contacted.
-async fn peer(mut reply: impl FnMut(Packet) -> Packet + Send + 'static) -> RawSftpSession {
+pub(super) async fn peer(
+    mut reply: impl FnMut(Packet) -> Packet + Send + 'static,
+) -> RawSftpSession {
     let (client, mut server) = tokio::io::duplex(65536);
     tokio::spawn(async move {
         while let Ok(size) = server.read_u32().await {
@@ -28,7 +30,7 @@ async fn peer(mut reply: impl FnMut(Packet) -> Packet + Send + 'static) -> RawSf
     init(client).await.unwrap()
 }
 
-fn home(id: u32) -> Packet {
+pub(super) fn home(id: u32) -> Packet {
     Name {
         id,
         files: vec![protocol::File::dummy("/home/demo")],
@@ -36,7 +38,7 @@ fn home(id: u32) -> Packet {
     .into()
 }
 
-fn opened(id: u32) -> Packet {
+pub(super) fn opened(id: u32) -> Packet {
     Handle {
         id,
         handle: b"fixture".to_vec().into(),
