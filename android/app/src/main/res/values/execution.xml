@@ -1,0 +1,22 @@
+<resources>
+    <string name="execution_output">Command result</string>
+    <string name="execution_exit">Exit code %1$d</string>
+    <string name="execution_unknown">Result unknown</string>
+    <string name="execution_unknown_detail">No confirmed exit status. The command may still be running. Check the target before retrying.</string>
+    <string name="execution_limit">Output shortened</string>
+    <string name="execution_limit_detail">The capture limit was reached. Only part of the output is available.</string>
+    <string name="execution_empty">No output returned</string>
+    <string name="execution_stdout">Standard output</string>
+    <string name="execution_stderr">Standard error</string>
+    <string name="execution_expired">This review expired or lost focus. Go back and review the action again.</string>
+    <string name="execution_unavailable">Check the command, selected runtime and saved project. Remote actions require an active, verified SSH connection.</string>
+    <string name="execution_waiting">Waiting for result</string>
+    <string name="execution_wait_hint">The request has been sent. Leaving this view stops waiting, not necessarily the process.</string>
+    <string name="execution_leave">Stop waiting</string>
+    <string name="execution_blocked">Run not available</string>
+    <string name="execution_preparing">Preparing exact command…</string>
+    <string name="execution_check">Check the target and command</string>
+    <string name="execution_command_warning">Run only code you trust. It uses the selected account and its permissions. Never put credentials in a command.</string>
+    <string name="execution_unit_warning">This changes the selected Linux service and may disconnect other users. No password is sent. The account must already have permission.</string>
+    <string name="execution_project_warning">This controls a transient user service, never the owner of a port. Stopping or restarting checks the project marker, but the remote unit can change after the check.</string>
+</resources>
