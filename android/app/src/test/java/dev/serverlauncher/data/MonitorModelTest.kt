@@ -3,7 +3,10 @@ package dev.serverlauncher.data
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
+import uniffi.server_launcher_core.NoHandle
 import uniffi.server_launcher_core.PanelRow
+import uniffi.server_launcher_core.RemotePanel
+import uniffi.server_launcher_core.Session
 
 class MonitorModelTest {
     private fun process(id: Int, name: String, cpu: String, memory: String) =
@@ -33,6 +36,31 @@ class MonitorModelTest {
             assertEquals(listOf("7", "102"), visible.map { it.id })
         }
         assertSame(tied, filterMonitor(MonitorPage.Journal, tied, " ", MonitorSort.Cpu, false))
+    }
+
+    @Test fun ramUsesOneSnapshotAndRejectsRetiredSessions() = runBlocking {
+        val detail = PanelRow("MemTotal", "Total RAM", "2.0 GiB", "", "")
+        val chart = PanelRow("ram", "Memory", "75.0%", "1.5 GiB / 2.0 GiB", "")
+        var calls = 0
+        var active = true
+        val session = object : Session(NoHandle) {
+            override fun connected() = active
+            override suspend fun panel(panel: RemotePanel, target: String): List<PanelRow> {
+                assertEquals(RemotePanel.MEMORY, panel)
+                assertEquals("", target)
+                calls++
+                if (calls == 3) active = false
+                return if (calls == 1) listOf(detail, chart) else listOf(detail)
+            }
+        }
+        suspend fun snapshot() = readRemoteMonitor(session, MonitorPage.Ram, null)
+        assertEquals(MonitorSnapshot(listOf(detail), listOf(chart)), snapshot())
+        assertEquals(MonitorSnapshot(listOf(detail)), snapshot())
+        assertEquals(2, calls)
+        try {
+            snapshot()
+            fail("stale snapshot")
+        } catch (_: IllegalStateException) { }
     }
 
     @Test fun unavailablePhoneMetricsNeverProduceBogusPercentages() {

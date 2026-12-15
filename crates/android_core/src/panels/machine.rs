@@ -109,6 +109,38 @@ fn kib(text: &str) -> Option<String> {
     Some(bytes(text.parse::<u64>().ok()?.checked_mul(1024)?))
 }
 
+pub(super) fn ram(used: u64, total: u64) -> Option<PanelRow> {
+    if total == 0 {
+        return None;
+    }
+    Some(row(
+        "ram",
+        "Memory",
+        format!("{:.1}%", 100.0 * used as f64 / total as f64),
+        format!(
+            "{} / {}",
+            bytes(used.checked_mul(1024)?),
+            bytes(total.checked_mul(1024)?)
+        ),
+        "",
+    ))
+}
+
+// Compute the graph from the same meminfo as the table. MemFree is not
+// interchangeable with MemAvailable on a host without that counter.
+fn memory_summary(text: &str) -> Option<PanelRow> {
+    let kib = |key: &str| {
+        text.lines()
+            .find_map(|line| line.strip_prefix(key))?
+            .trim()
+            .strip_suffix(" kB")?
+            .parse::<u64>()
+            .ok()
+    };
+    let total = kib("MemTotal:")?;
+    ram(total.checked_sub(kib("MemAvailable:")?)?, total)
+}
+
 fn process(line: &str) -> Option<PanelRow> {
     let mut cols = line.split_ascii_whitespace();
     let pid = cols.next()?.parse::<u32>().ok()?;
@@ -307,12 +339,15 @@ pub(super) fn parse(panel: RemotePanel, text: &str) -> Result<Vec<PanelRow>, Rem
             .map(|(n, line)| journal(n, line))
             .collect();
     }
-    let rows: Vec<_> = text
+    let mut rows: Vec<_> = text
         .lines()
         .filter_map(|line| sensor(panel, line))
         .collect();
     if rows.is_empty() && (!text.trim().is_empty() || !matches!(panel, Temperatures | Battery)) {
         return Err(Failed);
+    }
+    if panel == Memory {
+        rows.extend(memory_summary(text));
     }
     Ok(rows)
 }
@@ -342,6 +377,26 @@ mod tests {
         let disk = sensor(Storage, "/dev/demo  2048 1024 1024 50% /a dir").unwrap();
         assert_eq!(disk.title, "/a dir");
         assert_eq!(disk.state, "50%");
+    }
+
+    #[test]
+    fn memory_chart_requires_a_consistent_available_reading() {
+        let rows = parse(Memory, "MemAvailable:   512 kB\nMemTotal: 2048 kB\n").unwrap();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[2].id, "ram");
+        assert_eq!(rows[2].subtitle, "75.0%");
+        assert_eq!(rows[2].detail, "1.5 MiB / 2.0 MiB");
+        for raw in [
+            "MemTotal: 2048 kB\nMemFree: 1024 kB",
+            "MemTotal: 1024 kB\nMemAvailable: 2048 kB",
+            "MemTotal: 0 kB\nMemAvailable: 0 kB",
+            "MemTotal: 2048 kB\nMemAvailable: 1 MB",
+            "MemTotal: 18446744073709551615 kB\nMemAvailable: 1 kB",
+        ] {
+            let rows = parse(Memory, raw).unwrap();
+            assert!(!rows.is_empty());
+            assert!(!rows.iter().any(|row| row.id == "ram"));
+        }
     }
 
     #[test]

@@ -22,14 +22,18 @@ internal suspend fun readRemoteMonitor(session: Session, page: MonitorPage, pid:
     val target = page.target(pid)
     val rows = page.panel?.let { session.panel(it, target) }
         ?: session.monitor(requireNotNull(page.source), target)
+    if (page == MonitorPage.Ram) {
+        check(session.connected())
+        val (chart, details) = rows.partition { it.id == "ram" }
+        return MonitorSnapshot(details, chart)
+    }
     val highlights = when (page) {
         MonitorPage.Sensors -> rows
-        MonitorPage.Cpu, MonitorPage.Top, MonitorPage.Ram -> {
-            val id = if (page == MonitorPage.Ram) "ram" else "cpu"
+        MonitorPage.Cpu, MonitorPage.Top -> {
             try {
-                session.monitor(MonitorSource.HIGHLIGHTS, "").filter { it.id == id }
+                session.monitor(MonitorSource.HIGHLIGHTS, "").filter { it.id == "cpu" }
             } catch (_: RemoteException.Failed) {
-                // A restricted /proc/stat must not hide usable memory or process rows.
+                // A restricted /proc/stat must not hide CPU details or process rows.
                 emptyList()
             }
         }

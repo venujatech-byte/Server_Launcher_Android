@@ -87,17 +87,7 @@ fn highlights(text: &str) -> Option<Vec<PanelRow>> {
     let (busy, used, total) = metrics::sample(lines.next()?.as_bytes(), &mut previous)?;
     let mut rows = vec![
         row("cpu", "CPU", format!("{busy:.1}%"), "1 second sample", ""),
-        row(
-            "ram",
-            "Memory",
-            format!("{:.1}%", 100.0 * used as f64 / total as f64),
-            format!(
-                "{} / {}",
-                machine::bytes(used.checked_mul(1024)?),
-                machine::bytes(total.checked_mul(1024)?)
-            ),
-            "",
-        ),
+        machine::ram(used, total)?,
     ];
     if let Some((_, label, milli)) = lines
         .filter_map(machine::temperature)
