@@ -1,4 +1,5 @@
 mod listeners;
+mod metrics;
 mod power;
 mod ssh;
 mod store;

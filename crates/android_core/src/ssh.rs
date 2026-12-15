@@ -122,7 +122,7 @@ use russh::{
     keys::{PrivateKey, PrivateKeyWithHashAlg},
 };
 
-struct Verify {
+pub(crate) struct Verify {
     strict: bool,
     pin: Option<String>,
 }
@@ -148,7 +148,7 @@ impl client::Handler for Verify {
 
 #[derive(uniffi::Object)]
 pub struct Session {
-    handle: client::Handle<Verify>,
+    pub(crate) handle: client::Handle<Verify>,
     latency_ms: u64,
 }
 
