@@ -1,4 +1,5 @@
 mod listeners;
+mod power;
 mod ssh;
 mod store;
 use russh::keys::{HashAlg, PublicKey};
