@@ -117,6 +117,14 @@ class Termux internal constructor(private val context: Context, private val visi
         if (request.distro != null && request.distro !in profiles)
             return TermuxResult(message = "Refresh and choose an installed PRoot profile.")
         if (timeoutMillis !in 1L..3_600_000L) return TermuxResult(message = "Invalid Termux result timeout.")
+        if (!request.claim()) return TermuxResult(message = "Review the command again before another run.")
+        // A foreground receipt can contain the terminal transcript. Prompts and results stay in Termux.
+        if (request.interactive) {
+            currentCoroutineContext().ensureActive()
+            val status = if (send(request, null)) "Sent to Termux. Open Termux to finish and check the result."
+                else context.getString(R.string.termux_failed)
+            return TermuxResult(message = status)
+        }
         val generation = revision
         val id = UUID.randomUUID().toString()
         val callback = context.termuxReceipt(id) ?: return TermuxResult(message = context.getString(R.string.termux_failed))
@@ -124,7 +132,6 @@ class Termux internal constructor(private val context: Context, private val visi
         pending[id] = callback
         return try {
             currentCoroutineContext().ensureActive()
-            if (!request.claim()) return TermuxResult(message = "Review the command again before another run.")
             if (!send(request, callback)) return TermuxResult(message = context.getString(R.string.termux_failed))
             val result = try {
                 withTimeoutOrNull(timeoutMillis) { response.await() }

@@ -134,6 +134,28 @@ class TermuxRoboTest {
         assertThrows(PendingIntent.CanceledException::class.java) { callback.send() }
         Unit
     }
+    @Test fun interactivePackageHandoffDoesNotRequestATerminalTranscript() = runBlocking {
+        val plan = localPackageRequest("apt", AppOperation.INSTALL, "example", null)
+        val submitted = run(plan)
+        try {
+            val intent = fake.sent.single()
+            assertFalse(intent.getBooleanExtra(RUN + "_BACKGROUND", true))
+            assertFalse(intent.hasExtra(RUN + "_PENDING_INTENT"))
+            assertEquals(listOf("install", "example"), intent.getStringArrayExtra(RUN + "_ARGUMENTS")!!.toList())
+            assertTrue(submitted.isCompleted)
+            val result = submitted.await()
+            assertNull(result.exitCode)
+            assertFalse(result.successful)
+            assertTrue(result.message.orEmpty().contains("Sent to Termux"))
+            integration.executeReviewed(plan)
+            assertEquals(1, fake.sent.size)
+            fake.reject = true
+            val denied = integration.executeReviewed(localPackageRequest("apt", AppOperation.DOWNLOAD, "example", null))
+            assertFalse(denied.message.orEmpty().contains("Sent to Termux"))
+            assertNull(denied.exitCode)
+        } finally { submitted.cancel() }
+    }
+
     @Test fun malformedResultFailsClosedAndOutOfOrderResultsAreCorrelated() = runBlocking {
         val first = run(TermuxRequest("id")); val second = run(TermuxRequest("echo"))
         assertNotEquals(shadowOf(receipt(0)).savedIntent.action, shadowOf(receipt(1)).savedIntent.action)

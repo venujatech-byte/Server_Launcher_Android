@@ -28,7 +28,7 @@ internal fun packageReview(a: Actions, operation: AppOperation, manager: String,
                 (distro == null || distro == integration.selectedProfile && distro in integration.profiles)
         }) {
             PreparedWork(plan.review) {
-                val reply = integration.executeReviewed(plan, if (operation.changes) 600_000L else 60_000L)
+                val reply = integration.executeReviewed(plan)
                 if (review.listing && reply.successful && !reply.truncated) {
                     review.entries = withContext(Dispatchers.Default) {
                         parseApplications(manager, operation == AppOperation.SEARCH, reply.stdout)

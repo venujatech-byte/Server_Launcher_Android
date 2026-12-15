@@ -1,4 +1,4 @@
 <resources>
     <string name="apps_read">Read package metadata from this runtime. This can query its configured repositories. No packages will be installed.</string>
-    <string name="apps_change">A package action can download files, change dependencies or run scripts. Inspect the target and action below. No privilege escalation or automatic approval. If a terminal prompt appears, decide in Termux.</string>
+    <string name="apps_change">A package action can download files, change dependencies or run scripts. Inspect the target and action below. No privilege escalation or automatic approval.</string>
 </resources>

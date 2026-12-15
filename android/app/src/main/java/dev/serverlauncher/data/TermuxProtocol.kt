@@ -50,7 +50,7 @@ class TermuxRequest(
 
     /** Only for the review surface. No shell ever parses this display text. */
     val review: String get() = validationError ?: buildString {
-        appendLine(if (interactive) "Interactive Termux session" else "Termux command")
+        appendLine(if (interactive) "Interactive session · Check prompts and results in Termux" else "Termux command")
         appendLine("Directory: " + quote(workdir))
         appendLine("Program: " + quote(path))
         argv.forEachIndexed { i, value -> appendLine("Argument " + (i + 1) + ": " + quote(value)) }
