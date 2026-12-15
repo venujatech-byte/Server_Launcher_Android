@@ -9,19 +9,23 @@
     <string name="use_termux">Use Termux for local tools.</string>
     <string name="confirm_choices">Confirm these choices</string>
     <string name="install_termux">Install Termux</string>
-    <string name="trusted">Use a trusted source.</string>
+    <string name="trusted">Use Termux 0.109 or newer from a trusted source.</string>
     <string name="grant">Grant command access</string>
     <string name="only_app">Allow only this app.</string>
     <string name="external_enable">Enable external apps</string>
     <string name="review_setting">Review the Termux setting.</string>
     <string name="open">Open</string>
     <string name="trusted_apps">Only connect apps you trust</string>
-    <string name="trusted_detail">Linking lets Server Launcher request actions with Termux’s permissions.</string>
-    <string name="setting_help">Set allow-external-apps=true in ~/.termux/termux.properties and reload Termux settings.</string>
+    <string name="trusted_detail">Commands run with Termux’s access. Disconnect forgets the link. To revoke access, also remove the Android command permission.</string>
+    <string name="setting_help">In Termux, set allow-external-apps=true in ~/.termux/termux.properties, then run termux-reload-settings. Only grant command access to trusted apps.</string>
     <string name="check_failed">Could not verify Termux. Check installation, command permission and external app settings.</string>
     <string name="checking">Checking access…</string>
     <string name="last_verified">Verified during the last access check</string>
     <string name="not_installed">Debian was not detected. Check proot-distro list --quiet in Termux.</string>
     <string name="verify_info">Check access runs echo launcher-ok in the background and checks the result.</string>
     <string name="termux_failed">Termux did not accept the request. Check access again.</string>
+    <string name="termux_permission_help">Grant command access in Android app settings under Permissions → Additional permissions, then check access again.</string>
+    <string name="termux_settings">Open app settings</string>
+    <string name="termux_settings_missing">Could not open this page. Check Android settings or your browser.</string>
+    <string name="termux_not_found">No compatible Termux command service found. Install or enable Termux first.</string>
 </resources>

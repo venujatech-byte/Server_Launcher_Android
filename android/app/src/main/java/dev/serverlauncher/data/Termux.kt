@@ -1,7 +1,10 @@
 package dev.serverlauncher.data
 
 import android.app.PendingIntent
-import android.content.*
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.widget.Toast
@@ -9,30 +12,44 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.serverlauncher.R
 import kotlinx.coroutines.*
-import uniffi.server_launcher_core.*
+import uniffi.server_launcher_core.CommandSpec
+import uniffi.server_launcher_core.checkAccess
+import uniffi.server_launcher_core.listDistros
 import java.util.UUID
 
 private const val PACKAGE = "com.termux"
 private const val RUN = "com.termux.RUN_COMMAND"
+private val service = ComponentName(PACKAGE, "com.termux.app.RunCommandService")
 const val PERMISSION = "com.termux.permission.RUN_COMMAND"
 
+/** Private receiver reached only by a one-shot, explicitly targeted PendingIntent. */
 class CommandResult : BroadcastReceiver() {
-    companion object { internal val requests = mutableMapOf<String, CompletableDeferred<String?>>() }
-
     override fun onReceive(context: Context, intent: Intent) {
-        val request = requests.remove(intent.action ?: return) ?: return
-        request.complete(runCatching {
-            val result = intent.getBundleExtra("result") ?: return@runCatching null
-            if (result.getInt("err",0) == 0 && result.getInt("exitCode",-1) == 0)
-                result.getString("stdout")?.takeIf { it.length <= 65536 } else null
-        }.getOrNull())
+        TermuxCallbacks.deliver(intent.action ?: return) {
+            val result = intent.getBundleExtra("result") ?: return@deliver invalidResult()
+            @Suppress("DEPRECATION") // Reject missing or mis-typed keys rather than defaulting to success.
+            decodeTermuxResult(
+                result.get("err") as? Int, result.get("exitCode") as? Int,
+                result.getString("stdout"), result.getString("stderr"),
+                result.getString("stdout_original_length"), result.getString("stderr_original_length"),
+            )
+        }
     }
 }
 
-class Termux(private val context: Context) {
-    private val prefs = context.getSharedPreferences("integration",0)
+private fun CommandSpec.request(interactive: Boolean = false) =
+    TermuxRequest(path, arguments, workingDirectory = workdir, interactive = interactive)
+
+class Termux internal constructor(private val context: Context, private val visible: () -> Boolean) {
+    private val prefs = context.getSharedPreferences("integration", Context.MODE_PRIVATE)
+    private val pending = mutableMapOf<String, PendingIntent>()
+    private val launch get() = context.packageManager.getLaunchIntentForPackage(PACKAGE)
+    private var binding: String? = null
+    private var revision = 0L
+    private var verifying = false
     var directory by mutableStateOf("")
     var installed by mutableStateOf(false)
         private set
@@ -40,21 +57,68 @@ class Termux(private val context: Context) {
         private set
     var linked by mutableStateOf(false)
         private set
-    var debian by mutableStateOf<Boolean?>(null)
+    var profiles by mutableStateOf(emptyList<String>())
         private set
-    private val launch get() = context.packageManager.getLaunchIntentForPackage(PACKAGE)
+    var selectedProfile by mutableStateOf<String?>(null)
+        private set
+    var profileError by mutableStateOf<String?>(null)
+        private set
+    var profilesChecked by mutableStateOf(false)
+        private set
+    var checkingProfiles by mutableStateOf(false)
+        private set
+    var linkError by mutableStateOf<String?>(null)
+        private set
+
+    @Suppress("DEPRECATION") // The API 26-compatible overloads also work on newer Android releases.
+    private fun currentBinding(): String? = try {
+        val pm = context.packageManager
+        val info = pm.getServiceInfo(service, 0)
+        val app = pm.getPackageInfo(PACKAGE, 0)
+        if (info.enabled && info.applicationInfo.enabled && info.exported &&
+            info.permission == PERMISSION && pm.getPermissionInfo(PERMISSION, 0).packageName == PACKAGE)
+            info.applicationInfo.uid.toString() + ":" + app.firstInstallTime + ":" + app.lastUpdateTime
+        else null
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
+    } catch (_: SecurityException) {
+        null
+    }
 
     fun refresh() {
-        installed = launch != null
+        val identity = currentBinding()
+        installed = identity != null
         allowed = installed && context.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED
-        if (!allowed) disconnect() else linked = prefs.getBoolean("linked",false)
+        val next = identity.takeIf { allowed }
+        if (binding != next) {
+            retire()
+            binding = next
+        }
+        linked = allowed && prefs.getString("linkedInstall", null) == binding
+        if (!linked) prefs.edit().remove("linked").remove("linkedInstall").apply()
+    }
+
+    /** Withdraw reply capabilities on disposal or loss of permission, never kill an external app. */
+    internal fun retire() {
+        revision++
+        val active = pending.toMap()
+        pending.clear()
+        for ((id, callback) in active) {
+            TermuxCallbacks.withdraw(id)
+            callback.cancel()
+        }
+        profiles = emptyList()
+        profilesChecked = false
+        selectedProfile = null
+        profileError = null
+        linkError = null
+        directory = ""
     }
 
     fun disconnect() {
+        retire()
         linked = false
-        debian = null
-        directory = ""
-        prefs.edit().remove("linked").apply()
+        prefs.edit().remove("linked").remove("linkedInstall").apply()
     }
 
     fun open() {
@@ -62,51 +126,111 @@ class Termux(private val context: Context) {
         catch (_: RuntimeException) { failed() }
     }
 
-    private fun failed() = Toast.makeText(context,R.string.termux_failed,Toast.LENGTH_LONG).show()
+    private fun failed() = Toast.makeText(context, R.string.termux_failed, Toast.LENGTH_LONG).show()
 
-    private fun send(spec: CommandSpec, callback: PendingIntent?): Boolean {
-        if (!allowed || callback == null && !linked) return false
-        val intent = Intent(RUN).setClassName(PACKAGE,"com.termux.app.RunCommandService")
-            .putExtra(RUN + "_PATH",spec.path)
-            .putExtra(RUN + "_ARGUMENTS",spec.arguments.toTypedArray())
-            .putExtra(RUN + "_WORKDIR",spec.workdir)
-            .putExtra(RUN + "_BACKGROUND",callback != null)
-        if (callback != null) intent.putExtra(RUN + "_PENDING_INTENT",callback)
-        else intent.putExtra(RUN + "_SESSION_ACTION","0")
-        return try { context.startService(intent) != null } catch (_: RuntimeException) { false }
+    private fun send(request: TermuxRequest, callback: PendingIntent?): Boolean {
+        val intent = Intent(RUN).setComponent(service)
+            .putExtra(RUN + "_PATH", request.path)
+            .putExtra(RUN + "_ARGUMENTS", request.argv.toTypedArray())
+            .putExtra(RUN + "_WORKDIR", request.workdir)
+            .putExtra(RUN + "_BACKGROUND", !request.interactive)
+        request.stdin?.let { intent.putExtra(RUN + "_STDIN", it) }
+        if (callback != null) intent.putExtra(RUN + "_PENDING_INTENT", callback)
+        if (request.interactive) intent.putExtra(RUN + "_SESSION_ACTION", "0")
+        return try { context.startService(intent) == service } catch (_: RuntimeException) { false }
     }
 
-    private suspend fun check(spec: CommandSpec): String? {
-        val id = UUID.randomUUID().toString()
-        val flags = PendingIntent.FLAG_ONE_SHOT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-        val callback = PendingIntent.getBroadcast(context,0,Intent(context,CommandResult::class.java).setAction(id),flags)
-        val result = CompletableDeferred<String?>()
-        CommandResult.requests[id] = result
-        return try {
-            if (send(spec,callback)) withTimeoutOrNull(15000) { result.await() } else null
-        } finally { CommandResult.requests.remove(id); callback.cancel() }
-    }
-
-    suspend fun verify(): Boolean {
+    private suspend fun dispatch(request: TermuxRequest, timeoutMillis: Long, probe: Boolean = false): TermuxResult {
+        request.validationError?.let { return TermuxResult(message = it) }
         refresh()
-        if (allowed && check(checkAccess())?.trim() == "launcher-ok" && allowed) {
-            prefs.edit().putBoolean("linked",true).apply()
-            linked = true
-        } else disconnect()
-        return linked
+        if (!visible()) return TermuxResult(message = "Return to Server Launcher and review the command again.")
+        if (!allowed || !probe && !linked) return TermuxResult(message = context.getString(R.string.check_failed))
+        if (request.distro != null && request.distro !in profiles)
+            return TermuxResult(message = "Refresh and choose an installed PRoot profile.")
+        if (timeoutMillis !in 1L..3_600_000L) return TermuxResult(message = "Invalid Termux result timeout.")
+        val generation = revision
+        val id = UUID.randomUUID().toString()
+        // Termux fills a result Bundle. Mutation is confined to this explicit, unexported receiver.
+        val flags = PendingIntent.FLAG_ONE_SHOT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+        val callback = try {
+            PendingIntent.getBroadcast(context, 0, Intent(context, CommandResult::class.java).setAction(id), flags)
+        } catch (_: RuntimeException) { null } ?: return TermuxResult(message = context.getString(R.string.termux_failed))
+        val response = TermuxCallbacks.register(id)
+        pending[id] = callback
+        return try {
+            currentCoroutineContext().ensureActive()
+            if (!send(request, callback)) return TermuxResult(message = context.getString(R.string.termux_failed))
+            val result = withTimeoutOrNull(timeoutMillis) { response.await() }
+            refresh()
+            if (generation != revision || !allowed || !probe && !linked)
+                TermuxResult(message = "Termux access changed. Review the connection before trying again.")
+            else result ?: TermuxResult(message = "No result in time. The process may still be running in Termux.")
+        } finally {
+            TermuxCallbacks.withdraw(id)
+            pending.remove(id)?.cancel()
+        }
     }
 
-    suspend fun detectDebian() {
-        if (linked) debian = check(listDistros())?.lineSequence()?.any { it.trim() == "debian" } == true
+    /** Call only from a user-confirmed review of this exact immutable request. */
+    suspend fun executeReviewed(request: TermuxRequest, timeoutMillis: Long = 60_000L): TermuxResult =
+        withContext(Dispatchers.Main.immediate) { dispatch(request, timeoutMillis) }
+
+    suspend fun verify(): Boolean = withContext(Dispatchers.Main.immediate) {
+        if (verifying) return@withContext false
+        verifying = true
+        linkError = null
+        try {
+            val result = dispatch(checkAccess().request(), 15_000L, probe = true)
+            if (result.verifiesLink() && allowed && binding != null) {
+                prefs.edit().putString("linkedInstall", binding).remove("linked").apply()
+                linked = true
+            } else {
+                disconnect()
+                linkError = result.message ?: context.getString(R.string.check_failed)
+            }
+            linked
+        } finally { verifying = false }
     }
 
-    fun foreground(spec: CommandSpec): Boolean = send(spec,null).also { if (!it) failed() }
+    suspend fun refreshProfiles() = withContext(Dispatchers.Main.immediate) {
+        if (checkingProfiles) return@withContext
+        checkingProfiles = true
+        profileError = null
+        try {
+            val result = dispatch(listDistros().request(), 15_000L)
+            val names = result.installedProfiles()
+            profiles = names.orEmpty()
+            selectedProfile = selectedProfile?.takeIf { it in profiles } ?: profiles.singleOrNull()
+            profilesChecked = true
+            if (names == null) profileError = result.message ?: "Could not list profiles. Check proot-distro in Termux."
+        } finally { checkingProfiles = false }
+    }
+
+    fun selectProfile(alias: String) {
+        if (alias in profiles) selectedProfile = alias
+    }
+
+    val debian get() = if (profilesChecked) "debian" in profiles else null
+    suspend fun detectDebian() = refreshProfiles()
+
+    /** Foreground launch means accepted by the service, never evidence of process success. */
+    fun foreground(spec: CommandSpec): Boolean {
+        refresh()
+        val request = spec.request(interactive = true)
+        val accepted = visible() && linked && request.validationError == null && send(request, null)
+        if (!accepted) failed()
+        return accepted
+    }
 }
 
 @Composable
 fun rememberTermux(): Termux {
     val context = LocalContext.current
-    val integration = remember(context) { Termux(context).apply { refresh() } }
+    val owner = LocalLifecycleOwner.current
+    val integration = remember(context, owner) {
+        Termux(context) { owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }.apply { refresh() }
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { integration.refresh() }
+    DisposableEffect(integration) { onDispose { integration.retire() } }
     return integration
 }
