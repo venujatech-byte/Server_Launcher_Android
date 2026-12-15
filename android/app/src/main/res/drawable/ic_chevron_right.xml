@@ -1,0 +1,3 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="1000" android:viewportHeight="1000">
+    <path android:fillColor="@android:color/white" android:pathData="M364 210Q346 216 337 232Q334 238 334 250Q334 262 337 268Q340 274 453 387L566 500L453 613Q340 726 337 732Q334 738 334 749Q334 760 336 766Q339 772 346 779Q353 786 359 788Q365 791 376 791Q387 791 394 788Q400 784 530 654Q659 525 662 518Q666 512 666 500Q666 488 663 482Q660 476 530 346L427 244Q403 220 394 214Q387 209 380 209H377Q367 209 364 210Z"/>
+</vector>

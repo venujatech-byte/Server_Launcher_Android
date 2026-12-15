@@ -11,4 +11,9 @@
 - Offline spike only uses russh 0.66.1 with ring 0.17.14, Tokio 1.54.1 and UniFFI 0.33.0. The arm64 Cargo tree contains ssh-key 0.7.0-rc.13, ssh-cipher 0.4.0-rc.0 and ssh-encoding 0.4.0-rc.2. These indirect prereleases are locked, pending review before live SSH or release. No private key or password input exists.
 - The desktop remote module aliases shared/docker/transport/command.rs quote_posix. Do not copy it or edit Docker. Resolve shared extraction before command composition.
 - ./gradlew assembleDebug succeeded. The debug APK was 20,929,274 bytes. Compared both ABI copies of libserver_launcher_core.so and libjnidispatch.so against the Gradle packaging inputs. All four matched.
-- P0 source lines counted with wc -l excluding generated bindings, Gradle and lockfiles are 47 Kotlin and 67 Rust (including 3 for bindgen). Runtime checks remain UNVERIFIED. ADB initially listed the phone but disconnected before installation.
+- P0 source lines counted with wc -l excluding generated bindings, Gradle and lockfiles are 47 Kotlin and 67 Rust (including 3 for bindgen). After reconnecting the arm64 device, ADB installed and launched the debug APK. LauncherSpike logged “Offline key checks passed”. This exercises public key fingerprinting and invalid input handling, not a network handshake.
+
+## P1
+
+- Run python3 android/tools/measure.py with Pillow. Icon samples from 001 give blue #75B4FF, orange #F7BC66, purple #B7A1FF and green #53E0B2. Rounded top edge insets are 24 dp for the hero, 18 dp for quick tiles and 20 dp for lists. List height is 8 + 64 dp per row, search and buttons 48 dp, tabs 46 dp, tiles 84 dp and banners 86 dp.
+- Inter comes from the PC shared/log_fonts directory. Extracted 43 individual Lucide outlines with fontTools from the PC assets/fonts/lucide.ttf and info.json. Both licenses are in app assets. No desktop module dependencies.
