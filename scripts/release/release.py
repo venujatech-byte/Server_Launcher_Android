@@ -88,15 +88,23 @@ def notes(sha, branch, marker, previous):
     return "\n".join(lines) + "\n"
 
 
+def digest(path):
+    # Stream large AAB/APKS files instead of allocating each as one bytes object.
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
+
+
 def assets(directory, name):
     files = [directory / f"server-launcher-{name}.{ext}" for ext in ("aab", "apks", "apk")]
     checksums = directory / "SHA256SUMS"
     if any(f.is_symlink() or not f.is_file() or not f.stat().st_size for f in files + [checksums]):
         raise SystemExit("Missing or invalid signed assets")
-    expected = "".join(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n" for f in files)
-    if checksums.read_text() != expected:
+    hashes = {f: digest(f) for f in files}
+    expected = "".join(f"{value}  {f.name}\n" for f, value in hashes.items())
+    hashes[checksums] = hashlib.sha256(expected.encode()).hexdigest()
+    if digest(checksums) != hashes[checksums]:
         raise SystemExit("Signed asset checksums changed")
-    return files + [checksums]
+    return hashes
 
 
 def check_tag(name, sha, marker):
@@ -108,7 +116,7 @@ def check_tag(name, sha, marker):
 
 
 def publish(directory, name, sha, body, row, latest, existing_tag):
-    files = assets(directory, name)
+    hashes = assets(directory, name)
     changelog = directory / "CHANGELOG.md"
     if changelog.exists() or changelog.is_symlink():
         raise SystemExit("Unexpected file in signing artifact")
@@ -128,11 +136,11 @@ def publish(directory, name, sha, body, row, latest, existing_tag):
     draft = json.loads(command("gh", "api", endpoint))
     if not draft["draft"] or draft["tag_name"] != name or draft["body"].partition("\n")[0] != marker:
         raise SystemExit("Only this push's own unpublished draft can be resumed")
-    files.append(changelog)
-    command("gh", "release", "upload", name, *files, *(["--clobber"] if retry else []))
+    hashes[changelog] = digest(changelog)
+    command("gh", "release", "upload", name, *hashes, *(["--clobber"] if retry else []))
     draft = json.loads(command("gh", "api", endpoint))
-    hashes = {f.name: "sha256:" + hashlib.sha256(f.read_bytes()).hexdigest() for f in files}
-    if not draft["draft"] or {f["name"]: f["digest"] for f in draft["assets"]} != hashes:
+    expected = {f.name: "sha256:" + value for f, value in hashes.items()}
+    if not draft["draft"] or {f["name"]: f["digest"] for f in draft["assets"]} != expected:
         raise SystemExit("Release asset verification failed; leaving the release unpublished")
     check_tag(name, sha, marker)
     result = json.loads(command("gh", "api", "--method", "PATCH", endpoint,

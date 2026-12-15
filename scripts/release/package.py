@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
-from release import VERSION
+from release import VERSION, digest
 from surface import ANDROID, check_surface
 
 BUNDLETOOL_SHA256 = "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29"
@@ -82,7 +82,7 @@ def main():
             and alias.lower() != "androiddebugkey"
             and all(v and "\n" not in v and "\r" not in v for v in (alias, store_pass, key_pass)),
             "Configure the android-release environment as documented in docs/releases.md")
-    require(sha256(tool.read_bytes()).hexdigest() == BUNDLETOOL_SHA256, "Wrong bundletool checksum")
+    require(digest(tool) == BUNDLETOOL_SHA256, "Wrong bundletool checksum")
     check_archive(bundle)
     bt = ["java", "-jar", tool]
     subprocess.run([*bt, "validate", f"--bundle={bundle}"], check=True, stdout=subprocess.DEVNULL)
@@ -122,7 +122,7 @@ def main():
                     shutil.copyfileobj(src, dest)
                 verify_apk(sdk, split, fingerprint)
     (output / "SHA256SUMS").write_text("".join(
-        f"{sha256(f.read_bytes()).hexdigest()}  {f.name}\n" for f in (aab, splits, apk)))
+        f"{digest(f)}  {f.name}\n" for f in (aab, splits, apk)))
     print(f"Verified signed {version}: AAB, {len(files)} APKs in the split set, and universal APK")
 
 

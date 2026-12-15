@@ -94,6 +94,15 @@ class ReleaseTest(unittest.TestCase):
             release.main()
         self.assertEqual(Path("outputs").read_text(), "version=0.0.1\ncode=1\ndone=true\n")
 
+    def test_publisher_compares_streamed_hashes_from_before_upload(self):
+        directory = self.make_assets()
+        with patch.object(Path, "read_bytes", side_effect=AssertionError("buffered entire file")):
+            captured = release.assets(directory, self.version)
+        package = directory / "server-launcher-0.0.1.apks"
+        self.assertEqual(captured[package], hashlib.sha256(b"apks").hexdigest())
+        package.write_bytes(b"changed during upload")
+        self.assertNotEqual(captured[package], release.digest(package))
+
     def test_tamper_blocks_release_before_tag_write(self):
         directory = self.make_assets()
         (directory / "server-launcher-0.0.1.apk").write_text("tampered")

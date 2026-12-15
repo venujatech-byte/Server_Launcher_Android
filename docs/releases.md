@@ -84,8 +84,9 @@ Each GitHub release has:
   annotated tag for the same push can resume its own unpublished draft.
   Conflicting or changed tags stop the workflow; inspect them rather than
   force-moving or deleting a release. A failed publication can reserve a number.
-- Run `python3 -B -m unittest discover -s scripts/release -v` from the repository
-  root. These tests use temporary Git fixtures and mocked GitHub operations.
+- From the repository root, use Python 3.11 or later to run
+  `python3 -B -m unittest discover -s scripts/release -v`.
+  These tests use temporary Git fixtures and mocked GitHub operations.
   They do not exercise your signing key or publish a release.
 - References: [bundletool](https://developer.android.com/tools/bundletool),
   [signing](https://developer.android.com/studio/publish/app-signing),
