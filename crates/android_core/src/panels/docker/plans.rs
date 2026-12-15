@@ -53,16 +53,27 @@ pub(super) fn tagged(reference_text: &str) -> bool {
             .is_some_and(|last| last.contains(':'))
 }
 
-pub(super) fn in_home(relative: &str) -> Option<String> {
+fn in_home(relative: &str) -> Option<String> {
     if relative != "." && !project_path(relative) {
         return None;
     }
     // Anchor the process in a physical directory before using relative files.
     // Refuse a subdirectory symlink which resolves outside the SSH user's home.
     Some(format!(
-        "CDPATH= cd -P \"$HOME\" || exit 1\nroot=$(pwd -P) || exit 1\nCDPATH= cd -P {} || exit 1\ncase \"$(pwd -P)/\" in \"$root\"/*) ;; *) exit 1 ;; esac\n",
+        "CDPATH= cd -P \"$HOME\" || exit 1\nroot=$(pwd -P) || exit 1\nCDPATH= cd -P {} || exit 1\nhere=$(pwd -P) || exit 1\ncase \"$here/\" in \"$root\"/*) ;; *) exit 1 ;; esac\n",
         literal(relative)
     ))
+}
+
+// A file can live directly in home, but a whole build context must not
+// resolve there, even when an ordinary-looking folder is a symlink.
+pub(super) fn build_directory(relative: &str) -> Option<String> {
+    if relative == "." {
+        return None;
+    }
+    let mut cwd = in_home(relative)?;
+    cwd.push_str("test \"$here\" != \"$root\" || exit 1\n");
+    Some(cwd)
 }
 
 fn file_location(path: &str) -> Option<(String, String)> {
@@ -146,10 +157,15 @@ fn plan(
         Push if tagged(target) && target.contains('/') && value.is_empty() => {
             format!("image push -- {}", literal(target))
         }
-        Build if target != "." && tagged(value) => {
-            let cwd = in_home(target)?;
+        Build if tagged(value) => {
+            let cwd = build_directory(target)?;
             return Some(format!(
-                "{cwd}test -f Dockerfile && test ! -L Dockerfile || exit 1\n{ENGINE} image build --progress=plain --tag {} -- .",
+                r#"{cwd}test -f Dockerfile && test ! -L Dockerfile || exit 1
+for f in .dockerignore Dockerfile.dockerignore; do
+    test ! -L "$f" || exit 1
+    test ! -e "$f" || test -f "$f" || exit 1
+done
+{ENGINE} image build --progress=plain --tag {} -- ."#,
                 literal(value)
             ));
         }
@@ -234,6 +250,47 @@ mod tests {
                 .unwrap()
                 .contains("test ! -L Dockerfile")
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn build_preflight_requires_a_subfolder_and_plain_ignore_files() {
+        use std::{fs, os::unix::fs::symlink, process::Command};
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path();
+        let web = root.join("web");
+        fs::create_dir(&web).unwrap();
+        fs::write(root.join("Dockerfile"), "").unwrap();
+        fs::write(web.join("Dockerfile"), "").unwrap();
+        symlink(".", root.join("alias")).unwrap();
+
+        // Only shell builtins; never invoke the engine.
+        let check = |action, target, value| {
+            let command = plan(action, target, value, None).unwrap();
+            let (prefix, _) = command.split_once(ENGINE).unwrap();
+            Command::new("sh")
+                .env_clear()
+                .env("HOME", root)
+                .args(["-c", prefix])
+                .status()
+                .unwrap()
+                .success()
+        };
+        assert!(!check(Build, "alias", "web:v1"));
+        fs::write(root.join("app.tar"), "").unwrap();
+        assert!(check(Load, "app.tar", ""));
+        assert!(check(Build, "web", "web:v1"));
+        for name in [".dockerignore", "Dockerfile.dockerignore"] {
+            let file = web.join(name);
+            symlink("Dockerfile", &file).unwrap();
+            assert!(!check(Build, "web", "web:v1"));
+            fs::remove_file(&file).unwrap();
+            fs::create_dir(&file).unwrap();
+            assert!(!check(Build, "web", "web:v1"));
+            fs::remove_dir(&file).unwrap();
+            fs::write(&file, "").unwrap();
+            assert!(check(Build, "web", "web:v1"));
+        }
     }
 
     #[test]

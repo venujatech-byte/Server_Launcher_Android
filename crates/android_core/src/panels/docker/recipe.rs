@@ -1,6 +1,6 @@
 //! A small Vite/npm subset of desktop shared/docker/dockerize/templates.
 //! Previewing or writing source files never installs packages or runs a build.
-use super::plans::{in_home, tagged};
+use super::plans::{build_directory, tagged};
 use crate::{ssh::Session, tasks::ReviewedTask};
 use std::sync::Arc;
 
@@ -38,10 +38,7 @@ pub fn docker_recipe(image: String, port: u16, development: bool) -> Option<Dock
 }
 
 fn create(directory: &str, recipe: DockerRecipe) -> Option<String> {
-    if directory == "." {
-        return None;
-    }
-    let mut command = in_home(directory)?;
+    let mut command = build_directory(directory)?;
     // Refuse existing files (also dangling symlinks). Hard links preserve that rule
     // even after the preflight. Publish ignore first and Dockerfile last on purpose.
     command.push_str(
