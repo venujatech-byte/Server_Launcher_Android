@@ -1,0 +1,115 @@
+package dev.serverlauncher.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource as s
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import dev.serverlauncher.R
+import dev.serverlauncher.data.*
+import dev.serverlauncher.ui.kit.*
+import dev.serverlauncher.ui.nav.Actions
+import dev.serverlauncher.ui.theme.*
+
+@Composable
+internal fun DockerActions(
+    a: Actions, name: String, current: EngineLocation, back: () -> Unit,
+    inspect: (EngineLocation) -> Unit, finished: (EngineChange, ExecutionOutput) -> Unit
+) {
+    var choice by remember { mutableStateOf<EngineChange?>(null) }
+    val action = choice
+    if (action == null) {
+        BackHandler { back() }
+        return ScreenScaffold(s(R.string.engine_actions), current.label.ifBlank { name }, back) {
+            Rows {
+                current.page.changes().forEach { item ->
+                    val danger = item.destructive
+                    ListRow(if (danger) R.drawable.ic_triangle_alert else R.drawable.ic_box, s(item.label),
+                        name, if (danger) Tone.Danger else Tone.Info, { choice = item })
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            WorkspaceNotice(s(R.string.engine_socket), s(R.string.engine_review_target))
+        }
+    }
+    key(action) {
+        var draft by remember { mutableStateOf(EngineInput(action, current)) }
+        var confirm by remember { mutableStateOf(false) }
+        var trusted by remember { mutableStateOf(false) }
+        var request by remember { mutableStateOf<WorkRequest?>(null) }
+        val review = request
+        if (review != null) {
+            WorkReview(a, name, review) { result ->
+                request = null
+                if (result != null) finished(action, result)
+            }
+            return@key
+        }
+        val close = { choice = null }
+        BackHandler { close() }
+        val eligible = (!action.destructive || confirm) && (!action.compose || trusted) && draft.ready
+        ScreenScaffold(s(action.label), name, close, actions = {
+            if (action != EngineChange.Inspect) BottomActions(s(R.string.engine_review), {
+                val approved = draft
+                request = remoteRequest(a, ActivityKind.Docker, action.note, approved::prepare)
+            }, enabled = eligible, danger = action.destructive)
+        }) {
+            if (action.first == null) {
+                Text(readableOutput(current.label), color = Ink, style = Label)
+                SelectionContainer { Text(current.id, Modifier.padding(vertical = 10.dp), color = Muted, style = Mono) }
+            }
+            if (action.first != null || action.second != null) Card {
+                action.first?.let { id ->
+                    FieldRow(s(id), draft.first, last = action.second == null, onValue = {
+                        if (it.length <= 512) { draft = draft.copy(first = it); trusted = false; confirm = false }
+                    })
+                }
+                if (action == EngineChange.Shell) {
+                    val label = s(R.string.engine_shell_script)
+                    Column(Modifier.padding(16.dp)) {
+                        Text(label, style = Small, color = Dim)
+                        BasicTextField(draft.second, { if (it.length <= 32_768) draft = draft.copy(second = it) },
+                            Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = 116.dp)
+                                .semantics { contentDescription = label }, textStyle = Mono.copy(color = Ink),
+                            cursorBrush = SolidColor(Blue))
+                    }
+                } else action.second?.let { id ->
+                    FieldRow(s(id), draft.second, last = action != EngineChange.NewContainer, onValue = {
+                        if (it.length <= 512) { draft = draft.copy(second = it); trusted = false; confirm = false }
+                    })
+                }
+                if (action == EngineChange.NewContainer) FieldRow(s(R.string.engine_ports), draft.ports,
+                    last = true, onValue = { if (it.length <= 11) draft = draft.copy(ports = it) })
+            }
+            Spacer(Modifier.height(14.dp))
+            InfoBanner(Tone.Warn, s(R.string.engine_actions), s(action.note), R.drawable.ic_triangle_alert)
+            if (action.compose || action == EngineChange.Build || action == EngineChange.Save || action == EngineChange.Load)
+                Text(s(R.string.engine_form_warning), Modifier.padding(vertical = 12.dp), color = Dim, style = Body)
+            if (action.compose) Card {
+                ToggleRow(R.drawable.ic_shield, s(R.string.engine_compose_review), s(R.string.engine_confirm_compose), trusted) {
+                    trusted = it
+                }
+            }
+            if (action.destructive) Card {
+                ToggleRow(R.drawable.ic_triangle_alert, s(action.label), s(R.string.engine_confirm_remove), confirm) { confirm = it }
+            }
+            if (action == EngineChange.Inspect && eligible) {
+                SectionHeader(s(R.string.engine_rows))
+                Rows {
+                    for (view in listOf(EnginePage.Services, EnginePage.Dependencies, EnginePage.Mounts)) {
+                        ListRow(R.drawable.ic_scroll_text, s(view.title), draft.second, onClick = {
+                            inspect(EngineLocation(view, draft.first, draft.second, draft.second))
+                        })
+                    }
+                }
+            }
+        }
+    }
+}

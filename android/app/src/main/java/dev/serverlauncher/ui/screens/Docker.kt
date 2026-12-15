@@ -60,6 +60,12 @@ fun Docker(a: Actions, name: String) = key(a.workspace, a.connection?.session) {
     fun back() { if (path.size > 1) path.removeAt(path.lastIndex) else a.back() }
     fun visit(next: EngineLocation) { path.add(next) }
     BackHandler(path.size > 1, ::back)
+    var actions by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<ExecutionOutput?>(null) }
+    val receipt = result
+    if (receipt != null) return@key ExecutionResult(name, receipt) { result = null }
+    if (actions) return@key DockerActions(a, name, current, { actions = false },
+        { actions = false; visit(it) }, { _, output -> actions = false; result = output })
     key(current) {
         var refresh by remember { mutableIntStateOf(0) }
         var follow by remember { mutableStateOf(false) }
@@ -75,8 +81,11 @@ fun Docker(a: Actions, name: String) = key(a.workspace, a.connection?.session) {
         val top = page == EnginePage.Overview
         ScreenScaffold(s(if (top) R.string.docker_title else page.title), current.label.ifEmpty { name },
             ::back, scroll = false, trailing = {
-                if (a.connection?.session != null) IconButton({ refresh++ }) {
-                    Glyph(R.drawable.ic_refresh_cw, description = s(R.string.engine_refresh))
+                if (a.connection?.session != null) Row {
+                    if (page.changes().isNotEmpty()) IconButton({ actions = true }) {
+                        Glyph(R.drawable.ic_ellipsis, description = s(R.string.engine_actions))
+                    }
+                    IconButton({ refresh++ }) { Glyph(R.drawable.ic_refresh_cw, description = s(R.string.engine_refresh)) }
                 }
             }) {
             if (a.connection?.session == null) {
