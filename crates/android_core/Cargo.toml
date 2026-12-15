@@ -1,4 +1,8 @@
 [workspace]
+members = ["bindgen"]
+
+[workspace.dependencies]
+uniffi = { version = "=0.33.0", default-features = false }
 
 [package]
 name = "server_launcher_core"
@@ -7,14 +11,6 @@ edition = "2024"
 
 [lib]
 crate-type = ["cdylib"]
-
-[[bin]]
-name = "bindgen"
-path = "bindgen.rs"
-required-features = ["cli"]
-
-[features]
-cli = ["uniffi/cli"]
 
 [dependencies]
 argon2 = { version = "=0.6.0", default-features = false, features = ["alloc", "zeroize"] }
@@ -31,7 +27,7 @@ jni = { version = "=0.21.1", default-features = false }
 russh = { version = "=0.66.1", default-features = false, features = ["ring", "key-encryption"] }
 russh-sftp = { version = "=4.0.0", features = ["raw-string"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "time", "sync", "macros", "io-util"] }
-uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding"] }
+uniffi = { workspace = true, features = ["macro-scaffolding"] }
 
 [dev-dependencies]
 bytes = "=1.12.2"

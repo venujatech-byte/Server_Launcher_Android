@@ -9,6 +9,6 @@ case "$1" in
     *) exit 2 ;;
 esac
 cargo ndk -t arm64-v8a -t x86_64 -P 26 -o "$out/jniLibs" build --locked "$@"
-cargo run --locked --features cli --bin bindgen -- generate \
+cargo run --locked -p launcher-bindgen -- generate \
     "$out/jniLibs/arm64-v8a/libserver_launcher_core.so" \
     --language kotlin --out-dir "$out/uniffi" --no-format

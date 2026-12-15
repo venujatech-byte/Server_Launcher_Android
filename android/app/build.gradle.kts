@@ -69,7 +69,7 @@ for (variant in listOf("debug", "release")) {
     val core = rootProject.file("../crates/android_core")
     val native = tasks.register<Exec>("build${name}Core") {
         inputs.files(core.resolve("src"), core.resolve("Cargo.toml"), core.resolve("Cargo.lock"),
-            core.resolve("bindgen.rs"), rootProject.file("build-core.sh"))
+            core.resolve("bindgen"), rootProject.file("build-core.sh"))
         outputs.dirs("build/$variant/uniffi", "build/$variant/jniLibs")
         environment("ANDROID_NDK_HOME", android.sdkDirectory.resolve("ndk/${android.ndkVersion}"))
         commandLine("sh", rootProject.file("build-core.sh"), variant)
