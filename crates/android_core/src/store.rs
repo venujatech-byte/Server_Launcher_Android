@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::{collections::BTreeMap, fs, io::Write, path::PathBuf, sync::Mutex};
 use zeroize::Zeroizing;
 
+mod archive;
 mod notebooks;
 
 const MAGIC: &[u8] = b"SLA\x01";
@@ -262,6 +263,17 @@ struct Vault {
 impl Vault {
     fn read(&self) -> Result<Data, VaultError> {
         let buf = fs::read(&self.path).map_err(|_| Locked)?;
+        let mut data = self.decode(&buf)?;
+        match data.format_version {
+            1 => self.migrate(&mut data, &buf)?,
+            2 => (),
+            _ => return Err(Locked),
+        }
+        Ok(data)
+    }
+
+    // A backup inspection must never run migrations or change the source.
+    fn decode(&self, buf: &[u8]) -> Result<Data, VaultError> {
         if buf.len() < HEADER + 24 + 16 || !buf.starts_with(&self.header) {
             return Err(Locked);
         }
@@ -275,13 +287,7 @@ impl Vault {
                 .decrypt(nonce, msg)
                 .map_err(|_| Locked)?,
         );
-        let mut data: Data = serde_json::from_slice(&plain).map_err(|_| Locked)?;
-        match data.format_version {
-            1 => self.migrate(&mut data, &buf)?,
-            2 => (),
-            _ => return Err(Locked),
-        }
-        Ok(data)
+        serde_json::from_slice(&plain).map_err(|_| Locked)
     }
 
     fn migrate(&self, data: &mut Data, encrypted: &[u8]) -> Result<(), VaultError> {
