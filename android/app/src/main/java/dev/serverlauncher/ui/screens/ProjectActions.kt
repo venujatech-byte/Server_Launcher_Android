@@ -20,11 +20,12 @@ import uniffi.server_launcher_core.UnitAction
 
 @Composable
 internal fun ProjectActions(
-    a: Actions, server: SavedServer, unit: String?, refresh: Int, canRun: Boolean,
+    a: Actions, server: SavedServer, record: ProjectRecord?, refresh: Int, canRun: Boolean, settings: () -> Unit,
     edit: (SnippetBook, Snippet) -> Unit, review: (Snippet) -> Unit,
     manage: (UnitAction) -> Unit, header: @Composable () -> Unit
 ) {
     val export = rememberTextExport("application/json", "server-${server.port}.json")
+    val unit = if (a.deviceWorkspace) null else projectUnit(record?.id)
     val library = readSnippets(a, "commands", refresh)
     val book = library?.getOrNull()
     val commands = remember(book, server.cwd) {
@@ -60,6 +61,16 @@ internal fun ProjectActions(
         }
         item {
             Spacer(Modifier.height(12.dp))
+            if (record?.failed == true) WorkspaceNotice(s(R.string.project_options), s(R.string.project_options_read_failed), true)
+            if (record?.book != null) {
+                SavedProjectLinks(record.options.links)
+                Rows {
+                    ListRow(R.drawable.ic_settings, s(R.string.project_options),
+                        s(if (a.deviceWorkspace) R.string.project_manage_links else R.string.project_manage_policy),
+                        Tone.Info, settings)
+                }
+                Spacer(Modifier.height(12.dp))
+            }
             Rows {
                 ListRow(R.drawable.ic_list_tree, s(R.string.console_commands), s(R.string.project_all_commands), Tone.Aqua,
                     { a.go(Page.Commands) })

@@ -1,0 +1,48 @@
+package dev.serverlauncher.data
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class ProjectBookTest {
+    private val first = "a".repeat(32)
+    private val second = "b".repeat(32)
+    private val link = ProjectLink("Docs", "https://docs.example.org:8443/releases/v1.2/")
+
+    @Test fun explicitHttpsHandoffRejectsCredentialsCallbacksAndAmbiguousHosts() {
+        assertTrue(projectLinkAllowed(link.url))
+        assertTrue(projectLinkAllowed("https://docs.example.org"))
+        listOf("http://docs.example.org", "https://name:pass@example.org", "https://user@example.org",
+            "https://example.org:99999", "https://example.org:0", "https://example.org:",
+            "https://example.org?token=abc", "https://example.org/#abc", "https://example.org//elsewhere",
+            "https://example.org/../admin", "https://example.org/%2E%2E", "https://example.org/ä",
+            "https://localhost", "https://a.localhost", "https://127.0.0.1", "https://[::1]",
+            "https://xn--example.org", "https://example.org\\@example.net", "https://example.org/a\nb",
+            "intent://example.org", "//example.org").forEach { assertFalse(it, projectLinkAllowed(it)) }
+    }
+
+    @Test fun editsPreserveOtherEntriesAndOnlyEmptyNotebookIsRemoved() {
+        val existing = ProjectOptions(listOf(link))
+        val raw = ProjectBook.decode(null).replacement(first, existing)
+        val one = ProjectBook.decode(raw)
+        assertEquals(raw, one.original)
+        assertEquals(existing, one.entries[first])
+        val next = ProjectOptions(policy = StartPolicy(true, 5, 30))
+        val two = ProjectBook.decode(one.replacement(second, next))
+        assertEquals(mapOf(first to existing, second to next), two.entries)
+        val remaining = ProjectBook.decode(two.replacement(first, ProjectOptions()))
+        assertEquals(mapOf(second to next), remaining.entries)
+        assertNull(remaining.replacement(second, ProjectOptions()))
+    }
+
+    @Test fun invalidPolicyOrForeignContentDoesNotBecomeAnEditableDefault() {
+        listOf("[]", """{"bad":{}}""", """{"$first":{"other":1}}""",
+            """{"$first":{"policy":{"restartOnFailure":true,"delay":0,"stopTimeout":4}}}""",
+            """{"$first":{"links":[{"label":"Docs","url":"http://example.org"}]}}""").forEach { text ->
+            assertThrows(IllegalArgumentException::class.java) { ProjectBook.decode(text) }
+        }
+        assertThrows(IllegalArgumentException::class.java) { StartPolicy(true, 61, 1) }
+        assertThrows(IllegalArgumentException::class.java) { StartPolicy(false, 1, 121) }
+        assertThrows(IllegalArgumentException::class.java) { ProjectOptions(listOf(link, link)) }
+        assertThrows(IllegalArgumentException::class.java) { ProjectBook.decode(null).replacement("8080", ProjectOptions()) }
+    }
+}

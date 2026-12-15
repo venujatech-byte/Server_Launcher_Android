@@ -1,20 +1,13 @@
 package dev.serverlauncher.ui.screens
 
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
@@ -22,9 +15,6 @@ import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import uniffi.server_launcher_core.*
 
 @Composable
@@ -35,17 +25,16 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
     var output by remember { mutableStateOf<ExecutionOutput?>(null) }
     var draft by remember(a.workspace, server) { mutableStateOf<Pair<SnippetBook, Snippet>?>(null) }
     val local = a.deviceWorkspace
-    val id by produceState<String?>(null, a.workspace, server, refresh) {
-        value = null
-        if (!a.preview) try {
-            value = withContext(Dispatchers.IO) { projectId(a.workspace, server.port) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            value = null
+    var settings by remember(a.workspace, server) { mutableStateOf(false) }
+    val record = projectRecord(a, server, refresh)
+    val unit = projectUnit(record?.id)
+    if (settings && record != null) {
+        ProjectPreferences(a, server, record) { saved ->
+            settings = false
+            if (saved) refresh++
         }
+        return
     }
-    val unit = projectUnit(id)
     output?.let { result ->
         ExecutionResult(subtitle, result) { output = null; refresh++ }
         return
@@ -55,9 +44,16 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
         return
     }
     fun manage(action: UnitAction) {
-        review = remoteRequest(a, ActivityKind.Project, R.string.execution_project_warning) { session ->
-            if (action == UnitAction.START) session.prepareProject(server)
-            else session.prepareProjectAction(server, action)
+        val policy = record?.options?.policy?.takeIf { action == UnitAction.START }
+        val notice = if (policy == null) R.string.execution_project_warning else R.string.project_policy_warning
+        review = remoteRequest(a, ActivityKind.Project, notice) { session ->
+            when {
+                action != UnitAction.START -> session.prepareProjectAction(server, action)
+                record?.book == null || readNotebook(a.workspace, "projects") != record.book.original -> null
+                policy == null -> session.prepareProject(server)
+                else -> session.prepareProjectWithOptions(server, policy.restartOnFailure,
+                    policy.delay.toUInt(), policy.stopTimeout.toUInt())
+            }
         }
     }
     val connected = a.verifiedSession != null
@@ -81,6 +77,8 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
             when {
                 local -> BottomActions(s(R.string.review_command), { a.review(server.port.toInt()) }, icon = R.drawable.ic_play)
                 !connected -> BottomActions(s(R.string.project_ssh_status), { a.go(Page.Overview) }, icon = R.drawable.ic_server)
+                record == null -> Unit
+                record.failed -> BottomActions(s(R.string.retry), { refresh++ })
                 unit != null -> BottomActions(s(R.string.project_start), { manage(UnitAction.START) }, icon = R.drawable.ic_play)
                 else -> BottomActions(s(R.string.edit_server), edit, icon = R.drawable.ic_settings)
             }
@@ -91,14 +89,18 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
             Spacer(Modifier.height(14.dp))
         }
         if (tab == 2) {
-            ProjectActions(a, server, if (local) null else unit, refresh, canRun,
+            ProjectActions(a, server, record, refresh, canRun, { settings = true },
                 { book, item -> draft = book to item }, ::runAction, ::manage, selector)
         } else if (tab == 1 && !local && unit != null) {
             ServiceJournal(a, true, unit, refresh, selector)
         } else Column(Modifier.verticalScroll(rememberScrollState())) {
             selector()
             when (tab) {
-                0 -> ProjectInfo(a, server, local, unit, refresh)
+                0 -> if (record == null) Text(s(R.string.project_checking), style = Body, color = Muted)
+                    else {
+                        if (record.failed) WorkspaceNotice(s(R.string.project_options), s(R.string.project_options_read_failed), true)
+                        ProjectInfo(a, server, local, unit, refresh)
+                    }
                 1 -> {
                     WorkspaceNotice(s(R.string.console_title), s(if (local) R.string.project_terminal_detail else R.string.project_missing_id))
                     Rows {
@@ -144,24 +146,4 @@ private fun ProjectInfo(a: Actions, server: SavedServer, local: Boolean, unit: S
         Spacer(Modifier.height(12.dp))
         Text(s(R.string.project_managed_detail), style = Body, color = Dim)
     }
-}
-
-@Composable
-private fun LocalPreview(port: Int) {
-    val context = LocalContext.current
-    val url = "http://127.0.0.1:$port/"
-    var show by remember { mutableStateOf(false) }
-    Rows {
-        ListRow(R.drawable.ic_external_link, s(R.string.project_local_browser), url, Tone.Good, { show = true })
-    }
-    Spacer(Modifier.height(12.dp))
-    if (show) AlertDialog(onDismissRequest = { show = false }, containerColor = SurfaceColor,
-        title = { Text(s(R.string.project_local_browser)) }, text = { Text(s(R.string.project_local_notice, url)) },
-        dismissButton = { TextButton({ show = false }) { Text(s(R.string.cancel_run)) } },
-        confirmButton = { TextButton({
-            show = false
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
-            try { context.startActivity(Intent.createChooser(intent, null)) }
-            catch (_: ActivityNotFoundException) { Toast.makeText(context, R.string.project_no_browser, Toast.LENGTH_LONG).show() }
-        }) { Text(s(R.string.open)) } })
 }

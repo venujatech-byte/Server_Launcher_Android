@@ -10,6 +10,8 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.fragment.app.FragmentActivity
 import dev.serverlauncher.data.ActivityKind
 import dev.serverlauncher.data.ExecutionOutput
+import dev.serverlauncher.data.ProjectBook
+import dev.serverlauncher.data.ProjectLink
 import dev.serverlauncher.data.Snippet
 import dev.serverlauncher.data.SnippetBook
 import dev.serverlauncher.ui.nav.*
@@ -31,6 +33,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import uniffi.server_launcher_core.SavedServer
 
 /** Debug fixtures only. No real launch, native calls, permissions, network or Termux process. */
 @RunWith(RobolectricTestRunner::class)
@@ -174,6 +177,33 @@ class LauncherUiRoboTest {
         check(requested == draft)
     }
 
+    @Test fun savedProjectLinksRequireReviewBeforeAnyHandoff() {
+        val docs = ProjectLink("Docs", "https://docs.example.org/v1/")
+        host.setContent { LauncherTheme { SavedProjectLinks(listOf(docs)) } }
+        expect("Docs")
+        check(shadowOf(host).nextStartedActivity == null)
+        press("Docs")
+        expect("Open on this phone?")
+        ui.onNode(hasText(docs.url, substring = true) and hasText("SSH connection", substring = true))
+            .assertIsDisplayed()
+        press("Cancel")
+        check(shadowOf(host).nextStartedActivity == null)
+    }
+
+    @Test fun projectSettingsRejectCredentialBearingLinksBeforeSaving() {
+        val actions = reviewActions()
+        val record = ProjectRecord("a".repeat(32), ProjectBook.decode(null))
+        val server = SavedServer("Demo", 8080u, "apps/demo", "npm start")
+        host.setContent {
+            LauncherTheme { ProjectPreferences(actions, server, record) { error("Unexpected close") } }
+        }
+        press("Add link")
+        ui.onNode(hasContentDescription("Link 1 · Name")).performTextReplacement("Docs")
+        ui.onNode(hasContentDescription("HTTPS URL")).performTextReplacement("https://guest@example.org")
+        press("Save")
+        expect("Check project settings")
+    }
+
     @Test fun doubleSubmissionRunsOnlyOnce() = checkReview(interrupted = false)
     @Test fun returningFromBackgroundRequiresFreshReview() = checkReview(interrupted = true)
     @Test fun stoppingWaitDoesNotReleaseInFlightTaskOrAcceptItsLateReply() =
@@ -202,10 +232,11 @@ class LauncherUiRoboTest {
             }
         }
         ui.waitForIdle()
-        check(ready.await(3, TimeUnit.SECONDS))
-        ui.waitUntil(5_000) {
-            // The prepare callback posts back from Dispatchers.IO to Android's paused test looper.
-            shadowOf(Looper.getMainLooper()).idle()
+        check(ready.await(15, TimeUnit.SECONDS))
+        ui.waitUntil(15_000) {
+            // A dispatcher handoff may queue an Android frame after the IO latch fires.
+            // A plain idle() cannot process a frame scheduled for a future vsync.
+            shadowOf(Looper.getMainLooper()).idleFor(16, TimeUnit.MILLISECONDS)
             ui.onAllNodes(hasText("Synthetic preview")).fetchSemanticsNodes().isNotEmpty()
         }
         val run = button("Run once").assertIsEnabled().fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
@@ -226,7 +257,10 @@ class LauncherUiRoboTest {
             } finally {
                 reply.complete(Unit)
             }
-            ui.waitUntil(5_000) { shadowOf(Looper.getMainLooper()).idle(); released == 1 }
+            ui.waitUntil(15_000) {
+                shadowOf(Looper.getMainLooper()).idleFor(16, TimeUnit.MILLISECONDS)
+                released == 1
+            }
             check(released == 1 && delivered == 1 && completed?.exitCode == null)
             expect("Result unknown")
         } else {
