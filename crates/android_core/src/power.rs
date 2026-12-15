@@ -1,28 +1,27 @@
-use crate::ssh::{RemoteError, Session};
+use crate::{ssh::Session, tasks::ReviewedTask};
 use std::sync::Arc;
 
 #[uniffi::export]
 pub fn power_command(restart: bool) -> String {
-    command(restart).into()
-}
-
-fn command(restart: bool) -> &'static str {
     if restart {
-        "systemctl reboot"
+        "systemctl --no-ask-password reboot"
     } else {
-        "systemctl poweroff"
+        "systemctl --no-ask-password poweroff"
     }
+    .into()
 }
 
 #[uniffi::export]
 impl Session {
-    pub async fn power(self: Arc<Self>, restart: bool) -> Result<(), RemoteError> {
-        self.exec(command(restart)).await.map(|_| ())
+    // The app must show this immutable, session-bound review before sending.
+    // No immediate power(bool) entry point or user-supplied command text.
+    pub fn prepare_power(self: Arc<Self>, restart: bool) -> Option<Arc<ReviewedTask>> {
+        self.review(power_command(restart), None)
     }
 }
 
 #[test]
-fn review_equals_command() {
-    assert_eq!(power_command(true), "systemctl reboot");
-    assert_eq!(power_command(false), "systemctl poweroff");
+fn fixed_power_commands_never_request_credentials_or_force() {
+    assert_eq!(power_command(true), "systemctl --no-ask-password reboot");
+    assert_eq!(power_command(false), "systemctl --no-ask-password poweroff");
 }
