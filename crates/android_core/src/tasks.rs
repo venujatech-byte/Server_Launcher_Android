@@ -69,17 +69,20 @@ impl Capture {
     }
 
     fn finish(self, reviewed: bool) -> Result<TaskResult, RemoteError> {
-        let text = |v: Vec<u8>| {
-            if reviewed {
-                Ok(String::from_utf8_lossy(&v).into_owned())
-            } else {
-                String::from_utf8(v).map_err(|_| Failed)
-            }
+        // A reviewed task may print arbitrary binary. Structured queries
+        // still reject malformed stdout instead of parsing replacement text.
+        let lossy = |bytes| {
+            String::from_utf8(bytes)
+                .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
         };
         Ok(TaskResult {
             exit_code: self.status.ok_or(Failed)?,
-            stdout: text(self.out)?,
-            stderr: String::from_utf8_lossy(&self.error).into_owned(),
+            stdout: if reviewed {
+                lossy(self.out)
+            } else {
+                String::from_utf8(self.out).map_err(|_| Failed)?
+            },
+            stderr: lossy(self.error),
             truncated: self.truncated,
         })
     }
@@ -414,6 +417,20 @@ mod tests {
             used: AtomicBool::new(false),
         };
         assert!(expired.claim().is_err());
+    }
+
+    #[test]
+    fn binary_is_lossy_only_for_display_and_never_parsed_as_a_valid_response() {
+        let capture = || Capture {
+            status: Some(0),
+            out: vec![0xff, b'o', b'k'],
+            error: vec![0xff],
+            ..Default::default()
+        };
+        assert!(capture().finish(false).is_err());
+        let shown = capture().finish(true).unwrap();
+        assert_eq!(shown.stdout, "�ok");
+        assert_eq!(shown.stderr, "�");
     }
 
     #[test]

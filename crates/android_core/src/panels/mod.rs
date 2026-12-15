@@ -42,13 +42,24 @@ pub struct PanelRow {
 }
 
 fn visible(text: String) -> String {
-    text.chars().map(|c| {
-        if (c.is_control() && !matches!(c, '\n' | '\t')) || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}') {
-            '�'
-        } else {
-            c
-        }
-    }).collect()
+    let hidden = |c: char| {
+        (c.is_control() && !matches!(c, '\n' | '\t'))
+            || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    };
+    if text.chars().any(hidden) {
+        text.replace(hidden, "�")
+    } else {
+        text
+    }
+}
+
+#[test]
+fn normal_panel_text_is_reused_but_controls_and_bidi_are_still_hidden() {
+    let clean = "CPU · 42 °C\ncurrent\t↑".to_owned();
+    let pointer = clean.as_ptr();
+    let result = visible(clean);
+    assert_eq!(result.as_ptr(), pointer);
+    assert_eq!(visible("A\0\u{202e}\u{2068}B\tC".into()), "A���B\tC");
 }
 
 fn row(

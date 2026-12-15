@@ -203,8 +203,14 @@ fn record(panel: RemotePanel, data: &Value, index: usize) -> Result<PanelRow, Re
     })
 }
 
-fn logs(out: &str, error: &str) -> Vec<PanelRow> {
-    let mut lines = Vec::new();
+fn logs(out: &str, error: &str) -> Result<Vec<PanelRow>, RemoteError> {
+    // The CLI requests a 300-line tail. Allow multiline records and client
+    // diagnostics, but never inflate a stream of newlines into millions of rows.
+    let count = out.lines().count() + error.lines().count();
+    if count > 4096 {
+        return Err(Failed);
+    }
+    let mut lines = Vec::with_capacity(count);
     for (stream, text) in [("stdout", out), ("stderr", error)] {
         for (n, line) in text.lines().enumerate() {
             let (time, body) = line
@@ -215,7 +221,7 @@ fn logs(out: &str, error: &str) -> Vec<PanelRow> {
         }
     }
     lines.sort_by(|a, b| a.subtitle.cmp(&b.subtitle));
-    lines
+    Ok(lines)
 }
 
 pub(super) fn parse(
@@ -224,7 +230,7 @@ pub(super) fn parse(
     stderr: &str,
 ) -> Result<Vec<PanelRow>, RemoteError> {
     if panel == ContainerLogs {
-        return Ok(logs(text, stderr));
+        return logs(text, stderr);
     }
     if panel == Compose {
         let values = serde_json::from_str::<Vec<Value>>(text).map_err(|_| Failed)?;
@@ -430,7 +436,8 @@ mod tests {
         let usage = parse(DiskUsage, r#"{"Type":"Images","Size":"1.5GB","TotalCount":4,"Active":"3","Reclaimable":"0B (0%)"}"#, "").unwrap();
         assert_eq!(usage[0].state, "0B (0%)");
         assert!(parse(Compose, "[]", "").unwrap().is_empty());
-        let logs = logs("2026-12-14T05:00:01Z hello", "2026-12-14T05:00:00Z warning");
+        let logs = logs("2026-12-14T05:00:01Z hello", "2026-12-14T05:00:00Z warning").unwrap();
+        assert!(parse(ContainerLogs, &"\n".repeat(4096), "warning").is_err());
         assert_eq!(logs[0].state, "stderr");
         assert_eq!(logs[1].title, "hello");
     }
