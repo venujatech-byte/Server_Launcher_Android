@@ -98,6 +98,20 @@ fn only_reviewed_argv() {
         assert!(termux_spec(server.clone(), true).is_none());
     }
     server.cwd = "project".into();
-    server.command = "npm start --token secret".into();
-    assert!(termux_spec(server, false).is_none());
+    server.command = "npm run serve:local".into();
+    assert_eq!(
+        termux_spec(server.clone(), false).unwrap().arguments,
+        ["run", "serve:local"]
+    );
+    for rejected in [
+        "npm start --token secret",
+        "npm run --help",
+        "npm run ",
+        "npm run a;b",
+        "npm run $(cmd)",
+        "npm run a\nb",
+    ] {
+        server.command = rejected.into();
+        assert!(termux_spec(server.clone(), false).is_none());
+    }
 }

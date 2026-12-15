@@ -22,9 +22,7 @@ fun Review(a: Actions, server: Server) {
     val app = a.integration
     var proot by remember { mutableStateOf(a.preview) }
     var choosing by remember { mutableStateOf(false) }
-    var directory by remember(server) {
-        mutableStateOf(app?.directory?.takeIf { path -> a.servers.any { it.cwd == path } } ?: server.directory)
-    }
+    var directory by remember(server) { mutableStateOf(server.directory) }
     var sent by remember { mutableStateOf(false) }
     if (choosing) ProjectPicker(a,false,{ choosing = false }) { directory = it }
     val spec = remember(server,directory,proot) {
@@ -39,6 +37,7 @@ fun Review(a: Actions, server: Server) {
     }
     val context = androidx.compose.ui.platform.LocalContext.current
     val command = spec?.let { (listOf(it.path) + it.arguments).joinToString(" ") } ?: server.command
+    val projectPath = if (proot && spec != null) spec.arguments.zipWithNext().firstOrNull { it.first == "--work-dir" }?.second else spec?.workdir
     val details = if (app == null) s(R.string.localhost,server.port) else s(R.string.port_detail,"Node.js",server.port)
     ScreenScaffold(s(R.string.review_command), s(R.string.termux_crumb),a.back,
         actions = { BottomActions(s(R.string.once), launch, s(R.string.cancel_run), a.back, icon = R.drawable.ic_play) }) {
@@ -55,7 +54,7 @@ fun Review(a: Actions, server: Server) {
                 }
             }
             Spacer(Modifier.height(1.dp))
-            FieldRow(s(R.string.directory),spec?.workdir ?: directory,last = true,onClick = { if (app == null) pending() else choosing = true }) { Glyph(R.drawable.ic_folder,Blue) }
+            FieldRow(s(R.string.directory),projectPath ?: directory,last = true,onClick = { if (app == null) pending() else choosing = true }) { Glyph(R.drawable.ic_folder,Blue) }
         }
         Spacer(Modifier.height(18.dp))
         MonoBlock(s(R.string.command), listOf("$ " + command,details)) {

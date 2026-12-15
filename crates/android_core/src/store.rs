@@ -77,7 +77,15 @@ impl SavedServer {
             && self.name.len() <= 100
             && !self.name.contains(char::is_control)
             && self.port != 0
-            && matches!(self.command.as_str(), "npm run dev" | "npm start")
+            && (self.command == "npm start"
+                || self.command.strip_prefix("npm run ").is_some_and(|script| {
+                    !script.is_empty()
+                        && script.len() <= 80
+                        && !script.starts_with('-')
+                        && script
+                            .bytes()
+                            .all(|c| c.is_ascii_alphanumeric() || b"_-.:".contains(&c))
+                }))
             && self.cwd.len() <= 512
             && !self.cwd.is_empty()
             && self.cwd.split('/').all(|p| {

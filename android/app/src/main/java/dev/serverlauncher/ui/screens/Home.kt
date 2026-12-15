@@ -130,7 +130,7 @@ private fun SavedServers(a: Actions) {
     if (edit >= 0) key(edit) {
         val old = a.servers.getOrNull(edit)
         var name by remember { mutableStateOf(old?.name.orEmpty()) }
-        var cwd by remember { mutableStateOf(old?.cwd.orEmpty()) }
+        var cwd by remember { mutableStateOf(old?.cwd ?: a.integration?.directory.orEmpty()) }
         var port by remember { mutableStateOf(old?.port?.toString().orEmpty()) }
         var command by remember { mutableStateOf(old?.command ?: "npm run dev") }
         var invalid by remember { mutableStateOf(false) }
@@ -142,18 +142,18 @@ private fun SavedServers(a: Actions) {
                 FieldRow(s(R.string.display_name),name,onValue = { name = it })
                 FieldRow(s(R.string.port),port,onValue = { port = it })
                 FieldRow(s(R.string.relative_directory),cwd,onValue = { cwd = it })
-                FieldRow(s(R.string.command),command,onClick = { command = if (command == "npm start") "npm run dev" else "npm start" }) { Glyph(R.drawable.ic_chevron_down,Blue) }
+                FieldRow(s(R.string.command),command,onValue = { command = it })
                 if (invalid) Text(s(R.string.server_error),color = Red)
                 if (old != null) TextButton({ remove = true }) { Text(s(R.string.delete_server),color = Red) }
             } },
             dismissButton = { TextButton(close) { Text(s(R.string.cancel_run)) } },
             confirmButton = { TextButton({
                 val number = port.toUShortOrNull()
+                val item = number?.let { SavedServer(name.trim(),it,cwd,command) }
                 if (remove && old != null) a.saveServer(old.port,null,close)
-                else if (number == null || number.toInt() == 0 || name.isBlank() || cwd.isBlank() ||
-                    a.servers.any { it != old && it.port == number } || cwd.split('/').any { it.isEmpty() || it == "." || it == ".." ||
-                        it.startsWith("-") || it.any { c -> !c.isLetterOrDigit() && c !in "._-" } }) invalid = true
-                else a.saveServer(old?.port ?: 0u,SavedServer(name.trim(),number,cwd,command),close)
+                else if (item == null || termuxSpec(item,false) == null ||
+                    a.servers.any { it != old && it.port == number }) invalid = true
+                else a.saveServer(old?.port ?: 0u,item,close)
             }) { Text(s(if (remove) R.string.delete_server else R.string.save_server),color = if (remove) Red else Blue) } })
     }
 }
