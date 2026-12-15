@@ -1,79 +1,11 @@
 package dev.serverlauncher.data
 
-import java.time.Instant
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import uniffi.server_launcher_core.readNotebook
 import uniffi.server_launcher_core.saveNotebook
-
-/** No free-form strings in an activity event: labels are localized only when displayed. */
-@Serializable
-enum class ActivityKind {
-    Workspace, Host, Connection, Project, Console, Command, Script, Service, Transfer,
-    Docker, Desktop, Device, Backup, Security, Settings, Http, Package, Runtime
-}
-
-@Serializable
-enum class ActivityResultCode { Success, Started, Warning, Failed, Cancelled }
-
-@Serializable
-internal data class ActivityEvent(val time: Long, val kind: ActivityKind, val result: ActivityResultCode)
-
-@Serializable
-internal data class LogOptions(
-    val enabled: Boolean = true,
-    val retain: Boolean = false,
-    val limit: Int = 500,
-    val sources: Set<ActivityKind> = ActivityKind.entries.toSet()
-) {
-    init { require(limit in listOf(100, 500, 1500)) }
-}
-
-@Serializable
-internal data class Journal(
-    val options: LogOptions = LogOptions(),
-    val events: List<ActivityEvent> = emptyList()
-) {
-    fun append(event: ActivityEvent): Journal {
-        if (!options.enabled || event.kind !in options.sources) return this
-        return copy(events = (events + event).takeLast(options.limit))
-    }
-
-    // Never retroactively persist activity observed while retention was off.
-    fun configure(next: LogOptions): Journal = Journal(next,
-        if (next.retain && !options.retain) emptyList() else events.takeLast(next.limit))
-
-    fun persisted(): String? {
-        val snapshot = if (options.retain) this else copy(events = emptyList())
-        return if (snapshot == Journal()) null else Json.encodeToString(snapshot)
-    }
-
-    companion object {
-        fun load(value: String?): Journal {
-            if (value == null) return Journal()
-            val parsed = Json.decodeFromString<Journal>(value)
-            require(parsed.events.size <= parsed.options.limit)
-            require(parsed.options.retain || parsed.events.isEmpty())
-            return parsed
-        }
-    }
-}
-
-internal fun List<ActivityEvent>.report(): String = buildString {
-    appendLine("Time (UTC)\tSource\tResult")
-    for (event in this@report) {
-        append(Instant.ofEpochMilli(event.time))
-        append('\t'); append(event.kind.name)
-        append('\t'); appendLine(event.result.name)
-    }
-}
 
 internal data class LogSnapshot(
     val workspace: String? = null,
@@ -116,7 +48,7 @@ internal class LogWriter(
         val next = change(current.journal)
         if (next == current.journal) return true
         try {
-            val data = next.persisted()
+            val data = if (!next.options.retain && current.journal.options == next.options) expected else next.persisted()
             if (data != expected) {
                 save(workspace, expected, data)
                 expected = data
@@ -136,46 +68,84 @@ internal class LogWriter(
     }
 }
 
+/**
+ * Adjacent events for one workspace share a vault write. A control, clear,
+ * settings change, or workspace transition always closes the preceding batch.
+ * Only the single IO consumer touches the writer. Never hold this lock over IO.
+ */
+internal class LogInbox(private val writer: LogWriter) {
+    private class Batch(val workspace: String, event: ActivityEvent) {
+        val events = arrayListOf(event)
+    }
+
+    private val queue = Channel<() -> Unit>(Channel.UNLIMITED)
+    private var tail: Batch? = null
+    private var pending = 0
+    private var overflow = false
+
+    suspend fun processNext() = queue.receive().invoke()
+
+    @Synchronized
+    fun control(action: () -> Unit) {
+        tail = null
+        queue.trySend(action)
+    }
+
+    @Synchronized
+    fun record(workspace: String, event: ActivityEvent) {
+        if (pending >= 128) {
+            if (!overflow) {
+                overflow = true
+                control {
+                    writer.overflow(workspace)
+                    synchronized(this) { overflow = false }
+                }
+            }
+            return
+        }
+        pending++
+        val last = tail
+        if (last != null && last.workspace == workspace) {
+            last.events.add(event)
+            return
+        }
+        val group = Batch(workspace, event)
+        tail = group
+        queue.trySend {
+            synchronized(this) { if (tail === group) tail = null }
+            try {
+                writer.update(workspace) { it.append(group.events) }
+            } finally {
+                synchronized(this) { pending -= group.events.size }
+            }
+        }
+    }
+}
+
 object ActivityLog {
     private val writer = LogWriter(
         { readNotebook(it, "logs") },
         { workspace, expected, value -> saveNotebook(workspace, "logs", expected, value) }
     )
     internal val state get() = writer.state
-    // Control changes always have room; a burst of event calls cannot queue unbounded data or block UI.
-    private val queue = Channel<() -> Unit>(Channel.UNLIMITED)
-    private val pending = AtomicInteger()
-    private val overflowPending = AtomicBoolean()
+    private val inbox = LogInbox(writer)
 
     init {
         CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
-            for (action in queue) action()
+            while (isActive) inbox.processNext()
         }
     }
 
-    fun open(workspace: String) { queue.trySend { writer.open(workspace) } }
-    fun close(workspace: String) { queue.trySend { writer.close(workspace) } }
+    fun open(workspace: String) = inbox.control { writer.open(workspace) }
+    fun close(workspace: String) = inbox.control { writer.close(workspace) }
 
     fun record(workspace: String, kind: ActivityKind, result: ActivityResultCode = ActivityResultCode.Success) {
-        val count = pending.incrementAndGet()
-        if (count > 128) {
-            pending.decrementAndGet()
-            if (!overflowPending.getAndSet(true)) queue.trySend {
-                writer.overflow(workspace)
-                overflowPending.set(false)
-            }
-            return
-        }
-        val event = ActivityEvent(System.currentTimeMillis(), kind, result)
-        queue.trySend {
-            try { writer.update(workspace) { it.append(event) } }
-            finally { pending.decrementAndGet() }
-        }
+        inbox.record(workspace, ActivityEvent(System.currentTimeMillis(), kind, result))
     }
 
     internal suspend fun revise(workspace: String, change: (Journal) -> Journal): Boolean {
         val ack = CompletableDeferred<Boolean>()
-        queue.send { ack.complete(writer.update(workspace, change)) }
+        inbox.control { ack.complete(writer.update(workspace, change)) }
         return ack.await()
     }
 }
