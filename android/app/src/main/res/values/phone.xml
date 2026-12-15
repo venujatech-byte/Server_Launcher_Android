@@ -1,0 +1,15 @@
+<resources>
+    <string name="android_crumb">This phone&#160; /&#160; Android</string>
+    <string name="android">Android</string>
+    <string name="proot">PRoot</string>
+    <string name="android_space">Android workspace</string>
+    <string name="no_root">Local&#160; ·&#160; No root</string>
+    <string name="local">Local</string>
+    <string name="runtime">Runtime</string>
+    <string name="linked">Linked</string>
+    <string name="debian">Debian via PRoot</string>
+    <string name="user_space">User space only</string>
+    <string name="host_tools">Host tools stay on the host</string>
+    <string name="host_tools_body">Select an SSH host for Docker, systemd, full process lists or package management.</string>
+    <string name="switch_workspace">Switch workspace</string>
+</resources>
