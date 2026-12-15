@@ -84,7 +84,11 @@ jobs:
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
-          sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'build-tools;36.0.0' 'ndk;27.2.12479018'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            'platforms;android-36' \
+            'build-tools;35.0.0' \
+            'build-tools;36.0.0' \
+            'ndk;27.2.12479018'
           rustup target add aarch64-linux-android x86_64-linux-android
           cargo install cargo-ndk --version '=4.1.2' --locked
       - name: Test Rust and Kotlin, then build the unsigned release bundle
@@ -132,7 +136,8 @@ jobs:
           set -euo pipefail
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
-          sdkmanager 'build-tools;36.0.0'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            'build-tools;36.0.0'
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/bundletool.jar" \
             https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
       - name: Validate, sign and verify AAB, split set and universal APK
