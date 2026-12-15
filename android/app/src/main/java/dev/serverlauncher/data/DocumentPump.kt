@@ -11,12 +11,15 @@ import kotlinx.coroutines.runInterruptible
 internal const val FILE_BLOCK_SIZE = 32 * 1024
 
 /** Provider names are untrusted; one approved label is one remote path component. */
-internal fun validFileName(name: String): Boolean =
-    name.isNotBlank() && name != "." && name != ".." && name.length <= 255 &&
-        name.toByteArray().size <= 255 && name.toByteArray().toString(Charsets.UTF_8) == name &&
-        name.none { it == '/' || it == '\\' || it.isISOControl() ||
+internal fun validFileName(name: String): Boolean {
+    if (name.length !in 1..255 || name.isBlank() || name == "." || name == ".." ||
+        name.any { it == '/' || it == '\\' || it.isISOControl() ||
             it == '\u061c' || it in '\u200b'..'\u200f' || it in '\u2028'..'\u202e' ||
-            it in '\u2066'..'\u2069' || it == '\ufeff' }
+            it in '\u2066'..'\u2069' || it == '\ufeff' }) return false
+    if (name.all { it.code < 128 }) return true
+    val bytes = name.toByteArray()
+    return bytes.size <= 255 && bytes.toString(Charsets.UTF_8) == name
+}
 
 internal fun parentFolder(path: String): String? =
     if (path == "/" || !path.startsWith('/')) null else path.substringBeforeLast('/').ifEmpty { "/" }
@@ -42,23 +45,19 @@ private fun advance(total: ULong, count: Int, expected: ULong?): ULong {
     return next
 }
 
+/** The writer borrows the block until it acknowledges the write. It must not retain the array. */
 internal suspend fun sendBlocks(
     input: InputStream, expected: ULong?, send: suspend (ByteArray) -> Unit, progress: suspend (ULong) -> Unit,
 ): ULong {
     val buffer = ByteArray(FILE_BLOCK_SIZE)
-    var total = 0uL
-    while (true) {
-        currentCoroutineContext().ensureActive()
-        val length = runInterruptible { input.read(buffer) }
-        if (length == -1) break
-        val next = advance(total, length, expected)
-        currentCoroutineContext().ensureActive()
-        send(buffer.copyOf(length))
-        total = next
-        progress(total)
-    }
-    if (expected != null && total != expected) throw IOException()
-    return total
+    return relayBlocks(expected, {
+        when (val n = runInterruptible { input.read(buffer) }) {
+            -1 -> byteArrayOf()
+            buffer.size -> buffer
+            in 1 until buffer.size -> buffer.copyOf(n)
+            else -> throw IOException()
+        }
+    }, send, progress)
 }
 
 internal suspend fun receiveBlocks(
@@ -69,7 +68,7 @@ internal suspend fun receiveBlocks(
     return total
 }
 
-/** Server-to-server copies stay on the reviewed session. Only a block at a time crosses the phone. */
+/** One shared, sequential pump for uploads, downloads and same-host copies. */
 internal suspend fun relayBlocks(
     expected: ULong?, receive: suspend () -> ByteArray, send: suspend (ByteArray) -> Unit,
     progress: suspend (ULong) -> Unit,

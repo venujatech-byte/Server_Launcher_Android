@@ -50,7 +50,9 @@ internal fun RemoteFiles(
     var query by remember(folder.path) { mutableStateOf("") }
     var create by remember(folder) { mutableStateOf(false) }
     var selected by remember(folder) { mutableStateOf<RemoteEntry?>(null) }
-    val rows = remember(folder,query) { folder.entries.filter { it.name.contains(query,ignoreCase = true) } }
+    val rows = remember(folder,query) {
+        if (query.isEmpty()) folder.entries else folder.entries.filter { it.name.contains(query,ignoreCase = true) }
+    }
     val endpoint = state.endpoint ?: return
     if (create) CreateFolder(endpoint,folder.path,{ create = false }) { name -> create = false; state.newFolder(folder.path,name) }
     selected?.let { entry ->

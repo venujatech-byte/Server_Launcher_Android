@@ -23,7 +23,7 @@ class DocumentPumpTest {
         val blocks = ArrayDeque<ByteArray>()
         val acknowledgements = mutableListOf<ULong>()
         val size = source.size.toULong()
-        assertEquals(size, sendBlocks(source.inputStream(), size, { blocks += it }) { acknowledgements += it })
+        assertEquals(size, sendBlocks(source.inputStream(), size, { blocks += it.copyOf() }) { acknowledgements += it })
         assertEquals(listOf(32768uL, 65536uL, size), acknowledgements)
         val output = ByteArrayOutputStream()
         assertEquals(size, receiveBlocks(output, null, { blocks.removeFirstOrNull() ?: byteArrayOf() }) {})
@@ -31,6 +31,13 @@ class DocumentPumpTest {
     }
 
     @Test fun aChangedDocumentIsNotAcceptedAsComplete() {
+        assertThrows(IOException::class.java) { runBlocking {
+            val stalled = object : java.io.InputStream() {
+                override fun read(): Int = error("unexpected scalar read")
+                override fun read(bytes: ByteArray, off: Int, len: Int): Int = 0
+            }
+            sendBlocks(stalled, null, { fail("must not send an empty block") }) {}
+        } }
         assertThrows(IOException::class.java) { runBlocking {
             sendBlocks(byteArrayOf(1).inputStream(), 2uL, {}) {}
         } }
@@ -48,6 +55,23 @@ class DocumentPumpTest {
             sendBlocks(byteArrayOf(1).inputStream(), null, { throw CancellationException() }) { progress = it }
         } }
         assertEquals(0uL, progress)
+    }
+
+    @Test fun borrowedBufferIsStableUntilTheWriteCompletes() = runBlocking {
+        val source = ByteArray(FILE_BLOCK_SIZE * 2 + 9) { (it / FILE_BLOCK_SIZE).toByte() }
+        var count = 0
+        var first: ByteArray? = null
+        sendBlocks(source.inputStream(),source.size.toULong(), { block ->
+            kotlinx.coroutines.yield()
+            assertTrue(block.all { it.toInt() == count })
+            when (count) {
+                0 -> first = block
+                1 -> assertSame(first,block)
+                2 -> assertEquals(9,block.size)
+            }
+            count++
+        }) {}
+        assertEquals(3,count)
     }
 
     @Test fun relayUsesOneAcknowledgedBlockAtATime() = runBlocking {

@@ -27,7 +27,7 @@ import kotlinx.coroutines.runInterruptible
 
 /** Held only by the current Files screen. No persisted grant and no filesystem path conversion. */
 internal data class PhoneGrant(val tree: Uri, val trail: PhoneTrail) {
-    fun children(resolver: ContentResolver): PhoneListing {
+    fun children(resolver: ContentResolver): Pair<List<PhoneItem>,Boolean> {
         val childUri = DocumentsContract.buildChildDocumentsUriUsingTree(tree,trail.current.id)
         val projection = arrayOf(Document.COLUMN_DOCUMENT_ID,Document.COLUMN_DISPLAY_NAME,Document.COLUMN_MIME_TYPE,
             Document.COLUMN_FLAGS,Document.COLUMN_SIZE)
@@ -43,7 +43,8 @@ internal data class PhoneGrant(val tree: Uri, val trail: PhoneTrail) {
                 if (!more) break
             }
         }
-        return result
+        // Sort on the provider thread once; only retain the resulting rows, not the ID map.
+        return result.items() to result.partial
     }
 }
 
@@ -61,7 +62,7 @@ internal fun PhoneFiles(state: FileWorkspace, preview: Boolean, pick: () -> Unit
         return
     }
     var query by remember(grant) { mutableStateOf("") }
-    var listing by remember(grant) { mutableStateOf<PhoneListing?>(null) }
+    var listing by remember(grant) { mutableStateOf<Pair<List<PhoneItem>,Boolean>?>(null) }
     var failed by remember(grant) { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(grant,lifecycle) {
@@ -73,7 +74,9 @@ internal fun PhoneFiles(state: FileWorkspace, preview: Boolean, pick: () -> Unit
             catch (_: Exception) { failed = true }
         }
     }
-    val shown = remember(query,listing) { listing?.items()?.filter { it.label.contains(query,true) } }
+    val shown = remember(query,listing) {
+        listing?.first?.let { rows -> if (query.isEmpty()) rows else rows.filter { it.label.contains(query,true) } }
+    }
     SectionHeader(grant.trail.current.label.ifEmpty { s(R.string.file_granted_folder) },s(R.string.file_choose_folder),choose)
     SearchField(query,s(R.string.file_search),{ query = it })
     Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceBetween) {
@@ -85,7 +88,7 @@ internal fun PhoneFiles(state: FileWorkspace, preview: Boolean, pick: () -> Unit
     if (failed) Text(s(R.string.file_provider_error),color = Red,style = Body)
     else if (shown == null) Text(s(R.string.file_busy),color = Muted,style = Body)
     else {
-        if (listing?.partial == true) Text(s(R.string.file_phone_partial),color = Orange,style = Body)
+        if (listing?.second == true) Text(s(R.string.file_phone_partial),color = Orange,style = Body)
         if (state.directory == null) Text(s(R.string.file_ssh_first),color = Muted,style = Body)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             if (shown.isEmpty()) item { Text(s(R.string.file_empty),style = Body,color = Muted) }
