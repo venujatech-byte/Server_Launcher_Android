@@ -1,0 +1,13 @@
+<resources>
+    <string name="verify_host">Verify host</string>
+    <string name="identity_crumb">SSH&#160; /&#160; Host identity</string>
+    <string name="trust_save">Trust &amp; save</string>
+    <string name="first_connection">First connection</string>
+    <string name="review">Review</string>
+    <string name="fingerprint">SSH fingerprint</string>
+    <string name="ed_sample">ED25519&#160; /&#160; Sample</string>
+    <string name="key_status">Key status</string>
+    <string name="not_trusted">Not yet trusted</string>
+    <string name="verify_before">Verify before connecting</string>
+    <string name="compare">Compare this fingerprint with the one from your host administrator.</string>
+</resources>
