@@ -2,6 +2,7 @@
 //! Mirrors materaudit's shared/systemd service rows and user/system scope.
 mod create;
 mod installed;
+mod preview;
 
 use crate::{
     panels::{MAX_ROWS, bounded_lines},
@@ -150,15 +151,7 @@ impl LaunchOptions {
     }
 }
 
-fn project_command(
-    server: &SavedServer,
-    key: &str,
-    action: UnitAction,
-    options: Option<LaunchOptions>,
-) -> Option<String> {
-    if options.is_some() && !matches!(action, UnitAction::Start) {
-        return None;
-    }
+fn project_identity(server: &SavedServer, key: &str) -> Option<(String, String)> {
     if !server.valid()
         || key.len() != 32
         || !key
@@ -169,6 +162,26 @@ fn project_command(
     }
     let unit = format!("server-launcher-{key}.service");
     let marker = literal(&format!("Server Launcher {key}"));
+    Some((unit, marker))
+}
+
+fn project_guard(unit: &str, marker: &str) -> String {
+    let ctl = systemctl(true);
+    format!(
+        "test \"$({ctl} show --property=Transient --value -- {unit})\" = yes && test \"$({ctl} show --property=Description --value -- {unit})\" = {marker}"
+    )
+}
+
+fn project_command(
+    server: &SavedServer,
+    key: &str,
+    action: UnitAction,
+    options: Option<LaunchOptions>,
+) -> Option<String> {
+    if options.is_some() && !matches!(action, UnitAction::Start) {
+        return None;
+    }
+    let (unit, marker) = project_identity(server, key)?;
     match action {
         UnitAction::Start => {
             let (program, argv) = project_argv(server)?;
@@ -185,11 +198,9 @@ fn project_command(
         UnitAction::Stop | UnitAction::Restart => {
             // A listening socket is not proof of process ownership. Never signal
             // a PID, target a port, or stop a persistent service with this shortcut.
-            let ctl = systemctl(true);
+            let guard = project_guard(&unit, &marker);
             let command = action_command(true, &unit, action)?;
-            Some(format!(
-                "test \"$({ctl} show --property=Transient --value -- {unit})\" = yes && test \"$({ctl} show --property=Description --value -- {unit})\" = {marker} && {command}"
-            ))
+            Some(format!("{guard} && {command}"))
         }
         UnitAction::Enable | UnitAction::Disable => None,
     }
@@ -236,6 +247,13 @@ impl Session {
         self.review_project(server, action, None)
     }
 
+    pub fn prepare_project_preview(
+        self: Arc<Self>,
+        server: SavedServer,
+    ) -> Option<Arc<ReviewedTask>> {
+        self.review_saved(server, preview::command)
+    }
+
     /// Manual start only. Does not install a persistent unit or enable boot.
     pub fn prepare_project_with_options(
         self: Arc<Self>,
@@ -263,9 +281,19 @@ impl Session {
         action: UnitAction,
         options: Option<LaunchOptions>,
     ) -> Option<Arc<ReviewedTask>> {
+        self.review_saved(server, |project, key| {
+            project_command(project, key, action, options)
+        })
+    }
+
+    fn review_saved(
+        self: Arc<Self>,
+        server: SavedServer,
+        plan: impl FnOnce(&SavedServer, &str) -> Option<String>,
+    ) -> Option<Arc<ReviewedTask>> {
         let epoch = store::project_epoch();
         let key = store::saved_project(&self.workspace, &server)?;
-        let review = self.review(project_command(&server, &key, action, options)?, None)?;
+        let review = self.review(plan(&server, &key)?, None)?;
         (store::project_epoch() == epoch).then_some(review)
     }
 }

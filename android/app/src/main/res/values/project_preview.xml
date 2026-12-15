@@ -1,0 +1,5 @@
+<resources>
+    <string name="project_http_preview">Private HTTP preview</string>
+    <string name="project_http_target">Review GET / on host loopback · port %1$d</string>
+    <string name="project_http_notice">Confirm this is your HTTP service. Even a managed project does not prove who owns the port. Runs curl on the verified SSH host once, without credentials or redirects. Text only, up to 64 KiB. The exit code belongs to curl, not the app.</string>
+</resources>

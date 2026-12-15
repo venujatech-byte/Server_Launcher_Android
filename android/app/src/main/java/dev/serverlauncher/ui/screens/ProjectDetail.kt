@@ -31,6 +31,11 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
     val record = projectRecord(a, server, refresh)
     val unit = projectUnit(record?.id)
     val session = a.verifiedSession
+    var snapshot by remember(session, server) { mutableStateOf(false) }
+    if (snapshot && session != null) {
+        ProjectPreview(a, subtitle, server) { snapshot = false }
+        return
+    }
     var observeStart by remember(session, server) { mutableStateOf(false) }
     var window by remember(session, server) { mutableStateOf<ListenerWindow?>(null) }
     if (settings && record != null) {
@@ -126,7 +131,7 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
                 0 -> if (record == null) Text(s(R.string.project_checking), style = Body, color = Muted)
                     else {
                         if (record.failed) WorkspaceNotice(s(R.string.project_options), s(R.string.project_options_read_failed), true)
-                        ProjectInfo(a, server, local, service, refresh, samples, window)
+                        ProjectInfo(a, server, local, service, refresh, samples, window) { snapshot = true }
                     }
                 1 -> {
                     WorkspaceNotice(s(R.string.console_title), s(if (local) R.string.project_terminal_detail else R.string.project_missing_id))
@@ -148,7 +153,7 @@ private class ProjectService(id: String?, val state: RemoteRead<String>) {
 
 @Composable
 private fun ProjectInfo(a: Actions, server: SavedServer, local: Boolean, service: ProjectService, refresh: Int,
-                        samples: Samples?, window: ListenerWindow?) {
+                        samples: Samples?, window: ListenerWindow?, preview: () -> Unit) {
     val snapshot = projectStatus(a, refresh, samples, window)
     Rows {
         ProjectRow(server, snapshot) { a.go(if (local) Page.Console else Page.Listeners) }
@@ -165,6 +170,14 @@ private fun ProjectInfo(a: Actions, server: SavedServer, local: Boolean, service
         WorkspaceNotice(s(R.string.project_managed), s(R.string.project_missing_id))
     } else {
         val fields = service.fields
+        val port = server.port.toInt()
+        if (!a.preview && service.matches && fields["ActiveState"] == "active" &&
+            port >= 1024 && snapshot.ports.portState(port) == PortState.Listening) {
+            Rows {
+                ListRow(R.drawable.ic_globe, s(R.string.project_http_preview),
+                    s(R.string.project_http_target, port), onClick = preview)
+            }
+        }
         SectionHeader(s(R.string.project_managed))
         when {
             service.matches -> KeyValueCard(s(R.string.service_status) to (fields["ActiveState"] ?: "–"),
