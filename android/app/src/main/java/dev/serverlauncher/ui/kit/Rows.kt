@@ -11,6 +11,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
@@ -20,7 +23,7 @@ import dev.serverlauncher.ui.theme.*
 fun Glyph(id: Int, tint: Color = Muted, size: Int = 20, description: String? = null) =
     Icon(ImageVector.vectorResource(id), description, Modifier.size(size.dp), tint)
 
-fun Modifier.tap(action: (() -> Unit)?) = if (action == null) this else clickable(onClick = action)
+fun Modifier.tap(action: (() -> Unit)?) = if (action == null) this else clickable(role = Role.Button, onClick = action)
 
 @Composable
 fun Card(modifier: Modifier = Modifier, color: Color = SurfaceColor, radius: Int = 20,
@@ -37,10 +40,10 @@ fun Badge(icon: Int, tone: Tone, size: Int = 36) {
 
 @Composable
 fun StatusChip(text: String, tone: Tone, dot: Boolean = true) {
-    Row(Modifier.background(tone.bg, CircleShape).padding(horizontal = 10.dp).height(27.dp),
+    Row(Modifier.background(tone.bg, CircleShape).padding(horizontal = 10.dp).heightIn(min = 27.dp),
         Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
         if (dot) Box(Modifier.size(6.dp).background(tone.fg, CircleShape))
-        Text(text, color = tone.fg, style = Small, maxLines = 1)
+        Text(text, color = tone.fg, style = Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -69,15 +72,18 @@ fun Rows(content: @Composable ColumnScope.() -> Unit) = Card {
 
 @Composable
 fun SectionHeader(title: String, action: String? = null, onClick: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).offset(y = (-9).dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f).padding(start = 4.dp), style = Section, color = Ink)
-        if (action != null) Text(action, Modifier.tap(onClick).padding(4.dp, 12.dp), color = Blue, style = type(13, 600))
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f).padding(start = 4.dp).semantics { heading() }, style = Section, color = Ink)
+        if (action != null && onClick != null) {
+            Box(Modifier.tap(onClick).sizeIn(minWidth = 48.dp, minHeight = 48.dp).padding(horizontal = 4.dp),
+                Alignment.Center) { Text(action, color = Blue, style = type(13, 600)) }
+        }
     }
 }
 
 @Composable
 fun QuickTile(icon: Int, label: String, tint: Color, modifier: Modifier, onClick: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(18.dp)).background(SurfaceColor).clickable(onClick = onClick)
+    Column(modifier.clip(RoundedCornerShape(18.dp)).background(SurfaceColor).tap(onClick)
         .heightIn(min = 84.dp).padding(14.dp), Arrangement.SpaceBetween) {
         Glyph(icon, tint, 22)
         Text(label, Modifier.offset(y = (-2).dp), color = Ink, style = type(13, 600))

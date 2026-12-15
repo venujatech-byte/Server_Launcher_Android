@@ -11,6 +11,9 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
 import dev.serverlauncher.ui.theme.*
@@ -19,25 +22,32 @@ import dev.serverlauncher.ui.theme.*
 fun ScreenScaffold(title: String, subtitle: String, onBack: () -> Unit,
                    leading: Int = R.drawable.ic_arrow_left, trailing: @Composable () -> Unit = {}, actions: @Composable () -> Unit = {},
                    scroll: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().background(Background).padding(horizontal = 16.dp)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(bottom = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onBack, Modifier.offset(x = (-8).dp)) { Glyph(leading, Ink, 22, stringResource(if (leading == R.drawable.ic_arrow_left) R.string.back else R.string.workspaces)) }
-            Column(Modifier.weight(1f).padding(start = 1.dp), Arrangement.spacedBy(7.dp)) {
-                Text(title, color = Ink, style = Title)
-                Text(subtitle, color = Muted, style = Body)
+    BoxWithConstraints(Modifier.fillMaxSize().background(Background), contentAlignment = Alignment.TopCenter) {
+        val compact = maxHeight < 440.dp
+        Column(Modifier.widthIn(max = 840.dp).fillMaxSize().padding(horizontal = 16.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = if (compact) 48.dp else 76.dp)
+                .padding(bottom = if (compact) 0.dp else 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onBack, Modifier.offset(x = (-8).dp)) {
+                    Glyph(leading, Ink, 22, stringResource(if (leading == R.drawable.ic_arrow_left) R.string.back else R.string.workspaces))
+                }
+                Column(Modifier.weight(1f).padding(start = 1.dp), Arrangement.spacedBy(if (compact) 0.dp else 7.dp)) {
+                    Text(title, Modifier.semantics { heading() }, color = Ink, style = if (compact) Section else Title,
+                        maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
+                    Text(subtitle, color = Muted, style = Body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Box(Modifier.offset(x = 4.dp)) { trailing() }
             }
-            Box(Modifier.offset(x = 4.dp)) { trailing() }
+            Column(Modifier.weight(1f).then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .padding(bottom = if (compact) 6.dp else 18.dp), content = content)
+            actions()
+            Spacer(Modifier.height(if (compact) 4.dp else 24.dp))
         }
-        Column(Modifier.weight(1f).then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(bottom = 18.dp),
-            content = content)
-        actions()
-        Spacer(Modifier.height(29.dp))
     }
 }
 
 @Composable
 fun Stepper(labels: List<String>, current: Int) {
-    Row(Modifier.fillMaxWidth().height(54.dp)) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
         labels.forEachIndexed { i, text ->
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
