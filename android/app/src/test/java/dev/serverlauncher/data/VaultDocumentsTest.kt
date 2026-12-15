@@ -1,8 +1,11 @@
 package dev.serverlauncher.data
 
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -32,6 +35,35 @@ class VaultDocumentsTest {
             original.copyOf().apply { this[8192]++ })) {
             assertThrows(IOException::class.java) { verifyArchive(other.inputStream(), original) }
         }
+    }
+
+    @Test fun cancellationDuringReadStopsAtTheFirstChunk() {
+        val bytes = ByteArray(20_000)
+        val input = ByteArrayInputStream(bytes)
+        assertThrows(CancellationException::class.java) { runBlocking {
+            val request = coroutineContext.job
+            val provider = object : java.io.FilterInputStream(input) {
+                override fun read(b: ByteArray, off: Int, len: Int): Int =
+                    super.read(b, off, len).also { request.cancel() }
+            }
+            boundedArchive(provider, guard = archiveGuard { true })
+        } }
+        assertEquals(bytes.size - 8192, input.available())
+    }
+
+    @Test fun staleSelectionStopsOutputAndReadbackAtChunkBoundaries() = runBlocking {
+        val bytes = ByteArray(20_000) { it.toByte() }
+        val output = ByteArrayOutputStream()
+        val write = archiveGuard { output.size() == 0 }
+        assertThrows(CancellationException::class.java) { writeArchive(output, bytes, write) }
+        assertEquals(8192, output.size())
+        val input = bytes.inputStream()
+        val read = archiveGuard { input.available() == bytes.size }
+        assertThrows(CancellationException::class.java) { verifyArchive(input, bytes, read) }
+        assertEquals(bytes.size - 8192, input.available())
+        output.reset()
+        writeArchive(output, bytes, archiveGuard { true })
+        assertArrayEquals(bytes, output.toByteArray())
     }
 
     @Test fun passwordBytesAreRetiredOnEveryExit() {

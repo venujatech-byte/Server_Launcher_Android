@@ -23,6 +23,7 @@ import java.util.Locale
 import kotlinx.coroutines.*
 import uniffi.server_launcher_core.ArchiveReview
 import uniffi.server_launcher_core.RestoreStatus
+import uniffi.server_launcher_core.inspectArchive
 import uniffi.server_launcher_core.inspectDeviceBackup
 
 @Composable
@@ -124,15 +125,19 @@ fun Backups(onBack: () -> Unit, onRestored: () -> Unit, canRestore: Boolean) {
             if (version != revision || uri != selected || save != exporting || include != identities ||
                 (!save && !allowed)) return@unlock
             form.run(if (save) R.string.archive_export_failed else R.string.archive_import_failed) {
+                val current = { version == revision && (save || allowed) }
+                val document = Uri.parse(uri)
+                val source = if (save) null else context.readVaultDocument(document, current)
+                if (!current()) return@run
                 withVaultPassword(form.password.text) { bytes ->
                     form.clear()
-                    if (save) {
-                        context.exportVaultDocument(Uri.parse(uri), bytes, include)
+                    if (source == null) {
+                        context.exportVaultDocument(document, bytes, include, current)
                         if (version == revision) {
                             reset()
                             form.notice = R.string.archive_export_success
                         }
-                    } else inspect(version) { context.reviewVaultDocument(Uri.parse(uri), bytes, include) }
+                    } else inspect(version) { inspectArchive(source, bytes, include) }
                 }
             }
         }
