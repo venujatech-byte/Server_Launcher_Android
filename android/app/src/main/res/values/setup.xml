@@ -17,4 +17,11 @@
     <string name="open">Open</string>
     <string name="trusted_apps">Only connect apps you trust</string>
     <string name="trusted_detail">Linking lets Server Launcher request actions with Termux’s permissions.</string>
+    <string name="setting_help">Set allow-external-apps=true in ~/.termux/termux.properties and reload Termux settings.</string>
+    <string name="check_failed">Could not verify Termux. Check installation, command permission and external app settings.</string>
+    <string name="checking">Checking access…</string>
+    <string name="last_verified">Verified during the last access check</string>
+    <string name="not_installed">Debian was not detected. Check proot-distro list --quiet in Termux.</string>
+    <string name="verify_info">Check access runs echo launcher-ok in the background and checks the result.</string>
+    <string name="termux_failed">Termux did not accept the request. Check access again.</string>
 </resources>
