@@ -26,6 +26,15 @@ class MonitorModelTest {
             filterMonitor(MonitorPage.Journal, journal, "info", MonitorSort.Cpu, false).map { it.state })
     }
 
+    @Test fun equalLoadResolvesByNumericPidAndUnfilteredJournalReusesInput() {
+        val tied = listOf(process(102, "a", "2", "0.1"), process(7, "b", "2", "0.1"))
+        for (sort in MonitorSort.entries) {
+            val visible = filterMonitor(MonitorPage.Top, tied, "", sort, false)
+            assertEquals(listOf("7", "102"), visible.map { it.id })
+        }
+        assertSame(tied, filterMonitor(MonitorPage.Journal, tied, " ", MonitorSort.Cpu, false))
+    }
+
     @Test fun unavailablePhoneMetricsNeverProduceBogusPercentages() {
         assertNull(monitorCharge(-1, 100))
         assertNull(monitorCharge(30, 0))
@@ -112,10 +121,10 @@ class MonitorModelTest {
     }
 
     @Test fun largeJournalMessageRemainsWholeAndReadable() {
-        val original = "a".repeat(511) + "\uD83D\uDE80" + "\n".repeat(4096)
-        val pieces = monitorChunks(original)
+        val original = "a".repeat(1023) + "\uD83D\uDE80" + "\n".repeat(4096)
+        val pieces = outputChunks(original)
         assertEquals(original, pieces.joinToString(""))
-        assertTrue(pieces.all { it.length <= 512 && !it.last().isHighSurrogate() })
-        assertTrue(monitorChunks("").isEmpty())
+        assertTrue(pieces.all { it.length <= 1025 && !it.last().isHighSurrogate() })
+        assertTrue(outputChunks("").isEmpty())
     }
 }

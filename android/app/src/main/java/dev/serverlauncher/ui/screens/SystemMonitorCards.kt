@@ -155,13 +155,15 @@ internal fun MonitorReading(target: String, row: PanelRow, close: () -> Unit) {
     BackHandler(onBack = close)
     val blocks = remember(row) {
         listOf(row.subtitle, row.state, row.detail, row.title).filter { it.isNotEmpty() }
-            .flatMap(::monitorChunks)
+            .map(::outputChunks)
     }
     ScreenScaffold(s(R.string.monitor_details), target, close, scroll = false) {
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            items(blocks) { text ->
-                Card(color = Inset, radius = 14) {
-                    SelectionContainer { Text(text, Modifier.padding(14.dp), style = Mono, color = Ink) }
+            blocks.forEach { chunks ->
+                items(chunks) { text ->
+                    Card(color = Inset, radius = 14) {
+                        SelectionContainer { Text(text, Modifier.padding(14.dp), style = Mono, color = Ink) }
+                    }
                 }
             }
         }

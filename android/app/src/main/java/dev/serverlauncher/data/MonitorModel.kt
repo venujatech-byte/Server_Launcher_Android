@@ -93,19 +93,25 @@ internal fun filterMonitor(
     errorsOnly: Boolean,
 ): List<PanelRow> {
     val query = input.trim()
-    val matching = rows.filter {
-        (!errorsOnly || page != MonitorPage.Journal || it.state == "Error" || it.state == "Warning") &&
+    val alerts = errorsOnly && page == MonitorPage.Journal
+    val matching = if (query.isEmpty() && !alerts) rows else rows.filter {
+        (!alerts || it.state == "Error" || it.state == "Warning") &&
             (query.isEmpty() || it.title.contains(query, true) || it.subtitle.contains(query, true) ||
                 it.detail.contains(query, true) || it.state.contains(query, true))
     }
-    if (!page.processList) return matching
-    val byPid = compareBy<PanelRow> { it.id.toIntOrNull() ?: Int.MAX_VALUE }
-    // Extract numeric keys once per row, not on each comparison during sorting.
-    return if (sort == MonitorSort.Pid) matching.sortedWith(byPid)
-        else matching.map { it to it.percent(sort) }
-            .sortedWith(compareByDescending<Pair<PanelRow, Float>> { it.second }
-                .thenBy { it.first.id.toIntOrNull() })
-            .map { it.first }
+    if (!page.processList || matching.size < 2) return matching
+    // Parse the PID and usage once. Sorting boxed numbers or parsing on
+    // every comparison is costly when a host has thousands of processes.
+    class Rank(val row: PanelRow) {
+        val pid = row.id.toIntOrNull() ?: Int.MAX_VALUE
+        val usage = if (sort == MonitorSort.Pid) 0f else row.percent(sort)
+    }
+    val ranks = matching.mapTo(ArrayList(matching.size), ::Rank)
+    ranks.sortWith { a, b ->
+        val order = b.usage.compareTo(a.usage)
+        if (order == 0) a.pid.compareTo(b.pid) else order
+    }
+    return ranks.map { it.row }
 }
 
 // Fetch serially. The interval starts after completion, not while another SSH
@@ -126,17 +132,5 @@ internal suspend fun collectMonitor(
         currentCoroutineContext().ensureActive()
         publish(snapshot)
         if (snapshot.highlights.isEmpty() && snapshot.rows.isEmpty()) return
-    }
-}
-
-// A single journal record can contain many lines. Keep text layout bounded even
-// at large font scales and never split a surrogate pair across selectable blocks.
-internal fun monitorChunks(text: String): List<String> = buildList {
-    var start = 0
-    while (start < text.length) {
-        var end = minOf(start + 512, text.length)
-        if (end < text.length && text[end - 1].isHighSurrogate() && text[end].isLowSurrogate()) end--
-        add(text.substring(start, end))
-        start = end
     }
 }
