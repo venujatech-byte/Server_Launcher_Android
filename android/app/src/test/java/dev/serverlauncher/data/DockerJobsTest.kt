@@ -7,13 +7,14 @@ import uniffi.server_launcher_core.DockerStep
 class DockerJobsTest {
     private fun step(state: String) = DockerStep("1", "title", "group", "", state, "", "output")
 
-    @Test fun excludesUnnumberedTextAndDoesNotPromoteIncompleteSteps() {
-        val stages = listOf("Done", "Done", "Done", "Done", "Cached", "Cached", "Running", "Incomplete", "Log")
+    @Test fun excludesMetadataAndSkippedVerticesWithoutPromotingIncompleteSteps() {
+        val stages = listOf("Done", "Done", "Done", "Done", "Cached", "Cached", "Running", "Incomplete", "Log", "Skipped")
         val counts = summarizeSteps(stages.map(::step))
         assertEquals(8, counts.total)
         assertEquals(6, counts.completed)
         assertEquals(2, counts.unfinished)
         assertEquals(0, counts.failed)
+        assertEquals(StepCounts(0, 0, 0, 0), summarizeSteps(listOf(step("Skipped"), step("Log"))))
     }
     @Test fun retainsBothCapturedStreamsAndCapsHistory() {
         val job = EngineJob(EngineChange.Build, 1L, ExecutionOutput("one", "two"))

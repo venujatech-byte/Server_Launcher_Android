@@ -64,6 +64,8 @@ impl DockerStep {
             self.elapsed = text.strip_prefix("DONE ").unwrap_or_default().to_owned();
         } else if text == "CACHED" {
             self.state = "Cached".into();
+        } else if text == "SKIPPED" {
+            self.state = "Skipped".into();
         } else if text.starts_with("ERROR:") {
             self.state = "Failed".into();
         } else if matches!(text, "CANCELED" | "CANCELLED") {
@@ -74,7 +76,12 @@ impl DockerStep {
 
 fn numbered(line: &str) -> Option<(&str, &str)> {
     let (id, text) = line.strip_prefix('#')?.split_once(' ')?;
-    if id.is_empty() || id.len() > 10 || !id.bytes().all(|c| c.is_ascii_digit()) {
+    // BuildKit's plain printer reserves #0 for the builder description.
+    if id.is_empty()
+        || id.starts_with('0')
+        || id.len() > 10
+        || !id.bytes().all(|c| c.is_ascii_digit())
+    {
         return None;
     }
     Some((id, text))
@@ -88,7 +95,7 @@ pub fn docker_build_steps(output: String, finished: bool) -> Vec<DockerStep> {
     }
     let mut ids = HashMap::<&str, usize>::new();
     let mut rows = Vec::<DockerStep>::new();
-    let mut extra = DockerStep::new("other".into(), "Unnumbered output");
+    let mut extra = DockerStep::new("other".into(), "Build messages");
     extra.state = "Log".into();
     for line in output.lines() {
         let Some((id, text)) = numbered(line) else {
@@ -155,13 +162,30 @@ mod tests {
     }
 
     #[test]
+    fn builder_header_and_skipped_vertices_do_not_invent_work() {
+        let plain = "#0 building with local driver\n#1 [1/2] FROM base\n#1 CACHED\n#2 [2/2] RUN test\n#2 SKIPPED";
+        for finished in [false, true] {
+            let rows = docker_build_steps(plain.into(), finished);
+            assert_eq!(rows.len(), 3);
+            assert_eq!(rows[0].state, "Cached");
+            assert_eq!(rows[1].state, "Skipped");
+            assert_eq!(rows[1].output, "#2 SKIPPED");
+            assert_eq!(rows[2].state, "Log");
+            assert_eq!(rows[2].output, "#0 building with local driver");
+        }
+    }
+
+    #[test]
     fn preserve_unknown_raw_lines_and_never_guess_completion() {
         let text = "#0 building with default builder\n#2 [1/3] FROM alpine\n#2 CANCELED\r\n#xyz raw\n#3 DONE 0.1s";
         let steps = docker_build_steps(text.into(), false);
-        assert_eq!(steps[0].state, "Running");
-        assert_eq!(steps[1].state, "Canceled");
-        assert_eq!(steps[2].output, "#3 DONE 0.1s");
-        assert_eq!(steps[3].state, "Log");
+        assert_eq!(steps[0].state, "Canceled");
+        assert_eq!(steps[1].output, "#3 DONE 0.1s");
+        assert_eq!(steps[2].state, "Log");
+        assert_eq!(
+            steps[2].output,
+            "#0 building with default builder\n#xyz raw"
+        );
         let noisy = (0..2200).map(|id| format!("#{id} item\n")).collect();
         let rows = docker_build_steps(noisy, true);
         assert_eq!(rows.len(), VERTEX_LIMIT + 1);

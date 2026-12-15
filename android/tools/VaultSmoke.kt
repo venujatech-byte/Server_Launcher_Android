@@ -43,9 +43,9 @@ private fun checkPlans(server: SavedServer) {
         ?.contains("ExecStart=/bin/node app.js\nRestart=on-failure") == true)
     check(userUnitDraft("docs", "/srv/docs", "/bin/node", listOf("bad\nUser=root"), false) == null)
 
-    val build = "#1 [build 1/2] RUN demo\n#2 [test 1/2] RUN demo\n#2 CACHED\n#1 detail\n#1 DONE 0.1s\n#3 [test 2/2] COPY . ."
+    val build = "#0 building with local driver\n#1 [build 1/2] RUN demo\n#2 [test 1/2] RUN demo\n#2 CACHED\n#1 detail\n#1 DONE 0.1s\n#3 [test 2/2] COPY . .\n#4 SKIPPED"
     val steps = dockerBuildSteps(build, true)
-    check(steps.map { it.state } == listOf("Done", "Cached", "Incomplete"))
+    check(steps.map { it.state } == listOf("Done", "Cached", "Incomplete", "Skipped", "Log"))
     check(steps[0].title == steps[1].title && steps[0].id != steps[1].id)
     check(steps[0].output == "#1 detail\n#1 DONE 0.1s")
 }

@@ -30,5 +30,5 @@ internal data class StepCounts(val done: Int, val cached: Int, val failed: Int, 
 internal fun summarizeSteps(steps: List<DockerStep>): StepCounts {
     val counts = steps.groupingBy { it.state }.eachCount()
     return StepCounts(counts["Done"] ?: 0, counts["Cached"] ?: 0, counts["Failed"] ?: 0,
-        steps.size - (counts["Log"] ?: 0))
+        steps.size - (counts["Log"] ?: 0) - (counts["Skipped"] ?: 0))
 }
