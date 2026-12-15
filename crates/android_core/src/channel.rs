@@ -1,4 +1,4 @@
-//! Fuse all SFTP operations, including the protocol writer queue, to the SSH owner's lifetime.
+//! Bind channel I/O to its verified SSH owner, including queued protocol bytes.
 use std::{
     io::{Error, ErrorKind, Result},
     pin::Pin,

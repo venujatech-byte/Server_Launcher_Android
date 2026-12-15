@@ -1,3 +1,4 @@
+mod channel;
 mod devices;
 mod files;
 mod gate;

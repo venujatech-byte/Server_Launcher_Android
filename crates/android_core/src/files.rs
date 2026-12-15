@@ -7,7 +7,7 @@ use russh_sftp::{
 use std::{collections::HashSet, sync::Arc, time::Duration};
 use tokio::io::{AsyncRead, AsyncWrite};
 
-mod channel;
+use crate::channel;
 #[cfg(test)]
 mod tests;
 mod transfer;
