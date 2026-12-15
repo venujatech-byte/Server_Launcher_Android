@@ -178,6 +178,7 @@ private fun UnitStatus(unit: String, fields: Map<String, String>, request: (Unit
         s(R.string.service_load) to (fields["LoadState"] ?: "–"),
         s(R.string.service_startup) to fileState.ifEmpty { "–" },
         s(R.string.service_entered) to (fields["ActiveEnterTimestamp"] ?: "–"),
+        s(R.string.service_cpu_time) to (serviceCpu(fields["CPUUsageNSec"]) ?: "–"),
         s(R.string.service_restarts) to (fields["NRestarts"] ?: "–"),
         s(R.string.service_result) to (fields["Result"] ?: "–"))
     Spacer(Modifier.height(12.dp))

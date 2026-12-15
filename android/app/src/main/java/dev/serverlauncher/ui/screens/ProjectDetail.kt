@@ -83,6 +83,10 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
             }, ::runAction, fixedFolder = true)
         return
     }
+    val status = if (tab == 0 && !local && unit != null)
+        remoteRead(a, unit, refresh) { it.unitDetails(true, unit, UnitView.STATUS) }
+    else RemoteRead<String>()
+    val service = remember(record?.id, status) { ProjectService(record?.id, status) }
     ScreenScaffold(server.name, subtitle, back, scroll = false, trailing = {
         Row {
             IconButton({ refresh++ }) { Glyph(R.drawable.ic_refresh_cw, description = s(R.string.refresh)) }
@@ -94,7 +98,11 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
                 local -> BottomActions(s(R.string.review_command), { a.review(server.port.toInt()) }, icon = R.drawable.ic_play)
                 !connected -> BottomActions(s(R.string.project_ssh_status), { a.go(Page.Overview) }, icon = R.drawable.ic_server)
                 record == null -> Unit
+                service.matches -> BottomActions(s(R.string.project_review_restart), { manage(UnitAction.RESTART) },
+                    s(R.string.project_review_stop), { manage(UnitAction.STOP) })
                 record.failed -> BottomActions(s(R.string.retry), { refresh++ })
+                unit != null && status.error == 0 && status.value == null -> Unit
+                unit != null && service.fields["LoadState"] == "loaded" -> Unit
                 unit != null -> BottomActions(s(R.string.project_start), { manage(UnitAction.START) }, icon = R.drawable.ic_play)
                 else -> BottomActions(s(R.string.edit_server), edit, icon = R.drawable.ic_settings)
             }
@@ -118,7 +126,7 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
                 0 -> if (record == null) Text(s(R.string.project_checking), style = Body, color = Muted)
                     else {
                         if (record.failed) WorkspaceNotice(s(R.string.project_options), s(R.string.project_options_read_failed), true)
-                        ProjectInfo(a, server, local, unit, refresh, samples, window)
+                        ProjectInfo(a, server, local, service, refresh, samples, window)
                     }
                 1 -> {
                     WorkspaceNotice(s(R.string.console_title), s(if (local) R.string.project_terminal_detail else R.string.project_missing_id))
@@ -132,8 +140,14 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
     }
 }
 
+private class ProjectService(id: String?, val state: RemoteRead<String>) {
+    val unit = projectUnit(id)
+    val fields = serviceFields(state.value.orEmpty())
+    val matches = matchesProject(id, fields)
+}
+
 @Composable
-private fun ProjectInfo(a: Actions, server: SavedServer, local: Boolean, unit: String?, refresh: Int,
+private fun ProjectInfo(a: Actions, server: SavedServer, local: Boolean, service: ProjectService, refresh: Int,
                         samples: Samples?, window: ListenerWindow?) {
     val snapshot = projectStatus(a, refresh, samples, window)
     Rows {
@@ -147,20 +161,21 @@ private fun ProjectInfo(a: Actions, server: SavedServer, local: Boolean, unit: S
     if (local) {
         if (!a.preview && snapshot.ports.portState(server.port.toInt()) == PortState.Listening) LocalPreview(server.port.toInt())
         WorkspaceNotice(s(R.string.termux), s(R.string.project_terminal_detail))
-    } else if (unit == null) {
+    } else if (service.unit == null) {
         WorkspaceNotice(s(R.string.project_managed), s(R.string.project_missing_id))
     } else {
-        val state = remoteRead(a, unit, refresh) { it.unitDetails(true, unit, UnitView.STATUS) }
-        val fields = serviceFields(state.value.orEmpty())
-        val exact = fields["Id"] == unit && fields["LoadState"] == "loaded" &&
-            fields["Description"] == "Server Launcher " + unit.removePrefix("server-launcher-").removeSuffix(".service")
+        val fields = service.fields
         SectionHeader(s(R.string.project_managed))
         when {
-            exact -> KeyValueCard(s(R.string.service_status) to (fields["ActiveState"] ?: "–"),
+            service.matches -> KeyValueCard(s(R.string.service_status) to (fields["ActiveState"] ?: "–"),
                 s(R.string.service_pid) to (fields["MainPID"]?.takeUnless { it == "0" } ?: "–"),
                 s(R.string.memory) to (serviceMemory(fields["MemoryCurrent"]) ?: "–"),
+                s(R.string.service_cpu_time) to (serviceCpu(fields["CPUUsageNSec"]) ?: "–"),
+                s(R.string.service_restarts) to (fields["NRestarts"] ?: "–"),
                 s(R.string.service_entered) to (fields["ActiveEnterTimestamp"] ?: "–"))
-            state.error != 0 || state.value == null -> RemoteReadStatus(a, state)
+            service.state.error != 0 || service.state.value == null -> RemoteReadStatus(a, service.state)
+            fields["LoadState"] == "loaded" -> WorkspaceNotice(s(R.string.service_unavailable),
+                s(R.string.project_unit_mismatch), true)
             else -> Text(s(R.string.project_unconfirmed), style = Body, color = Muted)
         }
         Spacer(Modifier.height(12.dp))

@@ -24,6 +24,10 @@
     <string name="service_load">Load state</string>
     <string name="service_startup">Startup</string>
     <string name="service_entered">Active since</string>
+    <string name="service_cpu_time">CPU time · total</string>
+    <string name="project_review_restart">Review restart</string>
+    <string name="project_review_stop">Review stop</string>
+    <string name="project_unit_mismatch">This unit does not match a temporary service created for this project. Check its details in System services.</string>
     <string name="service_restarts">Restarts</string>
     <string name="service_result">Result</string>
     <string name="service_unavailable">Actions unavailable</string>

@@ -102,7 +102,7 @@ fn details(user: bool, name: &str, view: UnitView) -> Option<String> {
     let ctl = systemctl(user);
     Some(match view {
         UnitView::Status => format!(
-            "{ctl} show --property=Id,Description,LoadState,ActiveState,SubState,UnitFileState,MainPID,Result,ExecMainStatus,ActiveEnterTimestamp,MemoryCurrent,CPUUsageNSec,NRestarts -- {unit}"
+            "{ctl} show --property=Id,Description,Transient,LoadState,ActiveState,SubState,UnitFileState,MainPID,Result,ExecMainStatus,ActiveEnterTimestamp,MemoryCurrent,CPUUsageNSec,NRestarts -- {unit}"
         ),
         UnitView::Files => {
             format!("{ctl} show --property=FragmentPath,SourcePath,DropInPaths -- {unit}")
@@ -306,6 +306,15 @@ mod tests {
             assert!(action_command(false, bad, UnitAction::Disable).is_none());
             assert!(details(true, bad, UnitView::Dependencies).is_none());
         }
+    }
+
+    #[test]
+    fn project_status_can_distinguish_transient_services_without_reading_secrets() {
+        let cmd = details(true, "demo.service", UnitView::Status).unwrap();
+        assert!(cmd.contains("--user"));
+        assert!(cmd.contains("Id,Description,Transient,LoadState,ActiveState"));
+        assert!(!cmd.contains("Environment"));
+        assert!(!cmd.contains("ExecStart"));
     }
 
     #[test]
