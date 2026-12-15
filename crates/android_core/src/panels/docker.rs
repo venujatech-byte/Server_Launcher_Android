@@ -362,7 +362,7 @@ impl Session {
         action: DockerAction,
         target: String,
     ) -> Option<Arc<ReviewedTask>> {
-        self.review(lifecycle(action, &target)?, None)
+        self.review_docker(lifecycle(action, &target)?, None)
     }
 }
 

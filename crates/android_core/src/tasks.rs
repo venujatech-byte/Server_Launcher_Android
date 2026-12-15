@@ -1,5 +1,6 @@
 //! The only native entry point for a reviewed SSH command. A preview holds
 //! immutable input and a weak reference, never a reusable shell or identity.
+mod progress;
 use crate::ssh::{
     RemoteError::{self, Failed, Offline, Permission, Trust},
     Session, scoped,
@@ -106,6 +107,7 @@ impl Approval {
 #[derive(uniffi::Object)]
 pub struct ReviewedTask {
     session: Weak<Session>,
+    progress: Option<Arc<progress::Follow>>,
     approval: Approval,
     route: String,
     command: String,
@@ -166,11 +168,29 @@ impl Session {
         command: String,
         source: Option<String>,
     ) -> Option<Arc<ReviewedTask>> {
+        self.review_inner(command, source, None)
+    }
+
+    pub(crate) fn review_docker(
+        self: &Arc<Self>,
+        command: String,
+        source: Option<String>,
+    ) -> Option<Arc<ReviewedTask>> {
+        self.review_inner(command, source, Some(Arc::default()))
+    }
+
+    fn review_inner(
+        self: &Arc<Self>,
+        command: String,
+        source: Option<String>,
+        progress: Option<Arc<progress::Follow>>,
+    ) -> Option<Arc<ReviewedTask>> {
         if !self.connected() || self.route.lines().any(|s| s.contains(hidden)) {
             return None;
         }
         Some(Arc::new(ReviewedTask {
             session: Arc::downgrade(self),
+            progress,
             route: self.route.clone(),
             approval: Approval {
                 issued: Instant::now(),
@@ -223,10 +243,21 @@ impl Session {
         }
         channel.eof().await.map_err(|_| Failed)?;
         let mut captured = Capture::default();
+        let progress = approval.and_then(|ticket| ticket.progress.as_ref());
         while let Some(msg) = channel.wait().await {
             match msg {
-                ChannelMsg::Data { data } => captured.append(false, &data),
-                ChannelMsg::ExtendedData { data, .. } => captured.append(true, &data),
+                ChannelMsg::Data { data } => {
+                    captured.append(false, &data);
+                    if let Some(follow) = progress {
+                        follow.append(false, &data);
+                    }
+                }
+                ChannelMsg::ExtendedData { data, .. } => {
+                    captured.append(true, &data);
+                    if let Some(follow) = progress {
+                        follow.append(true, &data);
+                    }
+                }
                 ChannelMsg::ExitStatus { exit_status } => {
                     if captured.status.replace(exit_status).is_some() {
                         return Err(Failed);
@@ -303,6 +334,7 @@ impl ReviewedTask {
 
     pub async fn run(self: Arc<Self>) -> Result<TaskResult, RemoteError> {
         self.approval.claim()?;
+        let _progress = self.progress.as_ref().and_then(|follow| follow.start());
         let session = self.session.upgrade().ok_or(Offline)?;
         scoped(async move {
             tokio::time::timeout(
@@ -361,9 +393,12 @@ mod tests {
             },
             route: "fixture".into(),
             session: Weak::new(),
+            progress: None,
             command: "exec sh -s --".into(),
             source: Some(Zeroizing::new("printf hello".into())),
         });
+        assert!(!task.enable_docker_progress());
+        assert!(task.docker_progress(0).is_none());
         assert_eq!(
             task.preview(),
             "fixture\n\nexec sh -s --\n\nstdin:\nprintf hello"

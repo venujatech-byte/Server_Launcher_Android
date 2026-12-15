@@ -198,7 +198,7 @@ impl Session {
     ) -> Option<Arc<ReviewedTask>> {
         let command = plan(action, &target, &value, &options)?;
         let source = matches!(action, DockerPlan::Exec).then_some(value);
-        self.review(command, source)
+        self.review_docker(command, source)
     }
 }
 
