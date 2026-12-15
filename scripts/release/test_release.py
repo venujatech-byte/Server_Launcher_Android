@@ -1,0 +1,134 @@
+"""No credentials, external service, device or signing key needed."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import release
+
+
+class ReleaseTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(temp.name)
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.name", "Release test")
+        self.git("config", "user.email", "fixture@example.invalid")
+        self.sha = self.commit("first")
+        self.version, self.marker, _ = release.plan(self.sha, "42", {}, {})
+        self.body = release.notes(self.sha, "main", self.marker, None)
+
+    def git(self, *args):
+        return release.command("git", *args).strip()
+
+    def commit(self, message):
+        self.git("commit", "--allow-empty", "-qm", message)
+        return self.git("rev-parse", "HEAD")
+
+    def test_initial_and_branch_changelog(self):
+        self.assertEqual(self.version, "0.0.1")
+        self.assertIn(" first", self.body)
+        self.git("tag", "-a", self.version, "-m", self.body)
+        self.git("tag", "0.0.9")
+        self.git("tag", "v9.8.7")
+        self.git("tag", "0.0.10")
+        self.git("switch", "-qc", "feature/test")
+        sha = self.commit("untouched $(command) ::warning:: [@name]")
+        published = {self.version: {"marker": self.marker, "draft": False},
+                     "0.0.9": {"marker": "", "draft": True}}
+        name, marker, previous = release.plan(sha, "44", release.tags(), published)
+        self.assertEqual((name, previous), ("0.0.11", self.version))
+        notes = release.notes(sha, "branch/<x>", marker, previous)
+        self.assertIn("branch/&lt;x&gt;", notes)
+        self.assertNotIn(" first", notes)
+        self.assertIn("    " + sha[:7] + " untouched $(command)", notes)
+        self.assertEqual(release.plan(self.sha, "42", release.tags(), published)[0], self.version)
+
+    def test_rerun_missing_tag_and_collision_guards(self):
+        with self.assertRaises(SystemExit):
+            release.plan(self.sha, "42", {}, {self.version: {"marker": self.marker, "draft": False}})
+        self.git("tag", "-a", self.version, "-m", self.body)
+        with self.assertRaises(SystemExit):
+            release.plan(self.sha, "42", release.tags(), {self.version: {"marker": "unrelated"}})
+        with self.assertRaises(SystemExit):
+            release.plan(self.sha, "push\nversion=bad", {}, {})
+        with self.assertRaises(SystemExit):
+            release.plan(self.sha, "42", {"0.0.2100000000": "tag previous"}, {})
+
+    def test_empty_range_and_retry_after_tag_creation(self):
+        self.git("tag", "-a", self.version, "-m", self.body)
+        self.assertIn("No additional commits", release.notes(self.sha, "main", self.marker, self.version))
+        self.assertEqual(release.plan(self.sha, "42", release.tags(), {})[0], self.version)
+        self.assertEqual(release.plan(self.sha, "43", release.tags(), {})[0], "0.0.2")
+
+    def make_assets(self):
+        directory = Path("signed")
+        directory.mkdir()
+        lines = []
+        for ext in ("aab", "apks", "apk"):
+            f = directory / f"server-launcher-0.0.1.{ext}"
+            f.write_text(ext)
+            lines.append(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n")
+        (directory / "SHA256SUMS").write_text("".join(lines))
+        return directory
+
+    def test_plan_entry_point_for_published_rerun(self):
+        self.git("tag", "-a", self.version, "-m", self.body)
+        row = {"marker": self.marker, "draft": False, "tag_name": self.version}
+        original = release.command
+
+        def paged(*args):
+            if args[0] == "gh":
+                self.assertIn("--paginate", args)
+                return "\n" + json.dumps(row) + "\n"
+            return original(*args)
+
+        with patch.object(release, "command", side_effect=paged), \
+                patch("sys.argv", ["release.py", "plan"]), \
+                patch.dict(os.environ, SOURCE_SHA=self.sha, PUSH_ID="42", GITHUB_OUTPUT="outputs"):
+            release.main()
+        self.assertEqual(Path("outputs").read_text(), "version=0.0.1\ncode=1\ndone=true\n")
+
+    def test_tamper_blocks_release_before_tag_write(self):
+        directory = self.make_assets()
+        (directory / "server-launcher-0.0.1.apk").write_text("tampered")
+        with patch.object(release, "command") as cmd, self.assertRaises(SystemExit):
+            release.publish(directory, self.version, self.sha, self.body, None, True, False)
+        cmd.assert_not_called()
+
+    def test_draft_upload_and_publication(self):
+        directory = self.make_assets()
+        draft = {"draft": True, "id": 12, "tag_name": self.version, "body": self.body}
+        tag = {"sha": "f" * 40, "object": {"sha": self.sha, "type": "commit"},
+               "message": self.body, "tag": self.version}
+        calls = []
+
+        def api(*args, data=None):
+            self.assertEqual(args[0], "gh")
+            calls.append((args, data))
+            if args[1] == "release":
+                draft["assets"] = [{"name": f.name, "digest": "sha256:" + hashlib.sha256(f.read_bytes()).hexdigest()}
+                                   for f in directory.iterdir()]
+                return ""
+            if args[2] == "--method" and args[3] == "PATCH":
+                return json.dumps({**draft, "draft": False})
+            if "/git/ref/" in args[2]:
+                return tag["sha"]
+            return json.dumps(tag if "/git/" in args[2] else draft)
+
+        with patch.object(release, "command", side_effect=api):
+            release.publish(directory, self.version, self.sha, self.body, None, False, False)
+        self.assertEqual(json.loads(calls[0][1])["message"], self.body)
+        self.assertEqual(json.loads(calls[1][1])["ref"], "refs/tags/0.0.1")
+        self.assertEqual(calls[-1][0][3], "PATCH")
+        self.assertEqual(json.loads(calls[-1][1]), {"draft": False, "make_latest": "false"})
+        self.assertEqual(len(draft["assets"]), 5)
+
+
+if __name__ == "__main__":
+    unittest.main()
