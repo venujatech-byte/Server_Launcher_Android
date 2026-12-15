@@ -41,5 +41,5 @@ fun Check.Result(a: Actions) {
     val key = remember(inspection) { inspection.keyInfo() }
     DisposableEffect(inspection) { onDispose { inspection.close() } }
     Trust(a, config.name, config.address, config.port.toInt(), config.user, key.fingerprint,
-        key, { review = null }, { replace -> a.trust(inspection, replace) })
+        key, { review = null }, { replace -> a.trust(inspection, replace, config.unlock) })
 }

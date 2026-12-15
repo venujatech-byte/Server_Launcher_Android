@@ -43,6 +43,8 @@ pub(crate) struct Entry {
     pub(crate) config: HostConfig,
     pub(crate) fingerprint: Option<String>,
     #[serde(default)]
+    protected: Option<Protected>,
+    #[serde(default)]
     pub(crate) key: Option<Zeroizing<Vec<u8>>>,
     #[serde(default)]
     pub(crate) password: Option<Zeroizing<String>>,
@@ -212,10 +214,16 @@ pub(crate) fn login(id: &str) -> Result<Entry, VaultError> {
     if data.active != id {
         return Err(Invalid);
     }
-    data.hosts
+    let mut entry = data
+        .hosts
         .into_iter()
         .find(|h| h.config.id == id)
-        .ok_or(Invalid)
+        .ok_or(Invalid)?;
+    if entry.config.unlock && entry.protected.is_none() {
+        return Err(Locked);
+    }
+    entry.reveal()?;
+    Ok(entry)
 }
 
 fn update<T>(change: impl FnOnce(&mut Data) -> Result<T, VaultError>) -> Result<T, VaultError> {
@@ -327,6 +335,7 @@ fn save(data: &mut Data, mut host: HostConfig, reviewed: bool) -> Result<String,
         data.hosts.push(Entry {
             config: host.clone(),
             fingerprint: None,
+            protected: None,
             key: None,
             password: None,
             extra: Extra::new(),
@@ -339,7 +348,7 @@ fn save(data: &mut Data, mut host: HostConfig, reviewed: bool) -> Result<String,
             .ok_or(Invalid)?;
         let moved = old.config.address != host.address || old.config.port != host.port;
         if (moved || old.config.user != host.user)
-            && (old.password.is_some() || old.key.is_some())
+            && (old.identity()?.has_password || old.identity()?.public_key.is_some())
             && !(reviewed && host.strict)
         {
             return Err(Invalid);
@@ -347,8 +356,19 @@ fn save(data: &mut Data, mut host: HostConfig, reviewed: bool) -> Result<String,
         if moved {
             old.fingerprint = None;
         }
+        if old.config.unlock && !host.unlock {
+            if old.protected.is_none() {
+                return Err(Locked);
+            }
+            old.reveal()?;
+        }
         old.config = host.clone();
     }
+    data.hosts
+        .iter_mut()
+        .find(|h| h.config.id == host.id)
+        .ok_or(Invalid)?
+        .protect()?;
     data.active = host.id.clone();
     Ok(host.id)
 }
@@ -419,7 +439,14 @@ pub fn delete_host(id: String) -> Result<(), VaultError> {
 
 use russh::keys::{HashAlg, PrivateKey, ssh_key::private::Ed25519Keypair};
 
-#[derive(uniffi::Record)]
+#[derive(Serialize, Deserialize)]
+struct Protected {
+    iv: Vec<u8>,
+    ciphertext: Vec<u8>,
+    identity: Identity,
+}
+
+#[derive(Clone, Serialize, Deserialize, uniffi::Record)]
 pub struct Identity {
     pub public_key: Option<String>,
     pub fingerprint: Option<String>,
@@ -427,7 +454,42 @@ pub struct Identity {
 }
 
 impl Entry {
+    fn protect(&mut self) -> Result<(), VaultError> {
+        if !self.config.unlock || self.protected.is_some() {
+            return Ok(());
+        }
+        let identity = self.identity()?;
+        let bytes =
+            Zeroizing::new(serde_json::to_vec(&(&self.key, &self.password)).map_err(|_| Locked)?);
+        let (iv, ciphertext) = crate::gate::crypt(&self.config.id, &[], &bytes)?;
+        if iv.len() != 12 {
+            return Err(Locked);
+        }
+        self.protected = Some(Protected {
+            iv,
+            ciphertext: ciphertext.to_vec(),
+            identity,
+        });
+        self.key = None;
+        self.password = None;
+        Ok(())
+    }
+
+    fn reveal(&mut self) -> Result<(), VaultError> {
+        if let Some(p) = self.protected.take() {
+            if !self.config.unlock || p.iv.len() != 12 {
+                return Err(Locked);
+            }
+            let (_, bytes) = crate::gate::crypt(&self.config.id, &p.iv, &p.ciphertext)?;
+            (self.key, self.password) = serde_json::from_slice(&bytes).map_err(|_| Locked)?;
+        }
+        Ok(())
+    }
+
     fn identity(&self) -> Result<Identity, VaultError> {
+        if let Some(p) = &self.protected {
+            return Ok(p.identity.clone());
+        }
         let key = self
             .key
             .as_ref()
@@ -467,7 +529,9 @@ pub fn generate_key(id: String) -> Result<(), VaultError> {
             .iter_mut()
             .find(|h| h.config.id == id)
             .ok_or(Invalid)?;
-        entry.put_key(generate(&entry.config.name)?)
+        entry.reveal()?;
+        entry.put_key(generate(&entry.config.name)?)?;
+        entry.protect()
     })
 }
 
@@ -496,6 +560,7 @@ pub fn import_identity(id: String, fd: i32, password: bool) -> Result<(), VaultE
             .iter_mut()
             .find(|h| h.config.id == id)
             .ok_or(Invalid)?;
+        entry.reveal()?;
         if password {
             let value = std::str::from_utf8(&bytes)
                 .map_err(|_| Invalid)?
@@ -508,10 +573,10 @@ pub fn import_identity(id: String, fd: i32, password: bool) -> Result<(), VaultE
                 return Err(Invalid);
             }
             entry.password = Some(Zeroizing::new(value.to_owned()));
-            Ok(())
         } else {
-            entry.put_key(PrivateKey::from_openssh(&bytes[..]).map_err(|_| Invalid)?)
+            entry.put_key(PrivateKey::from_openssh(&bytes[..]).map_err(|_| Invalid)?)?;
         }
+        entry.protect()
     })
 }
 
@@ -537,6 +602,7 @@ pub extern "system" fn Java_dev_serverlauncher_data_Storage_openNative(
     create: bool,
 ) -> jni::sys::jboolean {
     let open = || -> Option<()> {
+        crate::gate::register(&env, &_this)?;
         let path = PathBuf::from(String::from(env.get_string(&path).ok()?));
         let mut guard = VAULT.lock().ok()?;
         if let Some(v) = guard.as_ref() {
@@ -674,6 +740,9 @@ mod tests {
         host.strict = true;
         accept(&mut read, host.clone(), None, "new", false).unwrap();
         assert_eq!(pin(&read, &host).as_deref(), Some("new"));
+        let mut gated = host.clone();
+        gated.unlock = true;
+        assert!(matches!(save(&mut read, gated, false), Err(Locked)));
         host.port = 0;
         assert!(save(&mut read, host, false).is_err());
         vault.write(&data).unwrap();

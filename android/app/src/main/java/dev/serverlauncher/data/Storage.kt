@@ -21,13 +21,40 @@ object Storage {
 
     private external fun openNative(path: String, cipher: Cipher, iv: ByteArray, create: Boolean): Boolean
 
-    private fun generate(strong: Boolean): SecretKey {
-        val spec = KeyGenParameterSpec.Builder(alias, PURPOSE_ENCRYPT or PURPOSE_DECRYPT)
+    private fun generate(strong: Boolean, name: String = alias): SecretKey {
+        val spec = KeyGenParameterSpec.Builder(name, PURPOSE_ENCRYPT or PURPOSE_DECRYPT)
             .setKeySize(256).setBlockModes(BLOCK_MODE_GCM).setEncryptionPaddings(ENCRYPTION_PADDING_NONE)
+        if (name != alias) {
+            spec.setUserAuthenticationRequired(true)
+            if (Build.VERSION.SDK_INT >= 30)
+                spec.setUserAuthenticationParameters(15, AUTH_BIOMETRIC_STRONG or AUTH_DEVICE_CREDENTIAL)
+            else {
+                @Suppress("DEPRECATION")
+                spec.setUserAuthenticationValidityDurationSeconds(15)
+            }
+        }
         if (Build.VERSION.SDK_INT >= 28 && strong) spec.setIsStrongBoxBacked(true)
         return KeyGenerator.getInstance(KEY_ALGORITHM_AES, provider).run {
             init(spec.build())
             generateKey()
+        }
+    }
+
+    // Called from native code. Only the IV enters Kotlin.
+    fun gate(iv: ByteArray): Cipher {
+        val name = "$alias-auth"
+        val keys = KeyStore.getInstance(provider).apply { load(null) }
+        val key = keys.getKey(name,null) as? SecretKey ?: run {
+            check(iv.isEmpty())
+            try { generate(true,name) } catch (_: ProviderException) { generate(false,name) }
+        }
+        @Suppress("DEPRECATION")
+        val info = SecretKeyFactory.getInstance(KEY_ALGORITHM_AES,provider).getKeySpec(key,KeyInfo::class.java) as KeyInfo
+        @Suppress("DEPRECATION")
+        check(info.isInsideSecureHardware && info.isUserAuthenticationRequired)
+        return Cipher.getInstance("AES/GCM/NoPadding").apply {
+            if (iv.isEmpty()) init(Cipher.ENCRYPT_MODE,key)
+            else init(Cipher.DECRYPT_MODE,key,GCMParameterSpec(128,iv))
         }
     }
 

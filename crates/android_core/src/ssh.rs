@@ -160,9 +160,6 @@ pub async fn connect_saved(id: String) -> Result<Arc<Session>, RemoteError> {
         .spawn(async move {
             let h = store::login(&id).map_err(|_| Locked)?;
             let cfg = h.config;
-            if cfg.unlock {
-                return Err(Locked);
-            }
             if cfg.strict && h.fingerprint.is_none() {
                 return Err(Trust);
             }
