@@ -13,15 +13,24 @@ import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import uniffi.server_launcher_core.*
 
 internal data class RemoteRead<T>(val value: T? = null, val error: Int = 0)
 
+/** One timer after the previous read completes. No queued ticks on pause, errors or screen exit. */
+internal suspend fun awaitNextRead(cadence: State<Int>) {
+    val seconds = cadence.value
+    if (seconds > 0) withTimeoutOrNull(seconds * 1_000L) {
+        snapshotFlow { cadence.value }.first { it != seconds }
+    }
+    if (cadence.value == 0) snapshotFlow { cadence.value }.first { it > 0 }
+}
+
 @Composable
 internal fun <T> remoteRead(
-    a: Actions, identity: Any, refresh: Int, follow: Boolean = false,
+    a: Actions, identity: Any, refresh: Int, follow: Boolean = false, intervalSeconds: Int = 5,
     read: suspend (Session) -> T
 ): RemoteRead<T> {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -29,7 +38,7 @@ internal fun <T> remoteRead(
     if (a.deviceWorkspace) return RemoteRead(error = R.string.select_linux)
     if (a.connection == null) return RemoteRead(error = R.string.connect_first)
     if (session == null) return RemoteRead(error = a.connection.error.takeIf { it != 0 } ?: R.string.connect_first)
-    val live by rememberUpdatedState(follow)
+    val cadence = rememberUpdatedState(if (follow) intervalSeconds.coerceIn(1, 60) else 0)
     return key(a.workspace, session, lifecycle, identity, refresh, a.covered) {
         produceState(RemoteRead<T>()) {
             if (a.covered || a.preview) return@produceState
@@ -46,9 +55,7 @@ internal fun <T> remoteRead(
                             RemoteRead(error = R.string.remote_failed)
                         }
                         if (value.error != 0) awaitCancellation()
-                        if (live) delay(5_000)
-                        // Pausing keeps the last snapshot and never triggers another read.
-                        if (!live) snapshotFlow { live }.first { it }
+                        awaitNextRead(cadence)
                     } while (true)
                 } finally {
                     value = RemoteRead()

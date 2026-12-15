@@ -193,9 +193,13 @@ class LauncherUiRoboTest {
         val original = (0 until 400).joinToString("\n") { "Service event $it" }
         var content by mutableStateOf(original)
         var saved: String? = null
+        val feed = JournalFollow()
         host.setContent {
-            LauncherTheme { JournalOutput(actions, RemoteRead(content), false, {}, { saved = it }) }
+            LauncherTheme { JournalOutput(actions, RemoteRead(content), feed, { saved = it }) }
         }
+        ui.onNode(hasContentDescription("Refresh interval · 5 s")).performClick()
+        press("30 s")
+        check(feed.seconds == 30 && !feed.enabled)
         ui.onNode(hasScrollToIndexAction()).performScrollToIndex(13)
         expect("Follow output")
         ui.onNode(hasContentDescription("Save visible journal")).assertIsDisplayed().performClick()

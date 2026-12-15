@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -13,6 +15,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource as s
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
 import dev.serverlauncher.data.outputChunks
@@ -21,18 +25,45 @@ import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.theme.*
 import uniffi.server_launcher_core.UnitView
 
-/** Read only on the visible screen. The user controls following and each export. */
-@Composable
-internal fun ServiceJournal(a: Actions, user: Boolean, unit: String, refresh: Int, header: @Composable () -> Unit = {}) {
-    var follow by remember(unit, user) { mutableStateOf(false) }
-    val save = rememberTextExport("text/plain", "service-journal.txt")
-    val state = remoteRead(a, user to unit, refresh, follow) { it.unitDetails(user, unit, UnitView.JOURNAL) }
-    key(unit, user) { JournalOutput(a, state, follow, { follow = it }, save, header) }
+internal class JournalFollow {
+    var enabled by mutableStateOf(false)
+    var seconds by mutableIntStateOf(5)
 }
 
 @Composable
-internal fun JournalOutput(a: Actions, state: RemoteRead<String>, follow: Boolean, setFollow: (Boolean) -> Unit,
+private fun RefreshMenu(feed: JournalFollow) {
+    var open by remember { mutableStateOf(false) }
+    val label = s(R.string.service_refresh_period, feed.seconds)
+    Box {
+        TextButton({ open = true }, Modifier.semantics { contentDescription = label }) {
+            Text(s(R.string.service_interval, feed.seconds), color = Blue)
+        }
+        DropdownMenu(open, { open = false }) {
+            for (seconds in listOf(1, 2, 5, 10, 30, 60)) {
+                DropdownMenuItem(text = { Text(s(R.string.service_interval, seconds)) }, onClick = {
+                    feed.seconds = seconds
+                    open = false
+                })
+            }
+        }
+    }
+}
+
+/** Read only on the visible screen. The user controls following and each export. */
+@Composable
+internal fun ServiceJournal(a: Actions, user: Boolean, unit: String, refresh: Int, header: @Composable () -> Unit = {}) {
+    val feed = remember(unit, user) { JournalFollow() }
+    val save = rememberTextExport("text/plain", "service-journal.txt")
+    val state = remoteRead(a, user to unit, refresh, feed.enabled, feed.seconds) {
+        it.unitDetails(user, unit, UnitView.JOURNAL)
+    }
+    key(unit, user) { JournalOutput(a, state, feed, save, header) }
+}
+
+@Composable
+internal fun JournalOutput(a: Actions, state: RemoteRead<String>, feed: JournalFollow,
                            save: (String) -> Unit, header: @Composable () -> Unit = {}) {
+    val follow = feed.enabled
     var query by remember { mutableStateOf("") }
     var export by remember { mutableStateOf<String?>(null) }
     val text = state.value.orEmpty()
@@ -45,7 +76,7 @@ internal fun JournalOutput(a: Actions, state: RemoteRead<String>, follow: Boolea
     }
     LaunchedEffect(follow) {
         if (follow) list.interactionSource.interactions.collect {
-            if (it is DragInteraction.Start) setFollow(false)
+            if (it is DragInteraction.Start) feed.enabled = false
         }
     }
     LazyColumn(Modifier.fillMaxSize(), state = list) {
@@ -60,8 +91,9 @@ internal fun JournalOutput(a: Actions, state: RemoteRead<String>, follow: Boolea
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
                     Rows { ToggleRow(R.drawable.ic_refresh_cw, s(R.string.service_follow),
-                        s(R.string.service_follow_hint), follow, setFollow) }
+                        s(R.string.service_follow_hint), follow) { feed.enabled = it } }
                 }
+                RefreshMenu(feed)
                 val enabled = !matching.isNullOrBlank()
                 IconButton({ export = matching }, enabled = enabled) {
                     Glyph(R.drawable.ic_file_text, if (enabled) Blue else Dim, 20, s(R.string.service_save_journal))
