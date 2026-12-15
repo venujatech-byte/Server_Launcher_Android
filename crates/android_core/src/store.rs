@@ -25,15 +25,21 @@ pub(crate) fn vault_epoch() -> u64 {
     VAULT_EPOCH.load(Ordering::Acquire)
 }
 
+// Called under the vault lock. Retire both authenticated connections and
+// pending host reviews/imports, even if the same workspace is selected again.
+fn revoke_routes(routes: &tokio::sync::watch::Sender<Option<String>>, epoch: &AtomicU64) {
+    routes.send_replace(None);
+    epoch.fetch_add(1, Ordering::AcqRel);
+}
+
 fn retire_vault(
     slot: &mut Option<Vault>,
     routes: &tokio::sync::watch::Sender<Option<String>>,
     projects: &AtomicU64,
     epoch: &AtomicU64,
 ) {
-    routes.send_replace(None);
+    revoke_routes(routes, epoch);
     projects.fetch_add(1, Ordering::AcqRel);
-    epoch.fetch_add(1, Ordering::AcqRel);
     // Dropping the sole Vault owner zeroizes its XChaCha20-Poly1305 key.
     drop(slot.take());
 }
@@ -357,6 +363,7 @@ pub(crate) fn login(id: &str) -> Result<(Entry, RouteLease), VaultError> {
         .into_iter()
         .find(|h| h.config.id == id)
         .ok_or(Invalid)?;
+    entry.config.validate()?;
     if entry.config.unlock && entry.protected.is_none() {
         return Err(Locked);
     }
@@ -391,7 +398,15 @@ fn returning_to_a_workspace_never_revives_a_stale_lease() {
     let (route, lease) = tokio::sync::watch::channel(Some("one".into()));
     assert!(active(&lease, "one"));
     assert!(!active(&lease, "two"));
-    route.send_replace(None);
+    let epoch = AtomicU64::new(18);
+    let reviewed = epoch.load(Ordering::Acquire);
+    revoke_routes(&route, &epoch);
+    route.send_replace(Some("one".into()));
+    assert_ne!(reviewed, epoch.load(Ordering::Acquire));
+    // A second write must burn a review even before a session is opened.
+    revoke_routes(&route, &epoch);
+    revoke_routes(&route, &epoch);
+    assert_eq!(epoch.load(Ordering::Acquire), 21);
     route.send_replace(Some("one".into()));
     assert!(!active(&lease, "one"));
     assert!(active(&route.subscribe(), "one"));
@@ -402,7 +417,7 @@ fn update_routes<T>(
 ) -> Result<T, VaultError> {
     update(|data| {
         let result = change(data)?;
-        ROUTES.send_replace(None);
+        revoke_routes(&ROUTES, &VAULT_EPOCH);
         Ok(result)
     })
 }
@@ -495,7 +510,7 @@ pub fn set_active(id: String) -> Result<(), VaultError> {
 impl HostConfig {
     pub fn validate(&self) -> Result<(), VaultError> {
         let fields = [&self.name, &self.address, &self.user, &self.directory];
-        if fields.iter().any(|s| s.chars().any(char::is_control))
+        if fields.iter().any(|s| s.contains(crate::tasks::hidden))
             || fields[..3]
                 .iter()
                 .any(|s| s.trim().is_empty() || s.len() > 253)
@@ -1029,6 +1044,9 @@ mod tests {
             keepalive: 30,
             password_auth: false,
         };
+        let mut disguised = host.clone();
+        disguised.address.push('\u{202e}');
+        assert!(disguised.validate().is_err());
         host.id = save(&mut data, host.clone(), false).unwrap();
         data.hosts[0].extra.insert("unknown".into(), true.into());
         data.hosts[0]

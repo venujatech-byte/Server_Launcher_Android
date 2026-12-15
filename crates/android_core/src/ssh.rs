@@ -110,6 +110,9 @@ pub async fn inspect_host(host: HostConfig) -> Result<Option<Arc<Inspection>>, V
         static LIMIT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
         let _permit = LIMIT.acquire().await.map_err(|_| VaultError::Locked)?;
         let previous = store::saved_key(&host)?;
+        if epoch != store::vault_epoch() {
+            return Err(VaultError::Locked);
+        }
         let seen = Arc::new(OnceLock::new());
         let at = Instant::now();
         let connect = client::connect(
@@ -122,6 +125,9 @@ pub async fn inspect_host(host: HostConfig) -> Result<Option<Arc<Inspection>>, V
             Ok(Err(russh::Error::UnknownKey))
         ) {
             return Ok(None);
+        }
+        if epoch != store::vault_epoch() {
+            return Err(VaultError::Locked);
         }
         Ok(seen.get().map(|(fingerprint, algorithm)| {
             Arc::new(Inspection {
