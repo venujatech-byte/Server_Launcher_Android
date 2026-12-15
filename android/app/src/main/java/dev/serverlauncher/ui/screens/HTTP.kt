@@ -1,8 +1,6 @@
 package dev.serverlauncher.ui.screens
 
-import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,12 +20,7 @@ import uniffi.server_launcher_core.saveNotebook
 
 @Composable
 fun HTTP(a: Actions, name: String): Unit = key(a.workspace) {
-    val window = LocalActivity.current?.window
-    DisposableEffect(window) {
-        val alreadySecure = window?.attributes?.flags?.and(FLAG_SECURE) != 0
-        if (!alreadySecure) window?.addFlags(FLAG_SECURE)
-        onDispose { if (!alreadySecure) window?.clearFlags(FLAG_SECURE) }
-    }
+    SecureWindow()
     val scope = rememberCoroutineScope()
     var raw by remember { mutableStateOf<String?>(null) }
     var saved by remember { mutableStateOf(emptyList<HttpTemplate>()) }
@@ -73,7 +66,7 @@ fun HTTP(a: Actions, name: String): Unit = key(a.workspace) {
         notice = null
         tab = 0
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (a.preferences.appLock) closeEditor() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (a.preferences.requiresLock) closeEditor() }
     LaunchedEffect(a.covered) { if (a.covered) { pending = null; confirmation = null } }
     BackHandler(enabled = draft != null, onBack = ::closeEditor)
 

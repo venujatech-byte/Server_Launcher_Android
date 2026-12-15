@@ -32,7 +32,7 @@ internal fun rememberFilePicker(a: Actions, state: FileWorkspace): (FileChoice) 
         onPauseOrDispose { resumed = false }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        if (a.preferences.appLock && access?.challenge?.current != true) retired = true
+        if (a.preferences.requiresLock && access?.challenge?.current != true) retired = true
     }
     LaunchedEffect(scope) {
         gate.current?.let { if (it.workspace != scope) gate.clear(it.id) }

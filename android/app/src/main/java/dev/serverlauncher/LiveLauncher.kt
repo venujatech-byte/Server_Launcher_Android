@@ -1,7 +1,6 @@
 package dev.serverlauncher
 
 import android.os.SystemClock
-import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -61,12 +60,7 @@ fun LiveLauncher() {
         }
     }
 
-    val secure = prefs.requiresLock || factorPrompt || prefs.hidePreviews
-    DisposableEffect(activity, secure) {
-        val acquired = secure && (activity.window.attributes.flags and FLAG_SECURE == 0)
-        if (acquired) activity.window.addFlags(FLAG_SECURE)
-        onDispose { if (acquired) activity.window.clearFlags(FLAG_SECURE) }
-    }
+    if (prefs.requiresLock || factorPrompt || prefs.hidePreviews) SecureWindow()
 
     DisposableEffect(activity) {
         val observer = LifecycleEventObserver { _, event ->

@@ -4,7 +4,6 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.text.format.Formatter
-import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -70,18 +69,13 @@ internal fun DeviceFiles(a: Actions) {
     var retired by remember { mutableStateOf(false) }
     val busy = worker != null || token != null
     val access = LocalAccess.current
-    val window = activity.window
-    DisposableEffect(window) {
-        val protected = window.attributes.flags and FLAG_SECURE != 0
-        if (!protected) window.addFlags(FLAG_SECURE)
-        onDispose { if (!protected) window.clearFlags(FLAG_SECURE) }
-    }
+    SecureWindow()
     LifecycleResumeEffect(Unit) {
         resumed = true
         onPauseOrDispose { resumed = false }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        if (a.preferences.appLock && access?.challenge?.current != true) {
+        if (a.preferences.requiresLock && access?.challenge?.current != true) {
             retired = true
             worker?.cancel()
             photos = emptyList()

@@ -1,10 +1,8 @@
 package dev.serverlauncher.ui.screens
 
 import android.net.Uri
-import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -84,7 +82,7 @@ fun Backups(onBack: () -> Unit, onRestored: () -> Unit, canRestore: Boolean) {
     val unlock = rememberUnlock()
     val allowed by rememberUpdatedState(canRestore)
     val afterRestore by rememberUpdatedState(onRestored)
-    val window = LocalActivity.current?.window
+    SecureWindow()
     // The only saved screen state is the SAF choice; no password, approval or native object.
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var exporting by rememberSaveable { mutableStateOf(false) }
@@ -142,14 +140,7 @@ fun Backups(onBack: () -> Unit, onRestored: () -> Unit, canRestore: Boolean) {
         identities = false
     }
 
-    DisposableEffect(window) {
-        val secureHere = window != null && (window.attributes.flags and FLAG_SECURE) == 0
-        if (secureHere) window?.addFlags(FLAG_SECURE)
-        onDispose {
-            clearSecret()
-            if (secureHere) window?.clearFlags(FLAG_SECURE)
-        }
-    }
+    DisposableEffect(Unit) { onDispose { clearSecret() } }
     DisposableEffect(review) {
         val token = review
         onDispose { token?.cancel(); token?.close() }

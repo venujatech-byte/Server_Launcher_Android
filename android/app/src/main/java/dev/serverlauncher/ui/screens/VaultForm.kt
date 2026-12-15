@@ -2,8 +2,6 @@ package dev.serverlauncher.ui.screens
 
 import android.graphics.Paint
 import android.graphics.Typeface
-import android.view.WindowManager.LayoutParams.FLAG_SECURE
-import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.input.TextFieldState
@@ -79,13 +77,11 @@ internal fun rememberVaultForm(): VaultForm {
 
 @Composable
 internal fun ProtectVaultScreen(clear: () -> Unit) {
-    val window = LocalActivity.current?.window
+    SecureWindow()
     val owner = LocalLifecycleOwner.current
     val access = LocalAccess.current
     val clearLatest by rememberUpdatedState(clear)
-    DisposableEffect(window, owner, access) {
-        val acquired = window != null && window.attributes.flags and FLAG_SECURE == 0
-        if (acquired) window?.addFlags(FLAG_SECURE)
+    DisposableEffect(owner, access) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP && access?.challenge?.current != true) clearLatest()
         }
@@ -93,7 +89,6 @@ internal fun ProtectVaultScreen(clear: () -> Unit) {
         onDispose {
             owner.lifecycle.removeObserver(observer)
             clearLatest()
-            if (acquired) window?.clearFlags(FLAG_SECURE)
         }
     }
 }

@@ -1,8 +1,6 @@
 package dev.serverlauncher.ui.screens
 
-import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -23,12 +21,7 @@ import uniffi.server_launcher_core.HostKey
 fun Trust(a: Actions, name: String, address: String, port: Int, user: String, fingerprint: String,
           key: HostKey? = null, back: () -> Unit = a.back, accept: (Boolean) -> Unit = { back() }) {
     val context = LocalContext.current
-    val window = LocalActivity.current?.window
-    DisposableEffect(window) {
-        val acquired = window != null && (window.attributes.flags and FLAG_SECURE) == 0
-        if (acquired) window?.addFlags(FLAG_SECURE)
-        onDispose { if (acquired) window?.clearFlags(FLAG_SECURE) }
-    }
+    SecureWindow()
     BackHandler(onBack = back)
     var confirm by remember(address, port, fingerprint, key?.previous) { mutableStateOf(false) }
     val changed = key?.previous != null && key.previous != fingerprint
