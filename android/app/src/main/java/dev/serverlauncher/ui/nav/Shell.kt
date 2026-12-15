@@ -42,25 +42,26 @@ data class Host(val id: String, val name: String, val os: String, val detail: St
 class Actions(val go: (Page) -> Unit, val back: () -> Unit, val panel: () -> Unit, val review: (Int) -> Unit)
 
 @Composable
-fun Shell(hosts: List<Host>, linked: Boolean, samples: Samples? = null) = LauncherTheme {
+fun Shell(hosts: List<Host>, linked: Boolean, samples: Samples? = null, start: Page? = null, panel: Boolean = false) = LauncherTheme {
     val nav = rememberNavController()
-    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val drawer = rememberDrawerState(if (panel) DrawerValue.Open else DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val entry by nav.currentBackStackEntryAsState()
     val current = entry?.toRoute<Route>() ?: Route(Page.Home, Page.Home)
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("workspace", Context.MODE_PRIVATE) }
-    var active by remember { mutableStateOf(prefs.getString("id", hosts.firstOrNull()?.id ?: "phone")) }
+    var active by remember { mutableStateOf(if (start != null) hosts.first().id else prefs.getString("id", hosts.firstOrNull()?.id ?: "phone")) }
     val host = hosts.find { it.id == active }
     val close = { scope.launch { drawer.close() }; Unit }
-    fun go(page: Page) {
-        val tab = when (page) {
+    fun tabFor(page: Page) = when (page) {
             Page.More, Page.Termux, Page.Android, Page.Proot, Page.Setup -> Page.More
             Page.Review, Page.Console -> Page.Console
             Page.Placeholder -> current.tab
             Page.Servers, Page.Docker -> page
             else -> Page.Home
         }
+    fun go(page: Page) {
+        val tab = tabFor(page)
         if (drawer.isOpen) close()
         nav.navigate(Route(page, tab)) {
             if (page in tabs) popUpTo(nav.graph.startDestinationId)
@@ -69,9 +70,9 @@ fun Shell(hosts: List<Host>, linked: Boolean, samples: Samples? = null) = Launch
     }
     var serverIndex by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
     val actions = Actions(::go, { nav.popBackStack() }, { scope.launch { drawer.open() } }, { serverIndex = it; go(Page.Review) })
-    Scaffold(containerColor = Background, bottomBar = {
+    Scaffold(containerColor = Background, contentWindowInsets = if (start == null) WindowInsets.safeDrawing else WindowInsets(top = 40.dp), bottomBar = {
         val labels = androidx.compose.ui.res.stringArrayResource(R.array.nav)
-        Row(Modifier.fillMaxWidth().background(Nav).navigationBarsPadding().height(64.dp)) {
+        Row(Modifier.fillMaxWidth().background(Nav).windowInsetsPadding(if (start == null) WindowInsets.navigationBars else WindowInsets(bottom = 29.dp)).height(64.dp)) {
             tabs.forEachIndexed { i, tab ->
                 val selected = current.tab == tab
                 Column(Modifier.weight(1f).fillMaxHeight().selectable(selected, role = Role.Tab) { go(tab) },
@@ -98,7 +99,7 @@ fun Shell(hosts: List<Host>, linked: Boolean, samples: Samples? = null) = Launch
                 }
             }
         }) {
-            NavHost(nav, Route(Page.Home, Page.Home)) {
+            NavHost(nav, Route(start ?: Page.Home,tabFor(start ?: Page.Home))) {
                 composable<Route> { e ->
                     val page = e.toRoute<Route>().page
                     Content(page, actions, host, linked, active == "termux", hosts.size, samples, serverIndex)

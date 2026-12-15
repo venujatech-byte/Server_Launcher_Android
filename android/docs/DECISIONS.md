@@ -29,3 +29,6 @@
 ## P3
 
 - 001 Home compiled against debug fixtures. Release does not supply sample hosts, metrics or servers. Live data is pending.
+- 002 uses the P2 drawer. 003–015 and the debug-only capture mode compiled with assembleDebug. P3 adds 791 Kotlin lines for a cumulative 1,431 Kotlin and 67 Rust lines. The debug APK is 19,731,923 bytes. Generated Kotlin and Gradle sources are excluded from these counts.
+- Capture uses Compose graphics layers from the debug activity at 3x and fixed insets. No global density override. The device disconnected before capture installation. Reference-size rendering, diffs, layout tolerance, predictive back and full navigation are UNVERIFIED.
+- Known preview gaps include simulated status, unconnected actions, the setup step, project selection, unsaved edit fields across tabs, system chrome, sparkline values and listener totals. No live host, Termux, vault, release hardening or performance validation yet.
