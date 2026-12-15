@@ -187,13 +187,7 @@ fn parse(source: MonitorSource, text: &str) -> Result<Vec<PanelRow>, RemoteError
     if source == Highlights {
         return highlights(text).ok_or(RemoteError::Failed);
     }
-    // Guard against descriptor-heavy jobs turning a small response into
-    // hundreds of thousands of allocated strings across the JVM boundary.
-    if text.lines().nth(8192).is_some() {
-        return Err(RemoteError::Failed);
-    }
-    let mut rows: Vec<_> = text
-        .lines()
+    let mut rows: Vec<_> = super::bounded_lines(text, 8192)?
         .filter_map(|line| counter(source, line))
         .collect();
     if rows.is_empty()

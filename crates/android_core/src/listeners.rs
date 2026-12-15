@@ -1,3 +1,4 @@
+use crate::panels::{MAX_ROWS, bounded_lines};
 use crate::ssh::{RemoteError, Session};
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -25,9 +26,9 @@ fn fallback(port: u16) -> String {
     .into()
 }
 
-fn parse(text: &str) -> Vec<SocketRow> {
+fn parse(text: &str) -> Result<Vec<SocketRow>, RemoteError> {
     let mut rows = BTreeMap::new();
-    for line in text.lines() {
+    for line in bounded_lines(text, MAX_ROWS)? {
         let mut cols = line.split_ascii_whitespace();
         let udp = match cols.next() {
             Some("tcp") => false,
@@ -56,13 +57,13 @@ fn parse(text: &str) -> Vec<SocketRow> {
                 name: name.map(str::to_owned).unwrap_or_else(|| fallback(port)),
             });
     }
-    rows.into_values().collect()
+    Ok(rows.into_values().collect())
 }
 
 #[uniffi::export]
 impl Session {
     pub async fn listeners(self: Arc<Self>) -> Result<Vec<SocketRow>, RemoteError> {
-        Ok(parse(&self.exec("ss -H -lntup").await?))
+        parse(&self.exec("ss -H -lntup").await?)
     }
 }
 
@@ -75,7 +76,9 @@ tcp LISTEN 0 128 127.0.0.1:53 0.0.0.0:*
 tcp LISTEN 0 128 127.0.0.1:53 0.0.0.0:*
 udp bad input
 tcp LISTEN 0 128 *:99999 *:*",
-    );
+    )
+    .unwrap();
+    assert!(parse(&"tcp LISTEN 0 128 *:53 *:*\n".repeat(MAX_ROWS + 1)).is_err());
     assert_eq!(rows.len(), 3);
     assert_eq!(rows[1].name, "named");
     assert_eq!(rows[1].address, "[::]");

@@ -3,6 +3,7 @@
 mod create;
 
 use crate::{
+    panels::{MAX_ROWS, bounded_lines},
     ssh::{RemoteError, Session},
     store::{self, SavedServer},
     tasks::{ReviewedTask, literal},
@@ -58,8 +59,8 @@ fn valid_unit(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b":_-.@\\".contains(&b))
 }
 
-fn parse_units(text: &str) -> Vec<ServiceRow> {
-    text.lines()
+fn parse_units(text: &str) -> Result<Vec<ServiceRow>, RemoteError> {
+    let rows: Vec<_> = bounded_lines(text, MAX_ROWS)?
         .filter_map(|line| {
             let line = line.trim().trim_start_matches(['●', '*']);
             if line.len() > 8192 || line.chars().any(|c| c.is_control() && c != '\t') {
@@ -78,7 +79,11 @@ fn parse_units(text: &str) -> Vec<ServiceRow> {
                 description: fields.collect::<Vec<_>>().join(" "),
             })
         })
-        .collect()
+        .collect();
+    if rows.is_empty() && !text.trim().is_empty() {
+        return Err(RemoteError::Failed);
+    }
+    Ok(rows)
 }
 
 fn systemctl(user: bool) -> &'static str {
@@ -193,12 +198,7 @@ impl Session {
             "{} list-units --type=service --all --plain --no-legend --full",
             systemctl(user)
         );
-        let out = self.exec(command).await?;
-        let rows = parse_units(&out);
-        if rows.is_empty() && !out.trim().is_empty() {
-            return Err(RemoteError::Failed);
-        }
-        Ok(rows)
+        parse_units(&self.exec(command).await?)
     }
 
     pub async fn unit_details(
@@ -274,7 +274,8 @@ mod tests {
     fn systemd_rows_keep_scope_description_and_substate() {
         let rows = parse_units(
             "● demo.service loaded failed failed Utility for docs\nserver@10.service loaded active running API\nhome.mount loaded active mounted Home\nbad.service loaded\n",
-        );
+        ).unwrap();
+        assert!(parse_units(&"x.service loaded active running\n".repeat(MAX_ROWS + 1)).is_err());
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].description, "Utility for docs");
         assert_eq!(rows[1].substate, "running");

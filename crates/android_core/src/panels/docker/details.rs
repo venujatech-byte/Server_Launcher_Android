@@ -1,6 +1,7 @@
 use super::{
     ENGINE, PanelRow, full_id, image_id, literal, plans, reference, row, scalar, template,
 };
+use crate::panels::{MAX_ROWS, bounded_lines};
 use crate::ssh::{
     RemoteError::{self, Failed},
     Session,
@@ -87,8 +88,7 @@ fn parse(view: DockerView, target: &str, output: &str) -> Result<Vec<PanelRow>, 
             .collect();
     }
     if matches!(view, ComposeServices | ComposeImages | ComposeVolumes) {
-        return output
-            .lines()
+        return bounded_lines(output, MAX_ROWS)?
             .filter(|line| !line.is_empty())
             .enumerate()
             .map(|(n, line)| {
@@ -171,6 +171,7 @@ mod tests {
     #[test]
     fn compose_config_never_requests_unfiltered_or_resolved_environment() {
         for view in [ComposeServices, ComposeImages, ComposeVolumes] {
+            assert!(parse(view, "", &"x\n".repeat(MAX_ROWS + 1)).is_err());
             let plan = query(view, "src/app/compose.yaml", "demo").unwrap();
             assert!(plan.contains("--no-interpolate --no-env-resolution"));
             assert!(plan.contains("--project-name 'demo'"));

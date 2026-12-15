@@ -41,6 +41,18 @@ pub struct PanelRow {
     pub state: String,
 }
 
+// A bounded byte stream can still contain hundreds of thousands of tiny
+// records. Reject the entire list before materializing native and JVM rows.
+pub(crate) const MAX_ROWS: usize = 16_384;
+
+pub(crate) fn bounded_lines(text: &str, limit: usize) -> Result<std::str::Lines<'_>, RemoteError> {
+    let lines = text.lines();
+    if lines.clone().nth(limit).is_some() {
+        return Err(RemoteError::Failed);
+    }
+    Ok(lines)
+}
+
 fn visible(text: String) -> String {
     let hidden = |c: char| {
         (c.is_control() && !matches!(c, '\n' | '\t'))

@@ -328,21 +328,19 @@ pub(super) fn parse(panel: RemotePanel, text: &str) -> Result<Vec<PanelRow>, Rem
     if panel == NetworkIo {
         return Counters::Network.parse(text);
     }
-    let limit = if panel == Journal { 300 } else { 16_384 };
-    if text.lines().nth(limit).is_some() {
-        return Err(Failed);
-    }
+    let limit = if panel == Journal {
+        300
+    } else {
+        super::MAX_ROWS
+    };
+    let lines = super::bounded_lines(text, limit)?;
     if panel == Journal {
-        return text
-            .lines()
+        return lines
             .enumerate()
             .map(|(n, line)| journal(n, line))
             .collect();
     }
-    let mut rows: Vec<_> = text
-        .lines()
-        .filter_map(|line| sensor(panel, line))
-        .collect();
+    let mut rows: Vec<_> = lines.filter_map(|line| sensor(panel, line)).collect();
     if rows.is_empty() && (!text.trim().is_empty() || !matches!(panel, Temperatures | Battery)) {
         return Err(Failed);
     }
