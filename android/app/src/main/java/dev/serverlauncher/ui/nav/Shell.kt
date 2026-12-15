@@ -129,6 +129,16 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
             } finally { busy = false }
         }
     }
+    val activity = androidx.activity.compose.LocalActivity.current as? dev.serverlauncher.MainActivity
+    val shortcut by rememberUpdatedState<(Int) -> Boolean> { code ->
+        val target = keyPages[code]
+        if (target == null || busy || data == null || drawer.isOpen) false
+        else { go(target); true }
+    }
+    DisposableEffect(activity) {
+        activity?.keyboard = { shortcut(it) }
+        onDispose { activity?.keyboard = null }
+    }
     val unlock = rememberUnlock()
     fun gated(required: Boolean, operation: () -> Unit) {
         if (required && data != null) unlock(operation) else operation()
@@ -200,6 +210,9 @@ private fun Content(page: Page, actions: Actions, host: Host?, linked: Boolean, 
     if (page == Page.Services) return Services(actions, name)
     if (page == Page.Settings) return Settings(actions)
     if (page == Page.Appearance) return AppearanceSettings(actions)
+    if (page == Page.Keyboard) return KeyboardShortcuts(actions)
+    if (page == Page.About) return About(actions)
+    if (page == Page.Diagnostics) return Diagnostics(actions)
     if (page == Page.Shortcuts) return ShortcutSettings(actions)
     if (page == Page.Startup) return StartupSettings(actions)
     if (page == Page.Home) return Home(actions, host, name, count, samples,

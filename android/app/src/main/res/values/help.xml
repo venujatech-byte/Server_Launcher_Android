@@ -1,0 +1,32 @@
+<resources>
+    <string name="opt_version">Installed version</string>
+    <string name="opt_platform">Android %1$s · API %2$d</string>
+    <string name="opt_edition">Non-root edition</string>
+    <string name="opt_keystore">Hardware-backed storage</string>
+    <string name="opt_keystore_ready">Vault opened</string>
+    <string name="opt_help_start">Getting started</string>
+    <string name="opt_permissions">Privacy and permissions</string>
+    <string name="opt_permissions_hint">Review this app in Android settings</string>
+    <string name="opt_licenses">Open-source licences</string>
+    <string name="opt_licenses_hint">Icons and typography</string>
+    <string name="opt_notes">Release notes</string>
+    <string name="opt_notes_hint">Open GitHub Releases</string>
+    <string name="opt_no_app">No app can open this destination.</string>
+    <string name="opt_tools">Connected tools</string>
+    <string name="opt_export">Export report</string>
+    <string name="opt_private_report">Only app version, Android API, vault and tool status are included. No hostnames, file paths or commands.</string>
+    <string name="opt_device_files">Document picker</string>
+    <string name="opt_scoped">User-selected documents only</string>
+    <string name="opt_no_runtime">Not linked</string>
+    <string name="opt_runtime_yes">Access verified</string>
+    <string name="opt_runtime_no">Permission not granted</string>
+    <string name="opt_not_installed">Not installed</string>
+    <string name="opt_ssh">Verified SSH session</string>
+    <string name="opt_connected">Connected</string>
+    <string name="opt_disconnected">Disconnected</string>
+    <string name="opt_check_again">Check again</string>
+    <string name="opt_review">Review before export</string>
+    <string name="opt_control_hint">Use Ctrl with one key. These shortcuts open pages only. They never run a command.</string>
+    <string name="opt_ctrl">Ctrl + %1$s</string>
+    <string name="opt_nav">Navigation</string>
+</resources>
