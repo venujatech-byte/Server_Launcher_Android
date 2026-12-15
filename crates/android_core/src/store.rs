@@ -320,7 +320,7 @@ impl HostConfig {
     }
 }
 
-fn save(data: &mut Data, mut host: HostConfig) -> Result<String, VaultError> {
+fn save(data: &mut Data, mut host: HostConfig, reviewed: bool) -> Result<String, VaultError> {
     host.validate()?;
     if host.id.is_empty() {
         host.id = format!("{:032x}", u128::from_be_bytes(random()?));
@@ -337,7 +337,14 @@ fn save(data: &mut Data, mut host: HostConfig) -> Result<String, VaultError> {
             .iter_mut()
             .find(|h| h.config.id == host.id)
             .ok_or(Invalid)?;
-        if old.config.address != host.address || old.config.port != host.port {
+        let moved = old.config.address != host.address || old.config.port != host.port;
+        if (moved || old.config.user != host.user)
+            && (old.password.is_some() || old.key.is_some())
+            && !(reviewed && host.strict)
+        {
+            return Err(Invalid);
+        }
+        if moved {
             old.fingerprint = None;
         }
         old.config = host.clone();
@@ -370,7 +377,7 @@ fn accept(
     if pin(data, &host).as_deref() != old || (old.is_some_and(|k| k != candidate) && !replace) {
         return Err(Invalid);
     }
-    let id = save(data, host)?;
+    let id = save(data, host, true)?;
     data.hosts
         .iter_mut()
         .find(|h| h.config.id == id)
@@ -390,7 +397,7 @@ pub fn trust(
 
 #[uniffi::export]
 pub fn save_host(host: HostConfig) -> Result<String, VaultError> {
-    update(|data| save(data, host))
+    update(|data| save(data, host, false))
 }
 
 #[uniffi::export]
@@ -624,7 +631,7 @@ mod tests {
             keepalive: 30,
             password_auth: false,
         };
-        host.id = save(&mut data, host.clone()).unwrap();
+        host.id = save(&mut data, host.clone(), false).unwrap();
         data.hosts[0].extra.insert("unknown".into(), true.into());
         data.hosts[0]
             .put_key(generate(&host.name).unwrap())
@@ -661,10 +668,14 @@ mod tests {
         accept(&mut read, host.clone(), Some("old"), "changed", true).unwrap();
         assert!(accept(&mut read, host.clone(), Some("old"), "stale", true).is_err());
         host.port = 2222;
-        save(&mut read, host.clone()).unwrap();
-        assert!(read.hosts[0].fingerprint.is_none());
+        assert!(save(&mut read, host.clone(), false).is_err());
+        host.strict = false;
+        assert!(accept(&mut read, host.clone(), None, "new", false).is_err());
+        host.strict = true;
+        accept(&mut read, host.clone(), None, "new", false).unwrap();
+        assert_eq!(pin(&read, &host).as_deref(), Some("new"));
         host.port = 0;
-        assert!(save(&mut read, host).is_err());
+        assert!(save(&mut read, host, false).is_err());
         vault.write(&data).unwrap();
         assert_ne!(first, fs::read(&path).unwrap());
         vault.key[0] ^= 1;

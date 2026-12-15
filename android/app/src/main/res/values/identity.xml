@@ -8,4 +8,5 @@
     <string name="choose_identity">Choose identity</string>
     <string name="key_error">Cannot store this identity. Check the format and whether a key is already stored.</string>
     <string name="import_notice">The original file stays in its current location. Only import a file you control.</string>
+    <string name="recheck_identity">This change would reuse saved credentials. Enable Check host key and verify the destination before saving.</string>
 </resources>

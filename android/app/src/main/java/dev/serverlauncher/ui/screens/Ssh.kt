@@ -67,6 +67,7 @@ private fun IdentityField(a: Actions, host: Host?, password: Boolean) {
         if (a.preview) a.go(Page.Placeholder) else if (host != null) show = true
     }) { Glyph(R.drawable.ic_key,Blue) }
     if (show && host != null) AlertDialog(onDismissRequest = { show = false },
+        properties = androidx.compose.ui.window.DialogProperties(securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn),
         title = { Text(s(R.string.identity)) },
         text = {
             Column {
