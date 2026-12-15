@@ -1,0 +1,10 @@
+Ldev/serverlauncher/MainActivity;
+HSLdev/serverlauncher/MainActivity;->onCreate(Landroid/os/Bundle;)V
+Ldev/serverlauncher/LiveLauncherKt;
+HSLdev/serverlauncher/LiveLauncherKt;->LiveLauncher(Landroidx/compose/runtime/Composer;I)V
+Ldev/serverlauncher/data/Storage;
+HSLdev/serverlauncher/data/Storage;->open(Landroid/content/Context;)Luniffi/server_launcher_core/Workspaces;
+Ldev/serverlauncher/ui/nav/ShellKt;
+HSLdev/serverlauncher/ui/nav/ShellKt;->Shell(Ljava/util/List;ZLdev/serverlauncher/ui/screens/Samples;Ldev/serverlauncher/ui/nav/Page;ZLuniffi/server_launcher_core/Workspaces;Landroidx/compose/runtime/Composer;II)V
+Ldev/serverlauncher/ui/screens/HomeKt;
+HSLdev/serverlauncher/ui/screens/HomeKt;->Home(Ldev/serverlauncher/ui/nav/Actions;Ldev/serverlauncher/ui/nav/Host;Ljava/lang/String;ILdev/serverlauncher/ui/screens/Samples;Ldev/serverlauncher/ui/nav/Page;Landroidx/compose/runtime/Composer;I)V
