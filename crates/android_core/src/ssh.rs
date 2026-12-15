@@ -12,7 +12,7 @@ use std::{
 };
 
 // Dropping a Tokio JoinHandle detaches its task. UniFFI drops this future on Kotlin cancellation.
-async fn scoped<T: Send + 'static>(
+pub(crate) async fn scoped<T: Send + 'static>(
     work: impl Future<Output = T> + Send + 'static,
 ) -> Result<T, tokio::task::JoinError> {
     struct Cancel(tokio::task::AbortHandle);
@@ -161,12 +161,18 @@ use russh::{
 };
 
 pub(crate) struct Verify {
-    strict: bool,
-    pin: Option<String>,
+    pin: String,
 }
+
 impl Verify {
+    // Legacy unchecked profiles must be reviewed before any credentials are sent.
+    fn require_pin(strict: bool, pin: Option<String>) -> Result<Self, RemoteError> {
+        let pin = pin.filter(|p| strict && !p.is_empty()).ok_or(Trust)?;
+        Ok(Self { pin })
+    }
+
     fn accepts(&self, fingerprint: &str) -> bool {
-        !self.strict || self.pin.as_deref() == Some(fingerprint)
+        self.pin == fingerprint
     }
 }
 impl client::Handler for Verify {
@@ -195,13 +201,7 @@ pub async fn connect_saved(id: String) -> Result<Arc<Session>, RemoteError> {
     scoped(async move {
         let h = store::login(&id).map_err(|_| Locked)?;
         let cfg = h.config;
-        if cfg.strict && h.fingerprint.is_none() {
-            return Err(Trust);
-        }
-        let verify = Verify {
-            strict: cfg.strict,
-            pin: h.fingerprint,
-        };
+        let verify = Verify::require_pin(cfg.strict, h.fingerprint)?;
         let options = client::Config {
             keepalive_interval: (cfg.keepalive > 0)
                 .then(|| Duration::from_secs(cfg.keepalive.into())),
@@ -359,16 +359,17 @@ impl Session {
 
 #[test]
 fn strict_pin_and_summary() {
-    let mut policy = Verify {
-        strict: true,
-        pin: None,
-    };
-    assert!(!policy.accepts("unknown"));
-    policy.pin = Some("saved".into());
+    for (strict, pin) in [
+        (false, None),
+        (false, Some("legacy".into())),
+        (true, None),
+        (true, Some(String::new())),
+    ] {
+        assert!(matches!(Verify::require_pin(strict, pin), Err(Trust)));
+    }
+    let policy = Verify::require_pin(true, Some("saved".into())).unwrap();
     assert!(policy.accepts("saved"));
     assert!(!policy.accepts("changed"));
-    policy.strict = false;
-    assert!(policy.accepts("changed"));
     let stats = parse_summary(
         "PRETTY_NAME=\"Debian 12\"\nuptime=1234\nsessions=2\nservices=0",
         7,
