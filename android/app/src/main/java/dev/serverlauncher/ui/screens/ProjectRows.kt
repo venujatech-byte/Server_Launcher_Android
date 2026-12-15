@@ -23,14 +23,10 @@ import uniffi.server_launcher_core.localRunning
 
 internal data class ProjectStatus(val ports: Set<Int>? = null, val checking: Boolean = false)
 
-// A missing SSH session never turns a server workspace into a local Termux target.
-internal val Actions.deviceWorkspace: Boolean
-    get() = workspace == "phone" || workspace == "termux"
-
 @Composable
 internal fun projectStatus(a: Actions, refresh: Int = 0): ProjectStatus {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val session = a.connection?.session
+    val session = a.verifiedSession
     val projects = a.servers
     val local = a.deviceWorkspace
     // Key the snapshot, not just the effect. No frame of another workspace's results on switch.

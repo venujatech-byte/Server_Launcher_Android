@@ -54,7 +54,7 @@ fun Listeners(a: Actions, name: String, samples: Samples?) {
         }
     }
     ScreenScaffold(s(R.string.listening), subtitle, a.back, scroll = false, trailing = {
-        if (!a.preview && !a.deviceWorkspace) IconButton({ request++ }, enabled = a.connection?.session != null) {
+        if (!a.preview && !a.deviceWorkspace) IconButton({ request++ }, enabled = a.verifiedSession != null) {
             Glyph(R.drawable.ic_refresh_cw, description = s(R.string.refresh))
         }
     }) {

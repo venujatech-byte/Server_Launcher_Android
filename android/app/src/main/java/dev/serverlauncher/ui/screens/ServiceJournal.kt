@@ -30,7 +30,7 @@ internal fun <T> remoteRead(
     read: suspend (Session) -> T
 ): RemoteRead<T> {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val session = a.connection?.session
+    val session = a.verifiedSession
     if (a.deviceWorkspace) return RemoteRead(error = R.string.select_linux)
     if (a.connection == null) return RemoteRead(error = R.string.connect_first)
     if (session == null) return RemoteRead(error = a.connection.error.takeIf { it != 0 } ?: R.string.connect_first)

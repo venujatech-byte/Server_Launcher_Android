@@ -55,7 +55,7 @@ fun Services(a: Actions, name: String) {
     ScreenScaffold(s(R.string.service_title), target, a.back, scroll = false, actions = {
         if (user && !a.preview) BottomActions(s(R.string.unit_create), { creating = true }, icon = R.drawable.ic_plus)
     }, trailing = {
-        IconButton({ refresh++ }, enabled = a.connection?.session != null) {
+        IconButton({ refresh++ }, enabled = a.verifiedSession != null) {
             Glyph(R.drawable.ic_refresh_cw, description = s(R.string.refresh))
         }
     }) {
