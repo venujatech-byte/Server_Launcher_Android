@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.*
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
@@ -30,23 +33,26 @@ fun Listeners(a: Actions, name: String, samples: Samples?) {
     var result by remember(connection) { mutableStateOf<List<Listener>?>(null) }
     var error by remember(connection) { mutableIntStateOf(0) }
     var loading by remember(connection) { mutableStateOf(false) }
-    LaunchedEffect(connection,request) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(connection,request,lifecycle) {
         if (connection == null) return@LaunchedEffect
-        loading = true
-        error = 0
-        try {
-            connection.load()
-            val session = connection.session
-            if (session == null) error = connection.error.takeIf { it != 0 } ?: R.string.trust_needed
-            else result = session.listeners().map { row ->
-                Listener(row.name,row.address,row.port.toInt(),row.udp,
-                    if (row.udp) R.drawable.ic_network else R.drawable.ic_server,
-                    if (row.udp) Tone.Aqua else Tone.Info)
-            }
-        } catch (e: RemoteException) {
-            error = e.messageId()
-            result = null
-        } finally { loading = false }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            loading = true
+            error = 0
+            try {
+                connection.load()
+                val session = connection.session
+                if (session == null) error = connection.error.takeIf { it != 0 } ?: R.string.trust_needed
+                else result = session.listeners().map { row ->
+                    Listener(row.name,row.address,row.port.toInt(),row.udp,
+                        if (row.udp) R.drawable.ic_network else R.drawable.ic_server,
+                        if (row.udp) Tone.Aqua else Tone.Info)
+                }
+            } catch (e: RemoteException) {
+                error = e.messageId()
+                result = null
+            } finally { loading = false }
+        }
     }
     val rows = samples?.ports ?: result
     val sockets = rows.orEmpty()
