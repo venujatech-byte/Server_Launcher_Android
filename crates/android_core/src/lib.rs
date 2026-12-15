@@ -1,3 +1,4 @@
+mod files;
 mod gate;
 mod listeners;
 mod metrics;
