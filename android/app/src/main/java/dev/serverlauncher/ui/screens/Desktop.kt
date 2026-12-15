@@ -164,6 +164,6 @@ internal fun DesktopForm(
         dismissButton = { TextButton({ remove = false }) { Text(s(R.string.cancel_run)) } },
         confirmButton = { TextButton({ remove = false; save(null) }) { Text(s(R.string.viewer_remove),color = Red) } })
     if (error != 0) Text(s(error),style = Body,color = Red)
-    if (protocol == ViewerProtocol.VNC && !copyOnly) PrivateVnc(a,address,port)
+    if (!copyOnly) PrivateViewer(a,protocol,address,port)
     ViewerHandoff(a,protocol,address,route,copyOnly)
 }

@@ -3,16 +3,21 @@ package dev.serverlauncher.ui.screens
 import android.os.SystemClock
 import androidx.compose.runtime.*
 import dev.serverlauncher.R
-import dev.serverlauncher.data.validRemoteAddress
+import dev.serverlauncher.data.*
 import kotlinx.coroutines.*
 import uniffi.server_launcher_core.RemoteException
+import uniffi.server_launcher_core.RdpSecurity
 import uniffi.server_launcher_core.Session
 import uniffi.server_launcher_core.DesktopViewer
 
-internal fun vncPort(saved: String, address: String, port: String): UShort? {
+internal fun privatePort(protocol: ViewerProtocol, saved: String, address: String, port: String): UShort? {
     if (!validRemoteAddress(saved) || address != saved && address != "127.0.0.1" ||
         port.length != 4 || port.any { it !in '0'..'9' }) return null
-    return port.toInt().takeIf { it in 5900..5999 }?.toUShort()
+    val number = port.toInt()
+    return when (protocol) {
+        ViewerProtocol.VNC -> number.takeIf { it in 5900..5999 }
+        ViewerProtocol.RDP -> number.takeIf { it == 3389 }
+    }?.toUShort()
 }
 
 internal fun vncPasswordAllowed(value: CharSequence) =
@@ -43,10 +48,21 @@ internal class ViewerRun(
             password.fill(0)
             return
         }
-        start(password,control) { ssh.openVnc(port,password,control) }
+        start(password,control,ViewerProtocol.VNC) { ssh.openVnc(port,password,control) }
     }
 
-    private fun start(password: ByteArray, control: Boolean, open: suspend () -> DesktopViewer) {
+    fun startRdp(pin: ByteArray, user: String, password: ByteArray, size: RdpSize, control: Boolean, security: RdpSecurity) {
+        if (port.toInt() != 3389 || pin.size != 32 || pin.all { it == 0.toByte() } ||
+            !validRdpAccount(user) || password.size !in 1..512) {
+            password.fill(0)
+            return
+        }
+        start(password,control,ViewerProtocol.RDP) {
+            ssh.openRdp(pin,user,password,size.width,size.height,control,security)
+        }
+    }
+
+    private fun start(password: ByteArray, control: Boolean, protocol: ViewerProtocol, open: suspend () -> DesktopViewer) {
         if (closed || started || !scope.isActive) {
             password.fill(0)
             return
@@ -71,11 +87,12 @@ internal class ViewerRun(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
+                val rdp = protocol == ViewerProtocol.RDP
                 if (!closed) failure = when (e) {
-                    is RemoteException.Permission -> R.string.vnc_rejected
-                    is RemoteException.Trust -> R.string.vnc_auth_required
+                    is RemoteException.Permission -> if (rdp) R.string.rdp_rejected else R.string.vnc_rejected
+                    is RemoteException.Trust -> if (rdp) R.string.rdp_untrusted else R.string.vnc_auth_required
                     is RemoteException.Offline -> R.string.vnc_offline
-                    else -> R.string.vnc_unsupported
+                    else -> if (rdp) R.string.rdp_failed else R.string.vnc_unsupported
                 }
             } finally { release() }
         }

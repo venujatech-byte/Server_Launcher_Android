@@ -43,7 +43,10 @@ class VncEntryRoboTest {
             activity.get().setContent { LauncherTheme { Desktop(a,cfg.name) } }
             ui.waitForIdle()
             ui.onNodeWithText("VNC over SSH").assertDoesNotExist()
+            ui.onNodeWithText("RDP over SSH").performScrollTo().assertIsDisplayed()
+            ui.onNodeWithText("Review private connection").assertDoesNotExist()
             press("VNC")
+            ui.onNodeWithText("RDP over SSH").assertDoesNotExist()
             ui.onNodeWithText("VNC over SSH").performScrollTo().assertIsDisplayed()
             ui.onNodeWithText("Review private connection").assertDoesNotExist()
             assertTrue(navigation.isEmpty())

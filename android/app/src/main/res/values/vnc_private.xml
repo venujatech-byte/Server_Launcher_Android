@@ -22,6 +22,6 @@
     <string name="vnc_readonly_hint">Input and clipboard sharing are off. Drag to pan when zoomed.</string>
     <string name="vnc_rejected">VNC rejected this password. Check the service before trying again.</string>
     <string name="vnc_auth_required">This service does not offer the required VNC authentication. No unauthenticated fallback is used.</string>
-    <string name="vnc_offline">The private connection ended. Check the SSH connection and VNC service before starting again.</string>
+    <string name="vnc_offline">The private connection ended. Check the SSH connection and desktop service before starting again.</string>
     <string name="vnc_unsupported">Could not display this VNC session. Check for RFB 3.8, raw pixels and a supported display size.</string>
 </resources>

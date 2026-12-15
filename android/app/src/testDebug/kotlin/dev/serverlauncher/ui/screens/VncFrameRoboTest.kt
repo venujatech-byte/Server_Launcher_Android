@@ -1,6 +1,7 @@
 package dev.serverlauncher.ui.screens
 
 import android.graphics.Color
+import dev.serverlauncher.data.ViewerProtocol
 import androidx.compose.ui.graphics.asAndroidBitmap
 import org.junit.Assert.*
 import org.junit.Test
@@ -16,13 +17,18 @@ import uniffi.server_launcher_core.DesktopRect
 class VncFrameRoboTest {
     @Test fun exactAccountAndServiceRangeOnly() {
         val saved = "host.test"
-        assertEquals(5900u.toUShort(),vncPort(saved,saved,"5900"))
-        assertEquals(5999u.toUShort(),vncPort(saved,"127.0.0.1","5999"))
+        assertEquals(5900u.toUShort(),privatePort(ViewerProtocol.VNC,saved,saved,"5900"))
+        assertEquals(5999u.toUShort(),privatePort(ViewerProtocol.VNC,saved,"127.0.0.1","5999"))
         for (port in listOf("22","5899","6000","05901","5901 ","+5901","5e03"))
-            assertNull(vncPort(saved,saved,port))
+            assertNull(privatePort(ViewerProtocol.VNC,saved,saved,port))
         for (target in listOf("other.test","host.test:5900","127.0.0.2","::1","localhost","user@host.test"))
-            assertNull(vncPort(saved,target,"5900"))
-        assertNull(vncPort("invalid/test","127.0.0.1","5901"))
+            assertNull(privatePort(ViewerProtocol.VNC,saved,target,"5900"))
+        assertNull(privatePort(ViewerProtocol.VNC,"invalid/test","127.0.0.1","5901"))
+        assertEquals(3389u.toUShort(),privatePort(ViewerProtocol.RDP,saved,saved,"3389"))
+        assertEquals(3389u.toUShort(),privatePort(ViewerProtocol.RDP,saved,"127.0.0.1","3389"))
+        for (port in listOf("22","5900","3388","3390","03389"))
+            assertNull(privatePort(ViewerProtocol.RDP,saved,saved,port))
+        assertNull(privatePort(ViewerProtocol.RDP,saved,"other.test","3389"))
         assertTrue(vncPasswordAllowed(" 123456~"))
         for (value in listOf("","123456789","first\n","noné","\u0000")) assertFalse(vncPasswordAllowed(value))
     }

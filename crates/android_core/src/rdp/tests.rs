@@ -1,0 +1,237 @@
+use super::{RdpSecurity::*, *};
+use crate::desktop::Input;
+use ironrdp::{
+    core::{decode, encode_vec},
+    pdu::{
+        input::{
+            fast_path::{FastPathInput, FastPathInputEvent as Event, KeyboardFlags as Key},
+            mouse::PointerFlags as Mouse,
+        },
+        nego::{ConnectionConfirm, ConnectionRequest, ResponseFlags, SecurityProtocol as Protocol},
+        x224::X224,
+    },
+    session::ActiveStageBuilder,
+};
+use ironrdp_tokio::TokioFramed;
+use tokio::{
+    io::{self, AsyncReadExt, AsyncWriteExt, DuplexStream},
+    sync::oneshot,
+};
+
+fn login(security: RdpSecurity) -> Login {
+    Login::new(
+        vec![1; 32],
+        "LAB\\Example User".into(),
+        b"unused".to_vec(),
+        1024,
+        768,
+        security,
+    )
+    .unwrap()
+}
+
+#[test]
+fn rejects_ambiguous_or_unbounded_forms_before_ssh() {
+    for good in [
+        "owner",
+        "LAB\\Some User",
+        "alice.smith@group.example",
+        "local_account-1",
+    ] {
+        assert!(options::valid_user(good));
+    }
+    for bad in [
+        "",
+        " leading",
+        "trailing ",
+        "x\\u@d",
+        "a@@d",
+        "@d",
+        "x@-domain",
+        "x\\",
+        "x\\u\\z",
+        "x\nuser",
+        "alice:pw",
+    ] {
+        assert!(!options::valid_user(bad));
+    }
+    assert!(!options::valid_user(&"a".repeat(129)));
+    for (pin, password, width, height) in [
+        (vec![1; 31], vec![1], 640, 480),
+        (vec![0; 32], vec![1], 640, 480),
+        (vec![1; 32], vec![], 640, 480),
+        (vec![1; 32], vec![0], 640, 480),
+        (vec![1; 32], vec![255], 640, 480),
+        (vec![1; 32], vec![65; 513], 640, 480),
+        (vec![1; 32], vec![1], 641, 480),
+        (vec![1; 32], vec![1], 1920, 1201),
+    ] {
+        assert!(Login::new(pin, "owner".into(), password, width, height, XrdpTls).is_err());
+    }
+}
+
+#[tokio::test]
+async fn matching_protocol_requires_tls_and_other_choices_emit_nothing_after_x224() {
+    for (mode, selected, trailing, should_start_tls) in [
+        (Nla, Protocol::HYBRID, false, true),
+        (Nla, Protocol::HYBRID_EX, false, true),
+        (Nla, Protocol::SSL, false, false),
+        (Nla, Protocol::HYBRID | Protocol::SSL, false, false),
+        (Nla, Protocol::HYBRID, true, false),
+        (Nla, Protocol::empty(), false, false),
+        (XrdpTls, Protocol::SSL, false, true),
+        (XrdpTls, Protocol::SSL, true, false),
+        (XrdpTls, Protocol::HYBRID, false, false),
+        (XrdpTls, Protocol::empty(), false, false),
+    ] {
+        let (client, mut server) = io::duplex(16384);
+        let peer = async {
+            let mut request = [0; 19];
+            server.read_exact(&mut request).await.unwrap();
+            let request = decode::<X224<ConnectionRequest>>(&request).unwrap().0;
+            assert!(request.nego_data.is_none());
+            assert_eq!(
+                request.protocol,
+                match mode {
+                    Nla => Protocol::HYBRID | Protocol::HYBRID_EX,
+                    XrdpTls => Protocol::SSL,
+                }
+            );
+            let mut reply = encode_vec(&X224(ConnectionConfirm::Response {
+                flags: ResponseFlags::empty(),
+                protocol: selected,
+            }))
+            .unwrap();
+            if trailing {
+                reply.push(0);
+            }
+            server.write_all(&reply).await.unwrap();
+            server.shutdown().await.unwrap();
+            let mut after = Vec::new();
+            server.read_to_end(&mut after).await.unwrap();
+            if should_start_tls {
+                assert!(after.starts_with(&[22, 3])); // TLS handshake, never an RDP login
+            } else {
+                assert!(after.is_empty());
+            }
+            assert!(!after.windows(7).any(|w| w == b"Example"));
+            assert!(!after.windows(6).any(|w| w == b"unused"));
+        };
+        let (outcome, ()) = tokio::join!(handshake::connect(client, login(mode)), peer);
+        assert!(matches!(outcome, Err(Trust)));
+    }
+}
+
+#[test]
+fn input_uses_one_paired_message_and_rejects_unknown_keys() {
+    let events = |input| decode::<FastPathInput>(&input::encode(input).unwrap()).unwrap();
+    let key = events(Input::Press(0xff51));
+    assert_eq!(
+        key.input_events(),
+        &[
+            Event::KeyboardEvent(Key::EXTENDED, 0x4b),
+            Event::KeyboardEvent(Key::EXTENDED | Key::RELEASE, 0x4b),
+        ]
+    );
+    assert_eq!(
+        events(Input::Press(65)).input_events(),
+        &[
+            Event::UnicodeKeyboardEvent(Key::empty(), 65),
+            Event::UnicodeKeyboardEvent(Key::RELEASE, 65),
+        ]
+    );
+    assert!(input::encode(Input::Press(0xffe1)).is_err());
+    let mouse = |button| events(Input::Click { x: 7, y: 2, button });
+    assert!(
+        matches!(mouse(3).input_events(), [Event::MouseEvent(m), Event::MouseEvent(d), Event::MouseEvent(u)]
+        if m.flags == Mouse::MOVE && d.flags == Mouse::RIGHT_BUTTON | Mouse::DOWN
+        && u.flags == Mouse::RIGHT_BUTTON && u.x_position == 7 && u.y_position == 2)
+    );
+    assert!(
+        matches!(mouse(5).input_events(), [_, Event::MouseEvent(w)] if w.number_of_wheel_rotation_units == -120)
+    );
+}
+
+fn viewer(interactive: bool) -> (Arc<DesktopViewer>, DuplexStream, oneshot::Sender<()>) {
+    let (stream, peer) = io::duplex(8192);
+    let (retire, done) = oneshot::channel();
+    let route = Route::new(Arc::new(|| true));
+    let framed = TokioFramed::new(route.guard(stream));
+    let stage = ActiveStageBuilder {
+        static_channels: Default::default(),
+        user_channel_id: 1001,
+        io_channel_id: 1003,
+        message_channel_id: None,
+        share_id: 1,
+        compression_type: None,
+        enable_server_pointer: false,
+        pointer_software_rendering: false,
+    }
+    .build();
+    let size = Size::checked(8, 8).unwrap();
+    let viewer = route
+        .run(
+            size,
+            interactive,
+            async move {
+                let _ = done.await;
+            },
+            move |requests| screen::serve(framed, stage, size, requests),
+        )
+        .unwrap();
+    (viewer, peer, retire)
+}
+
+// Fast-Path single uncompressed 2x2 TS_BITMAP_DATA. Source is bottom-up BGRX.
+fn bitmap() -> Vec<u8> {
+    let mut bytes = vec![0, 43, 1, 38, 0];
+    for n in [1u16, 1, 2, 1, 3, 2, 2, 2, 32, 0, 16] {
+        bytes.extend(n.to_le_bytes());
+    }
+    bytes.extend([1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0, 10, 11, 12, 0]);
+    bytes
+}
+
+#[tokio::test]
+async fn actual_bitmap_decode_preserves_stride_colour_and_input_during_a_pending_read() {
+    let (viewer, mut peer, _retire) = viewer(true);
+    let peer_work = async {
+        viewer.clone().press(65).await.unwrap();
+        let expected = input::encode(Input::Press(65)).unwrap();
+        let mut recv = vec![0; expected.len()];
+        peer.read_exact(&mut recv).await.unwrap();
+        assert_eq!(recv, expected);
+        peer.write_all(&bitmap()).await.unwrap();
+    };
+    let (frame, ()) = tokio::join!(viewer.clone().next_frame(), peer_work);
+    let frame = frame.unwrap();
+    assert_eq!(frame.len(), 1);
+    let r = &frame[0];
+    assert_eq!((r.x, r.y, r.width, r.height), (2, 1, 2, 2));
+    assert_eq!(
+        r.bgra,
+        [7, 8, 9, 255, 10, 11, 12, 255, 1, 2, 3, 255, 4, 5, 6, 255]
+    );
+    viewer.disconnect();
+    assert!(!viewer.connected());
+}
+
+#[tokio::test]
+async fn view_only_idle_partial_and_retirement_never_send_input() {
+    let (viewer, mut peer, retire) = viewer(false);
+    assert!(matches!(
+        viewer.clone().click(0, 0, 1).await,
+        Err(Permission)
+    ));
+    assert!(matches!(viewer.clone().press(65).await, Err(Permission)));
+    assert!(viewer.clone().next_frame().await.unwrap().is_empty());
+    peer.write_all(&bitmap()[..6]).await.unwrap();
+    let (result, ()) = tokio::join!(viewer.clone().next_frame(), async {
+        tokio::task::yield_now().await;
+        retire.send(()).unwrap();
+    });
+    assert!(matches!(result, Err(Offline)) && !viewer.connected());
+    let mut bytes = Vec::new();
+    peer.read_to_end(&mut bytes).await.unwrap();
+    assert!(bytes.is_empty());
+}

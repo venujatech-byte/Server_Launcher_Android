@@ -8,7 +8,7 @@ use tokio::{
     time::timeout,
 };
 
-async fn deliver<T>(
+pub(crate) async fn deliver<T>(
     mut reply: Reply<T>,
     seconds: u64,
     operation: impl Future<Output = Result<T>>,

@@ -8,6 +8,7 @@ mod metrics;
 mod packages;
 mod panels;
 mod power;
+mod rdp;
 mod ssh;
 mod store;
 mod tasks;

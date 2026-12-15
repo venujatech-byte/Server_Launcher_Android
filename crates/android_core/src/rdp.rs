@@ -1,0 +1,125 @@
+//! RDP on the verified SSH owner's remote loopback. The caller
+//! supplies a separately verified SHA-256 certificate pin for every login.
+mod bounds;
+mod certificate;
+mod handshake;
+mod input;
+mod options;
+mod screen;
+#[cfg(test)]
+mod tests;
+
+use crate::{
+    desktop::{DesktopViewer, Route, Size},
+    ssh::{
+        RemoteError::{self, Failed, Offline, Permission, Trust},
+        Session, scoped,
+    },
+};
+use std::{sync::Arc, time::Duration};
+use tokio::time::timeout;
+use zeroize::Zeroizing;
+
+type Result<T> = std::result::Result<T, RemoteError>;
+const LOOPBACK: &str = "127.0.0.1";
+
+#[derive(Debug, Copy, Clone, Eq, PartialEq, uniffi::Enum)]
+pub enum RdpSecurity {
+    Nla,
+    XrdpTls,
+}
+
+struct Login {
+    security: RdpSecurity,
+    pin: [u8; 32],
+    user: String,
+    password: Zeroizing<Vec<u8>>,
+    size: Size,
+}
+
+impl Login {
+    fn new(
+        pin: Vec<u8>,
+        user: String,
+        password: Vec<u8>,
+        width: u16,
+        height: u16,
+        security: RdpSecurity,
+    ) -> Result<Self> {
+        let password = Zeroizing::new(password);
+        let pin: [u8; 32] = pin.try_into().map_err(|_| Trust)?;
+        if pin == [0; 32] {
+            return Err(Trust);
+        }
+        if !(640..=1920).contains(&width)
+            || !width.is_multiple_of(4)
+            || !(480..=1200).contains(&height)
+            || !options::valid_user(&user)
+            || !(1..=512).contains(&password.len())
+            || password.iter().any(|b| matches!(b, b'\r' | b'\n' | 0))
+            || std::str::from_utf8(&password).is_err()
+        {
+            return Err(Failed);
+        }
+        Ok(Self {
+            security,
+            pin,
+            user,
+            password,
+            size: Size::checked(width, height)?,
+        })
+    }
+}
+
+#[uniffi::export]
+impl Session {
+    // Keep the ephemeral password out of Kotlin data classes and their toString().
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Keep ephemeral credentials out of a Kotlin data class"
+    )]
+    pub async fn open_rdp(
+        self: Arc<Self>,
+        expected_sha256: Vec<u8>,
+        user: String,
+        password: Vec<u8>,
+        width: u16,
+        height: u16,
+        interactive: bool,
+        security: RdpSecurity,
+    ) -> Result<Arc<DesktopViewer>> {
+        let login = Login::new(expected_sha256, user, password, width, height, security)?;
+        if !self.connected() {
+            return Err(Offline);
+        }
+        scoped(async move {
+            let open = async {
+                let channel = self
+                    .handle
+                    .channel_open_direct_tcpip(LOOPBACK, 3389, LOOPBACK, 0)
+                    .await
+                    .map_err(|_| Offline)?;
+                let owner = self.clone();
+                let lease = self.clone();
+                let route = Route::new(Arc::new(move || owner.connected()));
+                let (framed, result) =
+                    handshake::connect(route.guard(channel.into_stream()), login).await?;
+                let size = Size::checked(result.desktop_size.width, result.desktop_size.height)?;
+                let stage = screen::stage(result);
+                route.run(
+                    size,
+                    interactive,
+                    async move { lease.until_retired().await },
+                    move |requests| screen::serve(framed, stage, size, requests),
+                )
+            };
+            tokio::select! {
+                biased;
+                _ = self.until_retired() => Err(Offline),
+                result = timeout(Duration::from_secs(25), open) => result.unwrap_or(Err(Offline)),
+            }
+        })
+        .await
+        .map_err(|_| Offline)?
+    }
+}

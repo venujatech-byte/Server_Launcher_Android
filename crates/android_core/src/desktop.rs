@@ -1,6 +1,7 @@
 //! User-selected, authenticated desktops inside an existing pinned SSH
 //! session. No arbitrary destination, local listener or unencrypted socket.
 mod actor;
+pub(crate) use actor::deliver;
 mod protocol;
 #[cfg(test)]
 mod tests;

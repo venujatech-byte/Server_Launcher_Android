@@ -30,9 +30,11 @@ internal fun ViewerPanel(
     DisposableEffect(run) { onDispose { run.close() } }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { close() }
     val frame = run.frame
-    LaunchedEffect(run.failure,frame) {
+    // A transport can open before it draws anything. Do not count a blank bitmap as a session.
+    val visible by remember(frame) { derivedStateOf { frame != null && frame.revision != 0 } }
+    LaunchedEffect(run,run.failure,visible) {
         if (run.failure != 0) record(ActivityResultCode.Failed)
-        else if (frame != null) record(ActivityResultCode.Success)
+        else if (visible) record(ActivityResultCode.Success)
     }
     Dialog(onDismissRequest = close,properties = DialogProperties(
         dismissOnClickOutside = false,usePlatformDefaultWidth = false,securePolicy = SecureFlagPolicy.SecureOn,
@@ -49,9 +51,9 @@ internal fun ViewerPanel(
             }
             when {
                 run.failure != 0 -> Text(s(run.failure),style = Body,color = Red)
-                frame != null -> ViewerDisplay(run,frame,label)
+                frame != null && visible -> ViewerDisplay(run,frame,label)
                 run.started -> Text(s(R.string.connecting),style = Body,color = Muted)
-                else -> approval()
+                else -> key(run) { approval() }
             }
         }
     }

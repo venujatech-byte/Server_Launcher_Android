@@ -30,6 +30,16 @@ No recursive delete, ownership change or automatic retry is exposed. Some system
 
 **Desktop** supports one-time RDP/VNC endpoints and up to 32 named profiles per workspace. The encrypted Android vault stores profile metadata, not a viewer password, private key, clipboard contents or a decision to trust a certificate. Profiles use the existing workspace notebook; they are not independent credential vaults. Profile updates check the original encrypted-store record and active workspace before writing.
 
+### Private RDP over an existing SSH session
+
+1. **Before connecting**, ask the trusted server owner, through a separate trusted channel, for the SHA-256 of the **entire DER-encoded RDP leaf certificate** in use on this server. It is not a Windows SHA-1 thumbprint, an SSH fingerprint, a public-key digest or a hash of PEM text. Get a fresh fingerprint from the owner after renewal or rotation. Do not trust a value supplied only by the endpoint you are checking.
+2. Verify the SSH host key, sign in to that workspace, then open **Desktop → RDP**. Leave **Manual connection** off. Use the saved host address or `127.0.0.1`, port **3389**. Select **Review private connection**. The SSH server must allow a channel to **its own** `127.0.0.1:3389`. No port opens on the phone.
+3. Keep **TLS + NLA** (the default on every review) for servers supporting CredSSP with NTLM. Only for a trusted **xrdp** server without NLA, deliberately select **xrdp TLS only**. This sends the password to that server in the RDP Client Info message inside pinned TLS over SSH. Neither mode uses plaintext RDP security, retries with another mode or hands off to another app on failure.
+4. Enter 64 hex digits, optionally separated by colons between each byte pair. Compare **all** displayed bytes with the independent value. Select **I verified this RDP fingerprint**. The fingerprint is the trust anchor, not a hostname or public CA lookup. The TLS peer must prove possession of the matching key and the certificate must match the pin and pass validity and usage checks. If the check fails, stop and contact the owner.
+5. Enter the masked RDP account (`name`, `DOMAIN\name` or `name@domain`) and password. The app does not save them. Changing the mode or certificate clears the login and requires a new review. Choose 800 × 600, 1024 × 768 (default) or 1280 × 720, then **Connect view only**. Turn on **Allow input** first only if you want the limited controls described below. A connection is not proof that the remote OS accepted the account.
+
+The private client requests a fixed, 32-bit lossless bitmap display. It has no dynamic resizing, advanced graphics pipeline, KDC/web sign-in, auto-reconnect, audio, microphone, clipboard or file redirection. External viewer options do not change this. Zoom, on-screen keys and disconnect follow the same rules as VNC below. Servers that require incompatible authentication or graphics features are not supported. Do not weaken server security for compatibility.
+
 ### Private VNC over an existing SSH session
 
 1. Verify the SSH host key and sign in to that workspace. The viewer does not connect or reconnect to SSH for you.
@@ -52,13 +62,13 @@ The private viewer accepts a fixed screen up to 4,096 pixels on each axis and at
 
 **Host setup and services** provides a manual checklist. For a matching, pinned SSH host, connect from its overview and select **System services** or **User services**. The app uses the existing SSH systemd inventory, filtered to familiar desktop unit names. No port discovery, software installation or service mutation is performed. An active unit does not prove a desktop protocol is reachable or secure. Review the SSH fingerprint and the viewer certificate separately. Workspace activity records profile edits and viewer handoffs, not the outcome of a login in another app.
 
-An address such as `127.0.0.1` in an external viewer points to the **phone**, not the SSH server. For SSH workspaces, direct viewer launch is disabled for recognized phone-local literals. The launcher does not open a forwarded TCP port: even a random phone loopback port can be reached by other applications, as explained in the [Android security checklist](https://developer.android.com/privacy-and-security/security-tips). A normal `rdp://` or `vnc://` intent cannot authenticate a socket peer. Use the built-in private VNC route above for compatible services. RDP and all external clients need their own secure transport.
+An address such as `127.0.0.1` in an external viewer points to the **phone**, not the SSH server. For SSH workspaces, direct viewer launch is disabled for recognized phone-local literals. The launcher does not open a forwarded TCP port: even a random phone loopback port can be reached by other applications, as explained in the [Android security checklist](https://developer.android.com/privacy-and-security/security-tips). A normal `rdp://` or `vnc://` intent cannot authenticate a socket peer. Use a built-in private route above for compatible services. All external clients need their own secure transport.
 
 ### How this differs from the Linux viewer
 
 The inspected `Server_Launcher` desktop reference was `materaudit` at `1ba7a3c`. Its `shared/remote_desktop/profile.rs` separates endpoint, display, audio and sharing preferences. Android preserves that distinction for supported options without copying credential references. The desktop `shared/remote_desktop/viewer/launch.rs` depends on an eframe window and process bootstrap, and its Linux viewer uses desktop-specific clipboard/window APIs. Those are not an Android display, touch or lifecycle adapter.
 
-Android has its own limited VNC renderer, not the desktop windowing stack or an embedded RDP engine. The selected external client owns authentication, certificate prompts, audio, keyboard, clipboard, file redirection and display quality for that handoff.
+Android shares a limited in-app renderer for RDP and VNC instead of the desktop windowing stack. An explicitly selected external client owns authentication, certificate prompts, audio, keyboard, clipboard, file redirection and display quality for that handoff.
 
 ## Offline verification
 
