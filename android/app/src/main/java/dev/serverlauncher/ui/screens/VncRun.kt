@@ -7,7 +7,7 @@ import dev.serverlauncher.data.validRemoteAddress
 import kotlinx.coroutines.*
 import uniffi.server_launcher_core.RemoteException
 import uniffi.server_launcher_core.Session
-import uniffi.server_launcher_core.VncViewer
+import uniffi.server_launcher_core.DesktopViewer
 
 internal fun vncPort(saved: String, address: String, port: String): UShort? {
     if (!validRemoteAddress(saved) || address != saved && address != "127.0.0.1" ||
@@ -33,7 +33,7 @@ internal class VncRun(
         private set
 
     private var closed = false
-    private var viewer: VncViewer? = null
+    private var viewer: DesktopViewer? = null
     private var reader: Job? = null
     private var input: Job? = null
 
@@ -73,7 +73,7 @@ internal class VncRun(
         }
     }
 
-    private suspend fun receive(device: VncViewer, display: VncFrame) = withContext(Dispatchers.Default) {
+    private suspend fun receive(device: DesktopViewer, display: VncFrame) = withContext(Dispatchers.Default) {
         while (isActive) {
             val start = SystemClock.elapsedRealtime()
             val rects = device.nextFrame()
@@ -93,7 +93,7 @@ internal class VncRun(
     fun click(x: UShort, y: UShort, button: UByte) = send { this.click(x,y,button) }
     fun key(symbol: UInt) = send { press(symbol) }
 
-    private fun send(event: suspend VncViewer.() -> Unit) {
+    private fun send(event: suspend DesktopViewer.() -> Unit) {
         val device = viewer ?: return
         if (closed || !interactive || (frame?.revision ?: 0) == 0 || input?.isActive == true || !current()) return
         input = scope.launch {

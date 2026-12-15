@@ -8,7 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import uniffi.server_launcher_core.VncRect
+import uniffi.server_launcher_core.DesktopRect
 
 private const val MAX_PIXELS = 2_359_296
 
@@ -23,7 +23,7 @@ internal class VncFrame(val width: Int, val height: Int) {
     var revision by mutableIntStateOf(0)
         private set
 
-    fun paint(rects: List<VncRect>) {
+    fun paint(rects: List<DesktopRect>) {
         require(rects.size in 1..1024)
         var remaining = MAX_PIXELS
         // Reject an invalid frame before touching any visible pixels.

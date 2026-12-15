@@ -1,4 +1,4 @@
-//! User-selected, password-authenticated VNC inside an existing pinned SSH
+//! User-selected, authenticated desktops inside an existing pinned SSH
 //! session. No arbitrary destination, local listener or unencrypted socket.
 mod actor;
 mod protocol;
@@ -13,8 +13,7 @@ use crate::{
         Session, scoped,
     },
 };
-use actor::{Input, Reply};
-use protocol::{Size, VncRect};
+
 use std::{sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
@@ -24,16 +23,54 @@ use tokio::{
 use zeroize::Zeroizing;
 
 type Result<T> = std::result::Result<T, RemoteError>;
-type Live = Arc<dyn Fn() -> bool + Send + Sync>;
+const MAX_PIXELS: usize = 2_359_296;
+#[derive(uniffi::Record)]
+pub struct DesktopRect {
+    pub x: u16,
+    pub y: u16,
+    pub width: u16,
+    pub height: u16,
+    pub bgra: Vec<u8>,
+}
 
-#[derive(uniffi::Object)]
-pub struct VncViewer {
-    size: Size,
-    interactive: bool,
+#[derive(Clone, Copy)]
+pub(crate) struct Size(pub u16, pub u16);
+
+impl Size {
+    pub(crate) fn checked(width: u16, height: u16) -> Result<Self> {
+        if !(1..=4096).contains(&width)
+            || !(1..=4096).contains(&height)
+            || usize::from(width) * usize::from(height) > MAX_PIXELS
+        {
+            return Err(Failed);
+        }
+        Ok(Self(width, height))
+    }
+}
+
+pub(crate) type Live = Arc<dyn Fn() -> bool + Send + Sync>;
+pub(crate) type Reply<T> = oneshot::Sender<Result<T>>;
+pub(crate) enum Input {
+    Click { x: u16, y: u16, button: u8 },
+    Press(u32),
+}
+pub(crate) type Event = (Input, Reply<()>);
+pub(crate) struct Requests {
+    pub frames: mpsc::Receiver<Reply<Vec<DesktopRect>>>,
+    pub events: mpsc::Receiver<Event>,
+}
+pub(crate) struct Route {
     live: Live,
     stop: watch::Sender<bool>,
-    frames: mpsc::Sender<Reply<Vec<VncRect>>>,
-    events: mpsc::Sender<Input>,
+}
+
+#[derive(uniffi::Object)]
+pub struct DesktopViewer {
+    size: Size,
+    interactive: bool,
+    route: Route,
+    frames: mpsc::Sender<Reply<Vec<DesktopRect>>>,
+    events: mpsc::Sender<Event>,
 }
 
 fn permitted(port: u16, password: &[u8]) -> bool {
@@ -49,7 +86,7 @@ impl Session {
         port: u16,
         password: Vec<u8>,
         interactive: bool,
-    ) -> Result<Arc<VncViewer>> {
+    ) -> Result<Arc<DesktopViewer>> {
         let password = Zeroizing::new(password);
         if !permitted(port, &password) {
             return Err(Failed);
@@ -92,38 +129,69 @@ async fn start(
     interactive: bool,
     live: Live,
     retired: impl Future<Output = ()> + Send + 'static,
-) -> Result<Arc<VncViewer>> {
-    let (stop, mut shutdown) = watch::channel(false);
-    let owner = live.clone();
-    let stopped = stop.subscribe();
-    let mut guarded = LiveChannel(stream, move || !*stopped.borrow() && owner());
+) -> Result<Arc<DesktopViewer>> {
+    let route = Route::new(live);
+    let mut guarded = route.guard(stream);
     let size = protocol::handshake(&mut guarded, password).await?;
-    if !live() {
-        return Err(Offline);
-    }
-    let (frames, frame_rx) = mpsc::channel(1);
-    let (events, event_rx) = mpsc::channel(4);
-    RUNTIME.spawn(async move {
-        tokio::select! {
-            biased;
-            _ = shutdown.changed() => {}
-            _ = retired => {}
-            _ = actor::serve(guarded, size, frame_rx, event_rx) => {}
+    route.run(size, interactive, retired, move |requests| {
+        actor::serve(guarded, size, requests)
+    })
+}
+
+impl Route {
+    pub(crate) fn new(live: Live) -> Self {
+        Self {
+            live,
+            stop: watch::channel(false).0,
         }
-    });
-    Ok(Arc::new(VncViewer {
-        size,
-        interactive,
-        live,
-        stop,
-        frames,
-        events,
-    }))
+    }
+    pub(crate) fn guard<T>(&self, stream: T) -> LiveChannel<T, impl Fn() -> bool + use<T>> {
+        let live = self.live.clone();
+        let stopped = self.stop.subscribe();
+        LiveChannel(stream, move || !*stopped.borrow() && live())
+    }
+
+    pub(crate) fn run<F>(
+        self,
+        size: Size,
+        interactive: bool,
+        retired: impl Future<Output = ()> + Send + 'static,
+        serve: impl FnOnce(Requests) -> F + Send + 'static,
+    ) -> Result<Arc<DesktopViewer>>
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        if !(self.live)() {
+            return Err(Offline);
+        }
+        let mut shutdown = self.stop.subscribe();
+        let (frames, frame_rx) = mpsc::channel(1);
+        let (events, event_rx) = mpsc::channel(4);
+        RUNTIME.spawn(async move {
+            let requests = Requests {
+                frames: frame_rx,
+                events: event_rx,
+            };
+            tokio::select! {
+                biased;
+                _ = shutdown.changed() => {}
+                _ = retired => {}
+                _ = serve(requests) => {}
+            }
+        });
+        Ok(Arc::new(DesktopViewer {
+            size,
+            interactive,
+            route: self,
+            frames,
+            events,
+        }))
+    }
 }
 
 // Dropping a Kotlin call can abandon a partially consumed RFB message.
 // Revoke the viewer immediately; don't wait for the I/O task to notice EOF.
-struct Pending<'a>(Option<&'a VncViewer>);
+struct Pending<'a>(Option<&'a DesktopViewer>);
 impl Drop for Pending<'_> {
     fn drop(&mut self) {
         if let Some(viewer) = self.0 {
@@ -132,7 +200,7 @@ impl Drop for Pending<'_> {
     }
 }
 
-impl VncViewer {
+impl DesktopViewer {
     async fn exchange<T, C>(
         &self,
         sender: &mpsc::Sender<C>,
@@ -154,7 +222,7 @@ impl VncViewer {
 }
 
 #[uniffi::export]
-impl VncViewer {
+impl DesktopViewer {
     pub fn width(&self) -> u16 {
         self.size.0
     }
@@ -162,12 +230,12 @@ impl VncViewer {
         self.size.1
     }
     pub fn connected(&self) -> bool {
-        !*self.stop.borrow() && !self.frames.is_closed() && (self.live)()
+        !*self.route.stop.borrow() && !self.frames.is_closed() && (self.route.live)()
     }
     pub fn disconnect(&self) {
-        self.stop.send_replace(true);
+        self.route.stop.send_replace(true);
     }
-    pub async fn next_frame(self: Arc<Self>) -> Result<Vec<VncRect>> {
+    pub async fn next_frame(self: Arc<Self>) -> Result<Vec<DesktopRect>> {
         self.exchange(&self.frames, |reply| reply).await
     }
 
@@ -179,10 +247,8 @@ impl VncViewer {
         if x >= self.width() || y >= self.height() || !matches!(button, 1 | 3 | 4 | 5) {
             return Err(Failed);
         }
-        let [a, b] = x.to_be_bytes();
-        let [c, d] = y.to_be_bytes();
-        let packet = vec![5, 1 << (button - 1), a, b, c, d, 5, 0, a, b, c, d];
-        self.exchange(&self.events, |reply| (packet, reply)).await
+        self.exchange(&self.events, |reply| (Input::Click { x, y, button }, reply))
+            .await
     }
 
     pub async fn press(self: Arc<Self>, keysym: u32) -> Result<()> {
@@ -193,8 +259,7 @@ impl VncViewer {
         {
             return Err(Failed);
         }
-        let [a, b, c, d] = keysym.to_be_bytes();
-        let packet = vec![4, 1, 0, 0, a, b, c, d, 4, 0, 0, 0, a, b, c, d];
-        self.exchange(&self.events, |reply| (packet, reply)).await
+        self.exchange(&self.events, |reply| (Input::Press(keysym), reply))
+            .await
     }
 }

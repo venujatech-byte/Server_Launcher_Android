@@ -1,18 +1,12 @@
 //! A single owner drops both halves on cancellation. Frame requests and
 //! input have separate bounded queues: a still desktop must not block taps.
-use super::{
-    Offline, Result,
-    protocol::{self, Size, VncRect},
-};
+use super::{Offline, Reply, Requests, Result, Size, protocol};
 use std::time::Duration;
 use tokio::{
     io::{self, AsyncRead, AsyncWrite, AsyncWriteExt},
-    sync::{Mutex, mpsc, oneshot},
+    sync::Mutex,
     time::timeout,
 };
-
-pub(super) type Reply<T> = oneshot::Sender<Result<T>>;
-pub(super) type Input = (Vec<u8>, Reply<()>);
 
 async fn deliver<T>(
     mut reply: Reply<T>,
@@ -31,9 +25,12 @@ async fn deliver<T>(
 pub(super) async fn serve(
     stream: impl AsyncRead + AsyncWrite + Unpin,
     size: Size,
-    mut frames: mpsc::Receiver<Reply<Vec<VncRect>>>,
-    mut events: mpsc::Receiver<Input>,
+    requests: Requests,
 ) {
+    let Requests {
+        mut frames,
+        mut events,
+    } = requests;
     let (mut reader, writer) = io::split(stream);
     let writer = Mutex::new(writer);
     let updates = async {
@@ -61,12 +58,12 @@ pub(super) async fn serve(
         }
     };
     let input = async {
-        while let Some((packet, reply)) = events.recv().await {
+        while let Some((event, reply)) = events.recv().await {
             let write = async {
                 writer
                     .lock()
                     .await
-                    .write_all(&packet)
+                    .write_all(&event.rfb())
                     .await
                     .map_err(|_| Offline)
             };

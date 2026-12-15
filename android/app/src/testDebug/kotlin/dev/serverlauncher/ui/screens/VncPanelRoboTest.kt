@@ -32,7 +32,7 @@ import uniffi.server_launcher_core.*
 class VncPanelRoboTest {
     @get:Rule val ui = createEmptyComposeRule()
 
-    private class Peer : VncViewer(NoHandle) {
+    private class Peer : DesktopViewer(NoHandle) {
         var retired = 0
         var clicks = 0
         var keys = 0
@@ -43,10 +43,10 @@ class VncPanelRoboTest {
         override fun height(): UShort = 480u
         override fun connected() = retired == 0
         override fun disconnect() { retired++ }
-        override suspend fun nextFrame(): List<VncRect> {
+        override suspend fun nextFrame(): List<DesktopRect> {
             if (!first) { idle.await(); return emptyList() }
             first = false
-            return listOf(VncRect(0u,0u,1u,1u,patch))
+            return listOf(DesktopRect(0u,0u,1u,1u,patch))
         }
         override suspend fun click(x: UShort, y: UShort, button: UByte) {
             check(x.toInt() in 317..323 && y.toInt() in 237..243 && button.toInt() in listOf(1,3))
@@ -63,7 +63,7 @@ class VncPanelRoboTest {
         var calls = 0
         var mayControl = false
         lateinit var bytes: ByteArray
-        override suspend fun openVnc(port: UShort, password: ByteArray, interactive: Boolean): VncViewer {
+        override suspend fun openVnc(port: UShort, password: ByteArray, interactive: Boolean): DesktopViewer {
             check(port == 5901u.toUShort() && password.size == 4)
             calls++
             mayControl = interactive

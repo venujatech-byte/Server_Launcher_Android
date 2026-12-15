@@ -15,7 +15,7 @@ fn password() -> Zeroizing<Vec<u8>> {
     Zeroizing::new(b"test".to_vec())
 }
 
-async fn fixture(interactive: bool) -> (Arc<VncViewer>, DuplexStream, oneshot::Sender<()>) {
+async fn fixture(interactive: bool) -> (Arc<DesktopViewer>, DuplexStream, oneshot::Sender<()>) {
     let (stream, mut peer) = io::duplex(4096);
     peer.write_all(&welcome()).await.unwrap();
     let (retire, done) = oneshot::channel();

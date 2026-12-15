@@ -8,7 +8,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import uniffi.server_launcher_core.VncRect
+import uniffi.server_launcher_core.DesktopRect
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -42,10 +42,10 @@ class VncFrameRoboTest {
         val image = frame.image.asAndroidBitmap()
         val bgra = byteArrayOf(0xaa.toByte(),0x22,0x33,-1)
         val pixels = ByteArray(257 * 257 * 4) { bgra[it and 3] }
-        frame.paint(listOf(VncRect(0u,0u,257u,257u,pixels)))
+        frame.paint(listOf(DesktopRect(0u,0u,257u,257u,pixels)))
         assertEquals(0xff3322aa.toInt(),image.getPixel(0,0))
         assertEquals(0xff3322aa.toInt(),image.getPixel(256,256))
-        frame.paint(listOf(VncRect(55u,19u,1u,1u,byteArrayOf(0,0,-1,-1))))
+        frame.paint(listOf(DesktopRect(55u,19u,1u,1u,byteArrayOf(0,0,-1,-1))))
         assertSame(image,frame.image.asAndroidBitmap())
         assertEquals(Color.RED,image.getPixel(55,19))
         assertEquals(0xff3322aa.toInt(),image.getPixel(56,19))
@@ -59,14 +59,14 @@ class VncFrameRoboTest {
         assertThrows(IllegalArgumentException::class.java) { VncFrame(4097,1) }
         assertThrows(IllegalArgumentException::class.java) { VncFrame(2048,1153) }
         val frame = VncFrame(512,512)
-        val tile = VncRect(0u,0u,1u,1u,byteArrayOf(0,0,-1,-1))
+        val tile = DesktopRect(0u,0u,1u,1u,byteArrayOf(0,0,-1,-1))
         for (bad in listOf(tile.copy(x = 512u),tile.copy(y = 512u),tile.copy(width = 0u),
             tile.copy(height = 0u),tile.copy(bgra = byteArrayOf(1)),
             tile.copy(width = 65535u,height = 65535u))) {
             assertThrows(IllegalArgumentException::class.java) { frame.paint(listOf(tile,bad)) }
         }
         assertThrows(IllegalArgumentException::class.java) { frame.paint(List(1025) { tile }) }
-        val full = VncRect(0u,0u,512u,512u,ByteArray(512*512*4))
+        val full = DesktopRect(0u,0u,512u,512u,ByteArray(512*512*4))
         assertThrows(IllegalArgumentException::class.java) { frame.paint(List(10) { full }) }
         assertEquals(Color.BLACK,frame.image.asAndroidBitmap().getPixel(0,0))
         assertEquals(0,frame.revision)

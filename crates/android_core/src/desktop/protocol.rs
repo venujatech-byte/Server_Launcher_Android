@@ -1,7 +1,7 @@
 //! RFB 3.8 subset for the authenticated SSH channel. The challenge exchange
 //! follows materaudit/shared/remote_desktop/vnc/protocol.rs. Classic VNC is
 //! not secure by itself; this module has no socket or unencrypted fallback.
-use super::{Failed, Offline, Permission, Result, Trust};
+use super::{DesktopRect, Failed, Input, Offline, Permission, Result, Size, Trust};
 use des::{
     Des,
     cipher::{BlockCipherEncrypt, KeyInit},
@@ -14,36 +14,13 @@ use tokio::{
 use zeroize::Zeroizing;
 
 const VERSION: &[u8; 12] = b"RFB 003.008\n";
-const MAX_PIXELS: usize = 2_359_296;
 const MAX_RECTS: u16 = 1024;
 // SetPixelFormat: little endian 32-bit true color. SetEncodings: Raw only.
 const FORMAT: [u8; 28] = [
     0, 0, 0, 0, 32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0, 2, 0, 0, 1, 0, 0, 0, 0,
 ];
 
-#[derive(uniffi::Record)]
-pub struct VncRect {
-    pub x: u16,
-    pub y: u16,
-    pub width: u16,
-    pub height: u16,
-    pub bgra: Vec<u8>,
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct Size(pub u16, pub u16);
-
 impl Size {
-    fn checked(width: u16, height: u16) -> Result<Self> {
-        if !(1..=4096).contains(&width)
-            || !(1..=4096).contains(&height)
-            || usize::from(width) * usize::from(height) > MAX_PIXELS
-        {
-            return Err(Failed);
-        }
-        Ok(Self(width, height))
-    }
-
     pub(super) fn request(self, incremental: bool) -> [u8; 10] {
         let [a, b] = self.0.to_be_bytes();
         let [c, d] = self.1.to_be_bytes();
@@ -125,7 +102,7 @@ pub(super) async fn handshake(
 pub(super) async fn update(
     reader: &mut (impl AsyncRead + Unpin),
     size: Size,
-) -> Result<Option<Vec<VncRect>>> {
+) -> Result<Option<Vec<DesktopRect>>> {
     match timeout(Duration::from_secs(1), reader.read_u8()).await {
         Err(_) | Ok(Ok(2)) => return Ok(None), // Idle or bell.
         Ok(Ok(3)) => {
@@ -144,7 +121,7 @@ pub(super) async fn update(
     if count > MAX_RECTS {
         return Err(Failed);
     }
-    let mut budget = MAX_PIXELS;
+    let mut budget = super::MAX_PIXELS;
     let mut rectangles = Vec::with_capacity(usize::from(count));
     for _ in 0..count {
         let x = reader.read_u16().await.map_err(|_| Offline)?;
@@ -167,7 +144,7 @@ pub(super) async fn update(
         for alpha in bgra[3..].iter_mut().step_by(4) {
             *alpha = 255;
         }
-        rectangles.push(VncRect {
+        rectangles.push(DesktopRect {
             x,
             y,
             width,
@@ -176,4 +153,20 @@ pub(super) async fn update(
         });
     }
     Ok(Some(rectangles))
+}
+
+impl Input {
+    pub(super) fn rfb(self) -> Vec<u8> {
+        match self {
+            Self::Click { x, y, button } => {
+                let [a, b] = x.to_be_bytes();
+                let [c, d] = y.to_be_bytes();
+                vec![5, 1 << (button - 1), a, b, c, d, 5, 0, a, b, c, d]
+            }
+            Self::Press(keysym) => {
+                let [a, b, c, d] = keysym.to_be_bytes();
+                vec![4, 1, 0, 0, a, b, c, d, 4, 0, 0, 0, a, b, c, d]
+            }
+        }
+    }
 }
