@@ -3,6 +3,7 @@ mod metrics;
 mod power;
 mod ssh;
 mod store;
+mod termux;
 use russh::keys::{HashAlg, PublicKey};
 use std::sync::LazyLock;
 use tokio::runtime::{Builder, Runtime};
