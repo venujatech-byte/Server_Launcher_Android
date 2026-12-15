@@ -68,6 +68,8 @@ pub async fn inspect_host(host: HostConfig) -> Result<Option<Arc<Inspection>>, V
     host.validate()?;
     RUNTIME
         .spawn(async move {
+            static LIMIT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+            let _permit = LIMIT.acquire().await.map_err(|_| VaultError::Locked)?;
             let previous = store::saved_key(&host)?;
             let seen = Arc::new(OnceLock::new());
             let at = Instant::now();
