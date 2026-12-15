@@ -24,7 +24,15 @@ internal val httpMethods = listOf("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD
 private val loopbackNames = setOf("127.0.0.1", "localhost")
 private val managedHeaders = setOf("host", "content-length", "connection", "transfer-encoding", "te",
     "trailer", "upgrade", "accept-encoding", "expect", "http2-settings")
-private val privateHeader = Regex("cookie|authorization|token|password|api[-_]?key|secret", RegexOption.IGNORE_CASE)
+private val privateHeader = Regex(
+    "cookie|auth|token|password|api[-_]?key|secret|session|credential|bearer|csrf|jwt|access[-_]?key",
+    RegexOption.IGNORE_CASE,
+)
+private fun hideHeader(name: String, value: String) =
+    privateHeader.containsMatchIn(name) || name.equals("Refresh", true) ||
+        name.lowercase() in setOf("location", "content-location", "link", "referer") &&
+            value.any { it in "?#@" }
+
 private val headerName = Regex("[A-Za-z0-9!#$%&'*+.^_~|-]+")
 private const val PREVIEW_BYTES = 64 * 1024
 
@@ -108,7 +116,10 @@ internal data class HttpTemplate(val name: String, val method: String, val addre
             name.all { it.isLetterOrDigit() || it in " ._()-" } && name == name.trim()) {
             "Give the template a short, non-secret name."
         }
-        require(url.query == null && address.length <= 512 &&
+        // Check the literal route too. OkHttp normalizes /secret/../public and encoded dot
+        // segments before validation; persisting that original string would still save the secret.
+        val path = URI(address).rawPath.ifEmpty { "/" }
+        require(url.query == null && address.length <= 512 && path == url.encodedPath &&
             url.encodedPathSegments.all { it.matches(Regex("[A-Za-z0-9._~-]{0,32}")) && !privateHeader.containsMatchIn(it) }) {
             "Only save simple public paths, with no query parameters or tokens."
         }
@@ -185,7 +196,7 @@ internal fun Response.preview(start: Long): HttpReply {
     val shownHeaders = buildString {
         appendLine("$protocol $code")
         for ((name, value) in receivedHeaders) {
-            appendLine(name + ": " + if (privateHeader.containsMatchIn(name)) "[hidden]" else value)
+            appendLine(name + ": " + if (hideHeader(name, value)) "[hidden]" else value)
         }
     }
     val source = body?.source()
@@ -196,11 +207,13 @@ internal fun Response.preview(start: Long): HttpReply {
     val clipped = chunk.size > PREVIEW_BYTES
     val bytes = chunk.readByteArray(minOf(chunk.size, PREVIEW_BYTES.toLong()))
     val type = body?.contentType()
-    val binary = bytes.isNotEmpty() && (0.toByte() in bytes || type != null &&
+    val encoded = receivedHeaders.values("Content-Encoding").any { !it.equals("identity", true) }
+    val binary = bytes.isNotEmpty() && (encoded || 0.toByte() in bytes || type != null &&
         type.type != "text" && !type.subtype.endsWith("json") && !type.subtype.endsWith("xml") &&
         type.subtype !in setOf("javascript", "x-www-form-urlencoded"))
+    val charset = type?.charset() ?: Charsets.UTF_8
     return HttpReply(code, (System.nanoTime() - start) / 1_000_000L,
-        shownHeaders.take(16 * 1024), if (binary) "" else bytes.decodeToString(),
+        shownHeaders.take(16 * 1024), if (binary) "" else bytes.toString(charset),
         clipped || shownHeaders.length > 16 * 1024, binary)
 }
 

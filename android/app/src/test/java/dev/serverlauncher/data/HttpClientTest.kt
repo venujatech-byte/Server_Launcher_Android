@@ -116,4 +116,32 @@ class HttpClientTest {
             assertTrue(holder.await().isCanceled())
         } finally { released.countDown() }
     }
+
+    @Test fun noHiddenPathComponentsInSavedTemplates() {
+        for (suffix in listOf("/secret/../public", "/secret/%2e%2e/public", "/api-key", "/session", "/%61uth")) {
+            val input = draft.copy(address = "https://service.example" + suffix)
+            assertThrows(IllegalArgumentException::class.java) { input.template() }
+        }
+        assertEquals("https://service.example", draft.copy(address = "https://service.example").template().address)
+    }
+
+    @Test fun maskCredentialMetadataAndSkipUntrustedEncodings() {
+        for (header in listOf("X-Auth", "X-Session-ID", "X-Access-Key", "X-JWT", "X-Credential")) {
+            rejected(draft.copy(address = "http://localhost", headers = "$header: private"))
+        }
+        val request = draft.prepare().request
+        fake(request, 302, "compressed bytes").newBuilder()
+            .header("X-Session-ID", "private")
+            .header("Location", "/reset?code=private")
+            .header("Content-Encoding", "gzip").build().use {
+                val response = it.preview(System.nanoTime())
+                assertTrue(response.binary)
+                assertEquals("", response.body)
+                assertFalse(response.headers.contains("private"))
+                assertTrue(response.headers.contains("Location: [hidden]"))
+            }
+        fake(request, 200, "français", "text/plain; charset=ISO-8859-1").use {
+            assertEquals("français", it.preview(System.nanoTime()).body)
+        }
+    }
 }
