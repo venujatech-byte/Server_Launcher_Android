@@ -1,5 +1,9 @@
 <resources>
     <string name="execution_output">Command result</string>
+    <string name="execution_search">Filter output and errors</string>
+    <string name="execution_filtering">Filtering lines…</string>
+    <string name="execution_filtered">Filtered view · matching lines only</string>
+    <string name="execution_no_matches">No matching lines</string>
     <string name="execution_exit">Exit code %1$d</string>
     <string name="execution_unknown">Result unknown</string>
     <string name="execution_unknown_detail">No confirmed exit status. The command may still be running. Check the target before retrying.</string>

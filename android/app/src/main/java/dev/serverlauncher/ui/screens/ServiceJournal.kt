@@ -15,12 +15,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
-import dev.serverlauncher.data.filterJournal
 import dev.serverlauncher.data.outputChunks
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.theme.*
-import kotlinx.coroutines.*
 import uniffi.server_launcher_core.UnitView
 
 /** Read only on the visible screen. The user controls following and each export. */
@@ -39,13 +37,7 @@ internal fun JournalOutput(a: Actions, state: RemoteRead<String>, follow: Boolea
     var export by remember { mutableStateOf<String?>(null) }
     val text = state.value.orEmpty()
     val filter = query.trim()
-    // Never let a previous result be displayed or exported while a new filter is being applied.
-    val matching = if (filter.isEmpty()) text else key(text, filter) {
-        produceState<String?>(null) {
-            delay(120)
-            value = withContext(Dispatchers.Default) { filterJournal(text, filter) }
-        }.value
-    }
+    val matching = filteredText(text, filter)
     val chunks = remember(matching) { outputChunks(matching.orEmpty()) }
     val list = rememberLazyListState()
     LaunchedEffect(matching, follow) {
@@ -59,7 +51,7 @@ internal fun JournalOutput(a: Actions, state: RemoteRead<String>, follow: Boolea
     LazyColumn(Modifier.fillMaxSize(), state = list) {
         item {
             header()
-            ProjectSearch(query, s(R.string.service_search_journal)) { query = it }
+            OutputSearch(query, s(R.string.service_search_journal)) { query = it }
             SectionHeader(s(R.string.service_journal_title))
             RemoteReadStatus(a, state)
         }
@@ -79,7 +71,7 @@ internal fun JournalOutput(a: Actions, state: RemoteRead<String>, follow: Boolea
         outputBlocks(chunks)
         item {
             if (state.value != null && matching.isNullOrBlank()) {
-                Text(s(if (matching == null) R.string.service_loading else R.string.service_empty_journal),
+                Text(s(if (matching == null) R.string.execution_filtering else R.string.service_empty_journal),
                     style = Body, color = Dim)
             } else Spacer(Modifier.height(1.dp))
         }

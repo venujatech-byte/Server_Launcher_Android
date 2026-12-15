@@ -234,6 +234,27 @@ class LauncherUiRoboTest {
     }
 
     @Test fun doubleSubmissionRunsOnlyOnce() = checkReview(interrupted = false)
+
+    @Test fun resultSearchTreatsPunctuationLiterallyAndKeepsBothStreamsDistinct() {
+        val result = ExecutionOutput("alpha\nout [x]", "beta\nerr [X]", 3)
+        host.setContent { LauncherTheme { ExecutionResult("Demo", result) {} } }
+        expect("Exit code 3")
+        val search = ui.onNode(hasSetTextAction())
+        search.performTextReplacement("[X]")
+        ui.waitUntil(5_000) {
+            ui.onAllNodesWithText("Filtered view · matching lines only").fetchSemanticsNodes().isNotEmpty()
+        }
+        expect("Standard output")
+        expect("out [x]")
+        expect("Standard error")
+        expect("err [X]")
+        search.performTextReplacement(".*")
+        ui.waitUntil(5_000) { ui.onAllNodesWithText("No matching lines").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("out [x]").assertDoesNotExist()
+        search.performTextClearance()
+        expect("alpha\nout [x]")
+    }
+
     @Test fun returningFromBackgroundRequiresFreshReview() = checkReview(interrupted = true)
     @Test fun stoppingWaitDoesNotReleaseInFlightTaskOrAcceptItsLateReply() =
         checkReview(interrupted = false, stop = true)

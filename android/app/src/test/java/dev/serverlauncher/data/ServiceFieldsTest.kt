@@ -28,9 +28,11 @@ class ServiceFieldsTest {
 
     @Test fun filteredSnapshotContainsOnlyMatchingLinesAndPreservesEmptySearch() {
         val raw = "alpha\r\nError 503\r\nwarm\nERROR 503\n"
-        assertSame(raw, filterJournal(raw, "   "))
-        assertEquals("Error 503\nERROR 503", filterJournal(raw, " error "))
-        assertEquals("", filterJournal(raw, "404"))
+        assertSame(raw, filterOutput(raw, "   "))
+        assertEquals("Error 503\nERROR 503", filterOutput(raw, " error "))
+        assertEquals("", filterOutput(raw, "404"))
+        val longLine = "a".repeat(1022) + "[XYZ] alpha"
+        assertEquals(longLine, filterOutput("xyz\n$longLine\nz", "[xyz]"))
     }
 
     @Test fun parseExactStatusAndNeverTreatTransitionAsInactive() {

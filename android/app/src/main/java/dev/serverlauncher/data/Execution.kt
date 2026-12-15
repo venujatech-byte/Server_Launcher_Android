@@ -35,6 +35,12 @@ internal class ReviewGate(private val opened: Long) {
     }
 }
 
+internal fun filterOutput(text: String, query: String): String {
+    val term = query.trim()
+    if (term.isEmpty()) return text
+    return text.lineSequence().filter { it.contains(term, ignoreCase = true) }.joinToString("\n")
+}
+
 // Avoid laying out a single giant Text node for untrusted or newline-heavy command output.
 // Keep offsets, not a second copy of the entire stream. Only visible lazy rows materialize text.
 internal fun outputChunks(source: String): List<String> = object : AbstractList<String>() {

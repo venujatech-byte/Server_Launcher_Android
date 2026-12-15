@@ -2,12 +2,6 @@ package dev.serverlauncher.data
 
 internal enum class ServiceState { All, Active, Failed, Inactive }
 
-internal fun filterJournal(text: String, query: String): String {
-    val term = query.trim()
-    if (term.isEmpty()) return text
-    return text.lineSequence().filter { it.contains(term, ignoreCase = true) }.joinToString("\n")
-}
-
 internal fun ServiceState.accepts(value: String): Boolean = when (this) {
     ServiceState.All -> true
     ServiceState.Active -> value == "active"

@@ -2,12 +2,8 @@ package dev.serverlauncher.ui.screens
 
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -56,52 +52,6 @@ internal fun remoteRequest(a: Actions, kind: ActivityKind, notice: Int, prepare:
         } catch (failure: Exception) {
             task.close()
             throw failure
-        }
-    }
-}
-
-internal fun LazyListScope.outputBlocks(chunks: List<String>, error: Boolean = false) {
-    itemsIndexed(chunks) { index, chunk ->
-        SelectionContainer {
-            Text(readableOutput(if (index == chunks.lastIndex) chunk else chunk.removeSuffix("\n")),
-                Modifier.fillMaxWidth().background(Inset)
-                    .padding(start = 14.dp, end = 14.dp, top = if (index == 0) 14.dp else 0.dp,
-                        bottom = if (index == chunks.lastIndex) 14.dp else 0.dp),
-                style = Mono, color = if (error) Red else Muted)
-        }
-    }
-}
-
-@Composable
-internal fun ExecutionResult(name: String, result: ExecutionOutput, back: () -> Unit) {
-    BackHandler { back() }
-    val stdout = remember(result) { outputChunks(result.stdout) }
-    val stderr = remember(result) { outputChunks(result.stderr) }
-    ScreenScaffold(s(R.string.execution_output), name, back, scroll = false) {
-        LazyColumn(Modifier.fillMaxSize()) {
-            item {
-                val exit = result.exitCode
-                val status = if (exit != null) s(R.string.execution_exit, exit) else s(R.string.execution_unknown)
-                val tone = when (result.outcome) {
-                    ActivityResultCode.Success -> Tone.Good
-                    ActivityResultCode.Failed -> Tone.Danger
-                    else -> Tone.Warn
-                }
-                StatusChip(status, tone)
-                Spacer(Modifier.height(12.dp))
-                if (result.issue != null || result.exitCode == null)
-                    WorkspaceNotice(s(R.string.execution_unknown), result.issue ?: s(R.string.execution_unknown_detail), true)
-                if (result.truncated) WorkspaceNotice(s(R.string.execution_limit), s(R.string.execution_limit_detail))
-                if (stdout.isEmpty() && stderr.isEmpty()) Text(s(R.string.execution_empty), style = Body, color = Dim)
-            }
-            if (stdout.isNotEmpty()) {
-                item { SectionHeader(s(R.string.execution_stdout)) }
-                outputBlocks(stdout)
-            }
-            if (stderr.isNotEmpty()) {
-                item { SectionHeader(s(R.string.execution_stderr)) }
-                outputBlocks(stderr, true)
-            }
         }
     }
 }
