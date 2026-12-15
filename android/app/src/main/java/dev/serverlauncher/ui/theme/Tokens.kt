@@ -1,39 +1,67 @@
 package dev.serverlauncher.ui.theme
 
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import android.os.Build
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Density
+import androidx.core.view.WindowCompat
+import dev.serverlauncher.ui.nav.Appearance
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.sp
 import dev.serverlauncher.R
 
-val Background = Color(0xFF0D1017)
-val SurfaceColor = Color(0xFF181D29)
-val Nav = Color(0xFF141924)
-val Selected = Color(0xFF203C64)
-val Secondary = Color(0xFF202737)
-val DividerColor = Color(0xFF283143)
-val Inset = Color(0xFF090D14)
-val Segment = Color(0xFF253E61)
-val Neutral = Color(0xFF272E3F)
-val Primary = Color(0xFF2775DE)
-val Accent = Color(0xFF3285EB)
-val Ink = Color(0xFFF4F6FC)
-val Muted = Color(0xFFBEC9DC)
-val Dim = Color(0xFF9CAAC2)
-val Idle = Color(0xFFB6C0D3)
-val Green = Color(0xFF53E0B2)
-val Blue = Color(0xFF75B4FF)
-val Purple = Color(0xFFB7A1FF)
-val Cyan = Color(0xFF67D9E8)
-val Orange = Color(0xFFF7BC66)
-val Red = Color(0xFFFF8E91)
+private data class Palette(val mode: Int, val action: Color, val link: Color)
+private val LocalPalette = staticCompositionLocalOf { Palette(0, Color(0xFF205EC5), Color(0xFF75B4FF)) }
 
-enum class Tone(val fg: Color, val bg: Color) {
-    Info(Blue, Color(0xFF1B314E)), Good(Green, Color(0xFF15382F)),
-    Warn(Orange, Color(0xFF3B2F22)), Danger(Red, Color(0xFF3D232C)),
-    Violet(Purple, Color(0xFF302949)), Aqua(Cyan, Color(0xFF17323D)), Quiet(Dim, Neutral)
+@Composable
+@ReadOnlyComposable
+private fun shade(midnight: Long, light: Long, mocha: Long = midnight) = Color(when (LocalPalette.current.mode) {
+    1 -> light
+    2 -> mocha
+    else -> midnight
+})
+
+val Background @Composable get() = shade(0xFF0D1017, 0xFFF1F4FA, 0xFF181825)
+val SurfaceColor @Composable get() = shade(0xFF181D29, 0xFFFFFFFF, 0xFF252536)
+val Nav @Composable get() = shade(0xFF141924, 0xFFFAFBFF, 0xFF1E1E2E)
+val Selected @Composable get() = Blue.copy(alpha = 0.18f)
+val Secondary @Composable get() = shade(0xFF202737, 0xFFE1E8F3, 0xFF323248)
+val DividerColor @Composable get() = shade(0xFF283143, 0xFFD4DCEB, 0xFF45475A)
+val Inset @Composable get() = shade(0xFF090D14, 0xFFE8EEF8, 0xFF11111B)
+val Segment @Composable get() = Blue.copy(alpha = 0.19f)
+val Neutral @Composable get() = shade(0xFF272E3F, 0xFFDFE6F1, 0xFF36364A)
+val Primary @Composable get() = LocalPalette.current.action
+val Accent @Composable get() = Primary
+val Ink @Composable get() = shade(0xFFF4F6FC, 0xFF151B2B, 0xFFF5F1FF)
+val Muted @Composable get() = shade(0xFFBEC9DC, 0xFF46566D, 0xFFCDD6F4)
+val Dim @Composable get() = shade(0xFF9CAAC2, 0xFF4B5C75, 0xFFB4B8D3)
+val Idle @Composable get() = Muted
+val Green @Composable get() = shade(0xFF53E0B2, 0xFF076246, 0xFFA6E3A1)
+val Blue @Composable get() = LocalPalette.current.link
+val Purple @Composable get() = shade(0xFFB7A1FF, 0xFF5832A1, 0xFFCBA6F7)
+val Cyan @Composable get() = shade(0xFF67D9E8, 0xFF005968, 0xFF89DCEB)
+val Orange @Composable get() = shade(0xFFF7BC66, 0xFF804000, 0xFFF9E2AF)
+val Red @Composable get() = shade(0xFFFF8E91, 0xFF9D1730, 0xFFF38BA8)
+
+enum class Tone {
+    Info, Good, Warn, Danger, Violet, Aqua, Quiet;
+    val fg: Color @Composable get() = when (this) {
+        Info -> Blue
+        Good -> Green
+        Warn -> Orange
+        Danger -> Red
+        Violet -> Purple
+        Aqua -> Cyan
+        Quiet -> Dim
+    }
+    val bg: Color @Composable get() = if (this == Quiet) Neutral else fg.copy(alpha = 0.125f)
 }
 
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
@@ -51,9 +79,39 @@ val Small = type(12, 600)
 val Mono = Body.copy(fontFamily = FontFamily.Monospace)
 
 @Composable
-fun LauncherTheme(content: @Composable () -> Unit) {
-    MaterialTheme(darkColorScheme(background = Background, surface = SurfaceColor, primary = Blue,
-        onSurface = Ink, onBackground = Ink, error = Red)) {
-        Surface(color = Background, contentColor = Ink, content = content)
+fun LauncherTheme(options: Appearance = Appearance(), content: @Composable () -> Unit) {
+    val mode = if (options.theme != 3) options.theme else if (isSystemInDarkTheme()) 0 else 1
+    val light = mode == 1
+    val context = LocalContext.current
+    val device = Build.VERSION.SDK_INT >= 31 && options.accent == 3
+    val action = when {
+        device && Build.VERSION.SDK_INT >= 31 -> dynamicLightColorScheme(context).primary
+        options.accent == 1 -> Color(0xFF086A55)
+        options.accent == 2 -> Color(0xFF6E43BB)
+        else -> Color(0xFF205EC5)
+    }
+    val link = when {
+        light -> action
+        device && Build.VERSION.SDK_INT >= 31 -> dynamicDarkColorScheme(context).primary
+        options.accent == 1 -> Color(0xFF6CDAB6)
+        options.accent == 2 -> Color(0xFFCFABFF)
+        else -> Color(0xFF75B4FF)
+    }
+    val window = LocalActivity.current?.window
+    val view = LocalView.current
+    SideEffect {
+        if (window != null && !view.isInEditMode) WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = light
+            isAppearanceLightNavigationBars = light
+        }
+    }
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalPalette provides Palette(mode, action, link),
+        LocalDensity provides Density(density.density, density.fontScale * (1f + options.size / 10f))) {
+        val colors = if (light) lightColorScheme() else darkColorScheme()
+        MaterialTheme(colors.copy(background = Background, surface = SurfaceColor, primary = Blue,
+            onSurface = Ink, onBackground = Ink, error = Red)) {
+            Surface(color = Background, contentColor = Ink, content = content)
+        }
     }
 }

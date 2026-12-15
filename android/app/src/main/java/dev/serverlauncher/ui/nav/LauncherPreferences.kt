@@ -28,6 +28,10 @@ internal val initialPages = listOf(Page.Home, Page.Servers, Page.Console, Page.D
 internal fun validatedShortcuts(names: List<String>) =
     names.filter(shortcutByName::containsKey).distinct().take(3)
 
+data class Appearance(val theme: Int = 0, val accent: Int = 0, val size: Int = 0) {
+    init { require(theme in 0..3 && accent in 0..3 && size in 0..2) }
+}
+
 /** Local display and navigation choices only. No workspace IDs, command text or secrets. */
 @Stable
 class LauncherPreferences internal constructor(private val prefs: SharedPreferences?) {
@@ -39,6 +43,19 @@ class LauncherPreferences internal constructor(private val prefs: SharedPreferen
         private set
     var checkHosts by mutableStateOf(prefs?.getBoolean("checkHosts", false) == true)
         private set
+
+    var appearance by mutableStateOf(Appearance(
+        prefs?.getInt("theme", 0)?.takeIf { it in 0..3 } ?: 0,
+        prefs?.getInt("accent", 0)?.takeIf { it in 0..3 } ?: 0,
+        prefs?.getInt("scale", 0)?.takeIf { it in 0..2 } ?: 0
+    ))
+        private set
+
+    fun appearance(next: Appearance) {
+        prefs?.edit()?.putInt("theme", next.theme)?.putInt("accent", next.accent)
+            ?.putInt("scale", next.size)?.apply()
+        appearance = next
+    }
 
     fun updateShortcuts(names: List<String>) {
         shortcuts = validatedShortcuts(names)

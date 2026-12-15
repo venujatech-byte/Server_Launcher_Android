@@ -33,7 +33,7 @@ import kotlinx.serialization.Serializable
 enum class Page { Home, Servers, Console, Docker, More, Quick, Phone, Android, Termux, Setup,
     Proot, Review, Overview, Add, General, Ssh, Trust, Power, Listeners,
     Files, Desktop, Scripts, Commands, Services, Logs, LogSettings, Apps, System, Http, Devices,
-    Settings, Appearance, Shortcuts, Startup, Security, Backups, About, Diagnostics, Placeholder }
+    Settings, Appearance, Keyboard, Shortcuts, Startup, Security, Backups, About, Diagnostics, Placeholder }
 
 @Serializable
 data class Route(val page: Page, val tab: Page, val project: String? = null)
@@ -58,7 +58,7 @@ class Actions(val go: (Page) -> Unit, val back: () -> Unit, val panel: () -> Uni
 
 @Composable
 fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start: Page? = null, panel: Boolean = false, initial: Workspaces? = null,
-          preferences: LauncherPreferences = rememberLauncherPreferences(preview = initial == null)) = LauncherTheme {
+          preferences: LauncherPreferences = rememberLauncherPreferences(preview = initial == null)) = LauncherTheme(preferences.appearance) {
     val nav = rememberNavController()
     val integration = if (initial != null) rememberTermux() else null
     val isLinked = integration?.linked ?: linked
@@ -96,7 +96,7 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
     val close = { scope.launch { drawer.close() }; Unit }
     fun tabFor(page: Page) = when (page) {
             Page.More, Page.Termux, Page.Android, Page.Proot, Page.Setup, Page.Settings,
-            Page.Appearance, Page.Startup, Page.Security, Page.Backups, Page.About, Page.Diagnostics,
+            Page.Appearance, Page.Keyboard, Page.Startup, Page.Security, Page.Backups, Page.About, Page.Diagnostics,
             Page.Shortcuts, Page.Files, Page.Desktop, Page.Logs, Page.LogSettings, Page.Devices,
             Page.Services, Page.System, Page.Http, Page.Apps -> Page.More
             Page.Review, Page.Console, Page.Commands, Page.Scripts -> Page.Console
@@ -198,6 +198,8 @@ private fun Content(page: Page, actions: Actions, host: Host?, linked: Boolean, 
     if (page == Page.Logs) return ActivityLogs(actions, name)
     if (page == Page.LogSettings) return ActivityLogSettings(actions, name)
     if (page == Page.Services) return Services(actions, name)
+    if (page == Page.Settings) return Settings(actions)
+    if (page == Page.Appearance) return AppearanceSettings(actions)
     if (page == Page.Shortcuts) return ShortcutSettings(actions)
     if (page == Page.Startup) return StartupSettings(actions)
     if (page == Page.Home) return Home(actions, host, name, count, samples,

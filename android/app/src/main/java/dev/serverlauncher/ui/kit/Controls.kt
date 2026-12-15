@@ -1,5 +1,6 @@
 package dev.serverlauncher.ui.kit
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -87,7 +88,7 @@ fun ToggleRow(icon: Int, title: String, subtitle: String, checked: Boolean, chan
     Box(Modifier.toggleable(checked, role = Role.Switch, onValueChange = change)) {
         ListRow(icon, title, subtitle) {
             androidx.compose.material3.Switch(checked, null, colors = androidx.compose.material3.SwitchDefaults.colors(
-                checkedTrackColor = Accent, checkedThumbColor = Ink, uncheckedTrackColor = Neutral,
+                checkedTrackColor = Accent, checkedThumbColor = Color.White, uncheckedTrackColor = Neutral,
                 uncheckedThumbColor = Dim, uncheckedBorderColor = Neutral))
         }
     }
@@ -120,7 +121,7 @@ fun BottomActions(primary: String, run: () -> Unit, secondary: String? = null, c
             if (secondaryIcon != null) Glyph(secondaryIcon, secondaryColor, 17)
             Text(secondary, style = type(14,600), color = secondaryColor, textAlign = TextAlign.Center)
         }
-        val color = if (!enabled) Dim else if (danger) Red else Ink
+        val color = if (!enabled) Dim else if (danger) Red else Color.White
         Row(Modifier.weight(1f).clip(CircleShape).background(if (!enabled) Neutral else if (danger) Tone.Danger.bg else Primary)
             .clickable(enabled = enabled, role = Role.Button, onClick = run)
             .heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 6.dp),

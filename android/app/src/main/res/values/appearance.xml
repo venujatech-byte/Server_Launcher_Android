@@ -1,0 +1,35 @@
+<resources>
+    <string name="opt_find">Find a setting</string>
+    <string name="opt_theme">Base theme</string>
+    <string name="opt_accent">Accent colour</string>
+    <string name="opt_size">Text size</string>
+    <string name="opt_size_detail">Relative to your Android font size</string>
+    <string name="opt_reset">Reset defaults</string>
+    <string name="opt_preview">Workspace preview</string>
+    <string name="opt_device">This phone · Android</string>
+    <string name="opt_security">Security</string>
+    <string name="opt_protection">Device authentication and screen privacy</string>
+    <string name="opt_backup">Data &amp; backup</string>
+    <string name="opt_archives">Encrypted archives, history and restore</string>
+    <string name="opt_viewers">RDP and VNC connections</string>
+    <string name="opt_log_history">Activity sources and retention</string>
+    <string name="opt_details">Version, permissions and notices</string>
+    <string name="opt_about">About</string>
+    <string name="opt_diagnostics">Diagnostics</string>
+    <string name="opt_diagnostics_detail">Connection status and shareable report</string>
+    <string name="opt_keys">Keyboard shortcuts</string>
+    <string name="opt_key_detail">Navigate with an external keyboard</string>
+    <string name="opt_missing">No settings match this search.</string>
+    <string name="opt_personal">Personalise</string>
+    <string name="opt_data">Access &amp; data</string>
+    <string name="opt_help">Help &amp; information</string>
+    <string-array name="opt_themes">
+        <item>Midnight</item><item>Light</item><item>Mocha</item><item>Follow Android</item>
+    </string-array>
+    <string-array name="opt_accents">
+        <item>System blue</item><item>Jade</item><item>Violet</item><item>Device accent</item>
+    </string-array>
+    <string-array name="opt_sizes">
+        <item>Default</item><item>110%</item><item>120%</item>
+    </string-array>
+</resources>
