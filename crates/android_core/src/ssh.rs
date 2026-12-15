@@ -58,6 +58,7 @@ pub struct HostKey {
 
 #[derive(uniffi::Object)]
 pub struct Inspection {
+    epoch: u64,
     host: HostConfig,
     key: HostKey,
     at: Instant,
@@ -74,6 +75,7 @@ impl Inspection {
             return Err(VaultError::Invalid);
         }
         store::trust(
+            self.epoch,
             self.host.clone(),
             self.key.previous.as_deref(),
             &self.key.fingerprint,
@@ -103,6 +105,7 @@ impl client::Handler for Review {
 #[uniffi::export]
 pub async fn inspect_host(host: HostConfig) -> Result<Option<Arc<Inspection>>, VaultError> {
     host.validate()?;
+    let epoch = store::vault_epoch();
     scoped(async move {
         static LIMIT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
         let _permit = LIMIT.acquire().await.map_err(|_| VaultError::Locked)?;
@@ -122,6 +125,7 @@ pub async fn inspect_host(host: HostConfig) -> Result<Option<Arc<Inspection>>, V
         }
         Ok(seen.get().map(|(fingerprint, algorithm)| {
             Arc::new(Inspection {
+                epoch,
                 host,
                 at,
                 key: HostKey {

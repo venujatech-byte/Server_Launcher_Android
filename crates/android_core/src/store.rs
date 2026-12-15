@@ -14,6 +14,34 @@ const HEADER: usize = 4 + 12 + 48; // version, Keystore IV, wrapped 256-bit key 
 type Key = Zeroizing<[u8; 32]>;
 type Extra = BTreeMap<String, serde_json::Value>;
 static VAULT: Mutex<Option<Vault>> = Mutex::new(None);
+static VAULT_EPOCH: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn vault_epoch() -> u64 {
+    VAULT_EPOCH.load(Ordering::Acquire)
+}
+
+fn retire_vault(
+    slot: &mut Option<Vault>,
+    routes: &tokio::sync::watch::Sender<Option<String>>,
+    projects: &AtomicU64,
+    epoch: &AtomicU64,
+) {
+    routes.send_replace(None);
+    projects.fetch_add(1, Ordering::AcqRel);
+    epoch.fetch_add(1, Ordering::AcqRel);
+    // Dropping the sole Vault owner zeroizes its XChaCha20-Poly1305 key.
+    drop(slot.take());
+}
+
+#[uniffi::export]
+pub fn close_vault() {
+    // A previous panic must not prevent key retirement. Keep the mutex poisoned
+    // so subsequent reads/writes will still fail closed.
+    let mut guard = VAULT
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    retire_vault(&mut guard, &ROUTES, &PROJECTS, &VAULT_EPOCH);
+}
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum VaultError {
@@ -551,12 +579,18 @@ fn accept(
 }
 
 pub fn trust(
+    epoch: u64,
     host: HostConfig,
     old: Option<&str>,
     candidate: &str,
     replace: bool,
 ) -> Result<(), VaultError> {
-    update_routes(|data| accept(data, host, old, candidate, replace))
+    update_routes(|data| {
+        if epoch != vault_epoch() {
+            return Err(Locked);
+        }
+        accept(data, host, old, candidate, replace)
+    })
 }
 
 #[uniffi::export]
@@ -761,6 +795,7 @@ pub fn import_identity(
     password: bool,
     passphrase_fd: Option<i32>,
 ) -> Result<(), VaultError> {
+    let epoch = vault_epoch();
     let bytes = read_descriptor(fd)?;
     let key = if password {
         None
@@ -769,6 +804,9 @@ pub fn import_identity(
         Some(decode(&bytes, pass.as_ref().map(|v| v.as_slice()))?)
     };
     update_routes(|data| {
+        if epoch != vault_epoch() {
+            return Err(Locked);
+        }
         let entry = data
             .hosts
             .iter_mut()
@@ -813,6 +851,7 @@ pub extern "system" fn Java_dev_serverlauncher_data_Storage_openNative(
         let path = PathBuf::from(String::from(env.get_string(&path).ok()?));
         let mut guard = VAULT.lock().ok()?;
         ROUTES.send_replace(None);
+        VAULT_EPOCH.fetch_add(1, Ordering::AcqRel);
         if let Some(v) = guard.as_ref() {
             if v.path != path {
                 return None;
@@ -881,6 +920,32 @@ pub extern "system" fn Java_dev_serverlauncher_data_Storage_openNative(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn closing_retires_authority_without_rewriting_or_deleting_the_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault");
+        let mut slot = Some(Vault {
+            path: path.clone(),
+            header: [3; HEADER],
+            key: Zeroizing::new([4; 32]),
+        });
+        let data: Data =
+            serde_json::from_str(r#"{"format_version":2,"hosts":[],"active":"phone"}"#).unwrap();
+        slot.as_ref().unwrap().write(&data).unwrap();
+        let original = fs::read(&path).unwrap();
+        let (routes, lease) = tokio::sync::watch::channel(Some("fixture".into()));
+        let projects = AtomicU64::new(17);
+        let epoch = AtomicU64::new(6);
+        retire_vault(&mut slot, &routes, &projects, &epoch);
+        assert!(slot.is_none());
+        assert!(!active(&lease, "fixture"));
+        assert_eq!(projects.load(Ordering::Acquire), 18);
+        assert_eq!(epoch.load(Ordering::Acquire), 7);
+        retire_vault(&mut slot, &routes, &projects, &epoch);
+        assert!(slot.is_none());
+        assert_eq!(fs::read(path).unwrap(), original);
+    }
+
     #[test]
     fn migration_has_encrypted_backups() {
         let dir = tempfile::tempdir().unwrap();
