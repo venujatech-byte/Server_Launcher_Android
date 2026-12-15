@@ -2,11 +2,7 @@
     <string name="check_passed">Offline SSH key check passed</string>
     <string name="gallery">Kit gallery</string>
     <string name="atlas">Atlas</string>
-    <string name="host_detail">Ubuntu 24.04&#160; · &#160;SSH</string>
-    <string name="quick_access">Quick access</string>
-    <string name="terminal">Terminal</string>
-    <string name="files">Files</string>
-    <string name="desktop">Desktop</string>
+    <string name="host_detail">Ubuntu 24.04  ·  SSH</string>
     <string name="latency">Latency</string>
     <string name="timing">18 ms</string>
     <string name="host">Host</string>
@@ -17,6 +13,14 @@
     <string name="sample">ED25519 / Sample</string>
     <string name="cancel">Cancel</string>
     <string name="save">Save host</string>
-    <string-array name="runtime"><item>Android</item><item>Termux</item><item>PRoot</item></string-array>
-    <string-array name="steps"><item>Install</item><item>Allow</item><item>Verify</item></string-array>
+    <string-array name="runtime">
+        <item>Android</item>
+        <item>Termux</item>
+        <item>PRoot</item>
+    </string-array>
+    <string-array name="steps">
+        <item>Install</item>
+        <item>Allow</item>
+        <item>Verify</item>
+    </string-array>
 </resources>

@@ -2,6 +2,7 @@ package dev.serverlauncher
 
 import androidx.compose.runtime.Composable
 import dev.serverlauncher.ui.nav.*
+import dev.serverlauncher.ui.screens.*
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
@@ -26,5 +27,12 @@ fun Launcher() {
         Host("atlas", "Atlas", "Ubuntu 24.04", "18 ms", true),
         Host("harbor", "Harbor", "Debian 12", "36 ms", true),
         Host("studio", "Studio", "Windows 11", "Last seen 15m", false)
-    ), linked = true)
+    ), linked = true, samples = Samples(
+        listOf(16f, 22f, 21f, 26f, 12f, 27f, 18f, 26f, 21f, 28f, 22f, 26f, 15f, 24f),
+        listOf(5f, 6f, 5f, 7f, 6f, 8f, 6f, 8f, 5f, 6f, 7f, 5f, 6.2f), listOf(
+            Server("Storefront", "Vite", 5173, true, R.drawable.ic_globe),
+            Server("Orders API", "Node.js", 3000, true, R.drawable.ic_box),
+            Server("Inventory", "PostgreSQL", 5432, false, R.drawable.ic_database)
+        )
+    ))
 }

@@ -3,7 +3,13 @@
     <string name="back">Back</string>
     <string name="copy">Copy</string>
     <string name="pending">Not built yet</string>
-    <string-array name="nav"><item>Home</item><item>Servers</item><item>Console</item><item>Docker</item><item>More</item></string-array>
+    <string-array name="nav">
+        <item>Home</item>
+        <item>Servers</item>
+        <item>Console</item>
+        <item>Docker</item>
+        <item>More</item>
+    </string-array>
     <string name="workspaces">Workspaces</string>
     <string name="choose">Choose where actions run</string>
     <string name="search_workspaces">Search workspaces</string>
@@ -12,9 +18,27 @@
     <string name="phone">This phone</string>
     <string name="space">Android app space</string>
     <string name="termux">Termux</string>
-    <string name="linked_detail">Linked&#160; · &#160;Local commands</string>
+    <string name="linked_detail">Linked  ·  Local commands</string>
     <string name="optional">Optional command runner</string>
     <string name="hosts">SSH hosts</string>
     <string name="online">Online</string>
     <string name="offline">Offline</string>
+    <string name="quick_access">Quick access</string>
+    <string name="terminal">Terminal</string>
+    <string name="files">Files</string>
+    <string name="desktop">Desktop</string>
+    <string name="saved_hosts">Workspace  /  %1$d saved hosts</string>
+    <string name="quick_launch">Quick launch</string>
+    <string name="ssh_detail">%1$s  ·  SSH</string>
+    <string name="cpu">CPU</string>
+    <string name="memory">Memory</string>
+    <string name="percent">%1$d%%</string>
+    <string name="gb">%1$.1f GB</string>
+    <string name="edit">Edit</string>
+    <string name="servers">Your servers</string>
+    <string name="see_all">See all</string>
+    <string name="port_detail">%1$s  ·  Port %2$d</string>
+    <string name="running">Running</string>
+    <string name="stopped">Stopped</string>
+    <string name="scripts">Scripts</string>
 </resources>

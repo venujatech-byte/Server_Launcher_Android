@@ -21,6 +21,7 @@ import androidx.navigation.compose.*
 import androidx.navigation.toRoute
 import dev.serverlauncher.R
 import dev.serverlauncher.ui.kit.*
+import dev.serverlauncher.ui.screens.*
 import dev.serverlauncher.ui.theme.*
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -41,7 +42,7 @@ data class Host(val id: String, val name: String, val os: String, val detail: St
 class Actions(val go: (Page) -> Unit, val back: () -> Unit, val panel: () -> Unit)
 
 @Composable
-fun Shell(hosts: List<Host>, linked: Boolean) = LauncherTheme {
+fun Shell(hosts: List<Host>, linked: Boolean, samples: Samples? = null) = LauncherTheme {
     val nav = rememberNavController()
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -99,7 +100,7 @@ fun Shell(hosts: List<Host>, linked: Boolean) = LauncherTheme {
             NavHost(nav, Route(Page.Home, Page.Home)) {
                 composable<Route> { e ->
                     val page = e.toRoute<Route>().page
-                    Content(page, actions, host, linked, active == "termux")
+                    Content(page, actions, host, linked, active == "termux", hosts.size, samples)
                 }
             }
         }
@@ -107,8 +108,10 @@ fun Shell(hosts: List<Host>, linked: Boolean) = LauncherTheme {
 }
 
 @Composable
-private fun Content(page: Page, actions: Actions, host: Host?, linked: Boolean, termux: Boolean) {
+private fun Content(page: Page, actions: Actions, host: Host?, linked: Boolean, termux: Boolean, count: Int, samples: Samples?) {
     val name = host?.name ?: s(if (termux) R.string.termux else R.string.phone)
+    if (page == Page.Home) return Home(actions, host, name, count, samples,
+        if (!termux) Page.Phone else if (linked) Page.Termux else Page.Setup)
     ScreenScaffold(s(R.string.pending), name, actions.back)
     { }
 }
