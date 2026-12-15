@@ -16,7 +16,7 @@ See [decisions](docs/DECISIONS.md) for the dependency exception. This is a devel
 
 ## Debug UI preview
 
-The debug build opens Home with local sample data. Swipe right from the content area for Workspaces. Open the Atlas card for the SSH screens. Tap a server to review its sample command. Review, host saving, trust, power and Termux actions are previews and do not execute commands. The release source set supplies no sample hosts.
+Normal launch opens the encrypted workspace list. Use `adb shell am start -n dev.serverlauncher.debug/dev.serverlauncher.MainActivity --ez preview true` for sample data. Swipe right from the content area for Workspaces. Open the Atlas card for the SSH screens. Tap a server to review its sample command. In normal mode, Add host, Save host, workspace selection and confirmed deletion use the encrypted Rust vault. Preview mode keeps sample data isolated from the vault. The release source set supplies no sample hosts.
 
 ## Reference comparison
 

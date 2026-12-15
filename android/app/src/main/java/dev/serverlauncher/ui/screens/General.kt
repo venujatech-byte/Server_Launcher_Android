@@ -9,12 +9,27 @@ import androidx.compose.ui.*
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
+import uniffi.server_launcher_core.HostConfig
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
 
 @Composable
-fun General(a: Actions, host: Host?, info: Remote?, ssh: Boolean, settings: @Composable () -> Unit) {
+fun General(a: Actions, host: Host?, startSsh: Boolean) {
+    val info = host?.info
+    var ssh by remember { mutableStateOf(startSsh) }
+    var config by remember(host?.id) { mutableStateOf(host?.config ?: HostConfig(
+        "",host?.name.orEmpty(),info?.address.orEmpty(),info?.port?.toUShort() ?: 22u,
+        info?.user.orEmpty(),info?.directory.orEmpty(),true,host != null,30u,false)) }
+    var deleting by remember { mutableStateOf(false) }
+    if (deleting && host != null) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { deleting = false },
+        title = { Text(s(R.string.remove_host)) }, text = { Text(s(R.string.confirm_delete,host.name)) },
+        confirmButton = { androidx.compose.material3.TextButton({ deleting = false; a.delete(host.id) }) {
+            Text(s(R.string.remove_host),color = Red)
+        } },
+        dismissButton = { androidx.compose.material3.TextButton({ deleting = false }) { Text(s(R.string.cancel_run)) } }
+    )
     val pending = { a.go(Page.Placeholder) }
     var name by remember { mutableStateOf(host?.name.orEmpty()) }
     var address by remember { mutableStateOf(info?.address.orEmpty()) }
@@ -25,15 +40,18 @@ fun General(a: Actions, host: Host?, info: Remote?, ssh: Boolean, settings: @Com
         port.toIntOrNull() in 1..65535 && user.isNotBlank() && user.none(Char::isWhitespace) && directory.none(Char::isISOControl)
     var tried by remember { mutableStateOf(false) }
     ScreenScaffold(s(R.string.edit_remote), host?.let { s(R.string.workspace_ssh,it.name) } ?: s(R.string.add_host),a.back,
-        trailing = { IconButton(pending) { Glyph(R.drawable.ic_ellipsis, description = s(R.string.more)) } },
-        actions = { BottomActions(s(R.string.save_host), { if (valid) pending() else tried = true },
+        trailing = { IconButton({ if (host?.config != null) deleting = true else pending() }) {
+            Glyph(R.drawable.ic_ellipsis, description = s(if (host?.config != null) R.string.remove_host else R.string.more))
+        } },
+        actions = { BottomActions(s(R.string.save_host), { if (valid) a.save(config.copy(name = name.trim(), address = address,
+                port = port.toUShort(), user = user, directory = directory)) else tried = true },
             s(R.string.test), { if (!valid) tried = true else if (info != null) a.go(Page.Trust) else pending() }, icon = R.drawable.ic_check, secondaryIcon = R.drawable.ic_activity) }) {
         SegmentedTabs(listOf(s(R.string.general),s(R.string.ssh),s(R.string.rdp),s(R.string.vnc)),if (ssh) 1 else 0) {
-            a.go(when (it) { 0 -> Page.General; 1 -> Page.Ssh; else -> Page.Placeholder })
+            if (it < 2) ssh = it == 1 else pending()
         }
         Spacer(Modifier.height(18.dp))
         if (tried && !valid) Text(s(R.string.invalid),style = Body,color = Red)
-        if (ssh) settings() else {
+        if (ssh) Ssh(a,host,config) { config = it } else {
             Card {
                 Spacer(Modifier.height(1.dp))
                 FieldRow(s(R.string.display_name),name,onValue = { name = it })
@@ -45,7 +63,7 @@ fun General(a: Actions, host: Host?, info: Remote?, ssh: Boolean, settings: @Com
                 }
                 Spacer(Modifier.height(10.dp))
             }
-            if (host != null) {
+            if (host != null && host.config == null) {
                 Spacer(Modifier.height(18.dp))
                 Rows { ListRow(R.drawable.ic_server,host.os,info?.lastVerified.orEmpty(),Tone.Good,pending) {
                     Glyph(R.drawable.ic_refresh_cw,Green)

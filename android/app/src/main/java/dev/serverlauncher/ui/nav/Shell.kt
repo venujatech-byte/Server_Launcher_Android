@@ -1,6 +1,9 @@
 package dev.serverlauncher.ui.nav
 
-import android.content.Context
+import android.widget.Toast
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import uniffi.server_launcher_core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -37,20 +40,29 @@ private val tabs = listOf(Page.Home, Page.Servers, Page.Console, Page.Docker, Pa
 private val icons = listOf(R.drawable.ic_house, R.drawable.ic_server, R.drawable.ic_terminal,
     R.drawable.ic_box, R.drawable.ic_layout_grid)
 
-data class Host(val id: String, val name: String, val os: String, val detail: String, val online: Boolean, val info: Remote? = null)
+data class Host(val id: String, val name: String, val os: String, val detail: String, val online: Boolean, val info: Remote? = null, val config: HostConfig? = null)
 
-class Actions(val go: (Page) -> Unit, val back: () -> Unit, val panel: () -> Unit, val review: (Int) -> Unit)
+class Actions(val go: (Page) -> Unit, val back: () -> Unit, val panel: () -> Unit, val review: (Int) -> Unit,
+              val save: (HostConfig) -> Unit, val delete: (String) -> Unit)
 
 @Composable
-fun Shell(hosts: List<Host>, linked: Boolean, samples: Samples? = null, start: Page? = null, panel: Boolean = false) = LauncherTheme {
+fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start: Page? = null, panel: Boolean = false, initial: Workspaces? = null) = LauncherTheme {
     val nav = rememberNavController()
     val drawer = rememberDrawerState(if (panel) DrawerValue.Open else DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val entry by nav.currentBackStackEntryAsState()
     val current = entry?.toRoute<Route>() ?: Route(Page.Home, Page.Home)
     val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("workspace", Context.MODE_PRIVATE) }
-    var active by remember { mutableStateOf(if (start != null) hosts.first().id else prefs.getString("id", hosts.firstOrNull()?.id ?: "phone")) }
+    var data by remember { mutableStateOf(initial) }
+    var previewId by remember { mutableStateOf(fixtures.firstOrNull()?.id ?: "phone") }
+    val active = data?.active ?: previewId
+    val unknown = s(R.string.not_checked)
+    val hosts = remember(data, fixtures, unknown) {
+        data?.hosts?.map { config ->
+            Host(config.id, config.name, "SSH", unknown, false, Remote(config.address, config.port.toInt(),
+                config.user, config.directory, "–", "–", false, unknown, ""), config)
+        } ?: fixtures
+    }
     val host = hosts.find { it.id == active }
     val close = { scope.launch { drawer.close() }; Unit }
     fun tabFor(page: Page) = when (page) {
@@ -69,7 +81,24 @@ fun Shell(hosts: List<Host>, linked: Boolean, samples: Samples? = null, start: P
         }
     }
     var serverIndex by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
-    val actions = Actions(::go, { nav.popBackStack() }, { scope.launch { drawer.open() } }, { serverIndex = it; go(Page.Review) })
+    var busy by remember { mutableStateOf(false) }
+    fun commit(change: () -> Unit, done: () -> Unit) {
+        if (busy) return
+        if (data == null) return go(Page.Placeholder)
+        busy = true
+        scope.launch {
+            try {
+                data = withContext(Dispatchers.IO) { change(); workspaces() }
+                done()
+            } catch (_: VaultException) {
+                Toast.makeText(context, R.string.save_error, Toast.LENGTH_LONG).show()
+            } finally { busy = false }
+        }
+    }
+    val actions = Actions(::go, { nav.popBackStack() }, { scope.launch { drawer.open() } },
+        { serverIndex = it; go(Page.Review) },
+        { config -> commit({ saveHost(config) }) { go(Page.Home) } },
+        { id -> commit({ deleteHost(id) }) { go(Page.Home) } })
     Scaffold(containerColor = Background, contentWindowInsets = if (start == null) WindowInsets.safeDrawing else WindowInsets(top = 40.dp), bottomBar = {
         val labels = androidx.compose.ui.res.stringArrayResource(R.array.nav)
         Row(Modifier.fillMaxWidth().background(Nav).windowInsetsPadding(if (start == null) WindowInsets.navigationBars else WindowInsets(bottom = 28.dp)).height(64.dp)) {
@@ -89,13 +118,15 @@ fun Shell(hosts: List<Host>, linked: Boolean, samples: Samples? = null, start: P
                 drawerContainerColor = Background, drawerShape = androidx.compose.ui.graphics.RectangleShape,
                 windowInsets = WindowInsets(0)) {
                 Workspaces(hosts, active, linked, samples?.devices.orEmpty(), { go(Page.Placeholder) }, close, { go(Page.Add) }) { id ->
-                    prefs.edit().putString("id", id).apply()
-                    active = id
-                    when (id) {
-                        "phone" -> go(Page.Phone)
-                        "termux" -> go(if (linked) Page.Termux else Page.Setup)
-                        else -> close()
+                    fun selected() {
+                        when (id) {
+                            "phone" -> go(Page.Phone)
+                            "termux" -> go(if (linked) Page.Termux else Page.Setup)
+                            else -> go(Page.Home)
+                        }
                     }
+                    if (data == null) { previewId = id; selected() }
+                    else commit({ setActive(id) }, ::selected)
                 }
             }
         }) {
@@ -123,8 +154,8 @@ private fun Content(page: Page, actions: Actions, host: Host?, linked: Boolean, 
     if (page == Page.Proot && linked) return Proot(actions, samples?.servers?.firstOrNull()?.name)
     if (page == Page.Review && samples != null) return Review(actions, samples.servers[serverIndex])
     if (page == Page.Overview && host != null && info != null) return Overview(actions, host, info)
-    if (page == Page.General || page == Page.Add) return General(actions, host.takeUnless { page == Page.Add }, info.takeUnless { page == Page.Add }, false) {}
-    if (page == Page.Ssh) return General(actions, host, info, true) { Ssh(actions,host) }
+    if (page == Page.General || page == Page.Add || page == Page.Ssh)
+        return General(actions, host.takeUnless { page == Page.Add }, page == Page.Ssh)
     if (page == Page.Trust && host != null && info != null) return Trust(actions, host, info)
     if (page == Page.Power && host != null && info != null) return Power(actions,host,info,samples)
     if (page == Page.Listeners) return Listeners(actions, name, samples)

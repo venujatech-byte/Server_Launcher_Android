@@ -26,7 +26,8 @@ fun Launcher() {
         Box(Modifier.safeDrawingPadding()) { Gallery(status) }
      } else if (LocalActivity.current?.intent?.getBooleanExtra("capture", false) == true) {
         Capture()
-    } else Fixtures()
+    } else if (LocalActivity.current?.intent?.getBooleanExtra("preview", false) == true) Fixtures()
+    else LiveLauncher()
 }
 
 @Composable
