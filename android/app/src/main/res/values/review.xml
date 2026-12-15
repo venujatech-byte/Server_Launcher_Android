@@ -1,0 +1,14 @@
+<resources>
+    <string name="review_command">Review command</string>
+    <string name="once">Run once</string>
+    <string name="cancel_run">Cancel</string>
+    <string name="preview">Local preview</string>
+    <string name="saved_server">%1$s&#160; ·&#160; Saved server</string>
+    <string name="run_with">Run with</string>
+    <string name="termux_debian">Termux&#160; /&#160; Debian via PRoot</string>
+    <string name="directory">Project directory</string>
+    <string name="command">Command to send</string>
+    <string name="localhost">&#160; localhost only&#160; ·&#160; port %1$d</string>
+    <string name="one_run">One run only</string>
+    <string name="one_run_body">This command runs with Termux’s access. Keep Termux open while it serves the app.</string>
+</resources>
