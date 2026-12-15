@@ -1,6 +1,9 @@
 <resources>
     <string name="project_options">Project settings</string>
-    <string name="project_options_invalid">Check the time limits and enter a unique HTTPS link with a short name in each row.</string>
+    <string name="project_options_invalid">Check the group name and time limits. Each link needs a short name and a unique HTTPS address.</string>
+    <string name="project_group">Group · optional</string>
+    <string name="project_ungrouped">Ungrouped</string>
+    <string name="project_groups_unavailable">Unable to load groups. Showing servers without grouping.</string>
     <string name="project_options_failed">Could not save settings. Go back, refresh the project and try again.</string>
     <string name="project_options_read_failed">Could not read project settings. Refresh before starting the service.</string>
     <string name="project_writing">Saving project settings…</string>
@@ -15,8 +18,8 @@
     <string name="project_stop_warning">After the timeout, systemd may force a nonresponsive service to stop.</string>
     <string name="project_policy_warning">Check the launch command, restart policy and stop timeout. This can start trusted project code repeatedly. After the timeout, systemd may force the service to stop.</string>
     <string name="project_links">Links</string>
-    <string name="project_manage_links">Manage up to eight HTTPS links</string>
-    <string name="project_manage_policy">Edit the next start policy and HTTPS links</string>
+    <string name="project_manage_links">Edit group and HTTPS links</string>
+    <string name="project_manage_policy">Edit group, start policy and HTTPS links</string>
     <string name="project_add_link">Add link</string>
     <string name="project_link_name">Link %1$d · Name</string>
     <string name="project_remove_link">Remove link %1$d</string>

@@ -16,7 +16,30 @@ import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import uniffi.server_launcher_core.SavedServer
+import uniffi.server_launcher_core.projectIds
+import uniffi.server_launcher_core.readNotebook
+
+@Composable
+private fun projectGroups(a: Actions, refresh: Int): Map<UShort, String>? {
+    if (a.preview || a.covered || a.servers.isEmpty()) return emptyMap()
+    return key(a.workspace, a.servers, refresh) {
+        produceState<Map<UShort, String>?>(emptyMap()) {
+            value = withContext(Dispatchers.IO) {
+                try {
+                    val book = ProjectBook.decode(readNotebook(a.workspace, "projects"))
+                    if (book.entries.values.none { it.group.isNotEmpty() }) emptyMap()
+                    else book.groups(projectIds(a.workspace))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) { null }
+            }
+        }.value
+    }
+}
 
 @Composable
 fun Servers(a: Actions, name: String, project: String? = null, samples: Samples? = null) {
@@ -49,10 +72,11 @@ fun Servers(a: Actions, name: String, project: String? = null, samples: Samples?
     }
     var refresh by remember { mutableIntStateOf(0) }
     val snapshot = projectStatus(a, refresh, preview)
+    val groups = projectGroups(a, refresh)
     var query by remember { mutableStateOf("") }
     var filter by rememberSaveable { mutableIntStateOf(0) }
-    val matches = remember(servers, query) {
-        servers.filter { portMatches(it.port.toInt(), query, it.name, it.cwd, it.command) }
+    val matches = remember(servers, groups, query) {
+        servers.filter { portMatches(it.port.toInt(), query, it.name, it.cwd, it.command, groups?.get(it.port).orEmpty()) }
     }
     val open = matches.count { snapshot.ports.portState(it.port.toInt()) == PortState.Listening }
     val quiet = matches.count { snapshot.ports.portState(it.port.toInt()) == PortState.Quiet }
@@ -60,6 +84,7 @@ fun Servers(a: Actions, name: String, project: String? = null, samples: Samples?
         val status = snapshot.ports.portState(serverRow.port.toInt())
         filter == 0 || filter == 1 && status == PortState.Listening || filter == 2 && status == PortState.Quiet
     }
+    val sections = remember(visible, groups) { visible.groupBy { groups?.get(it.port) } }
     val create = { selected = null; editing = true }
     ScreenScaffold(s(R.string.project_directory_title), subtitle, a.panel, leading = R.drawable.ic_server,
         trailing = { if (servers.isNotEmpty() && !a.preview) IconButton({ refresh++ }, enabled = !snapshot.checking) {
@@ -75,6 +100,9 @@ fun Servers(a: Actions, name: String, project: String? = null, samples: Samples?
                     s(R.string.project_quiet_count, quiet)), filter) { filter = it }
             }
             if (servers.size >= 64) item { WorkspaceNotice(s(R.string.servers), s(R.string.project_limit)) }
+            if (groups == null) item {
+                WorkspaceNotice(s(R.string.project_options), s(R.string.project_groups_unavailable), true)
+            }
             if (!a.deviceWorkspace && !a.preview && snapshot.ports == null && !snapshot.checking && servers.isNotEmpty()) item {
                 Rows { ListRow(R.drawable.ic_link, s(R.string.project_ssh_status), s(R.string.connect_first),
                     Tone.Warn, { a.go(Page.Overview) }) }
@@ -86,8 +114,11 @@ fun Servers(a: Actions, name: String, project: String? = null, samples: Samples?
                 }
                 else -> {
                     item { Text(s(R.string.project_count, visible.size), style = Section, color = Ink) }
-                    items(visible, key = { it.port.toInt() }) { row ->
-                        Card(radius = 18) { ProjectRow(row, snapshot) { selected = row.port.toInt() } }
+                    for ((name, rows) in sections) {
+                        if (!groups.isNullOrEmpty()) item { SectionHeader(name ?: s(R.string.project_ungrouped)) }
+                        items(rows, key = { it.port.toInt() }) { row ->
+                            Card(radius = 18) { ProjectRow(row, snapshot) { selected = row.port.toInt() } }
+                        }
                     }
                 }
             }

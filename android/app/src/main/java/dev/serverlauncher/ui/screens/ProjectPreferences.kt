@@ -52,6 +52,7 @@ internal fun ProjectPreferences(a: Actions, server: SavedServer, record: Project
     val scope = rememberCoroutineScope()
     val links = remember { options.links.map { LinkDraft(it.label, it.url) }.toMutableStateList() }
     val policy = options.policy
+    var group by remember { mutableStateOf(options.group) }
     var custom by remember { mutableStateOf(policy != null) }
     var observe by remember { mutableStateOf(options.observePort) }
     var restart by remember { mutableStateOf(policy?.restartOnFailure == true) }
@@ -67,7 +68,7 @@ internal fun ProjectPreferences(a: Actions, server: SavedServer, record: Project
                 !custom -> null
                 else -> StartPolicy(restart, if (restart) delay.toInt() else 5, timeout.toInt())
             }
-            ProjectOptions(links.map { ProjectLink(it.label.trim(), it.url.trim()) }, start, observe)
+            ProjectOptions(links.map { ProjectLink(it.label.trim(), it.url.trim()) }, start, observe, group.trim())
         } catch (_: IllegalArgumentException) {
             error = R.string.project_options_invalid
             return
@@ -98,7 +99,13 @@ internal fun ProjectPreferences(a: Actions, server: SavedServer, record: Project
             Text(s(R.string.project_writing), style = Body, color = Muted)
             return@ScreenScaffold
         }
+        Rows {
+            FieldRow(s(R.string.project_group), group, last = true, onValue = {
+                if (it.length <= 100) group = it
+            })
+        }
         if (!a.deviceWorkspace) {
+            Spacer(Modifier.height(12.dp))
             Rows {
                 ToggleRow(R.drawable.ic_activity, s(R.string.project_observe), s(R.string.project_observe_hint), observe) {
                     observe = it

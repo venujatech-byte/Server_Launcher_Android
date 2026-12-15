@@ -46,6 +46,18 @@ class ProjectBookTest {
         assertFalse(ListenerWindow(8080, 500).retry(emptySet(), 498))
     }
 
+    @Test fun groupsFollowStableIdsAndNeverTransferWhenAPortIsReused() {
+        val book = ProjectBook.decode(ProjectBook.decode(null).replacement(first, ProjectOptions(group = "Workshop")))
+        val groups = book.groups(mapOf(8080.toUShort() to second, 3000.toUShort() to first))
+        assertEquals(mapOf(3000.toUShort() to "Workshop"), groups)
+        assertTrue(portMatches(3000, "shop", groups.getValue(3000u)))
+        assertTrue(book.groups(emptyMap()).isEmpty())
+        assertNull(book.replacement(first, ProjectOptions()))
+        listOf("  ", " team", "a\u202Eb", "a".repeat(101)).forEach { name ->
+            assertThrows(IllegalArgumentException::class.java) { ProjectOptions(group = name) }
+        }
+    }
+
     @Test fun invalidPolicyOrForeignContentDoesNotBecomeAnEditableDefault() {
         listOf("[]", """{"bad":{}}""", """{"$first":{"other":1}}""",
             """{"$first":{"policy":{"restartOnFailure":true,"delay":0,"stopTimeout":4}}}""",

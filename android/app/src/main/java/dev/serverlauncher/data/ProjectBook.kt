@@ -32,9 +32,15 @@ internal data class StartPolicy(val restartOnFailure: Boolean, val delay: Int, v
 
 @Serializable
 internal data class ProjectOptions(
-    val links: List<ProjectLink> = emptyList(), val policy: StartPolicy? = null, val observePort: Boolean = false
+    val links: List<ProjectLink> = emptyList(),
+    val policy: StartPolicy? = null,
+    val observePort: Boolean = false,
+    val group: String = ""
 ) {
-    init { require(links.size <= 8 && links.distinctBy { it.url }.size == links.size) }
+    init {
+        require(links.size <= 8 && links.distinctBy { it.url }.size == links.size)
+        require(group.isEmpty() || (group == group.trim() && projectNameValid(group)))
+    }
 }
 
 /** At most four extra snapshots after the normal read. No retry loop can outlive the screen. */
@@ -52,6 +58,14 @@ internal class ListenerWindow(private val port: Int, private val started: Long) 
 // Stable project identifiers survive port changes. Rust independently checks that every ID
 // still belongs to this workspace during the compare-and-set and drops deleted projects.
 internal class ProjectBook private constructor(val original: String?, val entries: Map<String, ProjectOptions>) {
+    /** For display only. The same local port may be reused by a different project later. */
+    fun groups(ids: Map<UShort, String>): Map<UShort, String> = buildMap {
+        for ((port, id) in ids) {
+            val name = this@ProjectBook.entries[id]?.group
+            if (!name.isNullOrEmpty()) put(port, name)
+        }
+    }
+
     fun replacement(id: String, next: ProjectOptions): String? {
         require(projectUnit(id) != null)
         val changed = if (next == ProjectOptions()) entries - id else entries + (id to next)

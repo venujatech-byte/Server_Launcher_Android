@@ -3,7 +3,7 @@
     <string name="document_write_error">Could not save the file. Check storage and try again.</string>
     <string name="document_exported">Saved to the selected location</string>
     <string name="project_directory_title">Servers</string>
-    <string name="project_search">Find by name, port, directory or command</string>
+    <string name="project_search">Find a server, group, port or path</string>
     <string name="project_quiet">No listener</string>
     <string name="project_checking">Checking…</string>
     <string name="project_listening">Listening</string>
