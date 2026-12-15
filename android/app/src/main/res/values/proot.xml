@@ -1,0 +1,14 @@
+<resources>
+    <string name="debian_title">Debian</string>
+    <string name="proot_sub">PRoot Distro via Termux</string>
+    <string name="installed">Installed</string>
+    <string name="arch">Architecture</string>
+    <string name="account">Account</string>
+    <string name="project_user">Project user</string>
+    <string name="workspace">Workspace</string>
+    <string name="network">Network</string>
+    <string name="android_host">Android host</string>
+    <string name="proot_warn">PRoot is not a VM or security boundary. Docker Engine and systemd require a host.</string>
+    <string name="select_linux">Select a Linux host</string>
+    <string name="manage_ssh">Manage services or containers over SSH</string>
+</resources>
