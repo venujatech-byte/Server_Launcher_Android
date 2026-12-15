@@ -41,7 +41,8 @@ class TermuxRoboTest {
     private lateinit var integration: Termux
     private var visible = true
     @Suppress("DEPRECATION") // The shadow only needs a synthetic permission record.
-    private fun install(owner: String = PKG, exposure: Boolean = true, time: Long = 22) {
+    private fun install(owner: String = PKG, exposure: Boolean = true, time: Long = 22,
+                        permission: Int = PermissionInfo.PROTECTION_DANGEROUS) {
         val manager = shadowOf(fake.packageManager)
         val ai = ApplicationInfo().also {
             it.name = PKG; it.packageName = PKG; it.uid = 20123; it.enabled = true; it.targetSdkVersion = 35
@@ -54,7 +55,9 @@ class TermuxRoboTest {
                 it.enabled = true; it.exported = exposure; it.permission = PERMISSION
             })
         })
-        manager.addPermissionInfo(PermissionInfo().also { it.name = PERMISSION; it.packageName = owner })
+        manager.addPermissionInfo(PermissionInfo().also {
+            it.name = PERMISSION; it.packageName = owner; it.protectionLevel = permission
+        })
     }
     @Before fun setup() {
         fake = CapturingTermuxContext(RuntimeEnvironment.getApplication())
@@ -157,6 +160,16 @@ class TermuxRoboTest {
         install(exposure = false); integration.refresh()
         assertFalse(integration.installed)
     }
+    @Test fun commandPermissionMustRequireExplicitAndroidConsent() = runBlocking {
+        install(permission = PermissionInfo.PROTECTION_NORMAL)
+        integration.refresh()
+        assertFalse(integration.installed)
+        assertFalse(integration.allowed)
+        assertFalse(integration.linked)
+        assertFalse(integration.executeReviewed(TermuxRequest("echo")).successful)
+        assertTrue(fake.sent.isEmpty())
+    }
+
     @Test fun consentProbeAndProfilesUseActualRustPlans() = runBlocking {
         // Only this test uses JNI. Point LAUNCHER_HOST_CORE at a trusted local host build
         // of the same revision, not the Android .so. Never start a real Termux service.

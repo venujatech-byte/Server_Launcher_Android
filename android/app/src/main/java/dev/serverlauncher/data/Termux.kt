@@ -1,12 +1,8 @@
 package dev.serverlauncher.data
 
 import android.app.PendingIntent
-import android.content.BroadcastReceiver
-import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Build
 import android.widget.Toast
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
@@ -20,33 +16,13 @@ import uniffi.server_launcher_core.checkAccess
 import uniffi.server_launcher_core.listDistros
 import java.util.UUID
 
-private const val PACKAGE = "com.termux"
-private const val RUN = "com.termux.RUN_COMMAND"
-private val service = ComponentName(PACKAGE, "com.termux.app.RunCommandService")
-const val PERMISSION = "com.termux.permission.RUN_COMMAND"
-
-/** Private receiver reached only by a one-shot, explicitly targeted PendingIntent. */
-class CommandResult : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        TermuxCallbacks.deliver(intent.action ?: return) {
-            val result = intent.getBundleExtra("result") ?: return@deliver invalidResult()
-            @Suppress("DEPRECATION") // Reject missing or mis-typed keys rather than defaulting to success.
-            decodeTermuxResult(
-                result.get("err") as? Int, result.get("exitCode") as? Int,
-                result.getString("stdout"), result.getString("stderr"),
-                result.getString("stdout_original_length"), result.getString("stderr_original_length"),
-            )
-        }
-    }
-}
-
 private fun CommandSpec.request(interactive: Boolean = false) =
     TermuxRequest(path, arguments, workingDirectory = workdir, interactive = interactive)
 
 class Termux internal constructor(private val context: Context, private val visible: () -> Boolean) {
     private val prefs = context.getSharedPreferences("integration", Context.MODE_PRIVATE)
     private val pending = mutableMapOf<String, PendingIntent>()
-    private val launch get() = context.packageManager.getLaunchIntentForPackage(PACKAGE)
+    private val launch get() = context.packageManager.getLaunchIntentForPackage(TERMUX_PACKAGE)
     private var binding: String? = null
     private var revision = 0L
     private var verifying = false
@@ -71,24 +47,9 @@ class Termux internal constructor(private val context: Context, private val visi
     var linkError by mutableStateOf<String?>(null)
         private set
 
-    @Suppress("DEPRECATION") // The API 26-compatible overloads also work on newer Android releases.
-    private fun currentBinding(): String? = try {
-        val pm = context.packageManager
-        val info = pm.getServiceInfo(service, 0)
-        val app = pm.getPackageInfo(PACKAGE, 0)
-        if (info.enabled && info.applicationInfo.enabled && info.exported &&
-            info.permission == PERMISSION && pm.getPermissionInfo(PERMISSION, 0).packageName == PACKAGE)
-            info.applicationInfo.uid.toString() + ":" + app.firstInstallTime + ":" + app.lastUpdateTime
-        else null
-    } catch (_: PackageManager.NameNotFoundException) {
-        null
-    } catch (_: SecurityException) {
-        null
-    }
-
     fun refresh() {
         if (retired) return
-        val identity = currentBinding()
+        val identity = context.termuxBinding()
         installed = identity != null
         allowed = installed && context.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED
         val next = identity.takeIf { allowed }
@@ -143,17 +104,10 @@ class Termux internal constructor(private val context: Context, private val visi
 
     private fun failed() = Toast.makeText(context, R.string.termux_failed, Toast.LENGTH_LONG).show()
 
-    private fun send(request: TermuxRequest, callback: PendingIntent?): Boolean {
-        val intent = Intent(RUN).setComponent(service)
-            .putExtra(RUN + "_PATH", request.path)
-            .putExtra(RUN + "_ARGUMENTS", request.argv.toTypedArray())
-            .putExtra(RUN + "_WORKDIR", request.workdir)
-            .putExtra(RUN + "_BACKGROUND", !request.interactive)
-        request.stdin?.let { intent.putExtra(RUN + "_STDIN", it) }
-        if (callback != null) intent.putExtra(RUN + "_PENDING_INTENT", callback)
-        if (request.interactive) intent.putExtra(RUN + "_SESSION_ACTION", "0")
-        return try { context.startService(intent) == service } catch (_: RuntimeException) { false }
-    }
+    private fun send(request: TermuxRequest, callback: PendingIntent?): Boolean = try {
+        val intent = request.termuxIntent(callback)
+        context.startService(intent) == intent.component
+    } catch (_: RuntimeException) { false }
 
     private suspend fun dispatch(request: TermuxRequest, timeoutMillis: Long, probe: Boolean = false): TermuxResult {
         request.validationError?.let { return TermuxResult(message = it) }
@@ -165,11 +119,7 @@ class Termux internal constructor(private val context: Context, private val visi
         if (timeoutMillis !in 1L..3_600_000L) return TermuxResult(message = "Invalid Termux result timeout.")
         val generation = revision
         val id = UUID.randomUUID().toString()
-        // Termux fills a result Bundle. Mutation is confined to this explicit, unexported receiver.
-        val flags = PendingIntent.FLAG_ONE_SHOT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-        val callback = try {
-            PendingIntent.getBroadcast(context, 0, Intent(context, CommandResult::class.java).setAction(id), flags)
-        } catch (_: RuntimeException) { null } ?: return TermuxResult(message = context.getString(R.string.termux_failed))
+        val callback = context.termuxReceipt(id) ?: return TermuxResult(message = context.getString(R.string.termux_failed))
         val response = TermuxCallbacks.register(id)
         pending[id] = callback
         return try {
