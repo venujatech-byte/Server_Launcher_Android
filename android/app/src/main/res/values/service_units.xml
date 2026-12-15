@@ -37,9 +37,9 @@
     <string name="service_review">Review the exact command before running</string>
     <string name="service_search_journal">Filter journal entries</string>
     <string name="service_follow">Follow output</string>
-    <string name="service_follow_hint">Refresh every five seconds while visible</string>
+    <string name="service_follow_hint">Every five seconds. Drag to pause.</string>
     <string name="service_journal_title">Journal · last 300 entries</string>
     <string name="service_empty_journal">No matching journal entries</string>
     <string name="service_save_journal">Save visible journal</string>
-    <string name="service_journal_privacy">Review for sensitive details before exporting plain text.</string>
+    <string name="service_journal_privacy">Save a plain-text snapshot of the matching entries? Raw entries can contain secrets and hidden control characters.</string>
 </resources>

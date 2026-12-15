@@ -188,6 +188,24 @@ class LauncherUiRoboTest {
         check(requested == draft)
     }
 
+    @Test fun journalKeepsControlsVisibleAndSavesOnlyTheReviewedSnapshot() {
+        val actions = reviewActions()
+        val original = (0 until 400).joinToString("\n") { "Service event $it" }
+        var content by mutableStateOf(original)
+        var saved: String? = null
+        host.setContent {
+            LauncherTheme { JournalOutput(actions, RemoteRead(content), false, {}, { saved = it }) }
+        }
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(13)
+        expect("Follow output")
+        ui.onNode(hasContentDescription("Save visible journal")).assertIsDisplayed().performClick()
+        expect("Save visible journal")
+        ui.runOnIdle { content = "A later entry must not leak into an approved snapshot" }
+        check(saved == null)
+        press("Save")
+        check(saved == original)
+    }
+
     @Test fun savedProjectLinksRequireReviewBeforeAnyHandoff() {
         val docs = ProjectLink("Docs", "https://docs.example.org/v1/")
         host.setContent { LauncherTheme { SavedProjectLinks(listOf(docs)) } }

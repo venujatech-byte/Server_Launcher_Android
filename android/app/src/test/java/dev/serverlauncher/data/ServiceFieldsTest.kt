@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ServiceFieldsTest {
+    @Test fun filteredSnapshotContainsOnlyMatchingLinesAndPreservesEmptySearch() {
+        val raw = "alpha\r\nError 503\r\nwarm\nERROR 503\n"
+        assertSame(raw, filterJournal(raw, "   "))
+        assertEquals("Error 503\nERROR 503", filterJournal(raw, " error "))
+        assertEquals("", filterJournal(raw, "404"))
+    }
+
     @Test fun parseExactStatusAndNeverTreatTransitionAsInactive() {
         val fields = serviceFields("Description=job=sync\nMainPID=31\nMainPID=44\nAfter=\nIgnore this\n")
         assertEquals(mapOf("Description" to "job=sync", "MainPID" to "31"), fields)
