@@ -37,6 +37,12 @@ def check_archive(bundle):
             name = item.filename
             require(not name.startswith("/") and ".." not in name.split("/") and "\\" not in name
                     and not stat.S_ISLNK(item.external_attr >> 16), "Unsafe archive member")
+            # Names only. Never print, extract or inspect the suspected private material.
+            leaf = name.rsplit("/", 1)[-1].casefold()
+            require(not leaf.endswith((".jks", ".keystore", ".p12", ".pfx"))
+                    and leaf not in {".env", "local.properties", "keystore.properties",
+                                     "id_dsa", "id_ecdsa", "id_ed25519", "id_rsa"},
+                    "Possible private key or local configuration in app bundle")
             require(not re.match(r"(?i)^META-INF/.*\.(SF|RSA|EC|DSA)$", name),
                     "Refusing an already signed bundle")
         expected = {"base/" + lib for lib in LIBS} | {

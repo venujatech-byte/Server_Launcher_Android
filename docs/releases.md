@@ -51,6 +51,9 @@ The script uses the Gradle wrapper's compiler and a SHA-256 pinned JNA 5.17.0
 host jar. For an offline run set `GRADLE_LIB` to the Gradle 8.13 lib directory
 and `JNA_JAR` to the same pre-downloaded jar.
 
+Before artifact upload and again before signing, archive checks reject known
+keystore, SSH private key and local configuration filenames. This catches
+accidental packaging, not renamed secrets. Keep credentials outside the source tree.
 A fresh protected job accepts the unsigned bundle as data, checks the app ID,
 version, release manifest and both native ABIs, verifies the pinned bundletool
 digest, signs the AAB and generates APKs from that same AAB. Each APK must

@@ -57,9 +57,14 @@ class PackageTest(unittest.TestCase):
             path = Path(temp) / "app.aab"
             link = ZipInfo("link")
             link.external_attr = (stat.S_IFLNK | 0o777) << 16
-            for extra in (None, "../outside", "/absolute", "META-INF/SIGN.RSA", link):
+            for extra in (None, "../outside", "/absolute", "META-INF/SIGN.RSA", link,
+                          "base/assets/upload.JKS", "base/assets/key.keystore", "base/assets/file.p12",
+                          "base/root/store.pfx", "base/assets/.env", "base/root/app/local.properties",
+                          "base/assets/keystore.properties", "base/assets/private/id_ed25519"):
                 with ZipFile(path, "w") as archive:
-                    for f in ("BundleConfig.pb", "base/manifest/AndroidManifest.xml", "base/dex/classes.dex"):
+                    for f in ("BundleConfig.pb", "base/manifest/AndroidManifest.xml", "base/dex/classes.dex",
+                              "base/assets/roots.pem", "base/assets/id_ed25519.pub", "base/assets/.env.example",
+                              "base/root/META-INF/dependency.properties", "base/assets/files.p12.txt"):
                         archive.writestr(f, b"fixture")
                     if extra:
                         archive.writestr(extra, b"fixture")

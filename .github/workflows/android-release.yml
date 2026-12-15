@@ -96,7 +96,10 @@ jobs:
             "-PreleaseVersionCode=$RELEASE_CODE" "-PreleaseVersionName=$RELEASE_VERSION" \
             :app:testReleaseUnitTest :app:bundleRelease
           sh tools/vault-smoke.sh release
-          cp app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/unsigned-$GITHUB_RUN_ATTEMPT.aab"
+          aab=app/build/outputs/bundle/release/app-release.aab
+          PYTHONPATH=../scripts/release python3 -B -c \
+            'import sys; from pathlib import Path; from package import check_archive; check_archive(Path(sys.argv[1]))' "$aab"
+          cp "$aab" "$RUNNER_TEMP/unsigned-$GITHUB_RUN_ATTEMPT.aab"
       - id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
