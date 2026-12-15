@@ -178,6 +178,19 @@ pub struct ArchiveReview {
     pending: Mutex<Option<Pending>>,
 }
 
+// Project options travel with the stable project ID, never a name or a
+// reusable TCP port. The same scope check applies to local and portable data.
+fn validate_project_pages(data: &Data) -> Result<(), VaultError> {
+    for (workspace, pages) in &data.android_notebooks {
+        if let Some(options) = pages.get("projects")
+            && !notebooks::valid_projects(data, workspace, options)
+        {
+            return Err(Invalid);
+        }
+    }
+    Ok(())
+}
+
 fn review(
     v: &Vault,
     destination: Destination,
@@ -186,6 +199,7 @@ fn review(
     omitted: u32,
 ) -> Result<Arc<ArchiveReview>, VaultError> {
     destination.check(v)?;
+    validate_project_pages(&data)?;
     data.active = "phone".into();
     data.recent.clear();
     let mut credentials = 0;

@@ -199,3 +199,32 @@ fn symlink_or_oversized_safety_slot_fails_before_writing() {
         .unwrap();
     assert!(read_file(&oversized).is_err());
 }
+
+#[test]
+fn options_can_only_reference_one_exact_project_in_their_own_workspace() {
+    let (_dir, v) = fixture();
+    let id = "00001111222233334444555566667777";
+    let mut source = data();
+    source.servers.get_mut("phone").unwrap()[0].key = id.to_owned();
+    let options = format!(r#"{{"{id}":{{"name":"Example"}}}}"#);
+    source
+        .android_notebooks
+        .get_mut("phone")
+        .unwrap()
+        .insert("projects".into(), Zeroizing::new(options.clone()));
+    let mut doc = portable::capture(source, false).unwrap();
+    assert!(portable::validate(&doc.data).is_ok());
+    assert_eq!(
+        doc.data.android_notebooks["phone"]["projects"].as_str(),
+        options
+    );
+    let other = std::mem::take(doc.data.android_notebooks.get_mut("phone").unwrap());
+    doc.data
+        .android_notebooks
+        .insert("termux".to_owned(), other);
+    assert!(portable::validate(&doc.data).is_err());
+    let before = read_file(&v.path).unwrap();
+    assert!(review(&v, Destination::capture(&v).unwrap(), doc.data, 0, 0).is_err());
+    assert_eq!(read_file(&v.path).unwrap(), before);
+    assert!(!safety_path(&v).exists());
+}

@@ -30,6 +30,7 @@ pub(super) fn validate(data: &Data) -> Result<(), VaultError> {
     {
         return Err(Invalid);
     }
+    validate_project_pages(data)?;
     let mut workspaces = BTreeSet::from(["phone", "termux"]);
     for e in &data.hosts {
         e.config.validate()?;
