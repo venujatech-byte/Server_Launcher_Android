@@ -1,39 +1,69 @@
 # Server Launcher for Android
 
-## Build
+## Install or build
 
-Use JDK 17, Android SDK 36, NDK 27.2.12479018 and Rust with cargo-ndk 4.1.2. Set ANDROID_HOME to the SDK path.
+Android 8+ (API 26 or later), **arm64-v8a** or **x86_64**. Install the standalone APK from a trusted signed release, not the AAB or an individual split. The live vault needs hardware-backed Android Keystore support. A debug build uses a separate package and data directory.
+
+Use JDK 17, Android SDK 36, NDK 27.2.12479018, Rust with the committed lockfile, and cargo-ndk 4.1.2. Set `ANDROID_HOME` to the SDK path. From the repository root:
 
 ```sh
 rustup target add aarch64-linux-android x86_64-linux-android
+cargo install cargo-ndk --version '=4.1.2' --locked
 cd android
-./gradlew assembleDebug
+./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-The build compiles both native targets and generates Kotlin under app/build. Launch app/build/outputs/apk/debug/app-debug.apk on an Android 8+ device after installation. Run `adb shell am start -n dev.serverlauncher.debug/dev.serverlauncher.MainActivity --ez gallery true` to open the debug gallery. It displays “Offline SSH key check passed” after the UniFFI checks. It never contacts a host.
+Find the APK at `android/app/build/outputs/apk/debug/app-debug.apk`. The build generates the Kotlin bindings and compiles Rust for both ABIs. Do not edit the generated files. For release testing, run `./gradlew :app:testReleaseUnitTest :app:bundleRelease :app:assembleRelease` from `android/`. Local release outputs are unsigned.
 
-See [decisions](docs/DECISIONS.md) for the dependency exception. This is a local debug build. Read the [verification checklist](#verification-checklist) before connecting a host.
+Before pushing, read the [release setup](../docs/releases.md). The branch request and trusted default-branch publisher produce a signed AAB, split APK set, universal APK, checksums and changelog. Configure its protected signing environment first. Do not commit a keystore or password.
 
-## Use the live app
+## Choose a workspace
 
-Swipe right or tap the server badge on Home to change workspaces. The normal app opens with your saved data. The drawer checks visible SSH endpoints without sending credentials. Selecting a previously verified host with saved credentials can connect automatically.
+Open the Home badge or swipe right for Workspaces. Select **This phone**, **Termux** or a saved host. A verified host with saved credentials can reconnect when selected. The optional reachability check uses no login credentials. Check the visible target and command before confirming a change.
 
-1. Add a host with its address, port and account. Test connection checks the presented host key. Compare its fingerprint through an independent channel before saving. A changed key blocks strict authentication until you confirm replacement.
-2. Reopen the host card and select Edit remote host → SSH. Generate an ED25519 key and copy its public half to your authorized account, or import an OpenSSH key. For password authentication or an encrypted key, the picker accepts a separate single-line secret file. Choose only trusted documents. The originals stay in their original location. The UI cannot replace an existing identity.
-3. Keep Check host key enabled. Require vault unlock adds a hardware-backed, user-authenticated encryption layer. On protected hosts use Refresh in SSH overview to unlock. Losing the Keystore keys can make the vault permanently unreadable.
-4. On a connected Linux host, Home streams CPU and memory. Overview shows a snapshot of uptime and running services. Listeners reads the host socket table. The folder picker lists home and up to two levels of subfolders. A dash means the statistic was unavailable. Power options can actually restart or shut down the remote machine after confirmation.
-5. For local projects choose This phone or Termux. On Home use Add server to save a project path relative to home, a TCP port and an npm script. The gear edits or removes the entry. The status reflects a listening port and cannot identify the process. SSH workspace entries are for monitoring only.
-6. Open More → Local runtime. Install Termux from a trusted source, grant command access and follow the instructions for external apps. Check access sends one fixed echo command. Opening PRoot checks the installed container names. The supported container is named debian and uses its internal root account.
-7. Tap a saved local server, check the displayed executable, arguments and working directory, then choose Run once for a foreground request. The project must already have npm and its dependencies installed. Review its scripts and network binding first. A service request does not guarantee the project started. Disconnect forgets the link. To revoke access also remove the command permission in Android settings.
+- **This phone:** device status, system document pickers, selected media and phone-originated HTTP requests. Calls and messages open the system app; the launcher does not send them for you.
+- **Termux or PRoot:** follow [local setup](docs/LOCAL_TOOLS.md). Termux must be installed, allowed by Android and explicitly linked. Choose an installed guest for PRoot. A guest's root account is not Android root.
+- **SSH:** add a host, compare the presented fingerprint through an independent channel, then open the saved host's SSH settings. Import an authorized identity or generate a key and register the public half with your account. Recheck changed keys rather than accepting them automatically. [Connections, transfer and viewer controls](docs/REMOTE_CONNECTIVITY.md) describe the boundaries.
 
-## Verification checklist
+## Use the tools
 
-Run the Rust suite from the repository root with `cargo test --manifest-path crates/android_core/Cargo.toml --locked --lib`. No SSH host is needed. The app and vault are still under development. Use disposable test data.
+| Screen | What to do |
+| --- | --- |
+| Home and Servers | Save a project, home-relative folder, TCP port and supported npm, Node or Python launch. Review the selected runtime. A listening port does not prove which process owns it. |
+| Console | Review commands, scripts and their target. A local command needs Termux; a remote command needs the matching verified SSH session. Closing the result view is not proof an external process stopped. |
+| Docker | Use the selected remote Linux Docker Engine for containers, images, volumes, networks, Compose, build jobs and disk usage. Dockerize previews Vite/npm files; review the build context and ignore rules before building. |
+| More | Open Files, desktop clients, services, Apps, system monitoring, activity logs, devices, HTTP and settings. Host tools use the account's existing permissions. Packages are Linux packages, not silent Android APK installs. |
+| Activity logs | Filter and export bounded per-workspace event metadata. Command output stays in its own tool, not in the activity history. Opt in to encrypted retention if needed. |
+| Security and backups | Start on **This phone** with no work in flight. Read [backup scope and recovery](../docs/android-vault.md) before enabling a passphrase, replacing data or resetting the device. An Android portable document is not a desktop backup. |
 
-- **UNVERIFIED on the current APK** — Restart after saving a local project, confirm the active workspace and recent actions persist, and check drawer gestures, predictive back and layout on the device. Confirm the unlock prompt rejects cancellation and that protected hosts require a new unlock after backgrounding.
-- **UNVERIFIED SSH** — On an authorized test host, check the fingerprint, authentication, CPU and memory, listeners, directory picker, permission failures and changed-key blocking. No live SSH was attempted. Inspect power review and cancel unless intentionally operating a disposable host.
-- **UNVERIFIED Termux** — Test denied permission, access verification, PRoot detection and foreground Run once. Verify that Cancel launches nothing and one tap opens a single session. Check Disconnect and permission revocation.
-- **UNVERIFIED release and performance** — R8, baseline profile packaging, startup time, battery and idle CPU require release and device measurements. The screenshot comparisons reflect the earlier debug fixture pass. Full text bounds within 2 dp remain unverified.
+## Offline verification
+
+From the repository root, after the debug build:
+
+```sh
+cargo fmt --manifest-path crates/android_core/Cargo.toml --check
+cargo test --manifest-path crates/android_core/Cargo.toml --locked --lib
+cargo clippy --manifest-path crates/android_core/Cargo.toml --locked --lib --tests -- -Dwarnings
+python3 -B -m unittest discover -s scripts/release
+sh android/tools/vault-smoke.sh debug
+```
+
+The vault smoke checks use two fresh host JVMs per format with disposable software keys. They do not verify Android Keystore. For the optional Android 36 Compose/lifecycle checks, use JDK 21. The host-native cases need the **host** library from the same source, not an Android .so. On Linux:
+
+```sh
+cargo build --manifest-path crates/android_core/Cargo.toml --locked --lib
+export LAUNCHER_HOST_CORE="$(realpath "${CARGO_TARGET_DIR:-crates/android_core/target}/debug/libserver_launcher_core.so")"
+(cd android && ./gradlew -PlauncherUiTests=true :app:testDebugUnitTest)
+```
+
+The first run requires dependency access. Without the opt-in flag, ordinary debug tests exclude Robolectric. Without the host library, host-native cases can be skipped. Check the XML results rather than assuming all cases ran.
+
+## Device checks before distribution
+
+1. On disposable data, verify cold launch, rotation, background lock, credential cancellation, storage provider behavior and reopening after changes. Test recovery and restore separately.
+2. Test denied permission, approved command, disconnected Termux and an installed PRoot guest. Confirm a single approval starts at most one request.
+3. Use an authorized test host to verify fingerprint mismatch, authentication, SFTP, status, Docker and service errors. Inspect and cancel power or destructive changes unless the test explicitly requires them.
+4. Verify installed viewer behavior and certificate policy in that client. Validate text scaling, accessibility, idle battery, memory and smooth scrolling on the actual device. Desktop or host-simulation tests are not hardware verification.
 
 ## Debug UI preview
 

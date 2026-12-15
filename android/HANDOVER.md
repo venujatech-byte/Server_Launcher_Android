@@ -1,5 +1,7 @@
 # Server Launcher Android handover
 
+> **Historical prototype notes.** The branch, scope, build sizes and test results below describe an older checkout. Use the [current Android guide](README.md) for setup, supported destinations and verification.
+
 Updated 2026-12-15. The last application commit tested was `d90008ad` on `android-app`. Both APKs finished building successfully. No build needs resuming. The most important remaining work is device verification.
 
 ## Start here

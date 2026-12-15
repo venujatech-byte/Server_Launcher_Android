@@ -1,5 +1,7 @@
 # Android implementation notes
 
+> **Historical prototype notes.** The branch, scope, build sizes and test results below describe an older checkout. Use the [current Android guide](../README.md) for setup, supported destinations and verification.
+
 ## P0
 
 - Base is Server_Launcher depthaudit at 2612fe67. The Android origin had only main. Keep local to avoid publishing desktop history.
