@@ -177,11 +177,40 @@ impl Vault {
                 .decrypt(nonce, msg)
                 .map_err(|_| Locked)?,
         );
-        let data: Data = serde_json::from_slice(&plain).map_err(|_| Locked)?;
-        if data.format_version != 1 {
-            return Err(Locked);
+        let mut data: Data = serde_json::from_slice(&plain).map_err(|_| Locked)?;
+        match data.format_version {
+            1 => self.migrate(&mut data, &buf)?,
+            2 => (),
+            _ => return Err(Locked),
         }
         Ok(data)
+    }
+
+    fn migrate(&self, data: &mut Data, encrypted: &[u8]) -> Result<(), VaultError> {
+        let dir = self.path.parent().ok_or(Write)?;
+        let backup = |n| self.path.with_extension(format!("bak.{n}"));
+        for n in 1..=5 {
+            match fs::symlink_metadata(backup(n)) {
+                Ok(m) if m.is_file() => (),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                _ => return Err(Write),
+            }
+        }
+        let mut temp = tempfile::NamedTempFile::new_in(dir).map_err(|_| Write)?;
+        temp.write_all(encrypted)
+            .and_then(|_| temp.as_file().sync_all())
+            .map_err(|_| Write)?;
+        for n in (1..5).rev() {
+            if backup(n).try_exists().map_err(|_| Write)? {
+                fs::rename(backup(n), backup(n + 1)).map_err(|_| Write)?;
+            }
+        }
+        temp.persist(backup(1)).map_err(|_| Write)?;
+        fs::File::open(dir)
+            .and_then(|d| d.sync_all())
+            .map_err(|_| Write)?;
+        data.format_version = 2;
+        self.write(data)
     }
 
     fn write(&self, data: &Data) -> Result<(), VaultError> {
@@ -653,7 +682,7 @@ pub extern "system" fn Java_dev_serverlauncher_data_Storage_openNative(
         if create {
             vault
                 .write(&Data {
-                    format_version: 1,
+                    format_version: 2,
                     hosts: vec![],
                     active: "phone".into(),
                     recent: Vec::new(),
@@ -672,6 +701,54 @@ pub extern "system" fn Java_dev_serverlauncher_data_Storage_openNative(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn migration_has_encrypted_backups() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault");
+        let vault = Vault {
+            path: path.clone(),
+            header: [9; HEADER],
+            key: Zeroizing::new([3; 32]),
+        };
+        let mut data: Data =
+            serde_json::from_str(r#"{"format_version":1,"hosts":[],"active":"phone","future":42}"#)
+                .unwrap();
+        let mut history = Vec::new();
+        for _ in 0..6 {
+            vault.write(&data).unwrap();
+            history.push(fs::read(&path).unwrap());
+            let upgraded = vault.read().unwrap();
+            assert_eq!(upgraded.format_version, 2);
+            assert_eq!(upgraded.extra["future"], 42);
+            let current = fs::read(&path).unwrap();
+            vault.read().unwrap();
+            assert_eq!(fs::read(&path).unwrap(), current);
+        }
+        for i in 1..=5 {
+            assert_eq!(
+                fs::read(path.with_extension(format!("bak.{i}"))).unwrap(),
+                history[6 - i]
+            );
+        }
+        assert!(!path.with_extension("bak.6").exists());
+        data.format_version = 3;
+        vault.write(&data).unwrap();
+        let original = fs::read(&path).unwrap();
+        assert!(vault.read().is_err());
+        assert_eq!(fs::read(&path).unwrap(), original);
+        let path = dir.path().join("blocked");
+        fs::create_dir(path.with_extension("bak.1")).unwrap();
+        data.format_version = 1;
+        let blocked = Vault {
+            path: path.clone(),
+            ..vault
+        };
+        blocked.write(&data).unwrap();
+        let original = fs::read(&path).unwrap();
+        assert!(blocked.read().is_err());
+        assert_eq!(fs::read(&path).unwrap(), original);
+    }
+
     #[test]
     fn authenticated_round_trip() {
         use std::os::unix::fs::PermissionsExt;
