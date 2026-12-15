@@ -110,7 +110,7 @@ class ReleaseTest(unittest.TestCase):
             release.publish(directory, self.version, self.sha, self.body, None, True, False)
         cmd.assert_not_called()
 
-    def test_draft_upload_and_publication(self):
+    def publish_fixture(self, **edit):
         directory = self.make_assets()
         draft = {"draft": True, "id": 12, "tag_name": self.version, "body": self.body}
         tag = {"sha": "f" * 40, "object": {"sha": self.sha, "type": "commit"},
@@ -121,10 +121,12 @@ class ReleaseTest(unittest.TestCase):
             self.assertEqual(args[0], "gh")
             calls.append((args, data))
             if args[1] == "release":
+                draft.update(edit)
                 draft["assets"] = [{"name": f.name, "digest": "sha256:" + hashlib.sha256(f.read_bytes()).hexdigest()}
                                    for f in directory.iterdir()]
                 return ""
             if args[2] == "--method" and args[3] == "PATCH":
+                self.assertFalse(edit, "attempted to publish an edited draft")
                 return json.dumps({**draft, "draft": False})
             if "/git/ref/" in args[2]:
                 return tag["sha"]
@@ -132,6 +134,18 @@ class ReleaseTest(unittest.TestCase):
 
         with patch.object(release, "command", side_effect=api), patch("builtins.print"):
             release.publish(directory, self.version, self.sha, self.body, None, False, False)
+        return calls, draft
+
+    def test_retargeted_draft_aborts_before_publication(self):
+        with self.assertRaisesRegex(SystemExit, "Draft changed"):
+            self.publish_fixture(tag_name="0.0.2")
+
+    def test_edited_notes_abort_before_publication(self):
+        with self.assertRaisesRegex(SystemExit, "Draft changed"):
+            self.publish_fixture(body=self.body + "unexpected edit")
+
+    def test_draft_upload_and_publication(self):
+        calls, draft = self.publish_fixture()
         self.assertEqual(json.loads(calls[0][1])["message"], self.body)
         self.assertEqual(json.loads(calls[1][1])["ref"], "refs/tags/0.0.1")
         self.assertEqual(calls[-1][0][3], "PATCH")

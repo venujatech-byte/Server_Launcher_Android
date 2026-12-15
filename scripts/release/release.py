@@ -138,9 +138,14 @@ def publish(directory, name, sha, body, row, latest, existing_tag):
         raise SystemExit("Only this push's own unpublished draft can be resumed")
     hashes[changelog] = digest(changelog)
     command("gh", "release", "upload", name, *hashes, *(["--clobber"] if retry else []))
+    # A draft can be edited independently of its Git tag while assets upload.
+    before = draft
     draft = json.loads(command("gh", "api", endpoint))
+    identity = ("id", "draft", "tag_name", "target_commitish", "name", "body", "prerelease")
+    if any(draft.get(key) != before.get(key) for key in identity):
+        raise SystemExit("Draft changed during upload; refusing publication")
     expected = {f.name: "sha256:" + value for f, value in hashes.items()}
-    if not draft["draft"] or {f["name"]: f["digest"] for f in draft["assets"]} != expected:
+    if {f["name"]: f["digest"] for f in draft["assets"]} != expected:
         raise SystemExit("Release asset verification failed; leaving the release unpublished")
     check_tag(name, sha, marker)
     result = json.loads(command("gh", "api", "--method", "PATCH", endpoint,
