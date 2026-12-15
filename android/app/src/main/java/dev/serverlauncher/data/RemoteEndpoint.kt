@@ -33,3 +33,12 @@ internal fun mayConnectAutomatically(optedIn: Boolean, identityReady: Boolean, p
 
 internal fun endpointLabel(address: String, port: Int) =
     if (':' in address) "[$address]:$port" else "$address:$port"
+
+/** A nickname is not a trust boundary. Display the actual endpoint and account separately. */
+internal fun accountEndpoint(address: String, port: Int, user: String) = buildString {
+    append(endpointLabel(address,port)).append(" · ")
+    for (c in user) {
+        if (c.category == CharCategory.FORMAT || c.isISOControl()) append("U+").append(c.code.toString(16))
+        else append(c)
+    }
+}

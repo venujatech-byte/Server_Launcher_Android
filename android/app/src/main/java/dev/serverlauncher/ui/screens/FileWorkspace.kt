@@ -34,13 +34,7 @@ internal class FileWorkspace(
     private val actions: Actions, private val scope: CoroutineScope, private val resolver: ContentResolver,
 ) {
     private val connection = actions.connection
-    // Show the address and account separately: a user-supplied nickname is not a trust boundary.
-    val endpoint = connection?.host?.config?.let {
-        val account = it.user.map { c ->
-            if (c.category == CharCategory.FORMAT || c.isISOControl()) "U+" + c.code.toString(16) else c.toString()
-        }.joinToString("")
-        endpointLabel(it.address, it.port.toInt()) + " · " + account
-    }
+    val endpoint = connection?.host?.config?.let { accountEndpoint(it.address,it.port.toInt(),it.user) }
     private var pending: Job? = null
     private var retired = false
     var tab by mutableIntStateOf(if (connection == null) 1 else 0)

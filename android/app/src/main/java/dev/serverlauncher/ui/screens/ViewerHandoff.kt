@@ -28,9 +28,9 @@ import dev.serverlauncher.data.ActivityLog
 import dev.serverlauncher.data.ActivityResultCode
 import dev.serverlauncher.data.ViewerProtocol
 import dev.serverlauncher.data.ViewerRoute
+import dev.serverlauncher.data.phoneLocalAddress
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.Actions
-import dev.serverlauncher.ui.nav.Page
 import dev.serverlauncher.ui.theme.*
 
 private data class Viewer(val component: ComponentName, val uid: Int)
@@ -78,6 +78,7 @@ private fun Context.copyEndpoint(route: ViewerRoute): Boolean = try {
 internal fun ViewerHandoff(a: Actions, protocol: ViewerProtocol, address: String, route: ViewerRoute?, copyOnly: Boolean) =
     key(route,copyOnly) {
     val context = LocalContext.current
+    val phoneOnly = remember(address,a.connection) { a.connection != null && phoneLocalAddress(address) }
     var error by remember { mutableIntStateOf(0) }
     var review by remember { mutableStateOf<List<Viewer>?>(null) }
     var checked by remember { mutableStateOf<List<Viewer>?>(null) }
@@ -102,7 +103,8 @@ internal fun ViewerHandoff(a: Actions, protocol: ViewerProtocol, address: String
     Text(s(if (copyOnly) R.string.viewer_copy_only else R.string.viewer_privacy),Modifier.padding(12.dp),color = Muted,style = Body)
     if (error != 0) Text(s(error),Modifier.padding(12.dp),color = Red,style = Body)
     if (copied) Text(s(R.string.viewer_copied),Modifier.padding(8.dp),color = Green,style = Body)
-    if (copyOnly) BottomActions(s(R.string.viewer_copy),copy,icon = R.drawable.ic_copy)
+    if (phoneOnly) Text(s(R.string.viewer_loopback),style = Body,color = Orange)
+    if (copyOnly || phoneOnly) BottomActions(s(R.string.viewer_copy),copy,icon = R.drawable.ic_copy)
     else BottomActions(s(R.string.viewer_choose),{ inspect(true) },s(R.string.viewer_copy),copy,
         icon = R.drawable.ic_external_link,secondaryIcon = R.drawable.ic_copy)
     SectionHeader(s(R.string.viewer_diagnostics),s(R.string.viewer_check)) { inspect(false) }
@@ -110,10 +112,7 @@ internal fun ViewerHandoff(a: Actions, protocol: ViewerProtocol, address: String
     checked?.takeIf { it.isNotEmpty() }?.let { apps ->
         for (app in apps) Text(app.component.packageName,Modifier.padding(vertical = 4.dp),style = Mono,color = Ink)
     }
-    val host = a.connection?.host
-    if (!a.preview && host?.config?.address == address && host.config.strict && !host.info?.fingerprint.isNullOrBlank()) {
-        TextButton({ a.go(Page.Listeners) }) { Text(s(R.string.viewer_listeners)) }
-    }
+    DesktopServices(a,protocol,address)
     if (route != null && confirmCopy) AlertDialog(onDismissRequest = { confirmCopy = false },properties = viewerDialog,
         title = { Text(s(R.string.viewer_copy)) },
         text = { Text(route.endpoint + "\n\n" + s(R.string.viewer_clip_warning)) },
@@ -124,7 +123,7 @@ internal fun ViewerHandoff(a: Actions, protocol: ViewerProtocol, address: String
             if (!copied) error = R.string.viewer_copy_failed
         }) { Text(s(R.string.copy)) } })
     val choices = review
-    if (route != null && choices != null) {
+    if (route != null && choices != null && !phoneOnly) {
         var encrypted by remember { mutableStateOf(protocol != ViewerProtocol.VNC) }
         AlertDialog(onDismissRequest = { review = null },properties = viewerDialog,containerColor = SurfaceColor,
             title = { Text(s(R.string.viewer_confirm,protocol.name)) },

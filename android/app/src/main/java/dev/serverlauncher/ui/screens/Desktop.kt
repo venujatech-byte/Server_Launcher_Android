@@ -48,7 +48,7 @@ fun Desktop(a: Actions, name: String) = key(a.workspace,a.connection) {
                     if (write) book.commit(requireNotNull(original),previous,desired) else book.load()
                 }
                 selection = desired
-                if (write) ActivityLog.record(a.workspace,ActivityKind.Settings)
+                if (write) ActivityLog.record(a.workspace,ActivityKind.Desktop)
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
                 snapshot = null
