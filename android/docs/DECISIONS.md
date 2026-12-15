@@ -65,3 +65,23 @@
 - The merged manifest initially included an exported AndroidX profile installer receiver protected by DUMP. Removed it while keeping the initializer. An XML assertion confirmed only the launcher remains exported and backup and cleartext flags are false. Added [manual baseline rules](https://developer.android.com/topic/performance/baselineprofiles/manually-create-measure) for five startup methods using javap descriptors from the build. Release profile packaging and benefit are UNVERIFIED.
 - Folder selection (+30 Kotlin, +32 Rust) uses the current SSH session and fixed find arguments. It lists up to 512 absolute paths within two levels of the home directory, with NUL separation. Manual input remains available for other paths. Offline parser tests include spaces, Unicode and embedded newline rejection.
 - Encrypted key import (+19 Kotlin, +62 Rust) uses the locked russh key-encryption feature. Cargo added 16 transitive dependencies. Accept only ED25519 OpenSSH keys. Limit bcrypt KDF rounds to 256 and salt length to 64 bytes to bound imported work. A separate document descriptor supplies a single-line passphrase. Original documents remain outside the app. Offline tests encrypt a generated key and verify correct, incorrect and missing passphrases.
+- Power uses the number of login records reported by who when available. This can omit SSH connections without a terminal. Home links authentication errors to overview. Added 4 Kotlin and 8 Rust lines.
+
+## P7 — local build verification
+
+Cumulative lines from wc -l across app/src Kotlin files and android_core Rust sources including bindgen and tests, excluding generated code and build scripts.
+
+| Phase | Kotlin | Rust |
+| --- | ---: | ---: |
+| P0 | 47 | 67 |
+| P1 | 472 | 67 |
+| P2 | 640 | 67 |
+| P3 | 1,447 | 67 |
+| P4 | 2,122 | 1,280 |
+| P5 | 2,340 | 1,384 |
+| P6 | 2,488 | 1,699 |
+| P7 | 2,488 | 1,699 |
+
+The local Android debug build passed. APK size was 36,295,308 bytes. SHA256 was 9c63888afabd4ca9596f3a9d5c9f59e486dd97c7f3e91cc376a03c33c5e8bb45. apksigner verified v2. ZIP integrity passed and both architecture copies of the Rust and JNA libraries matched Gradle's stripped inputs. The merged manifest passed the export, backup and cleartext assertions. All 11 offline tests, rustfmt and Clippy with warnings denied passed. The diff from depthaudit contains no changes to desktop code or shared/docker.
+
+The last two ADB checks returned an empty device list. See the [device checklist](../README.md#verification-checklist) for UNVERIFIED flows. No live SSH host, power operation or Termux command was used in validation. Startup, idle CPU, release size and updated screenshot deltas are unmeasured.
