@@ -17,3 +17,10 @@
 
 - Run python3 android/tools/measure.py with Pillow. Icon samples from 001 give blue #75B4FF, orange #F7BC66, purple #B7A1FF and green #53E0B2. Rounded top edge insets are 24 dp for the hero, 18 dp for quick tiles and 20 dp for lists. List height is 8 + 64 dp per row, search and buttons 48 dp, tabs 46 dp, tiles 84 dp and banners 86 dp.
 - Inter comes from the PC shared/log_fonts directory. Extracted 43 individual Lucide outlines with fontTools from the PC assets/fonts/lucide.ttf and info.json. Both licenses are in app assets. No desktop module dependencies.
+- P1 net change is +425 Kotlin lines and +0 Rust (472 Kotlin and 67 Rust cumulative). assembleDebug passed, debug APK 20,932,766 bytes. ADB installed the gallery after reconnection. Inspected a foreground screenshot at 800 × 1280, 213 dpi. This validates rendering only. Reference-size calibration remains pending.
+
+## P2
+
+- Navigation Compose 2.9.0 uses a serializable Route with a page and selected tab. Workspaces uses the Material drawer inside Scaffold, with the bar outside it. Persist only the local workspace identifier in preferences pending vault integration.
+- Launch the debug-only gallery with the boolean gallery extra. Only the debug launcher supplies host fixtures.
+- P2 adds 168 Kotlin lines, 640 cumulative. Gradle clients disconnected during compilation under memory pressure. Direct Kotlin compilation and ./gradlew assembleDebug --offline --max-workers=1 succeeded.

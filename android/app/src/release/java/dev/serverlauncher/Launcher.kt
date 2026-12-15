@@ -1,8 +1,7 @@
 package dev.serverlauncher
 
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.res.stringResource
+import dev.serverlauncher.ui.nav.Shell
 
 @Composable
-fun Launcher() = Text(stringResource(R.string.app_name))
+fun Launcher() = Shell(emptyList(), linked = false)

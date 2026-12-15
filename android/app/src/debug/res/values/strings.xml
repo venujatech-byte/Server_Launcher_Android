@@ -3,8 +3,6 @@
     <string name="gallery">Kit gallery</string>
     <string name="atlas">Atlas</string>
     <string name="host_detail">Ubuntu 24.04&#160; · &#160;SSH</string>
-    <string name="online">Online</string>
-    <string name="search_workspaces">Search workspaces</string>
     <string name="quick_access">Quick access</string>
     <string name="terminal">Terminal</string>
     <string name="files">Files</string>

@@ -1,1 +1,20 @@
-<resources><string name="app_name">Server Launcher</string><string name="back">Back</string><string name="copy">Copy</string></resources>
+<resources>
+    <string name="app_name">Server Launcher</string>
+    <string name="back">Back</string>
+    <string name="copy">Copy</string>
+    <string name="pending">Not built yet</string>
+    <string-array name="nav"><item>Home</item><item>Servers</item><item>Console</item><item>Docker</item><item>More</item></string-array>
+    <string name="workspaces">Workspaces</string>
+    <string name="choose">Choose where actions run</string>
+    <string name="search_workspaces">Search workspaces</string>
+    <string name="add_host">Add host</string>
+    <string name="device">On this device</string>
+    <string name="phone">This phone</string>
+    <string name="space">Android app space</string>
+    <string name="termux">Termux</string>
+    <string name="linked_detail">Linked&#160; · &#160;Local commands</string>
+    <string name="optional">Optional command runner</string>
+    <string name="hosts">SSH hosts</string>
+    <string name="online">Online</string>
+    <string name="offline">Offline</string>
+</resources>
