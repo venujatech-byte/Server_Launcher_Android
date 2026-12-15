@@ -37,7 +37,14 @@ fn page<'a>(data: &'a Data, workspace: &str, key: &str) -> Result<Option<&'a str
     if workspace != data.active
         || !matches!(
             key,
-            "commands" | "scripts" | "logs" | "shortcuts" | "projects"
+            "commands"
+                | "scripts"
+                | "logs"
+                | "shortcuts"
+                | "projects"
+                | "docker"
+                | "http"
+                | "desktop"
         )
     {
         return Err(Invalid);
@@ -153,6 +160,9 @@ mod tests {
         );
         assert!(page(&data, "termux", "commands").is_err());
         assert!(page(&data, "phone", "password").is_err());
+        for key in ["http", "desktop", "docker"] {
+            assert_eq!(page(&data, "phone", key).unwrap(), None);
+        }
         data.active = "termux".into();
         assert!(
             set_page(

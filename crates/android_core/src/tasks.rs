@@ -181,9 +181,18 @@ impl Session {
         command: &str,
         approval: Option<&ReviewedTask>,
     ) -> Result<TaskResult, RemoteError> {
-        if !self.connected() {
-            return Err(Offline);
+        tokio::select! {
+            biased;
+            _ = self.until_retired() => Err(Offline),
+            result = self.capture_active(command, approval) => result,
         }
+    }
+
+    async fn capture_active(
+        &self,
+        command: &str,
+        approval: Option<&ReviewedTask>,
+    ) -> Result<TaskResult, RemoteError> {
         let mut channel = self
             .handle
             .channel_open_session()
@@ -201,6 +210,9 @@ impl Session {
             .await
             .map_err(|_| Failed)?;
         if let Some(source) = approval.and_then(|task| task.source.as_ref()) {
+            if !self.connected() || approval.is_some_and(|task| task.approval.expired()) {
+                return Err(Trust);
+            }
             channel.data(source.as_bytes()).await.map_err(|_| Failed)?;
         }
         channel.eof().await.map_err(|_| Failed)?;

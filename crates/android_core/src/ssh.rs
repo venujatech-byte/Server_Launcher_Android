@@ -192,14 +192,15 @@ pub struct Session {
     pub(crate) handle: client::Handle<Verify>,
     latency_ms: u64,
     pub(crate) route: String,
-    epoch: u64,
+    pub(crate) workspace: String,
+    active: store::RouteLease,
+    retired: tokio::sync::watch::Sender<bool>,
 }
 
 #[uniffi::export]
 pub async fn connect_saved(id: String) -> Result<Arc<Session>, RemoteError> {
     scoped(async move {
-        let epoch = store::route_epoch();
-        let h = store::login(&id).map_err(|_| Locked)?;
+        let (h, active) = store::login(&id).map_err(|_| Locked)?;
         let cfg = h.config;
         let verify = Verify::require_pin(cfg.strict, h.fingerprint)?;
         let route = format!(
@@ -227,7 +228,7 @@ pub async fn connect_saved(id: String) -> Result<Arc<Session>, RemoteError> {
             }
         })?;
         let latency_ms = at.elapsed().as_millis() as u64;
-        if store::route_epoch() != epoch {
+        if !store::active(&active, &id) {
             return Err(Trust);
         }
         let authenticate = async {
@@ -255,14 +256,16 @@ pub async fn connect_saved(id: String) -> Result<Arc<Session>, RemoteError> {
         {
             return Err(Denied);
         }
-        if store::route_epoch() != epoch {
+        if !store::active(&active, &id) {
             return Err(Trust);
         }
         Ok(Arc::new(Session {
             handle,
             latency_ms,
             route,
-            epoch,
+            workspace: id,
+            active,
+            retired: tokio::sync::watch::channel(false).0,
         }))
     })
     .await
@@ -312,7 +315,28 @@ impl Session {
     }
 
     pub fn connected(&self) -> bool {
-        self.epoch == store::route_epoch() && !self.handle.is_closed()
+        !*self.retired.borrow()
+            && store::active(&self.active, &self.workspace)
+            && !self.handle.is_closed()
+    }
+
+    // Call before disposing the Kotlin handle. Other Arc references (e.g. a
+    // stream) must not keep a previously reviewed command executable.
+    pub fn retire(&self) {
+        self.retired.send_replace(true);
+    }
+}
+
+impl Session {
+    pub(crate) async fn until_retired(&self) {
+        let mut retired = self.retired.subscribe();
+        let mut active = self.active.clone();
+        if self.connected() {
+            tokio::select! {
+                _ = retired.changed() => {}
+                _ = active.changed() => {}
+            }
+        }
     }
 }
 

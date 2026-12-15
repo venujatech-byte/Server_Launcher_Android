@@ -48,7 +48,13 @@ impl Session {
         RUNTIME.spawn(async move {
             let open =
                 tokio::time::timeout(Duration::from_secs(5), self.handle.channel_open_session());
-            let Ok(Ok(mut channel)) = open.await else {
+            let opened = tokio::select! {
+                biased;
+                _ = &mut cancelled => return,
+                _ = self.until_retired() => return listener.ended(),
+                result = open => result,
+            };
+            let Ok(Ok(mut channel)) = opened else {
                 return listener.ended();
             };
             let read = async {
@@ -80,7 +86,12 @@ impl Session {
                     }
                 }
             };
-            tokio::select! { biased; _ = &mut cancelled => {}, _ = read => listener.ended() }
+            tokio::select! {
+                biased;
+                _ = &mut cancelled => {},
+                _ = self.until_retired() => listener.ended(),
+                _ = read => listener.ended()
+            }
             let _ = channel.close().await;
         });
         Arc::new(MetricsStream { _stop: stop })

@@ -143,10 +143,13 @@ pub(crate) fn project_epoch() -> u64 {
     PROJECTS.load(Ordering::Acquire)
 }
 
-pub(crate) fn saved_project(server: &SavedServer) -> Option<String> {
+pub(crate) fn saved_project(workspace: &str, server: &SavedServer) -> Option<String> {
     let guard = VAULT.lock().ok()?;
     let data = guard.as_ref()?.read().ok()?;
-    let entries = data.servers.get(&data.active)?;
+    if data.active != workspace {
+        return None;
+    }
+    let entries = data.servers.get(workspace)?;
     let key = &entries.iter().find(|s| s.config == *server)?.key;
     (entries.iter().filter(|s| s.key == *key).count() == 1).then(|| key.clone())
 }
@@ -304,7 +307,7 @@ impl Vault {
     }
 }
 
-pub(crate) fn login(id: &str) -> Result<Entry, VaultError> {
+pub(crate) fn login(id: &str) -> Result<(Entry, RouteLease), VaultError> {
     let guard = VAULT.lock().map_err(|_| Locked)?;
     let data = guard.as_ref().ok_or(Locked)?.read()?;
     if data.active != id {
@@ -319,7 +322,10 @@ pub(crate) fn login(id: &str) -> Result<Entry, VaultError> {
         return Err(Locked);
     }
     entry.reveal()?;
-    Ok(entry)
+    if ROUTES.borrow().as_deref() != Some(id) {
+        ROUTES.send_replace(Some(id.to_owned()));
+    }
+    Ok((entry, ROUTES.subscribe()))
 }
 
 fn update<T>(change: impl FnOnce(&mut Data) -> Result<T, VaultError>) -> Result<T, VaultError> {
@@ -331,12 +337,25 @@ fn update<T>(change: impl FnOnce(&mut Data) -> Result<T, VaultError>) -> Result<
     Ok(result)
 }
 
-// Invalidate in-flight reviews on any route or identity edit, including
-// switching away and back. Bump inside the vault lock, even on write failure.
-static ROUTES: AtomicU64 = AtomicU64::new(0);
+// Listeners see every revision, even a switch away and back to the same
+// workspace. Updates take place while holding the vault lock.
+pub(crate) type RouteLease = tokio::sync::watch::Receiver<Option<String>>;
+static ROUTES: std::sync::LazyLock<tokio::sync::watch::Sender<Option<String>>> =
+    std::sync::LazyLock::new(|| tokio::sync::watch::channel(None).0);
 
-pub(crate) fn route_epoch() -> u64 {
-    ROUTES.load(Ordering::Acquire)
+pub(crate) fn active(lease: &RouteLease, id: &str) -> bool {
+    lease.borrow().as_deref() == Some(id) && matches!(lease.has_changed(), Ok(false))
+}
+
+#[test]
+fn returning_to_a_workspace_never_revives_a_stale_lease() {
+    let (route, lease) = tokio::sync::watch::channel(Some("one".into()));
+    assert!(active(&lease, "one"));
+    assert!(!active(&lease, "two"));
+    route.send_replace(None);
+    route.send_replace(Some("one".into()));
+    assert!(!active(&lease, "one"));
+    assert!(active(&route.subscribe(), "one"));
 }
 
 fn update_routes<T>(
@@ -344,7 +363,7 @@ fn update_routes<T>(
 ) -> Result<T, VaultError> {
     update(|data| {
         let result = change(data)?;
-        ROUTES.fetch_add(1, Ordering::AcqRel);
+        ROUTES.send_replace(None);
         Ok(result)
     })
 }
@@ -793,6 +812,7 @@ pub extern "system" fn Java_dev_serverlauncher_data_Storage_openNative(
         crate::gate::register(&env, &_this)?;
         let path = PathBuf::from(String::from(env.get_string(&path).ok()?));
         let mut guard = VAULT.lock().ok()?;
+        ROUTES.send_replace(None);
         if let Some(v) = guard.as_ref() {
             if v.path != path {
                 return None;

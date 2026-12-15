@@ -191,7 +191,7 @@ impl Session {
         action: UnitAction,
     ) -> Option<Arc<ReviewedTask>> {
         let epoch = store::project_epoch();
-        let key = store::saved_project(&server)?;
+        let key = store::saved_project(&self.workspace, &server)?;
         let review = self.review(project_command(&server, &key, action)?, None)?;
         (store::project_epoch() == epoch).then_some(review)
     }
