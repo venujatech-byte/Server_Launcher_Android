@@ -45,7 +45,7 @@ data class Host(val id: String, val name: String, val os: String, val detail: St
 
 class Actions(val go: (Page) -> Unit, val back: () -> Unit, val panel: () -> Unit, val review: (Int) -> Unit,
               val save: (HostConfig) -> Unit, val delete: (String) -> Unit,
-              val trust: (Inspection,Boolean) -> Unit, val preview: Boolean, val identity: (() -> Unit) -> Unit, val connection: Connection?, val covered: Boolean, val recent: List<String>, val record: (String) -> Unit, val integration: Termux?, val servers: List<SavedServer>,
+              val unlock: (() -> Unit) -> Unit, val trust: (Inspection,Boolean,Boolean) -> Unit, val preview: Boolean, val identity: (() -> Unit) -> Unit, val connection: Connection?, val covered: Boolean, val recent: List<String>, val record: (String) -> Unit, val integration: Termux?, val servers: List<SavedServer>,
               val saveServer: (UShort, SavedServer?, () -> Unit) -> Unit)
 
 @Composable
@@ -110,12 +110,20 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
             } finally { busy = false }
         }
     }
+    val unlock = rememberUnlock()
+    fun gated(required: Boolean, operation: () -> Unit) {
+        if (required && data != null) unlock(operation) else operation()
+    }
     val actions = Actions(::go, { nav.popBackStack() }, { scope.launch { drawer.open() } },
         { serverIndex = it; go(Page.Review) },
-        { config -> commit({ saveHost(config) }) { go(Page.Home) } },
+        { config -> gated(config.unlock || saved?.config?.unlock == true && config.id == saved.id) {
+            commit({ saveHost(config) }) { go(Page.Home) }
+        } },
         { id -> commit({ deleteHost(id) }) { go(Page.Home) } },
-        { inspection, replace -> commit({ inspection.trustAndSave(replace) }) { go(Page.Home) } }, data == null,
-        { operation -> commit(operation, R.string.key_error) {} }, connection, drawer.isOpen || drawer.targetValue == DrawerValue.Open,
+        unlock, { inspection, replace, required -> gated(required || saved?.config?.unlock == true) {
+            commit({ inspection.trustAndSave(replace) }) { go(Page.Home) }
+        } }, data == null,
+        { operation -> gated(saved?.config?.unlock == true) { commit(operation, R.string.key_error) {} } }, connection, drawer.isOpen || drawer.targetValue == DrawerValue.Open,
         data?.recent.orEmpty(), { id -> commit({ recordAction(id) }) {} }, integration, data?.servers.orEmpty(),
         { port, server, done -> commit({ saveServer(active,port,server) }, done = done) })
     Scaffold(containerColor = Background, contentWindowInsets = if (start == null) WindowInsets.safeDrawing else WindowInsets(top = 40.dp), bottomBar = {

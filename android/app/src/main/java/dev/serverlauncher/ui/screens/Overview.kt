@@ -33,18 +33,22 @@ fun Overview(a: Actions, host: Host, info: Remote) {
     LaunchedEffect(connection) {
         if (configured && pinned && host.config?.strict == true && !host.config.unlock) connection?.load(true)
     }
+    fun connect(unchecked: Boolean) {
+        val run: () -> Unit = { scope.launch { connection?.load(true,unchecked,unlocked = true) } }
+        if (host.config?.unlock == true) a.unlock(run) else run()
+    }
     if (warning) AlertDialog(onDismissRequest = { warning = false },
         title = { Text(s(R.string.unchecked)) }, text = { Text(s(R.string.unchecked_warning)) },
         dismissButton = { TextButton({ warning = false }) { Text(s(R.string.cancel_run)) } },
         confirmButton = { TextButton({
             warning = false
-            scope.launch { connection?.load(true, true) }
+            connect(true)
         }) { Text(s(R.string.connect_anyway),color = Red) } })
     val refresh: () -> Unit = {
         when {
             connection == null || !configured || host.config?.strict == true && !pinned -> test()
             host.config?.strict == false -> warning = true
-            !connection.busy -> scope.launch { connection.load(true) }
+            !connection.busy -> connect(false)
         }
     }
     ScreenScaffold(host.name,s(R.string.ssh_os,host.os),a.back,
@@ -53,6 +57,7 @@ fun Overview(a: Actions, host: Host, info: Remote) {
         if (connection != null) {
             if (connection.busy) Text(s(R.string.connecting),style = Body,color = Blue)
             else if (connection.error != 0) Text(s(connection.error),style = Body,color = Red)
+            else if (host.config?.unlock == true && connection.session == null) TextButton(refresh) { Text(s(R.string.unlock_needed)) }
             else if (!configured) Text(s(R.string.missing_identity),style = Body,color = Muted)
         }
         if (host.config?.strict == false) InfoBanner(Tone.Danger, s(R.string.unchecked), s(R.string.unchecked_detail))

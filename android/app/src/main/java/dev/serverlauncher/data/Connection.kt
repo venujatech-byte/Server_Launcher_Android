@@ -33,7 +33,7 @@ class Connection(val host: Host) {
         stats = null
     }
 
-    suspend fun load(refresh: Boolean = false, allowUnchecked: Boolean = false) {
+    suspend fun load(refresh: Boolean = false, allowUnchecked: Boolean = false, unlocked: Boolean = false) {
         val config = host.config ?: return
         if (!config.strict && !allowUnchecked && session?.connected() != true) return
         val epoch = generation
@@ -45,6 +45,7 @@ class Connection(val host: Host) {
             try {
                 if (session?.connected() != true) {
                     if (!config.strict && !allowUnchecked) return
+                    if (config.unlock && !unlocked) { error = R.string.unlock_needed; return }
                     session?.close()
                     session = null
                     val next = connectSaved(host.id)

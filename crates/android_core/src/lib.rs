@@ -1,3 +1,4 @@
+mod gate;
 mod listeners;
 mod metrics;
 mod power;

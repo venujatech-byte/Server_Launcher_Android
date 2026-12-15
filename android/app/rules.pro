@@ -1,3 +1,3 @@
 -keep class uniffi.** { *; }
 -keep class com.sun.jna.** { *; }
--keep class dev.serverlauncher.data.Storage { native <methods>; }
+-keep class dev.serverlauncher.data.Storage { native <methods>; javax.crypto.Cipher gate(byte[]); }
