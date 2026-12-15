@@ -62,7 +62,7 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
           lock: () -> Unit = {}, restored: () -> Unit = {},
           preferences: LauncherPreferences = rememberLauncherPreferences(preview = initial == null)) = LauncherTheme(preferences.appearance) {
     val nav = rememberNavController()
-    val integration = if (initial != null) rememberTermux() else null
+    val integration = if (initial != null) rememberTermux(stopWhenLocked = { preferences.appLock }) else null
     val isLinked = integration?.linked ?: linked
     val drawer = rememberDrawerState(if (panel) DrawerValue.Open else DrawerValue.Closed)
     val scope = rememberCoroutineScope()

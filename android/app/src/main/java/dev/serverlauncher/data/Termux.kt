@@ -50,6 +50,7 @@ class Termux internal constructor(private val context: Context, private val visi
     private var binding: String? = null
     private var revision = 0L
     private var verifying = false
+    private var retired = false
     var directory by mutableStateOf("")
     var installed by mutableStateOf(false)
         private set
@@ -86,42 +87,56 @@ class Termux internal constructor(private val context: Context, private val visi
     }
 
     fun refresh() {
+        if (retired) return
         val identity = currentBinding()
         installed = identity != null
         allowed = installed && context.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED
         val next = identity.takeIf { allowed }
         if (binding != next) {
-            retire()
             binding = next
+            invalidate()
         }
         linked = allowed && prefs.getString("linkedInstall", null) == binding
         if (!linked) prefs.edit().remove("linked").remove("linkedInstall").apply()
     }
 
-    /** Withdraw reply capabilities on disposal or loss of permission, never kill an external app. */
+    /** A disposed session cannot rebind on resume or revoke a later session's approval. */
     internal fun retire() {
+        if (retired) return
+        retired = true
+        installed = false
+        allowed = false
+        linked = false
+        binding = null
+        invalidate()
+    }
+
+    /** Revoke authority first. A waiting Main.immediate coroutine may resume inside withdraw(). */
+    private fun invalidate() {
         revision++
-        val active = pending.toMap()
-        pending.clear()
-        for ((id, callback) in active) {
-            TermuxCallbacks.withdraw(id)
-            callback.cancel()
-        }
         profiles = emptyList()
         profilesChecked = false
         selectedProfile = null
         profileError = null
         linkError = null
         directory = ""
+        val active = pending.toMap()
+        pending.clear()
+        for ((id, callback) in active) {
+            TermuxCallbacks.withdraw(id)
+            callback.cancel()
+        }
     }
 
     fun disconnect() {
-        retire()
+        if (retired) return
         linked = false
         prefs.edit().remove("linked").remove("linkedInstall").apply()
+        invalidate()
     }
 
     fun open() {
+        if (retired || !visible()) return
         try { context.startActivity(requireNotNull(launch)) }
         catch (_: RuntimeException) { failed() }
     }
@@ -161,10 +176,17 @@ class Termux internal constructor(private val context: Context, private val visi
             currentCoroutineContext().ensureActive()
             if (!request.claim()) return TermuxResult(message = "Review the command again before another run.")
             if (!send(request, callback)) return TermuxResult(message = context.getString(R.string.termux_failed))
-            val result = withTimeoutOrNull(timeoutMillis) { response.await() }
-            refresh()
+            val result = try {
+                withTimeoutOrNull(timeoutMillis) { response.await() }
+            } catch (cancelled: CancellationException) {
+                // Withdrawal of the child callback is not cancellation of the caller.
+                currentCoroutineContext().ensureActive()
+                if (generation == revision) throw cancelled
+                null
+            }
+            if (generation == revision) refresh()
             if (generation != revision || !allowed || !probe && !linked)
-                TermuxResult(message = "Termux access changed. Review the connection before trying again.")
+                TermuxResult(message = "Termux access changed. The process may still be running in Termux.")
             else result ?: TermuxResult(message = "No result in time. The process may still be running in Termux.")
         } finally {
             TermuxCallbacks.withdraw(id)
@@ -177,11 +199,14 @@ class Termux internal constructor(private val context: Context, private val visi
         withContext(Dispatchers.Main.immediate) { dispatch(request, timeoutMillis) }
 
     suspend fun verify(): Boolean = withContext(Dispatchers.Main.immediate) {
-        if (verifying) return@withContext false
+        if (retired || verifying) return@withContext false
+        refresh()
+        val generation = revision
         verifying = true
         linkError = null
         try {
             val result = dispatch(checkAccess().request(), 15_000L, probe = true)
+            if (generation != revision) return@withContext false
             if (result.verifiesLink() && allowed && binding != null) {
                 prefs.edit().putString("linkedInstall", binding).remove("linked").apply()
                 linked = true
@@ -194,11 +219,14 @@ class Termux internal constructor(private val context: Context, private val visi
     }
 
     suspend fun refreshProfiles() = withContext(Dispatchers.Main.immediate) {
-        if (checkingProfiles) return@withContext
+        if (retired || checkingProfiles) return@withContext
+        refresh()
+        val generation = revision
         checkingProfiles = true
         profileError = null
         try {
             val result = dispatch(listDistros().request(), 15_000L)
+            if (generation != revision) return@withContext
             val names = result.installedProfiles()
             profiles = names.orEmpty()
             selectedProfile = selectedProfile?.takeIf { it in profiles } ?: profiles.singleOrNull()
@@ -225,11 +253,17 @@ class Termux internal constructor(private val context: Context, private val visi
 }
 
 @Composable
-fun rememberTermux(): Termux {
+fun rememberTermux(stopWhenLocked: () -> Boolean = { false }): Termux {
+    val lockEnabled by rememberUpdatedState(stopWhenLocked)
+    val access = LocalAccess.current
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val integration = remember(context, owner) {
         Termux(context) { owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }.apply { refresh() }
+    }
+    // Do not rely on disposal alone: a stopped window can pause recomposition.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (lockEnabled() && access?.challenge?.current != true) integration.retire()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { integration.refresh() }
     DisposableEffect(integration) { onDispose { integration.retire() } }
