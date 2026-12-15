@@ -13,7 +13,7 @@ import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
 
-data class Server(val name: String, val kind: String, val port: Int, val running: Boolean, val icon: Int)
+data class Server(val name: String, val kind: String, val port: Int, val running: Boolean, val icon: Int, val command: String, val directory: String)
 data class Samples(val cpu: List<Float>, val memory: List<Float>, val servers: List<Server>)
 
 @Composable
@@ -50,9 +50,9 @@ fun Home(a: Actions, host: Host?, name: String, count: Int, samples: Samples?, l
         Spacer(Modifier.height(18.dp))
         SectionHeader(s(R.string.servers), s(R.string.see_all)) { a.go(Page.Servers) }
         if (samples != null && host != null) Rows {
-            samples.servers.forEach { item ->
+            samples.servers.forEachIndexed { i, item ->
                 val tone = if (item.running) Tone.Good else Tone.Quiet
-                ListRow(item.icon, item.name, s(R.string.port_detail, item.kind, item.port), tone, { a.go(Page.Review) }) {
+                ListRow(item.icon, item.name, s(R.string.port_detail, item.kind, item.port), tone, { a.review(i) }) {
                     StatusChip(s(if (item.running) R.string.running else R.string.stopped), tone)
                 }
             }

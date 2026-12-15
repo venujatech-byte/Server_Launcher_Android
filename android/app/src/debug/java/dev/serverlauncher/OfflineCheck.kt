@@ -30,9 +30,9 @@ fun Launcher() {
     ), linked = true, samples = Samples(
         listOf(16f, 22f, 21f, 26f, 12f, 27f, 18f, 26f, 21f, 28f, 22f, 26f, 15f, 24f),
         listOf(5f, 6f, 5f, 7f, 6f, 8f, 6f, 8f, 5f, 6f, 7f, 5f, 6.2f), listOf(
-            Server("Storefront", "Vite", 5173, true, R.drawable.ic_globe),
-            Server("Orders API", "Node.js", 3000, true, R.drawable.ic_box),
-            Server("Inventory", "PostgreSQL", 5432, false, R.drawable.ic_database)
+            Server("Storefront", "Vite", 5173, true, R.drawable.ic_globe, "npm run dev", "/home/dev/storefront"),
+            Server("Orders API", "Node.js", 3000, true, R.drawable.ic_box, "npm start", "/home/dev/orders"),
+            Server("Inventory", "PostgreSQL", 5432, false, R.drawable.ic_database, "postgres", "/home/dev/inventory")
         )
     ))
 }
