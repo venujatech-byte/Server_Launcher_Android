@@ -44,7 +44,7 @@ fun About(a: Actions) {
         BackHandler { licences = false }
         val notices by produceState("") {
             value = withContext(Dispatchers.IO) {
-                listOf("Lucide-LICENSE.txt", "Inter-OFL.txt").joinToString("\n\n") {
+                listOf("Server-Launcher-LICENSE.txt", "Lucide-LICENSE.txt", "Inter-OFL.txt").joinToString("\n\n") {
                     context.assets.open(it).bufferedReader().use { reader -> reader.readText() }
                 }
             }

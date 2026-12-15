@@ -1,5 +1,6 @@
 mod details;
 mod plans;
+mod recipe;
 mod timeline;
 
 use super::{

@@ -41,7 +41,7 @@ pub(super) fn resource(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
 }
 
-fn tagged(reference_text: &str) -> bool {
+pub(super) fn tagged(reference_text: &str) -> bool {
     reference(reference_text)
         && !reference_text.contains('@')
         && reference_text
@@ -64,7 +64,7 @@ fn binding(raw: &str) -> Option<String> {
     Some(format!(" --publish 127.0.0.1:{source}:{dest}/tcp"))
 }
 
-fn in_home(relative: &str) -> Option<String> {
+pub(super) fn in_home(relative: &str) -> Option<String> {
     if relative != "." && !project_path(relative) {
         return None;
     }
