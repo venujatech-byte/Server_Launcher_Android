@@ -14,7 +14,7 @@ import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
 
 private data class Action(val id: String, val title: String, val detail: String, val icon: Int,
-                          val tone: Tone, val route: Page = Page.Placeholder, val external: Boolean = false)
+                          val tone: Tone, val route: Page = Page.Placeholder, val external: Boolean = false, val port: Int? = null)
 
 @Composable
 fun Quick(a: Actions, name: String, samples: Samples?) {
@@ -27,6 +27,11 @@ fun Quick(a: Actions, name: String, samples: Samples?) {
             add(Action("docs", s(R.string.docs), s(R.string.private_preview), R.drawable.ic_external_link, Tone.Good, external = true))
         }
         if (!a.preview) {
+            if (a.connection == null) a.servers.forEach { server ->
+                val port = server.port.toInt()
+                add(Action(a.project(port),s(R.string.start_server,server.name),
+                    s(R.string.port_detail,server.command,port),R.drawable.ic_play,Tone.Good,Page.Review,port = port))
+            }
             add(Action("switch",s(R.string.switch_workspace),s(R.string.choose),R.drawable.ic_server,Tone.Info))
             add(Action("add",s(R.string.add_host),s(R.string.hosts),R.drawable.ic_plus,Tone.Good,Page.Add))
             add(Action("runtime",s(R.string.runtime_title),s(R.string.android_crumb),R.drawable.ic_smartphone,Tone.Violet,Page.Android))
@@ -56,7 +61,11 @@ fun Quick(a: Actions, name: String, samples: Samples?) {
                     group.forEach { item ->
                         ListRow(item.icon, item.title, item.detail, item.tone, {
                             if (!a.preview) a.record(item.id)
-                            if (item.id == "switch") a.panel() else a.go(item.route)
+                            when {
+                                item.port != null -> a.review(item.port)
+                                item.id == "switch" -> a.panel()
+                                else -> a.go(item.route)
+                            }
                         }) {
                             if (i == 0 || item.external) Glyph(R.drawable.ic_arrow_up_right, item.tone.fg, 18)
                             else Glyph(R.drawable.ic_chevron_right, Dim, 16)

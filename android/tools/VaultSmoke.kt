@@ -36,6 +36,12 @@ fun main(args: Array<String>) {
     if (create) {
         check(workspaces().active == "phone")
         saveServer("phone", 0u, project)
+        recordAction("run_phone_5173")
+        setActive("termux")
+        saveServer("termux", 0u, project.copy(name = "Termux"))
+        recordAction("run_termux_5173")
+        saveServer("termux", project.port, null)
+        check(workspaces().recent == listOf("run_phone_5173"))
         val id = saveHost(HostConfig("", "Demo", "demo.invalid", 22u, "test", "", true, true, 30u, false))
         generateKey(id)
         recordAction("listeners")
@@ -44,7 +50,7 @@ fun main(args: Array<String>) {
     } else {
         val data = workspaces()
         val host = data.hosts.single()
-        check(data.active == host.id && data.recent == listOf("listeners"))
+        check(data.active == host.id && data.recent == listOf("listeners", "run_phone_5173"))
         val identity = checkNotNull(data.identities[host.id])
         check(identity.publicKey?.startsWith("ssh-ed25519 ") == true && !identity.hasPassword)
         val unlocked = host.copy(unlock = false)

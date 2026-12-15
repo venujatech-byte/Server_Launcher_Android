@@ -21,7 +21,7 @@ import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
 
 @Composable
-fun Setup(a: Actions, previewInstalled: Boolean) {
+fun Setup(a: Actions, previewInstalled: Boolean, onLinked: () -> Unit = { a.go(Page.Termux) }) {
     val pending = { a.go(Page.Placeholder) }
     val app = a.integration
     val installed = app?.installed ?: previewInstalled
@@ -46,7 +46,7 @@ fun Setup(a: Actions, previewInstalled: Boolean) {
             scope.launch {
                 try {
                     failed = !app.verify()
-                    if (!failed) a.go(Page.Termux)
+                    if (!failed) onLinked()
                 } finally { busy = false }
             }
         }
