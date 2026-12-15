@@ -76,8 +76,9 @@ private val spaces = Regex("\\s+")
 internal fun parseApplications(manager: String, catalog: Boolean, output: String): List<AppPackage> {
     require(manager in packageManagers)
     return output.lineSequence().mapNotNull { row ->
-        if (row.isBlank() || row.length > 2048 || row.any { it.category == CharCategory.FORMAT }) return@mapNotNull null
-        val fields = row.split(spaces)
+        if (row.length > 2048 || row.isBlank() || row.reviewedUtf8Size(multiline = true) < 0) return@mapNotNull null
+        // APT descriptions can be many words long; only the package ID is used.
+        val fields = if (manager == "apt" && catalog) emptyList() else row.split(spaces, limit = 5)
         val entry = when {
             manager == "apt" && catalog && " - " in row ->
                 AppPackage(manager, row.substringBefore(" - "), "", "")

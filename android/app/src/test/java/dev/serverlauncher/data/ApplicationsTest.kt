@@ -17,6 +17,16 @@ class ApplicationsTest {
         assertEquals("demo", parseApplications("apk", false, "demo\n---\n").single().name)
     }
 
+    @Test fun rejectsHiddenOrInvalidPackageMetadataAndBoundsLongCatalogRows() {
+        for (hidden in listOf("\u0000", "\u001b", "\u202e", "\udb40\udc61", "\ud800", "\u2028")) {
+            assertTrue(parseApplications("apt", false, "git\t1${hidden}2\tall\tinstalled").isEmpty())
+            assertTrue(parseApplications("dnf", false, "git\t2\tarm${hidden}64").isEmpty())
+        }
+        val rows = "git - " + "word ".repeat(300) + "\n" + "too-long - " + "word ".repeat(500)
+        assertEquals("git", parseApplications("apt", true, rows).single().name)
+        assertTrue(parseApplications("apt", false, "git\t1\tall\tinstalled\textra").isEmpty())
+    }
+
     @Test fun operationsDoNotAutoConfirmOrEscalate() {
         for (manager in packageManagers) for (operation in AppOperation.entries) {
             val name = if (operation == AppOperation.LIST) "" else "git"
