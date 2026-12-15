@@ -93,12 +93,13 @@ internal suspend fun Context.exportVaultDocument(uri: Uri, password: ByteArray, 
         archiveInput(selected).use { verifyArchive(it, sealed) }
     }
 
+/** Called from the screen's IO scope so a new review cannot be lost at a dispatcher boundary. */
 internal suspend fun Context.reviewVaultDocument(
     uri: Uri, password: ByteArray, identities: Boolean
-): ArchiveReview = withContext(Dispatchers.IO) {
+): ArchiveReview {
     val sealed = archiveInput(uri).use { boundedArchive(it) }
     currentCoroutineContext().ensureActive()
-    inspectArchive(sealed, password, identities)
+    return inspectArchive(sealed, password, identities)
 }
 
 internal data class VaultHistory(

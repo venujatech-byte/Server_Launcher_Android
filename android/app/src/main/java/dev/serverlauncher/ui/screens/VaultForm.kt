@@ -3,15 +3,20 @@ package dev.serverlauncher.ui.screens
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.BasicSecureTextField
+import androidx.compose.foundation.text.input.*
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource as s
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -39,10 +44,10 @@ internal class VaultForm(private val scope: CoroutineScope) {
         repeated.forgetSecret()
     }
 
-    fun validNewPassword(): Boolean {
+    fun validNewPassword(confirm: Boolean = true): Boolean {
         notice = when {
             password.text.length < 12 -> R.string.archive_short
-            !password.text.contentEquals(repeated.text) -> R.string.archive_mismatch
+            confirm && !password.text.contentEquals(repeated.text) -> R.string.archive_mismatch
             else -> 0
         }
         return notice == 0
@@ -93,6 +98,28 @@ internal fun ProtectVaultScreen(clear: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+internal fun TextFieldState.forgetSecret() {
+    clearText()
+    undoState.clearHistory()
+}
+
+@Composable
+internal fun VaultPasswordField(label: String, state: TextFieldState, enabled: Boolean) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)) {
+        Text(label, color = Dim, style = Small)
+        BasicSecureTextField(
+            state, Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(top = 10.dp)
+                .semantics { contentDescription = label },
+            enabled = enabled,
+            inputTransformation = InputTransformation.maxLength(512),
+            textObfuscationMode = TextObfuscationMode.Hidden,
+            textStyle = type(16).copy(color = Ink),
+            cursorBrush = SolidColor(Accent)
+        )
+    }
+}
+
 @Composable
 internal fun PassphrasePair(form: VaultForm) {
     VaultPasswordField(s(R.string.vault_new), form.password, !form.busy)
@@ -100,8 +127,8 @@ internal fun PassphrasePair(form: VaultForm) {
 }
 
 @Composable
-internal fun VaultBusy() {
-    Text(s(R.string.vault_busy), Modifier.padding(10.dp), style = Body, color = Muted)
+internal fun VaultBusy(label: Int = R.string.vault_busy) {
+    Text(s(label), Modifier.padding(10.dp), style = Body, color = Muted)
     LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent)
 }
 
