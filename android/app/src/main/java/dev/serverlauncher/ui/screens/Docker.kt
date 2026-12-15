@@ -55,12 +55,13 @@ private val EnginePage.icon: Int get() = when (this) {
 }
 
 @Composable
-fun Docker(a: Actions, name: String) = key(a.workspace, a.connection?.session) {
-    DockerWorkspace(a, name)
+fun Docker(a: Actions, name: String) {
+    val session = a.verifiedSession
+    key(a.workspace, session) { DockerWorkspace(a, name, session != null) }
 }
 
 @Composable
-private fun DockerWorkspace(a: Actions, name: String) {
+private fun DockerWorkspace(a: Actions, name: String, online: Boolean) {
     val path = remember { mutableStateListOf(EngineLocation()) }
     val current = path.last()
     val page = current.page
@@ -101,14 +102,14 @@ private fun DockerWorkspace(a: Actions, name: String) {
         val top = page == EnginePage.Overview
         ScreenScaffold(s(if (top) R.string.docker_title else page.title), current.label.ifEmpty { name },
             ::back, scroll = false, trailing = {
-                if (a.connection?.session != null) Row {
+                if (online) Row {
                     if (page.changes().isNotEmpty()) IconButton({ actions = true }) {
                         Glyph(R.drawable.ic_ellipsis, description = s(R.string.engine_actions))
                     }
                     IconButton({ refresh++ }) { Glyph(R.drawable.ic_refresh_cw, description = s(R.string.engine_refresh)) }
                 }
             }) {
-            if (a.connection?.session == null) {
+            if (!online) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     WorkspaceNotice(s(R.string.docker_title), s(R.string.engine_ssh_hint))
                     Rows { openRecipe() }

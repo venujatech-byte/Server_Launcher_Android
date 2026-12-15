@@ -61,7 +61,7 @@ internal fun Dockerize(a: Actions, name: String, back: () -> Unit) {
     val labels = listOf("Dockerfile", ".dockerignore", "compose.yaml")
     val content = when (tab) { 0 -> files.dockerfile; 1 -> files.ignore; else -> files.compose }
     val export = rememberTextExport("text/plain", labels[tab])
-    val online = !a.preview && a.connection?.session != null
+    val online = !a.preview && a.verifiedSession != null
     ScreenScaffold(s(R.string.recipe_preview), name, close, actions = {
         BottomActions(s(R.string.recipe_write), {
             val destination = folder

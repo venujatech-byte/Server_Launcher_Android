@@ -42,9 +42,9 @@ internal class WorkRequest(
 )
 
 internal fun remoteRequest(a: Actions, kind: ActivityKind, notice: Int, prepare: (Session) -> ReviewedTask?): WorkRequest {
-    val session = a.connection?.takeIf { !a.deviceWorkspace && it.host.id == a.workspace }?.session
+    val session = a.verifiedSession
     return WorkRequest(a.workspace, kind, notice, {
-        session != null && it.connection?.session === session && it.connection.host.config?.strict == true
+        session != null && it.verifiedSession === session
     }) {
         val task = session?.let(prepare) ?: return@WorkRequest null
         try {
@@ -200,22 +200,25 @@ internal fun WorkReview(a: Actions, name: String, request: WorkRequest, docker: 
             }
         }
     }
-    val follow = ready?.progress
+    // Use one snapshot in the scaffold, its action bar and the lazy list. A quick
+    // native review can complete between their separate subcompositions.
+    val prepared = ready
+    val chunks = remember(prepared) { prepared?.let { outputChunks(it.preview) }.orEmpty() }
+    val follow = prepared?.progress
     if (running && currentRoute && docker != null && follow != null)
         return RunningDockerJob(name, docker, follow, cancel)
 
     ScreenScaffold(s(R.string.review_command), name, cancel, scroll = false, actions = {
         BottomActions(s(if (running) R.string.execution_waiting else R.string.once), run,
             s(if (running) R.string.execution_leave else R.string.cancel_run), cancel, icon = R.drawable.ic_play,
-            enabled = currentRoute && ready != null && !running && error == 0)
+            enabled = currentRoute && prepared != null && !running && error == 0)
     }) {
-        val chunks = remember(ready) { ready?.let { outputChunks(it.preview) }.orEmpty() }
         LazyColumn(Modifier.fillMaxSize()) {
             item {
                 when {
                     running -> WorkspaceNotice(s(R.string.execution_waiting), s(R.string.execution_wait_hint))
                     error != 0 -> WorkspaceNotice(s(R.string.execution_blocked), s(error), true)
-                    ready == null -> Text(s(R.string.execution_preparing), style = Body, color = Dim)
+                    prepared == null -> Text(s(R.string.execution_preparing), style = Body, color = Dim)
                     else -> InfoBanner(Tone.Warn, s(R.string.execution_check), s(request.notice))
                 }
                 Spacer(Modifier.height(12.dp))
