@@ -1,7 +1,7 @@
 //! Reviewed, single-purpose operations. Never accept a free-form option string.
 //! Compose and Dockerfiles are executable project input, not a sandbox; select
 //! only trusted projects. Builds and pushes may transfer project data.
-use super::{ENGINE, full_id, image_id, literal, reference};
+use super::{COMMAND_TIMEOUT, ENGINE, IMAGE_TIMEOUT, full_id, image_id, literal, reference};
 use crate::{
     ssh::Session,
     tasks::{ReviewedTask, valid_source},
@@ -197,6 +197,14 @@ done
     Some(format!("{ENGINE} {suffix}"))
 }
 
+fn job_timeout(action: DockerPlan) -> std::time::Duration {
+    use DockerPlan::*;
+    match action {
+        Build | Push | Save | Load => IMAGE_TIMEOUT,
+        _ => COMMAND_TIMEOUT,
+    }
+}
+
 #[uniffi::export]
 impl Session {
     pub fn prepare_docker_plan(
@@ -208,13 +216,23 @@ impl Session {
     ) -> Option<Arc<ReviewedTask>> {
         let command = plan(action, &target, &value, options)?;
         let source = matches!(action, DockerPlan::Exec).then_some(value);
-        self.review_docker(command, source)
+        self.review_docker(command, source, job_timeout(action))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{DockerPlan::*, *};
+
+    #[test]
+    fn only_image_io_gets_extra_execution_time() {
+        for action in [Build, Push, Save, Load] {
+            assert_eq!(job_timeout(action).as_secs(), 1800);
+        }
+        for action in [Exec, RemoveImage, Tag, ComposeUp, CreateContainer] {
+            assert_eq!(job_timeout(action).as_secs(), 120);
+        }
+    }
 
     #[test]
     fn refuses_ambient_flags_and_public_bindings() {

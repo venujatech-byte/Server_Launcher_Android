@@ -23,7 +23,7 @@
     <string name="engine_output_order">Standard output is followed by standard error. The original order between streams is unavailable.</string>
     <string name="engine_reported">Captured output</string>
     <string name="engine_job_unknown">Outcome unknown</string>
-    <string name="engine_retry_safely">The remote command may still be running. Check its result before starting it again.</string>
+    <string name="engine_retry_safely">The remote command may still be running. Check before retrying. The app waits up to 30 minutes for image builds or transfers, and 2 minutes for other jobs. A disconnect can end the wait sooner.</string>
     <string name="engine_job_running">Running</string>
     <string name="engine_waiting_output">Waiting for reported output…</string>
 </resources>

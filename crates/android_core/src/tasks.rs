@@ -16,6 +16,10 @@ use std::{
 use zeroize::Zeroizing;
 
 const REVIEW_TTL: Duration = Duration::from_secs(120);
+// Approval expiry and execution are separate budgets. Image builds and
+// transfers often outlive short console commands, even with an active stream.
+pub(crate) const COMMAND_TIMEOUT: Duration = Duration::from_secs(120);
+pub(crate) const IMAGE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const STREAM_LIMIT: usize = 1024 * 1024;
 const SCRIPT_LIMIT: usize = 32 * 1024;
 
@@ -111,6 +115,7 @@ impl Approval {
 pub struct ReviewedTask {
     session: Weak<Session>,
     progress: Option<Arc<progress::Follow>>,
+    timeout: Duration,
     approval: Approval,
     route: String,
     command: String,
@@ -171,15 +176,16 @@ impl Session {
         command: String,
         source: Option<String>,
     ) -> Option<Arc<ReviewedTask>> {
-        self.review_inner(command, source, None)
+        self.review_inner(command, source, None, COMMAND_TIMEOUT)
     }
 
     pub(crate) fn review_docker(
         self: &Arc<Self>,
         command: String,
         source: Option<String>,
+        timeout: Duration,
     ) -> Option<Arc<ReviewedTask>> {
-        self.review_inner(command, source, Some(Arc::default()))
+        self.review_inner(command, source, Some(Arc::default()), timeout)
     }
 
     fn review_inner(
@@ -187,6 +193,7 @@ impl Session {
         command: String,
         source: Option<String>,
         progress: Option<Arc<progress::Follow>>,
+        timeout: Duration,
     ) -> Option<Arc<ReviewedTask>> {
         if !self.connected() || self.route.lines().any(|s| s.contains(hidden)) {
             return None;
@@ -194,6 +201,7 @@ impl Session {
         Some(Arc::new(ReviewedTask {
             session: Arc::downgrade(self),
             progress,
+            timeout,
             route: self.route.clone(),
             approval: Approval {
                 issued: Instant::now(),
@@ -340,12 +348,9 @@ impl ReviewedTask {
         let _progress = self.progress.as_ref().and_then(|follow| follow.start());
         let session = self.session.upgrade().ok_or(Offline)?;
         scoped(async move {
-            tokio::time::timeout(
-                Duration::from_secs(120),
-                session.capture(&self.command, Some(&self)),
-            )
-            .await
-            .map_err(|_| Offline)?
+            tokio::time::timeout(self.timeout, session.capture(&self.command, Some(&self)))
+                .await
+                .map_err(|_| Offline)?
         })
         .await
         .map_err(|_| Offline)?
@@ -397,6 +402,7 @@ mod tests {
             route: "fixture".into(),
             session: Weak::new(),
             progress: None,
+            timeout: COMMAND_TIMEOUT,
             command: "exec sh -s --".into(),
             source: Some(Zeroizing::new("printf hello".into())),
         });

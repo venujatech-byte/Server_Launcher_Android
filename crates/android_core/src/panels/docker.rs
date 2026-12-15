@@ -13,7 +13,7 @@ use crate::{
         RemoteError::{self, Failed},
         Session,
     },
-    tasks::{ReviewedTask, literal},
+    tasks::{COMMAND_TIMEOUT, IMAGE_TIMEOUT, ReviewedTask, literal},
 };
 use serde_json::Value;
 use std::sync::Arc;
@@ -369,7 +369,11 @@ impl Session {
         action: DockerAction,
         target: String,
     ) -> Option<Arc<ReviewedTask>> {
-        self.review_docker(lifecycle(action, &target)?, None)
+        let timeout = match action {
+            DockerAction::Pull => IMAGE_TIMEOUT,
+            _ => COMMAND_TIMEOUT,
+        };
+        self.review_docker(lifecycle(action, &target)?, None, timeout)
     }
 }
 

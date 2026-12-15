@@ -37,7 +37,7 @@
     <string name="engine_review_target">Check the host and command before running. If the connection is lost or times out, verify the remote result before retrying.</string>
     <string name="engine_remove_note">Removing the chosen resource can permanently delete data. Volume removal discards the volume contents. No forced removal or pruning.</string>
     <string name="engine_push_note">The registry receives this image’s layers. Review the tag and contents, including any embedded credentials, before publishing.</string>
-    <string name="engine_build_note">Use only your trusted build directory. Docker sends the context to the engine and runs the Dockerfile. Existing tags can change.</string>
+    <string name="engine_build_note">Review the Dockerfile and build context. Dockerfile.dockerignore overrides .dockerignore if present. Builds run project code and can replace an image tag.</string>
     <string name="engine_compose_note">Choose one trusted file. Compose may read other files, publish ports and mount data. Check the project before executing. Up does not build or pull. Down removes project containers and networks.</string>
     <string name="engine_archive_note">Use a trusted .tar file. Loading an archive can move existing image tags. Saving requires a new destination file.</string>
     <string name="engine_container_note">Creates a stopped container using an existing image. Optional TCP ports bind only to the remote machine’s loopback address.</string>
