@@ -1,0 +1,189 @@
+use super::{
+    ENGINE, PanelRow, full_id, image_id, literal, plans, reference, row, scalar, template,
+};
+use crate::ssh::{
+    RemoteError::{self, Failed},
+    Session,
+};
+use serde_json::Value;
+use std::sync::Arc;
+
+#[derive(Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum DockerView {
+    ImageInfo,
+    ImageLayers,
+    VolumeInfo,
+    NetworkInfo,
+    ComposeServices,
+    ComposeImages,
+    ComposeVolumes,
+}
+use DockerView::*;
+
+fn properties(view: DockerView) -> &'static [&'static str] {
+    match view {
+        ImageInfo => &["Id", "Created", "Os", "Architecture", "Size", "RootFS.Type"],
+        NetworkInfo => &[
+            "Id",
+            "Name",
+            "Driver",
+            "Scope",
+            "Created",
+            "Internal",
+            "Attachable",
+            "Ingress",
+            "EnableIPv6",
+        ],
+        VolumeInfo => &["Name", "Driver", "Scope", "CreatedAt", "Mountpoint"],
+        _ => &[],
+    }
+}
+
+fn query(view: DockerView, target: &str, project: &str) -> Option<String> {
+    // The Compose CLI can load includes from the selected file. These queries
+    // are for an explicit user-selected, trusted file only, never auto-discovery.
+    let config = match view {
+        ComposeServices => Some("config --no-interpolate --no-env-resolution --services"),
+        ComposeImages => Some("config --no-interpolate --no-env-resolution --images"),
+        ComposeVolumes => Some("config --no-interpolate --no-env-resolution --volumes"),
+        _ => None,
+    };
+    if let Some(config) = config {
+        return plans::compose_command(target, project, config);
+    }
+    if !project.is_empty() {
+        return None;
+    }
+    let kind = match view {
+        ImageInfo | ImageLayers if image_id(target) => "image",
+        NetworkInfo if full_id(target) => "network",
+        VolumeInfo if plans::resource(target) => "volume",
+        _ => return None,
+    };
+    let format = if view == ImageLayers {
+        "'{{json .RootFS.Layers}}'".to_owned()
+    } else {
+        template(properties(view))
+    };
+    Some(format!(
+        "{ENGINE} {kind} inspect --format {format} -- {}",
+        literal(target)
+    ))
+}
+
+fn parse(view: DockerView, target: &str, output: &str) -> Result<Vec<PanelRow>, RemoteError> {
+    if view == ImageLayers {
+        let layers: Option<Vec<String>> = serde_json::from_str(output).map_err(|_| Failed)?;
+        return layers
+            .unwrap_or_default()
+            .into_iter()
+            .enumerate()
+            .map(|(i, id)| {
+                if !image_id(&id) {
+                    return Err(Failed);
+                }
+                Ok(row(i.to_string(), format!("Layer {}", i + 1), id, "", ""))
+            })
+            .collect();
+    }
+    if matches!(view, ComposeServices | ComposeImages | ComposeVolumes) {
+        return output
+            .lines()
+            .filter(|line| !line.is_empty())
+            .enumerate()
+            .map(|(n, line)| {
+                let kind = match view {
+                    ComposeServices if plans::resource(line) => "Service",
+                    ComposeVolumes if plans::resource(line) => "Volume",
+                    ComposeImages if reference(line) => "Image",
+                    // Incompatible CLIs emitting full configuration, unresolved
+                    // environment variables, or unexpected output fail closed.
+                    _ => return Err(Failed),
+                };
+                Ok(row(n.to_string(), line, kind, "", ""))
+            })
+            .collect();
+    }
+    let data: Value = serde_json::from_str(output).map_err(|_| Failed)?;
+    let identity = if view == VolumeInfo { "Name" } else { "Id" };
+    if data[identity].as_str() != Some(target) {
+        return Err(Failed);
+    }
+    let mut rows = Vec::new();
+    for field in properties(view) {
+        let name = field.rsplit('.').next().ok_or(Failed)?;
+        let value = &data[name];
+        if value.is_null() {
+            continue;
+        }
+        let title = match name {
+            "Id" => "ID",
+            "Os" => "OS",
+            "CreatedAt" => "Created",
+            "Size" => "Size (bytes)",
+            "Type" => "Root filesystem",
+            "EnableIPv6" => "IPv6 enabled",
+            "Mountpoint" => "Mount path",
+            _ => name,
+        };
+        rows.push(row(name, title, scalar(value)?, "", ""));
+    }
+    Ok(rows)
+}
+
+#[uniffi::export]
+impl Session {
+    pub async fn docker_detail(
+        self: Arc<Self>,
+        view: DockerView,
+        target: String,
+        project: String,
+    ) -> Result<Vec<PanelRow>, RemoteError> {
+        let command = query(view, &target, &project).ok_or(Failed)?;
+        let output = self.exec(command).await?;
+        parse(view, &target, &output)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_expected_resource_and_safe_fields_survive() {
+        let id = "f".repeat(64);
+        let digest = format!("sha256:{id}");
+        let details = query(ImageInfo, &digest, "").unwrap();
+        assert!(details.contains("--host unix:///var/run/docker.sock"));
+        assert!(!details.contains("Config.Env"));
+        assert!(query(NetworkInfo, "short", "").is_none());
+        assert!(query(VolumeInfo, "data", "unrelated").is_none());
+        let layers = format!(r#"["{digest}","{digest}"]"#);
+        assert_eq!(parse(ImageLayers, &digest, &layers).unwrap().len(), 2);
+        assert!(parse(ImageLayers, &digest, "[\"wrong\"]").is_err());
+        let volume = r#"{"Name":"cache","Driver":"local","Options":{"secret":"private"}}"#;
+        assert!(parse(VolumeInfo, "wrong", volume).is_err());
+        let rows = parse(VolumeInfo, "cache", volume).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|r| !r.subtitle.contains("private")));
+    }
+
+    #[test]
+    fn compose_config_never_requests_unfiltered_or_resolved_environment() {
+        for view in [ComposeServices, ComposeImages, ComposeVolumes] {
+            let plan = query(view, "src/app/compose.yaml", "demo").unwrap();
+            assert!(plan.contains("--no-interpolate --no-env-resolution"));
+            assert!(plan.contains("--project-name 'demo'"));
+            assert!(query(view, "src/app/compose.yaml", "").is_none());
+            assert!(query(view, "../outside.yml", "demo").is_none());
+            assert!(parse(view, "", "services:\n  environment:\n    secret: example").is_err());
+        }
+        assert_eq!(
+            parse(ComposeImages, "", "nginx:1.2\nexample/api:1")
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(parse(ComposeImages, "", "$REGISTRY/name:tag").is_err());
+    }
+}

@@ -30,7 +30,7 @@ pub enum DockerPlan {
     Exec,
 }
 
-fn resource(name: &str) -> bool {
+pub(super) fn resource(name: &str) -> bool {
     name.len() <= 128
         && name
             .as_bytes()
@@ -85,13 +85,6 @@ fn file_location(path: &str) -> Option<(String, String)> {
 }
 
 fn compose(action: DockerPlan, path: &str, project: &str) -> Option<String> {
-    if !resource(project)
-        || project.bytes().any(|b| b.is_ascii_uppercase() || b == b'.')
-        || !(path.ends_with(".yaml") || path.ends_with(".yml"))
-    {
-        return None;
-    }
-    let (cwd, file) = file_location(path)?;
     let subcommand = match action {
         DockerPlan::ComposeUp => "up --detach --no-build --pull never",
         DockerPlan::ComposeDown => "down",
@@ -99,6 +92,21 @@ fn compose(action: DockerPlan, path: &str, project: &str) -> Option<String> {
         DockerPlan::ComposeLogs => "logs --no-color --timestamps --tail=300",
         _ => return None,
     };
+    compose_command(path, project, subcommand)
+}
+
+pub(super) fn compose_command(
+    path: &str,
+    project: &str,
+    subcommand: &'static str,
+) -> Option<String> {
+    if !resource(project)
+        || project.bytes().any(|b| b.is_ascii_uppercase() || b == b'.')
+        || !(path.ends_with(".yaml") || path.ends_with(".yml"))
+    {
+        return None;
+    }
+    let (cwd, file) = file_location(path)?;
     // Select ONE exact file/project. Do not load ambient Compose file lists
     // or profiles, remove volumes or build and pull as a side effect of Up.
     Some(format!(
