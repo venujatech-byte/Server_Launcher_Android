@@ -45,7 +45,7 @@ data class Host(val id: String, val name: String, val os: String, val detail: St
 
 class Actions(val go: (Page) -> Unit, val back: () -> Unit, val panel: () -> Unit, val review: (Int) -> Unit,
               val save: (HostConfig) -> Unit, val delete: (String) -> Unit,
-              val trust: (Inspection,Boolean) -> Unit, val preview: Boolean, val identity: (() -> Unit) -> Unit, val connection: Connection?, val covered: Boolean)
+              val trust: (Inspection,Boolean) -> Unit, val preview: Boolean, val identity: (() -> Unit) -> Unit, val connection: Connection?, val covered: Boolean, val recent: List<String>, val record: (String) -> Unit)
 
 @Composable
 fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start: Page? = null, panel: Boolean = false, initial: Workspaces? = null) = LauncherTheme {
@@ -112,7 +112,8 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
         { config -> commit({ saveHost(config) }) { go(Page.Home) } },
         { id -> commit({ deleteHost(id) }) { go(Page.Home) } },
         { inspection, replace -> commit({ inspection.trustAndSave(replace) }) { go(Page.Home) } }, data == null,
-        { operation -> commit(operation, R.string.key_error) {} }, connection, drawer.isOpen || drawer.targetValue == DrawerValue.Open)
+        { operation -> commit(operation, R.string.key_error) {} }, connection, drawer.isOpen || drawer.targetValue == DrawerValue.Open,
+        data?.recent.orEmpty()) { id -> commit({ recordAction(id) }) {} }
     Scaffold(containerColor = Background, contentWindowInsets = if (start == null) WindowInsets.safeDrawing else WindowInsets(top = 40.dp), bottomBar = {
         val labels = androidx.compose.ui.res.stringArrayResource(R.array.nav)
         Row(Modifier.fillMaxWidth().background(Nav).windowInsetsPadding(if (start == null) WindowInsets.navigationBars else WindowInsets(bottom = 28.dp)).height(64.dp)) {

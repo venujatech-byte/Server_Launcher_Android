@@ -55,6 +55,8 @@ struct Data {
     format_version: u32,
     hosts: Vec<Entry>,
     active: String,
+    #[serde(default)]
+    recent: Vec<String>,
     #[serde(flatten)]
     extra: Extra,
 }
@@ -137,6 +139,7 @@ fn update<T>(change: impl FnOnce(&mut Data) -> Result<T, VaultError>) -> Result<
 pub struct Workspaces {
     pub hosts: Vec<HostConfig>,
     pub active: String,
+    pub recent: Vec<String>,
     pub pins: std::collections::HashMap<String, String>,
     pub identities: std::collections::HashMap<String, Identity>,
 }
@@ -161,8 +164,34 @@ pub fn workspaces() -> Result<Workspaces, VaultError> {
             .filter_map(|h| Some((h.config.id.clone(), h.fingerprint.clone()?)))
             .collect(),
         active: data.active,
+        recent: data.recent,
         hosts: data.hosts.into_iter().map(|h| h.config).collect(),
     })
+}
+
+fn record(recent: &mut Vec<String>, id: String) -> Result<(), VaultError> {
+    if id.is_empty() || id.len() > 40 || !id.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
+        return Err(Invalid);
+    }
+    recent.retain(|v| v != &id);
+    recent.insert(0, id);
+    recent.truncate(3);
+    Ok(())
+}
+
+#[uniffi::export]
+pub fn record_action(id: String) -> Result<(), VaultError> {
+    update(|data| record(&mut data.recent, id))
+}
+
+#[test]
+fn recent_actions() {
+    let mut list = vec![];
+    for id in ["a", "b", "c", "b", "d"] {
+        record(&mut list, id.into()).unwrap();
+    }
+    assert!(record(&mut list, "bad id".into()).is_err());
+    assert_eq!(list, ["d", "b", "c"]);
 }
 
 #[uniffi::export]
@@ -459,6 +488,7 @@ pub extern "system" fn Java_dev_serverlauncher_data_Storage_openNative(
                     format_version: 1,
                     hosts: vec![],
                     active: "phone".into(),
+                    recent: Vec::new(),
                     extra: Extra::new(),
                 })
                 .ok()?;
