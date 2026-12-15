@@ -57,6 +57,7 @@ internal fun ProjectEditor(a: Actions, subtitle: String, old: SavedServer?, canc
                 error = R.string.project_port_conflict
                 tab = 0
             }
+            a.preview -> error = R.string.activity_unavailable
             item == null || termuxSpec(item, false) == null -> {
                 error = R.string.project_launch_error
                 tab = 1
@@ -84,9 +85,9 @@ internal fun ProjectEditor(a: Actions, subtitle: String, old: SavedServer?, canc
             Spacer(Modifier.height(16.dp))
             Rows {
                 ListRow(R.drawable.ic_terminal, s(R.string.project_launch), command, onClick = { tab = 1 })
-                if (old == null) ListRow(R.drawable.ic_file_text, s(R.string.project_import),
+                if (!a.preview && old == null) ListRow(R.drawable.ic_file_text, s(R.string.project_import),
                     s(R.string.project_import_hint), Tone.Violet, read)
-                else ListRow(R.drawable.ic_x, s(R.string.delete_server), old.name, Tone.Danger, { remove = true })
+                else if (!a.preview && old != null) ListRow(R.drawable.ic_x, s(R.string.delete_server), old.name, Tone.Danger, { remove = true })
             }
         } else {
             Rows {

@@ -16,14 +16,19 @@ import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
+import uniffi.server_launcher_core.SavedServer
 
 @Composable
-fun Servers(a: Actions, name: String, project: String? = null) {
-    val initial = a.servers.firstOrNull { a.project(it.port.toInt()) == project }?.port?.toInt()
+fun Servers(a: Actions, name: String, project: String? = null, samples: Samples? = null) {
+    val preview = samples?.takeIf { a.preview }
+    val servers = remember(a.servers, preview) {
+        preview?.servers?.map { SavedServer(it.name, it.port.toUShort(), it.directory, it.command) } ?: a.servers
+    }
+    val initial = servers.firstOrNull { a.project(it.port.toInt()) == project }?.port?.toInt()
     val subtitle = if (a.deviceWorkspace) name else s(R.string.workspace_ssh, name)
     var selected by rememberSaveable(a.workspace, project) { mutableStateOf(initial) }
     var editing by rememberSaveable(a.workspace, project) { mutableStateOf(project == a.project(0)) }
-    val server = a.servers.firstOrNull { it.port.toInt() == selected }
+    val server = servers.firstOrNull { it.port.toInt() == selected }
     val close = { selected = null; editing = false; if (project != null) a.back() }
     if (selected != null && server == null) {
         LaunchedEffect(selected) { close() }
@@ -39,15 +44,15 @@ fun Servers(a: Actions, name: String, project: String? = null) {
     }
     if (server != null) {
         BackHandler { close() }
-        ProjectDetail(a, subtitle, server, close) { editing = true }
+        ProjectDetail(a, subtitle, server, close, preview) { editing = true }
         return
     }
     var refresh by remember { mutableIntStateOf(0) }
-    val snapshot = projectStatus(a, refresh)
+    val snapshot = projectStatus(a, refresh, preview)
     var query by remember { mutableStateOf("") }
     var filter by rememberSaveable { mutableIntStateOf(0) }
-    val matches = remember(a.servers, query) {
-        a.servers.filter { portMatches(it.port.toInt(), query, it.name, it.cwd, it.command) }
+    val matches = remember(servers, query) {
+        servers.filter { portMatches(it.port.toInt(), query, it.name, it.cwd, it.command) }
     }
     val open = matches.count { snapshot.ports.portState(it.port.toInt()) == PortState.Listening }
     val quiet = matches.count { snapshot.ports.portState(it.port.toInt()) == PortState.Quiet }
@@ -57,25 +62,25 @@ fun Servers(a: Actions, name: String, project: String? = null) {
     }
     val create = { selected = null; editing = true }
     ScreenScaffold(s(R.string.project_directory_title), subtitle, a.panel, leading = R.drawable.ic_server,
-        trailing = { if (a.servers.isNotEmpty() && !a.preview) IconButton({ refresh++ }, enabled = !snapshot.checking) {
+        trailing = { if (servers.isNotEmpty() && !a.preview) IconButton({ refresh++ }, enabled = !snapshot.checking) {
             Glyph(R.drawable.ic_refresh_cw, description = s(R.string.refresh))
         } },
         actions = { BottomActions(s(R.string.add_server), create, icon = R.drawable.ic_plus,
-            enabled = a.servers.size < 64) }, scroll = false) {
+            enabled = servers.size < 64) }, scroll = false) {
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (a.servers.isNotEmpty()) item {
+            if (servers.isNotEmpty()) item {
                 ProjectSearch(query, s(R.string.project_search)) { query = it }
                 Spacer(Modifier.height(14.dp))
                 SegmentedTabs(listOf(s(R.string.project_all, matches.size), s(R.string.project_open_count, open),
                     s(R.string.project_quiet_count, quiet)), filter) { filter = it }
             }
-            if (a.servers.size >= 64) item { WorkspaceNotice(s(R.string.servers), s(R.string.project_limit)) }
-            if (!a.deviceWorkspace && !a.preview && snapshot.ports == null && !snapshot.checking && a.servers.isNotEmpty()) item {
+            if (servers.size >= 64) item { WorkspaceNotice(s(R.string.servers), s(R.string.project_limit)) }
+            if (!a.deviceWorkspace && !a.preview && snapshot.ports == null && !snapshot.checking && servers.isNotEmpty()) item {
                 Rows { ListRow(R.drawable.ic_link, s(R.string.project_ssh_status), s(R.string.connect_first),
                     Tone.Warn, { a.go(Page.Overview) }) }
             }
             when {
-                a.servers.isEmpty() -> item { WorkspaceNotice(s(R.string.project_empty), s(R.string.project_empty_detail)) }
+                servers.isEmpty() -> item { WorkspaceNotice(s(R.string.project_empty), s(R.string.project_empty_detail)) }
                 visible.isEmpty() && !snapshot.checking -> item {
                     WorkspaceNotice(s(R.string.project_no_match), s(R.string.project_try_filter))
                 }

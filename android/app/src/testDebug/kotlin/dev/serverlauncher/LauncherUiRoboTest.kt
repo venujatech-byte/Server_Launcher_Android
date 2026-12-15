@@ -63,6 +63,17 @@ class LauncherUiRoboTest {
         ui.onAllNodes(hasText(label) and visible).onFirst().assertIsDisplayed()
     }
 
+    @Test fun previewInventoryReflectsTheFixtureWithoutStartingAProbe() {
+        host.setContent { Fixtures(Page.Servers) }
+        expect("Storefront")
+        expect("Listening · 2")
+        press("Storefront")
+        expect("Overview")
+        expect("Listening")
+        press("Actions")
+        expect("Commands")
+    }
+
     @Test fun dashboardToProjectsRejectsAnEmptyDraft() {
         host.setContent { Fixtures() }
         expect("Atlas")
@@ -215,13 +226,14 @@ class LauncherUiRoboTest {
         var delivered = 0
         val reply = CompletableDeferred<Unit>()
         var completed by mutableStateOf<ExecutionOutput?>(null)
-        val ready = CountDownLatch(1)
+        val loadingFrame = CountDownLatch(1)
         val request = WorkRequest("fixture", ActivityKind.Command, R.string.project_warning, { true }) {
+            check(loadingFrame.await(15, TimeUnit.SECONDS))
             PreparedWork("Synthetic preview", { released++ }) {
                 invoked++
                 if (stop) withContext(NonCancellable) { reply.await() }
                 ExecutionOutput("Synthetic success", exitCode = 0L)
-            }.also { ready.countDown() }
+            }
         }
         val actions = reviewActions()
         host.setContent {
@@ -231,10 +243,15 @@ class LauncherUiRoboTest {
                 else ExecutionResult("Test", result) {}
             }
         }
-        ui.waitForIdle()
-        check(ready.await(15, TimeUnit.SECONDS))
+        // Exercise loading and ready as distinct frames; never submit while preparation is pending.
+        try {
+            expect("Preparing exact command…")
+            button("Run once").assertIsNotEnabled()
+        } finally {
+            loadingFrame.countDown()
+        }
         ui.waitUntil(15_000) {
-            // A dispatcher handoff may queue an Android frame after the IO latch fires.
+            // A dispatcher handoff may queue an Android frame after preparation.
             // A plain idle() cannot process a frame scheduled for a future vsync.
             shadowOf(Looper.getMainLooper()).idleFor(16, TimeUnit.MILLISECONDS)
             ui.onAllNodes(hasText("Synthetic preview")).fetchSemanticsNodes().isNotEmpty()

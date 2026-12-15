@@ -24,7 +24,7 @@ internal fun Destination(route: Route, a: Actions, host: Host?, linked: Boolean,
     when (route.page) {
         Page.Home -> Home(a, host, name, count, samples,
             if (!termux) Page.Phone else if (linked) Page.Termux else Page.Setup)
-        Page.Servers -> Servers(a, name, project)
+        Page.Servers -> Servers(a, name, project, samples)
         Page.Docker -> Docker(a, name)
         Page.Console -> Console(a, name, 0)
         Page.Commands -> Console(a, name, 1)

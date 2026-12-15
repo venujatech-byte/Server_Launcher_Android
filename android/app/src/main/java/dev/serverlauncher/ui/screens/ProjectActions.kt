@@ -78,7 +78,7 @@ internal fun ProjectActions(
                     { a.go(Page.Console) })
                 if (!a.deviceWorkspace) ListRow(R.drawable.ic_settings, s(R.string.services), s(R.string.service_loaded), Tone.Good,
                     { a.go(Page.Services) })
-                ListRow(R.drawable.ic_file_text, s(R.string.project_export), s(R.string.project_export_hint), Tone.Violet, {
+                if (!a.preview) ListRow(R.drawable.ic_file_text, s(R.string.project_export), s(R.string.project_export_hint), Tone.Violet, {
                     export(Json.encodeToString(ProjectFile(server.name, server.port.toInt(), server.cwd, server.command)))
                 })
             }

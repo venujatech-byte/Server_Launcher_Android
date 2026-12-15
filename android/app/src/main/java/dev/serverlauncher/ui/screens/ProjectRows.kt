@@ -24,7 +24,10 @@ import uniffi.server_launcher_core.localRunning
 internal data class ProjectStatus(val ports: Set<Int>? = null, val checking: Boolean = false)
 
 @Composable
-internal fun projectStatus(a: Actions, refresh: Int = 0): ProjectStatus {
+internal fun projectStatus(a: Actions, refresh: Int = 0, samples: Samples? = null): ProjectStatus {
+    if (a.preview) return remember(samples) {
+        ProjectStatus(samples?.servers?.filter { it.running }?.map { it.port }?.toSet())
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val session = a.verifiedSession
     val projects = a.servers
@@ -32,7 +35,7 @@ internal fun projectStatus(a: Actions, refresh: Int = 0): ProjectStatus {
     // Key the snapshot, not just the effect. No frame of another workspace's results on switch.
     return key(a.workspace, projects, lifecycle, session, refresh, a.covered) {
         produceState(ProjectStatus()) {
-            if (a.preview || a.covered || projects.isEmpty() || (!local && session == null)) return@produceState
+            if (a.covered || projects.isEmpty() || (!local && session == null)) return@produceState
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 value = ProjectStatus(checking = true)
                 try {

@@ -18,7 +18,8 @@ import dev.serverlauncher.ui.theme.*
 import uniffi.server_launcher_core.*
 
 @Composable
-internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, back: () -> Unit, edit: () -> Unit) {
+internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, back: () -> Unit,
+                           samples: Samples?, edit: () -> Unit) {
     var tab by rememberSaveable(a.workspace, server.port.toInt()) { mutableIntStateOf(0) }
     var refresh by remember { mutableIntStateOf(0) }
     var review by remember { mutableStateOf<WorkRequest?>(null) }
@@ -99,7 +100,7 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
                 0 -> if (record == null) Text(s(R.string.project_checking), style = Body, color = Muted)
                     else {
                         if (record.failed) WorkspaceNotice(s(R.string.project_options), s(R.string.project_options_read_failed), true)
-                        ProjectInfo(a, server, local, unit, refresh)
+                        ProjectInfo(a, server, local, unit, refresh, samples)
                     }
                 1 -> {
                     WorkspaceNotice(s(R.string.console_title), s(if (local) R.string.project_terminal_detail else R.string.project_missing_id))
@@ -114,8 +115,8 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
 }
 
 @Composable
-private fun ProjectInfo(a: Actions, server: SavedServer, local: Boolean, unit: String?, refresh: Int) {
-    val snapshot = projectStatus(a, refresh)
+private fun ProjectInfo(a: Actions, server: SavedServer, local: Boolean, unit: String?, refresh: Int, samples: Samples?) {
+    val snapshot = projectStatus(a, refresh, samples)
     Rows {
         ProjectRow(server, snapshot) { a.go(if (local) Page.Console else Page.Listeners) }
         FieldRow(s(R.string.relative_directory), server.cwd)
@@ -125,7 +126,7 @@ private fun ProjectInfo(a: Actions, server: SavedServer, local: Boolean, unit: S
     Text(s(R.string.project_port_note), style = Body, color = Muted)
     Spacer(Modifier.height(14.dp))
     if (local) {
-        if (snapshot.ports.portState(server.port.toInt()) == PortState.Listening) LocalPreview(server.port.toInt())
+        if (!a.preview && snapshot.ports.portState(server.port.toInt()) == PortState.Listening) LocalPreview(server.port.toInt())
         WorkspaceNotice(s(R.string.termux), s(R.string.project_terminal_detail))
     } else if (unit == null) {
         WorkspaceNotice(s(R.string.project_managed), s(R.string.project_missing_id))
