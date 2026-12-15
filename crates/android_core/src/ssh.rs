@@ -11,6 +11,43 @@ use std::{
     time::{Duration, Instant},
 };
 
+// Dropping a Tokio JoinHandle detaches its task. UniFFI drops this future on Kotlin cancellation.
+async fn scoped<T: Send + 'static>(
+    work: impl Future<Output = T> + Send + 'static,
+) -> Result<T, tokio::task::JoinError> {
+    struct Cancel(tokio::task::AbortHandle);
+    impl Drop for Cancel {
+        fn drop(&mut self) {
+            self.0.abort();
+        }
+    }
+    let task = RUNTIME.spawn(work);
+    let _cancel = Cancel(task.abort_handle());
+    task.await
+}
+
+#[test]
+fn cancellation_drops_outstanding_work() {
+    RUNTIME.block_on(async {
+        let (started, ready) = tokio::sync::oneshot::channel();
+        let (held, released) = tokio::sync::oneshot::channel::<()>();
+        let caller = tokio::spawn(scoped(async move {
+            let _held = held;
+            started.send(()).unwrap();
+            std::future::pending::<()>().await;
+        }));
+        ready.await.unwrap();
+        caller.abort();
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), released)
+                .await
+                .unwrap()
+                .is_err()
+        );
+        assert_eq!(scoped(async { 1 }).await.unwrap(), 1);
+    });
+}
+
 #[derive(Clone, uniffi::Record)]
 pub struct HostKey {
     pub fingerprint: String,
@@ -66,39 +103,38 @@ impl client::Handler for Review {
 #[uniffi::export]
 pub async fn inspect_host(host: HostConfig) -> Result<Option<Arc<Inspection>>, VaultError> {
     host.validate()?;
-    RUNTIME
-        .spawn(async move {
-            static LIMIT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
-            let _permit = LIMIT.acquire().await.map_err(|_| VaultError::Locked)?;
-            let previous = store::saved_key(&host)?;
-            let seen = Arc::new(OnceLock::new());
-            let at = Instant::now();
-            let connect = client::connect(
-                Arc::default(),
-                (host.address.as_str(), host.port),
-                Review(seen.clone()),
-            );
-            if !matches!(
-                tokio::time::timeout(Duration::from_secs(5), connect).await,
-                Ok(Err(russh::Error::UnknownKey))
-            ) {
-                return Ok(None);
-            }
-            Ok(seen.get().map(|(fingerprint, algorithm)| {
-                Arc::new(Inspection {
-                    host,
-                    at,
-                    key: HostKey {
-                        fingerprint: fingerprint.clone(),
-                        algorithm: algorithm.clone(),
-                        previous,
-                        latency_ms: at.elapsed().as_millis() as u64,
-                    },
-                })
-            }))
-        })
-        .await
-        .map_err(|_| VaultError::Locked)?
+    scoped(async move {
+        static LIMIT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+        let _permit = LIMIT.acquire().await.map_err(|_| VaultError::Locked)?;
+        let previous = store::saved_key(&host)?;
+        let seen = Arc::new(OnceLock::new());
+        let at = Instant::now();
+        let connect = client::connect(
+            Arc::default(),
+            (host.address.as_str(), host.port),
+            Review(seen.clone()),
+        );
+        if !matches!(
+            tokio::time::timeout(Duration::from_secs(5), connect).await,
+            Ok(Err(russh::Error::UnknownKey))
+        ) {
+            return Ok(None);
+        }
+        Ok(seen.get().map(|(fingerprint, algorithm)| {
+            Arc::new(Inspection {
+                host,
+                at,
+                key: HostKey {
+                    fingerprint: fingerprint.clone(),
+                    algorithm: algorithm.clone(),
+                    previous,
+                    latency_ms: at.elapsed().as_millis() as u64,
+                },
+            })
+        }))
+    })
+    .await
+    .map_err(|_| VaultError::Locked)?
 }
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
@@ -156,68 +192,66 @@ pub struct Session {
 
 #[uniffi::export]
 pub async fn connect_saved(id: String) -> Result<Arc<Session>, RemoteError> {
-    RUNTIME
-        .spawn(async move {
-            let h = store::login(&id).map_err(|_| Locked)?;
-            let cfg = h.config;
-            if cfg.strict && h.fingerprint.is_none() {
-                return Err(Trust);
-            }
-            let verify = Verify {
-                strict: cfg.strict,
-                pin: h.fingerprint,
-            };
-            let options = client::Config {
-                keepalive_interval: (cfg.keepalive > 0)
-                    .then(|| Duration::from_secs(cfg.keepalive.into())),
-                inactivity_timeout: Some(Duration::from_secs(180)),
-                ..Default::default()
-            };
-            let at = Instant::now();
-            let mut handle = tokio::time::timeout(
-                Duration::from_secs(5),
-                client::connect(Arc::new(options), (cfg.address.as_str(), cfg.port), verify),
-            )
-            .await
-            .map_err(|_| Offline)?
-            .map_err(|e| {
-                if matches!(e, russh::Error::UnknownKey) {
-                    Trust
-                } else {
-                    Offline
-                }
-            })?;
-            let latency_ms = at.elapsed().as_millis() as u64;
-            let authenticate = async {
-                if cfg.password_auth {
-                    let mut value = h.password.ok_or(Missing)?;
-                    handle
-                        .authenticate_password(cfg.user, std::mem::take(&mut *value))
-                        .await
-                        .map_err(|_| Denied)
-                } else {
-                    let key =
-                        PrivateKey::from_bytes(&h.key.ok_or(Missing)?).map_err(|_| Missing)?;
-                    handle
-                        .authenticate_publickey(
-                            cfg.user,
-                            PrivateKeyWithHashAlg::new(Arc::new(key), None),
-                        )
-                        .await
-                        .map_err(|_| Denied)
-                }
-            };
-            if !tokio::time::timeout(Duration::from_secs(8), authenticate)
-                .await
-                .map_err(|_| Offline)??
-                .success()
-            {
-                return Err(Denied);
-            }
-            Ok(Arc::new(Session { handle, latency_ms }))
-        })
+    scoped(async move {
+        let h = store::login(&id).map_err(|_| Locked)?;
+        let cfg = h.config;
+        if cfg.strict && h.fingerprint.is_none() {
+            return Err(Trust);
+        }
+        let verify = Verify {
+            strict: cfg.strict,
+            pin: h.fingerprint,
+        };
+        let options = client::Config {
+            keepalive_interval: (cfg.keepalive > 0)
+                .then(|| Duration::from_secs(cfg.keepalive.into())),
+            inactivity_timeout: Some(Duration::from_secs(180)),
+            ..Default::default()
+        };
+        let at = Instant::now();
+        let mut handle = tokio::time::timeout(
+            Duration::from_secs(5),
+            client::connect(Arc::new(options), (cfg.address.as_str(), cfg.port), verify),
+        )
         .await
         .map_err(|_| Offline)?
+        .map_err(|e| {
+            if matches!(e, russh::Error::UnknownKey) {
+                Trust
+            } else {
+                Offline
+            }
+        })?;
+        let latency_ms = at.elapsed().as_millis() as u64;
+        let authenticate = async {
+            if cfg.password_auth {
+                let mut value = h.password.ok_or(Missing)?;
+                handle
+                    .authenticate_password(cfg.user, std::mem::take(&mut *value))
+                    .await
+                    .map_err(|_| Denied)
+            } else {
+                let key = PrivateKey::from_bytes(&h.key.ok_or(Missing)?).map_err(|_| Missing)?;
+                handle
+                    .authenticate_publickey(
+                        cfg.user,
+                        PrivateKeyWithHashAlg::new(Arc::new(key), None),
+                    )
+                    .await
+                    .map_err(|_| Denied)
+            }
+        };
+        if !tokio::time::timeout(Duration::from_secs(8), authenticate)
+            .await
+            .map_err(|_| Offline)??
+            .success()
+        {
+            return Err(Denied);
+        }
+        Ok(Arc::new(Session { handle, latency_ms }))
+    })
+    .await
+    .map_err(|_| Offline)?
 }
 
 impl Session {
@@ -266,14 +300,13 @@ impl Session {
         self: Arc<Self>,
         command: &'static str,
     ) -> Result<String, RemoteError> {
-        RUNTIME
-            .spawn(async move {
-                tokio::time::timeout(Duration::from_secs(10), self.run(command))
-                    .await
-                    .map_err(|_| Offline)?
-            })
-            .await
-            .map_err(|_| Offline)?
+        scoped(async move {
+            tokio::time::timeout(Duration::from_secs(10), self.run(command))
+                .await
+                .map_err(|_| Offline)?
+        })
+        .await
+        .map_err(|_| Offline)?
     }
 }
 

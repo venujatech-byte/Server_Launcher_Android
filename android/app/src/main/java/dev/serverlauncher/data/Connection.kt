@@ -17,6 +17,7 @@ import uniffi.server_launcher_core.*
 class Connection(val host: Host) {
     private val lock = Mutex()
     private var generation = 0
+    private var pending: Job? = null
     var session by mutableStateOf<Session?>(null)
         private set
     var stats by mutableStateOf<Summary?>(null)
@@ -27,6 +28,11 @@ class Connection(val host: Host) {
         private set
 
     fun close() {
+        pending?.cancel()
+        reset()
+    }
+
+    private fun reset() {
         generation++
         session?.close()
         session = null
@@ -40,6 +46,7 @@ class Connection(val host: Host) {
         lock.withLock {
             if (generation != epoch) return
             if (!refresh && session?.connected() == true && stats != null) return
+            pending = currentCoroutineContext().job
             busy = true
             error = 0
             try {
@@ -56,10 +63,10 @@ class Connection(val host: Host) {
                 if (generation == epoch) stats = result
             } catch (e: RemoteException) {
                 if (generation == epoch) {
-                    close()
+                    reset()
                     error = e.messageId()
                 }
-            } finally { busy = false }
+            } finally { pending = null; busy = false }
         }
     }
 }

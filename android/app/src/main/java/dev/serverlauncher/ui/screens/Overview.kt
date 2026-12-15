@@ -8,6 +8,9 @@ import androidx.compose.material3.TextButton
 import kotlinx.coroutines.launch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.*
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
@@ -30,8 +33,10 @@ fun Overview(a: Actions, host: Host, info: Remote) {
     var warning by remember { mutableStateOf(false) }
     val configured = if (host.config?.passwordAuth == true) host.identity?.hasPassword == true else host.identity?.publicKey != null
     val pinned = info.fingerprint.isNotBlank()
-    LaunchedEffect(connection) {
-        if (configured && pinned && host.config?.strict == true && !host.config.unlock) connection?.load(true)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(connection,lifecycle) {
+        if (configured && pinned && host.config?.strict == true && !host.config.unlock)
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { connection?.load(true) }
     }
     fun connect(unchecked: Boolean) {
         val run: () -> Unit = { scope.launch { connection?.load(true,unchecked,unlocked = true) } }
