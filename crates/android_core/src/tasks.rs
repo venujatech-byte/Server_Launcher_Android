@@ -123,13 +123,16 @@ fn hidden(c: char) -> bool {
         || matches!(c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
 }
 
-fn script_command(source: &str, directory: &str) -> Option<String> {
-    if source.trim().is_empty()
-        || source.len() > SCRIPT_LIMIT
-        || source
+pub(crate) fn valid_source(source: &str) -> bool {
+    !source.trim().is_empty()
+        && source.len() <= SCRIPT_LIMIT
+        && !source
             .chars()
             .any(|c| hidden(c) && !matches!(c, '\n' | '\t'))
-    {
+}
+
+fn script_command(source: &str, directory: &str) -> Option<String> {
+    if !valid_source(source) {
         return None;
     }
     let shell = "exec sh -s --";

@@ -1,3 +1,5 @@
+mod plans;
+
 use super::{
     PanelRow,
     RemotePanel::{self, *},
