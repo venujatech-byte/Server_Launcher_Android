@@ -1,0 +1,27 @@
+<resources>
+    <string name="vnc_private">VNC over SSH</string>
+    <string name="vnc_external">External viewer</string>
+    <string name="vnc_scope">For private viewing, use the saved SSH host or 127.0.0.1 and a port from 5900 to 5999. Only the server’s loopback service can be reached.</string>
+    <string name="vnc_need_ssh">Connect to the saved SSH host first</string>
+    <string name="vnc_path">%1$s\nRemote loopback · 127.0.0.1:%2$d</string>
+    <string name="vnc_review">Review private connection</string>
+    <string name="vnc_explain">Use a trusted RFB 3.8 service with VNC password authentication. SSH protects the connection to this host. No phone port opens. Leaving the app disconnects this viewer.</string>
+    <string name="vnc_password">VNC password · not saved</string>
+    <string name="vnc_password_hint">Use a separate VNC password with 1–8 printable ASCII characters. Longer values are rejected, never shortened.</string>
+    <string name="vnc_control">Allow input</string>
+    <string name="vnc_control_hint">Send clicks and selected keys. Leave off for view only. Clipboard sharing stays off.</string>
+    <string name="vnc_start_view">Connect view only</string>
+    <string name="vnc_start_control">Connect with input</string>
+    <string name="vnc_disconnect">Disconnect</string>
+    <string name="vnc_view_only">View only</string>
+    <string name="vnc_resolution">%1$s · %2$d × %3$d</string>
+    <string name="vnc_fit">Fit screen</string>
+    <string name="vnc_zoom">Zoom %1$d×</string>
+    <string name="vnc_display">Remote VNC screen</string>
+    <string name="vnc_input_hint">Tap to click, press and hold for right-click. Swipe the key row for more keys.</string>
+    <string name="vnc_readonly_hint">Input and clipboard sharing are off. Drag to pan when zoomed.</string>
+    <string name="vnc_rejected">VNC rejected this password. Check the service before trying again.</string>
+    <string name="vnc_auth_required">This service does not offer the required VNC authentication. No unauthenticated fallback is used.</string>
+    <string name="vnc_offline">The private connection ended. Check the SSH connection and VNC service before starting again.</string>
+    <string name="vnc_unsupported">Could not display this VNC session. Check for RFB 3.8, raw pixels and a supported display size.</string>
+</resources>

@@ -5,7 +5,7 @@
     <string name="viewer_check_rdp">2. Require TLS and network-level authentication where supported. Compare the RDP certificate with a separate trusted source before signing in.</string>
     <string name="viewer_check_vnc">2. Require an authenticated, encrypted viewer connection or a trusted VPN. A VNC password by itself does not encrypt the display.</string>
     <string name="viewer_check_client">3. Check sharing, clipboard and input permissions in your viewer. A direct link does not create a tunnel. For a loopback-only service use a client with its own secure SSH integration.</string>
-    <string name="viewer_loopback">This address refers to the phone, not the selected SSH host. Direct launch is disabled. Use an encrypted client-managed tunnel for a private remote service.</string>
+    <string name="viewer_loopback">In an external viewer this address refers to the phone, not the SSH host. Direct launch is disabled. The external client needs its own secure connection.</string>
     <string name="viewer_mismatch">This profile targets a different address. Only the selected SSH host can provide service details.</string>
     <string name="viewer_ssh_status">SSH host details</string>
     <string name="viewer_status_hint">Read known desktop service names from systemd over this SSH session. An active service does not verify a port, certificate or viewer connection.</string>

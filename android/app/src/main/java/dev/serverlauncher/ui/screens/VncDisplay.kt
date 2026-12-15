@@ -1,0 +1,76 @@
+package dev.serverlauncher.ui.screens
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource as s
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import dev.serverlauncher.R
+import dev.serverlauncher.ui.theme.*
+import kotlin.math.roundToInt
+
+internal fun vncAxis(value: Float, pixels: Int, remote: Int): UShort? =
+    if (!value.isFinite() || value < 0f || value >= pixels || remote !in 1..4096) null
+    else (value.toDouble() * remote / pixels).toInt().toUShort()
+
+private val keys = listOf(
+    "Esc" to 0xff1bu, "Tab" to 0xff09u, "Enter" to 0xff0du, "⌫" to 0xff08u,
+    "←" to 0xff51u, "↑" to 0xff52u, "→" to 0xff53u, "↓" to 0xff54u, "Del" to 0xffffu,
+)
+
+@Composable
+internal fun ColumnScope.VncDisplay(run: VncRun, frame: VncFrame) {
+    var zoom by remember { mutableIntStateOf(1) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        val mode = s(if (run.interactive) R.string.vnc_control else R.string.vnc_view_only)
+        Text(s(R.string.vnc_resolution,mode,frame.width,frame.height),
+            Modifier.weight(1f),style = Small,color = if (run.interactive) Orange else Green)
+        TextButton({ zoom = if (zoom == 4) 1 else zoom * 2 }) {
+            Text(if (zoom == 4) s(R.string.vnc_fit) else s(R.string.vnc_zoom,zoom * 2))
+        }
+    }
+    val density = LocalDensity.current
+    val label = s(R.string.vnc_display)
+    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
+        val scale = minOf(constraints.maxWidth.toDouble() / frame.width,
+            constraints.maxHeight.toDouble() / frame.height) * zoom
+        val w = (frame.width * scale).roundToInt().coerceAtLeast(1)
+        val h = (frame.height * scale).roundToInt().coerceAtLeast(1)
+        key(zoom) {
+            Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState()),
+                contentAlignment = Alignment.Center) {
+                val pointer = if (!run.interactive) Modifier else Modifier.pointerInput(run,frame) {
+                    fun at(point: Offset, button: UByte) {
+                        val x = vncAxis(point.x,size.width,frame.width) ?: return
+                        val y = vncAxis(point.y,size.height,frame.height) ?: return
+                        run.click(x,y,button)
+                    }
+                    detectTapGestures(onTap = { at(it,1u) },onLongPress = { at(it,3u) })
+                }
+                Canvas(Modifier.size(with(density) { w.toDp() },with(density) { h.toDp() })
+                    .semantics { contentDescription = label }.then(pointer)) {
+                    if (frame.revision != 0) drawImage(frame.image,
+                        dstSize = IntSize(size.width.roundToInt(),size.height.roundToInt()))
+                }
+            }
+        }
+    }
+    if (run.interactive) {
+        Text(s(R.string.vnc_input_hint),style = Body,color = Muted)
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            for ((label,key) in keys) TextButton({ run.key(key) }) { Text(label) }
+        }
+    } else Text(s(R.string.vnc_readonly_hint),Modifier.padding(vertical = 8.dp),style = Body,color = Muted)
+}

@@ -1,0 +1,123 @@
+package dev.serverlauncher.ui.screens
+
+import android.os.SystemClock
+import androidx.compose.runtime.*
+import dev.serverlauncher.R
+import dev.serverlauncher.data.validRemoteAddress
+import kotlinx.coroutines.*
+import uniffi.server_launcher_core.RemoteException
+import uniffi.server_launcher_core.Session
+import uniffi.server_launcher_core.VncViewer
+
+internal fun vncPort(saved: String, address: String, port: String): UShort? {
+    if (!validRemoteAddress(saved) || address != saved && address != "127.0.0.1" ||
+        port.length != 4 || port.any { it !in '0'..'9' }) return null
+    return port.toInt().takeIf { it in 5900..5999 }?.toUShort()
+}
+
+internal fun vncPasswordAllowed(value: CharSequence) =
+    value.length in 1..8 && value.all { it in ' '..'~' }
+
+/** A single foreground review. Never retry login, reconnect or queue input behind a slow send. */
+internal class VncRun(
+    private val scope: CoroutineScope, private val ssh: Session, private val port: UShort,
+    private val current: () -> Boolean,
+) {
+    var started by mutableStateOf(false)
+        private set
+    var interactive by mutableStateOf(false)
+        private set
+    var failure by mutableIntStateOf(0)
+        private set
+    var frame by mutableStateOf<VncFrame?>(null)
+        private set
+
+    private var closed = false
+    private var viewer: VncViewer? = null
+    private var reader: Job? = null
+    private var input: Job? = null
+
+    fun start(password: ByteArray, control: Boolean) {
+        if (closed || started || !scope.isActive || port.toInt() !in 5900..5999 ||
+            password.size !in 1..8 || password.any { it.toInt() !in 32..126 }) {
+            password.fill(0)
+            return
+        }
+        if (!current()) {
+            password.fill(0)
+            failure = R.string.vnc_offline
+            close()
+            return
+        }
+        started = true
+        interactive = control
+        reader = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                val device = try { ssh.openVnc(port,password,control) } finally { password.fill(0) }
+                viewer = device
+                ensureActive()
+                if (closed || !current() || !device.connected()) throw RemoteException.Offline()
+                val display = VncFrame(device.width().toInt(),device.height().toInt())
+                frame = display
+                receive(device,display)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                if (!closed) failure = when (e) {
+                    is RemoteException.Permission -> R.string.vnc_rejected
+                    is RemoteException.Trust -> R.string.vnc_auth_required
+                    is RemoteException.Offline -> R.string.vnc_offline
+                    else -> R.string.vnc_unsupported
+                }
+            } finally { release() }
+        }
+    }
+
+    private suspend fun receive(device: VncViewer, display: VncFrame) = withContext(Dispatchers.Default) {
+        while (isActive) {
+            val start = SystemClock.elapsedRealtime()
+            val rects = device.nextFrame()
+            try {
+                withContext(Dispatchers.Main.immediate) {
+                    if (closed || !current() || frame !== display) throw RemoteException.Offline()
+                    if (rects.isNotEmpty()) display.paint(rects)
+                }
+            } finally {
+                for (rect in rects) rect.bgra.fill(0)
+            }
+            // Blocked reads already consumed part or all of this 25 Hz budget.
+            delay((if (rects.isEmpty()) 100L else 40L) - (SystemClock.elapsedRealtime() - start))
+        }
+    }
+
+    fun click(x: UShort, y: UShort, button: UByte) = send { this.click(x,y,button) }
+    fun key(symbol: UInt) = send { press(symbol) }
+
+    private fun send(event: suspend VncViewer.() -> Unit) {
+        val device = viewer ?: return
+        if (closed || !interactive || (frame?.revision ?: 0) == 0 || input?.isActive == true || !current()) return
+        input = scope.launch {
+            try {
+                if (!closed && viewer === device && current()) device.event()
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                if (!closed) { failure = R.string.vnc_offline; close() }
+            }
+        }
+    }
+
+    fun close() {
+        closed = true
+        reader?.cancel()
+        release()
+    }
+
+    private fun release() {
+        input?.cancel()
+        frame?.clear()
+        frame = null
+        val device = viewer ?: return
+        viewer = null
+        try { device.disconnect() } finally { device.close() }
+    }
+}
