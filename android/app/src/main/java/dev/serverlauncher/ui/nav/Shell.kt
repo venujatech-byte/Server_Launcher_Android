@@ -45,12 +45,14 @@ data class Host(val id: String, val name: String, val os: String, val detail: St
 
 class Actions(val go: (Page) -> Unit, val back: () -> Unit, val panel: () -> Unit, val review: (Int) -> Unit,
               val save: (HostConfig) -> Unit, val delete: (String) -> Unit,
-              val trust: (Inspection,Boolean) -> Unit, val preview: Boolean, val identity: (() -> Unit) -> Unit, val connection: Connection?, val covered: Boolean, val recent: List<String>, val record: (String) -> Unit, val servers: List<SavedServer>,
+              val trust: (Inspection,Boolean) -> Unit, val preview: Boolean, val identity: (() -> Unit) -> Unit, val connection: Connection?, val covered: Boolean, val recent: List<String>, val record: (String) -> Unit, val integration: Termux?, val servers: List<SavedServer>,
               val saveServer: (UShort, SavedServer?, () -> Unit) -> Unit)
 
 @Composable
 fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start: Page? = null, panel: Boolean = false, initial: Workspaces? = null) = LauncherTheme {
     val nav = rememberNavController()
+    val integration = if (initial != null) rememberTermux() else null
+    val isLinked = integration?.linked ?: linked
     val drawer = rememberDrawerState(if (panel) DrawerValue.Open else DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val entry by nav.currentBackStackEntryAsState()
@@ -114,7 +116,7 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
         { id -> commit({ deleteHost(id) }) { go(Page.Home) } },
         { inspection, replace -> commit({ inspection.trustAndSave(replace) }) { go(Page.Home) } }, data == null,
         { operation -> commit(operation, R.string.key_error) {} }, connection, drawer.isOpen || drawer.targetValue == DrawerValue.Open,
-        data?.recent.orEmpty(), { id -> commit({ recordAction(id) }) {} }, data?.servers.orEmpty(),
+        data?.recent.orEmpty(), { id -> commit({ recordAction(id) }) {} }, integration, data?.servers.orEmpty(),
         { port, server, done -> commit({ saveServer(active,port,server) }, done = done) })
     Scaffold(containerColor = Background, contentWindowInsets = if (start == null) WindowInsets.safeDrawing else WindowInsets(top = 40.dp), bottomBar = {
         val labels = androidx.compose.ui.res.stringArrayResource(R.array.nav)
@@ -134,11 +136,11 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
             ModalDrawerSheet(drawerState = drawer, modifier = Modifier.fillMaxWidth(PANEL_WIDTH_FRACTION),
                 drawerContainerColor = Background, drawerShape = androidx.compose.ui.graphics.RectangleShape,
                 windowInsets = WindowInsets(0)) {
-                Workspaces(drawer.isOpen && drawer.targetValue == DrawerValue.Open, hosts.map { if (it.id == active && host != null) host else it }, active, linked, samples?.devices.orEmpty(), { go(Page.Placeholder) }, close, { go(Page.Add) }) { id ->
+                Workspaces(drawer.isOpen && drawer.targetValue == DrawerValue.Open, hosts.map { if (it.id == active && host != null) host else it }, active, isLinked, samples?.devices.orEmpty(), { go(Page.Placeholder) }, close, { go(Page.Add) }) { id ->
                     fun selected() {
                         when (id) {
                             "phone" -> go(Page.Phone)
-                            "termux" -> go(if (linked) Page.Termux else Page.Setup)
+                            "termux" -> go(if (isLinked) Page.Termux else Page.Setup)
                             else -> go(Page.Home)
                         }
                     }
@@ -150,7 +152,7 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
             NavHost(nav, Route(start ?: Page.Home,tabFor(start ?: Page.Home))) {
                 composable<Route> { e ->
                     val page = e.toRoute<Route>().page
-                    key(active) { Content(page, actions, host, linked, active == "termux", hosts.size, samples, serverIndex) }
+                    key(active) { Content(page, actions, host, isLinked, active == "termux", hosts.size, samples, serverIndex) }
                 }
             }
         }
@@ -167,7 +169,7 @@ private fun Content(page: Page, actions: Actions, host: Host?, linked: Boolean, 
     if (page == Page.More) return More(actions, name, linked, host != null)
     if (page == Page.Phone || page == Page.Android) return Phone(actions, linked, page == Page.Android)
     if (page == Page.Termux && linked) return Runtime(actions, samples?.servers?.firstOrNull()?.let { "Projects / " + it.name } ?: "–")
-    if (page == Page.Setup) return Setup(actions, linked)
+    if (page == Page.Setup || !linked && page in listOf(Page.Termux,Page.Proot)) return Setup(actions, linked)
     if (page == Page.Proot && linked) return Proot(actions, samples?.servers?.firstOrNull()?.name)
     if (page == Page.Review && samples != null) return Review(actions, samples.servers[serverIndex])
     if (page == Page.Overview && host != null && info != null) return Overview(actions, host, info)
