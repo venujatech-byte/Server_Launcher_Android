@@ -1,0 +1,10 @@
+<resources>
+    <string name="listening">Listening ports</string>
+    <string name="search_ports">Search by name or port</string>
+    <string name="all_ports">All ports</string>
+    <string name="managed">Managed</string>
+    <string name="other">Other</string>
+    <string name="tcp">TCP</string>
+    <string name="udp">UDP</string>
+    <string name="now">Listening now</string>
+</resources>

@@ -14,7 +14,7 @@ import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
 
 data class Server(val name: String, val kind: String, val port: Int, val running: Boolean, val icon: Int, val command: String, val directory: String)
-data class Samples(val cpu: List<Float>, val memory: List<Float>, val servers: List<Server>)
+data class Samples(val cpu: List<Float>, val memory: List<Float>, val servers: List<Server>, val sessions: Int, val jobs: Int, val ports: List<Listener>)
 
 @Composable
 fun Home(a: Actions, host: Host?, name: String, count: Int, samples: Samples?, local: Page) {
