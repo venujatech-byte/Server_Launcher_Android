@@ -19,7 +19,7 @@ private data class Action(val id: String, val title: String, val detail: String,
 @Composable
 fun Quick(a: Actions, name: String, samples: Samples?) {
     val registry = buildList {
-        add(Action("terminal", s(R.string.open_terminal), s(R.string.ssh_detail, name), R.drawable.ic_terminal, Tone.Info))
+        add(Action("terminal", s(R.string.open_terminal), s(R.string.ssh_detail, name), R.drawable.ic_terminal, Tone.Info, Page.Console))
         samples?.servers?.takeIf { it.isNotEmpty() }?.let { servers ->
             add(Action("logs", s(R.string.view_logs), servers.getOrElse(1) { servers.first() }.name, R.drawable.ic_file_text, Tone.Violet))
             add(Action("start", s(R.string.start_server, servers.last().name.lowercase()), s(R.string.group_name, servers.first().name), R.drawable.ic_play, Tone.Good))
@@ -27,6 +27,7 @@ fun Quick(a: Actions, name: String, samples: Samples?) {
             add(Action("docs", s(R.string.docs), s(R.string.private_preview), R.drawable.ic_external_link, Tone.Good, external = true))
         }
         if (!a.preview) {
+            add(Action("logs", s(R.string.view_logs), name, R.drawable.ic_list_tree, Tone.Violet, Page.Logs))
             if (a.connection == null) a.servers.forEach { server ->
                 val port = server.port.toInt()
                 add(Action(a.project(port),s(R.string.start_server,server.name),
@@ -40,8 +41,8 @@ fun Quick(a: Actions, name: String, samples: Samples?) {
                 add(Action("edit",s(R.string.edit_remote),name,R.drawable.ic_settings,Tone.Info,Page.General))
             }
         }
-        add(Action("theme", s(R.string.change_theme), s(R.string.appearance), R.drawable.ic_palette, Tone.Violet))
-        add(Action("desktop", s(R.string.connect_desktop), s(R.string.rdp_detail, name), R.drawable.ic_monitor, Tone.Info))
+        add(Action("theme", s(R.string.change_theme), s(R.string.appearance), R.drawable.ic_palette, Tone.Violet, Page.Appearance))
+        add(Action("desktop", s(R.string.connect_desktop), s(R.string.rdp_detail, name), R.drawable.ic_monitor, Tone.Info, Page.Desktop))
     }
     var query by remember { mutableStateOf("") }
     val recent = if (a.preview) listOf("terminal","logs","start") else a.recent

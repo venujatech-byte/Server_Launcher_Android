@@ -21,9 +21,11 @@ fun More(a: Actions, name: String, linked: Boolean, remote: Boolean) {
     val colors = listOf(Green,Blue,Orange,Orange,Purple,Cyan,Blue,Green,Purple)
     val labels = listOf(R.string.sensors,R.string.services,R.string.apps,R.string.files,
         R.string.desktop,R.string.ports,R.string.devices,R.string.http,R.string.scripts)
-    val pending = { a.go(Page.Placeholder) }
+    val pages = listOf(Page.System, Page.Services, Page.Apps, Page.Files, Page.Desktop,
+        Page.Listeners, Page.Devices, Page.Http, Page.Scripts)
+    val settings = { a.go(Page.Settings) }
     ScreenScaffold(s(R.string.more), if (remote) s(R.string.workspace_ssh,name) else name, a.panel, trailing = {
-        IconButton(pending) { Glyph(R.drawable.ic_settings, description = s(R.string.settings)) }
+        IconButton(settings) { Glyph(R.drawable.ic_settings, description = s(R.string.settings)) }
     }, leading = R.drawable.ic_layout_grid) {
         SectionHeader(s(R.string.manage,name), s(R.string.change_host), a.panel)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -31,7 +33,7 @@ fun More(a: Actions, name: String, linked: Boolean, remote: Boolean) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     group.forEach { i ->
                         QuickTile(icons[i], s(labels[i]), colors[i], Modifier.weight(1f)) {
-                            a.go(if (labels[i] == R.string.ports) Page.Listeners else Page.Placeholder)
+                            a.go(pages[i])
                         }
                     }
                 }
@@ -42,8 +44,8 @@ fun More(a: Actions, name: String, linked: Boolean, remote: Boolean) {
         Rows {
             ListRow(R.drawable.ic_terminal, s(R.string.runtime_title), s(R.string.runtime_sub),
                 onClick = { a.go(if (linked) Page.Termux else Page.Setup) })
-            ListRow(R.drawable.ic_list_tree, s(R.string.logs), s(R.string.log_detail), Tone.Aqua, pending)
-            ListRow(R.drawable.ic_settings, s(R.string.settings), s(R.string.settings_sub), onClick = pending)
+            ListRow(R.drawable.ic_list_tree, s(R.string.logs), s(R.string.log_detail), Tone.Aqua, { a.go(Page.Logs) })
+            ListRow(R.drawable.ic_settings, s(R.string.settings), s(R.string.settings_sub), onClick = settings)
         }
     }
 }

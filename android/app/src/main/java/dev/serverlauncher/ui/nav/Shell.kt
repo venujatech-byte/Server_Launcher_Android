@@ -72,6 +72,10 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
     var data by remember { mutableStateOf(initial) }
     var previewId by remember { mutableStateOf(fixtures.firstOrNull()?.id ?: "phone") }
     val active = data?.active ?: previewId
+    if (initial != null) DisposableEffect(active) {
+        ActivityLog.open(active)
+        onDispose { ActivityLog.close(active) }
+    }
     val hosts = remember(data, fixtures) {
         data?.hosts?.map { config ->
             Host(config.id, config.name, config.address, "–", false, Remote(config.address, config.port.toInt(),
@@ -109,16 +113,18 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
         }
     }
     var busy by remember { mutableStateOf(false) }
-    fun commit(change: () -> Unit, error: Int = R.string.save_error, done: () -> Unit) {
+    fun commit(change: () -> Unit, error: Int = R.string.save_error, kind: ActivityKind? = null, done: () -> Unit) {
         if (busy) return
         if (data == null) return go(Page.Placeholder)
         busy = true
         scope.launch {
             try {
                 data = withContext(Dispatchers.IO) { change(); workspaces() }
+                kind?.let { ActivityLog.record(active, it) }
                 done()
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
+                kind?.let { ActivityLog.record(active, it, ActivityResultCode.Failed) }
                 Toast.makeText(context, error, Toast.LENGTH_LONG).show()
             } finally { busy = false }
         }
@@ -132,15 +138,15 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
     }, { scope.launch { drawer.open() } },
         { go(Page.Review, projectId(active,it)) }, active,
         { config -> gated(config.unlock || saved?.config?.unlock == true && config.id == saved.id) {
-            commit({ saveHost(config) }) { go(Page.Home) }
+            commit({ saveHost(config) }, kind = ActivityKind.Host) { go(Page.Home) }
         } },
-        { id -> commit({ deleteHost(id) }) { go(Page.Home) } },
+        { id -> commit({ deleteHost(id) }, kind = ActivityKind.Host) { go(Page.Home) } },
         unlock, { inspection, replace, required -> gated(required || saved?.config?.unlock == true) {
-            commit({ inspection.trustAndSave(replace) }) { go(Page.Home) }
+            commit({ inspection.trustAndSave(replace) }, kind = ActivityKind.Security) { go(Page.Home) }
         } }, data == null,
-        { operation -> gated(saved?.config?.unlock == true) { commit(operation, R.string.key_error) {} } }, connection, drawer.isOpen || drawer.targetValue == DrawerValue.Open,
+        { operation -> gated(saved?.config?.unlock == true) { commit(operation, R.string.key_error, ActivityKind.Security) {} } }, connection, drawer.isOpen || drawer.targetValue == DrawerValue.Open,
         data?.recent.orEmpty(), { id -> commit({ recordAction(id) }) {} }, integration, data?.servers.orEmpty(),
-        { port, server, done -> commit({ saveServer(active,port,server) }, done = done) },
+        { port, server, done -> commit({ saveServer(active,port,server) }, kind = ActivityKind.Project, done = done) },
         { port -> go(Page.Servers, projectId(active,port)) }, preferences)
     Scaffold(modifier = Modifier.imePadding(), containerColor = Background, contentWindowInsets = if (start == null) WindowInsets.safeDrawing else WindowInsets(top = 40.dp), bottomBar = {
         val labels = androidx.compose.ui.res.stringArrayResource(R.array.nav)
@@ -169,7 +175,7 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
                         }
                     }
                     if (data == null) { previewId = id; selected() }
-                    else commit({ setActive(id) }, done = ::selected)
+                    else commit({ setActive(id) }, kind = ActivityKind.Workspace, done = ::selected)
                 }
             }
         }) {
@@ -187,6 +193,11 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
 private fun Content(page: Page, actions: Actions, host: Host?, linked: Boolean, termux: Boolean, count: Int, samples: Samples?, project: String?) {
     val info = host?.info
     val name = host?.name ?: s(if (termux) R.string.termux else R.string.phone)
+    if (page == Page.Servers) return Servers(actions, name, project)
+    if (page == Page.Desktop) return Desktop(actions, name)
+    if (page == Page.Logs) return ActivityLogs(actions, name)
+    if (page == Page.LogSettings) return ActivityLogSettings(actions, name)
+    if (page == Page.Services) return Services(actions, name)
     if (page == Page.Shortcuts) return ShortcutSettings(actions)
     if (page == Page.Startup) return StartupSettings(actions)
     if (page == Page.Home) return Home(actions, host, name, count, samples,
