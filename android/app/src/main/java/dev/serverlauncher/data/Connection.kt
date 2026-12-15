@@ -2,6 +2,9 @@ package dev.serverlauncher.data
 
 import androidx.compose.runtime.*
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.serverlauncher.R
@@ -32,7 +35,7 @@ class Connection(val host: Host) {
 
     suspend fun load(refresh: Boolean = false, allowUnchecked: Boolean = false) {
         val config = host.config ?: return
-        if (!config.strict && !allowUnchecked && session == null) return
+        if (!config.strict && !allowUnchecked && session?.connected() != true) return
         val epoch = generation
         lock.withLock {
             if (generation != epoch) return
@@ -41,6 +44,7 @@ class Connection(val host: Host) {
             error = 0
             try {
                 if (session?.connected() != true) {
+                    if (!config.strict && !allowUnchecked) return
                     session?.close()
                     session = null
                     val next = connectSaved(host.id)
@@ -81,4 +85,36 @@ fun rememberConnection(host: Host?): Connection? {
         onDispose { lifecycle.removeObserver(observer); connection?.close() }
     }
     return connection
+}
+
+data class History(val cpu: List<Float> = emptyList(), val memory: List<Float> = emptyList(), val total: Float = 0f)
+
+@Composable
+fun rememberMetrics(connection: Connection?, covered: Boolean): History {
+    var history by remember(connection) { mutableStateOf(History()) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(connection, lifecycle, covered) {
+        if (covered || connection == null) return@LaunchedEffect
+        val host = connection.host
+        val config = host.config ?: return@LaunchedEffect
+        val configured = if (config.passwordAuth) host.identity?.hasPassword == true else host.identity?.publicKey != null
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            if (configured && config.strict && !config.unlock && !host.info?.fingerprint.isNullOrEmpty()) connection.load()
+            val session = connection.session ?: return@repeatOnLifecycle
+            try {
+                callbackFlow {
+                    val stream = session.metrics(object : MetricListener {
+                        override fun sample(cpu: Float, usedKib: ULong, totalKib: ULong) {
+                            trySend(Triple(cpu, usedKib.toFloat() * 1.024e-6f, totalKib.toFloat() * 1.024e-6f))
+                        }
+                        override fun ended() { channel.close() }
+                    })
+                    awaitClose { stream.close() }
+                }.collect { (cpu, memory, total) ->
+                    history = History(history.cpu.takeLast(59) + cpu, history.memory.takeLast(59) + memory, total)
+                }
+            } finally { history = History() }
+        }
+    }
+    return history
 }

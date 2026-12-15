@@ -9,6 +9,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
+import dev.serverlauncher.data.rememberMetrics
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
@@ -18,6 +19,7 @@ data class Samples(val cpu: List<Float>, val memory: List<Float>, val servers: L
 
 @Composable
 fun Home(a: Actions, host: Host?, name: String, count: Int, samples: Samples?, local: Page) {
+    val history = rememberMetrics(a.connection, a.covered)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
         Row(Modifier.heightIn(min = 76.dp).padding(bottom = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(a.panel, Modifier.offset(x = (-4).dp)) { Badge(R.drawable.ic_server, Tone.Info, 40) }
@@ -33,12 +35,12 @@ fun Home(a: Actions, host: Host?, name: String, count: Int, samples: Samples?, l
                 if (host != null) HostStatus(host)
             }
             if (host != null) Row(Modifier.padding(20.dp,6.dp,20.dp,22.dp), Arrangement.spacedBy(20.dp)) {
-                listOf(samples?.cpu, samples?.memory).forEachIndexed { i, values ->
+                listOf(samples?.cpu ?: history.cpu, samples?.memory ?: history.memory).forEachIndexed { i, values ->
                     Column(Modifier.weight(1f).height(114.dp), Arrangement.SpaceBetween) {
                         Text(s(if (i == 0) R.string.cpu else R.string.memory), style = Body, color = Dim)
-                        Text(values?.lastOrNull()?.let { if (i == 0) s(R.string.percent, it.toInt()) else s(R.string.gb, it) }
+                        Text(values.lastOrNull()?.let { if (i == 0) s(R.string.percent, it.toInt()) else s(R.string.gb, it) }
                             ?: "–", style = type(28,700), color = Ink)
-                        Sparkline(values.orEmpty(), if (i == 0) Blue else Green)
+                        Sparkline(values, if (i == 0) Blue else Green)
                     }
                 }
             }
