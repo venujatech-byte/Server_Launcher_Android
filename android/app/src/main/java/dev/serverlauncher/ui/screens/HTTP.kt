@@ -132,6 +132,7 @@ fun HTTP(a: Actions, name: String): Unit = key(a.workspace) {
     val editor = draft
     val back: () -> Unit = if (editor == null) a.back else ::closeEditor
     ScreenScaffold(if (editor == null) "HTTP requests" else "Edit request", "$name / From this phone", back,
+        scroll = editor != null,
         trailing = {
             if (!saving && !running) TextButton({ reload++; error = null }) { Text("Refresh") }
         },

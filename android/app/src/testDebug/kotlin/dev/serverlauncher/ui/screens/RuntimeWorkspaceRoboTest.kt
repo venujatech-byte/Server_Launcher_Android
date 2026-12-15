@@ -6,6 +6,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.fragment.app.FragmentActivity
+import dev.serverlauncher.data.HttpDraft
+import dev.serverlauncher.data.HttpTemplate
+import dev.serverlauncher.ui.kit.ScreenScaffold
 import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.nav.LauncherPreferences
 import dev.serverlauncher.ui.nav.Page
@@ -65,6 +68,26 @@ class RuntimeWorkspaceRoboTest {
         ui.onNodeWithText("Connect a verified SSH host").assertDoesNotExist()
         ui.onNodeWithText("Choose a local runtime").performClick()
         ui.runOnIdle { assertEquals(Page.Setup, destination) }
+    }
+
+    @Test fun largeRouteBookComposesOnlyVisibleRowsAndSelectsTheFilteredDraft() {
+        val a = actions("phone")
+        val book = List(100) { HttpTemplate("Service $it", "GET", "https://service.example/$it") }
+        var chosen: HttpDraft? = null
+        owner.get().setContent {
+            LauncherTheme {
+                ScreenScaffold("HTTP requests", "This phone", {}, scroll = false) {
+                    HttpRoutes(a, book, emptyMap(), loaded = true) { chosen = it }
+                }
+            }
+        }
+        ui.onNodeWithText("Service 0").assertIsDisplayed()
+        ui.onNodeWithText("Service 99").assertDoesNotExist()
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(100)
+        ui.onNodeWithText("Service 99").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Search saved requests").assertIsDisplayed().performTextInput("/12")
+        ui.onNodeWithText("Service 12").assertIsDisplayed().performClick()
+        ui.runOnIdle { assertEquals(book[12].address, chosen?.address) }
     }
 
     @Test fun deviceCheckRequiresATapAndStopsWhenSwitchingTabs() {

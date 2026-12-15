@@ -28,13 +28,16 @@ private val privateHeader = Regex(
     "cookie|auth|token|password|api[-_]?key|secret|session|credential|bearer|csrf|jwt|access[-_]?key",
     RegexOption.IGNORE_CASE,
 )
+private val redirectHeaders = setOf("location", "content-location", "link", "referer")
+private val publicSegment = Regex("[A-Za-z0-9._~-]{0,32}")
 private fun hideHeader(name: String, value: String) =
     privateHeader.containsMatchIn(name) || name.equals("Refresh", true) ||
-        name.lowercase() in setOf("location", "content-location", "link", "referer") &&
+        name.lowercase() in redirectHeaders &&
             value.any { it in "?#@" }
 
 private val headerName = Regex("[A-Za-z0-9!#$%&'*+.^_~|-]+")
 private const val PREVIEW_BYTES = 64 * 1024
+private const val HEADER_CHARS = 16 * 1024
 
 private fun endpoint(text: String): HttpUrl {
     require(text.length in 1..4096 && text.all { it.code in 33..126 } && '\\' !in text) {
@@ -63,7 +66,7 @@ internal data class HttpDraft(
     fun prepare(): HttpPlan {
         val url = endpoint(address)
         require(method in httpMethods) { "Choose an HTTP method." }
-        require(headers.length <= 8192 && headers.lines().size <= 48) { "Use at most 48 headers and 8 KiB." }
+        require(headers.length <= 8192 && headers.lineSequence().take(49).count() <= 48) { "Use at most 48 headers and 8 KiB." }
         val fields = Headers.Builder()
         val seen = mutableSetOf<String>()
         headers.lineSequence().filter { it.isNotEmpty() }.forEach { line ->
@@ -119,21 +122,26 @@ internal data class HttpTemplate(val name: String, val method: String, val addre
         // segments before validation; persisting that original string would still save the secret.
         val path = URI(address).rawPath.ifEmpty { "/" }
         require(url.query == null && address.length <= 512 && path == url.encodedPath &&
-            url.encodedPathSegments.all { it.matches(Regex("[A-Za-z0-9._~-]{0,32}")) && !privateHeader.containsMatchIn(it) }) {
+            url.encodedPathSegments.all { publicSegment.matches(it) && !privateHeader.containsMatchIn(it) }) {
             "Only save simple public paths, with no query parameters or tokens."
         }
     }
 }
 
-internal fun readHttpTemplates(raw: String?): List<HttpTemplate> {
-    val templates = raw?.let { Json.decodeFromString<List<HttpTemplate>>(it) }.orEmpty()
-    require(templates.size <= 100 && templates.map { it.name.lowercase() }.distinct().size == templates.size)
-    templates.forEach { it.validate() }
-    return templates
+private fun List<HttpTemplate>.validated() = apply {
+    require(size <= 100)
+    val names = mutableSetOf<String>()
+    for (entry in this) {
+        entry.validate()
+        require(names.add(entry.name.lowercase()))
+    }
 }
 
+internal fun readHttpTemplates(raw: String?): List<HttpTemplate> =
+    raw?.let { Json.decodeFromString<List<HttpTemplate>>(it).validated() }.orEmpty()
+
 internal fun writeHttpTemplates(templates: List<HttpTemplate>): String? =
-    if (templates.isEmpty()) null else Json.encodeToString(templates).also { readHttpTemplates(it) }
+    if (templates.isEmpty()) null else Json.encodeToString(templates.validated())
 
 private class Attempt {
     val started = AtomicBoolean()
@@ -192,10 +200,18 @@ internal class HttpReply(
 
 internal fun Response.preview(start: Long): HttpReply {
     val receivedHeaders = request.tag(Attempt::class.java)?.originalHeaders ?: headers
+    var headersClipped = false
     val shownHeaders = buildString {
         appendLine("$protocol $code")
-        for ((name, value) in receivedHeaders) {
-            appendLine(name + ": " + if (hideHeader(name, value)) "[hidden]" else value)
+        for (i in 0 until receivedHeaders.size) {
+            val name = receivedHeaders.name(i)
+            val value = receivedHeaders.value(i)
+            val shown = if (hideHeader(name, value)) "[hidden]" else value
+            if (length + name.length + shown.length + 3 > HEADER_CHARS) {
+                headersClipped = true
+                break
+            }
+            append(name).append(": ").appendLine(shown)
         }
     }
     val source = body?.source()
@@ -212,8 +228,8 @@ internal fun Response.preview(start: Long): HttpReply {
         type.subtype !in setOf("javascript", "x-www-form-urlencoded"))
     val charset = type?.charset() ?: Charsets.UTF_8
     return HttpReply(code, (System.nanoTime() - start) / 1_000_000L,
-        shownHeaders.take(16 * 1024), if (binary) "" else bytes.toString(charset),
-        clipped || shownHeaders.length > 16 * 1024, binary)
+        shownHeaders, if (binary) "" else bytes.toString(charset),
+        clipped || headersClipped, binary)
 }
 
 internal fun httpFailure(error: Exception): String = when (error) {

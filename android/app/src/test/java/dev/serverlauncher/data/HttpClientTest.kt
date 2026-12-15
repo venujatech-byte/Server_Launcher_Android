@@ -4,6 +4,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
+import kotlinx.serialization.encodeToString
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -64,6 +65,33 @@ class HttpClientTest {
         assertThrows(IllegalArgumentException::class.java) { draft.copy(address = draft.address + "/token").template() }
         assertThrows(IllegalArgumentException::class.java) { writeHttpTemplates(listOf(template, template)) }
         assertThrows(IllegalArgumentException::class.java) { readHttpTemplates("""[{"name":"http","method":"GET","address":"file:///etc"}]""") }
+    }
+
+    @Test fun bothReadAndWriteEnforceTheSameRouteLimitAndNames() {
+        val full = List(100) { draft.copy(name = "Service $it").template() }
+        assertEquals(full, readHttpTemplates(writeHttpTemplates(full)))
+        val tooMany = full + draft.template()
+        val duplicate = full.take(1) + draft.copy(name = "service 0").template()
+        val unsafe = listOf(HttpTemplate("Bad", "GET", "https://service.example/?secret"))
+        for (entries in listOf(tooMany, duplicate, unsafe)) {
+            assertThrows(IllegalArgumentException::class.java) { writeHttpTemplates(entries) }
+            val raw = kotlinx.serialization.json.Json.encodeToString(entries)
+            assertThrows(IllegalArgumentException::class.java) { readHttpTemplates(raw) }
+        }
+    }
+
+    @Test fun responseHeaderLimitKeepsOnlyCompleteRows() {
+        val request = draft.prepare().request
+        fake(request, 200, "body").newBuilder()
+            .header("X-Large", "x".repeat(64 * 1024)).header("X-Other", "not included").build().use {
+                val reply = it.preview(System.nanoTime())
+                assertTrue(reply.truncated)
+                assertTrue(reply.headers.length <= 16 * 1024)
+                assertTrue("Server: sandbox" in reply.headers)
+                assertFalse("X-Large" in reply.headers || "X-Other" in reply.headers)
+                assertEquals("body", reply.body)
+            }
+        rejected(draft.copy(headers = "\n".repeat(8192)))
     }
 
     @Test fun previewIsBoundedAndBinaryIsNeverRendered() {
