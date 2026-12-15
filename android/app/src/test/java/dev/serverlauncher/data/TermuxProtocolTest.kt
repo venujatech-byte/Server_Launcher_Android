@@ -50,7 +50,7 @@ class TermuxProtocolTest {
     }
 
     @Test fun invalidAndOversizePayloadsNeverDispatch() {
-        for (invalid in listOf("a\u0000b", "\ud800", "x\u202ey", "東京".repeat(18000))) {
+        for (invalid in listOf("a\u0000b", "\ud800", "x\u202ey", "\udb40\udc01", "東京".repeat(18000))) {
             assertNotNull(TermuxRequest("cat", listOf(invalid)).validationError)
             assertNotNull(TermuxRequest("cat", stdin = invalid).validationError)
         }

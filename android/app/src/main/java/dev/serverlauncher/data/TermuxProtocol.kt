@@ -45,12 +45,7 @@ class TermuxRequest(
         interactive && stdin != null -> "Use a noninteractive command to send standard input."
         stdin != null && stdin.isEmpty() -> "Standard input must not be empty."
         argv.size > 256 -> "Use at most 256 arguments including the PRoot options."
-        (argv + listOf(workdir, path, stdin.orEmpty())).sumOf {
-            if (it.length > MAX_BYTES) MAX_BYTES + 1 else it.toByteArray().size + 1
-        } > MAX_BYTES -> "The command and input must fit in 96 KiB."
-        argv.any { !safeText(it) } || !safeText(stdin.orEmpty()) ->
-            "Remove invalid characters or hidden direction controls from the command."
-        else -> null
+        else -> inputError(argv + listOf(workdir, path, stdin.orEmpty()))
     }
 
     /** Only for the review surface. No shell ever parses this display text. */
@@ -63,13 +58,19 @@ class TermuxRequest(
     }
 }
 
-private fun safeText(value: String): Boolean = value.none {
-    (it.isISOControl() && it !in "\t\r\n") || it.category == CharCategory.FORMAT
-} && value.toByteArray().decodeToString() == value
+private fun inputError(parts: List<String>): String? {
+    var budget = MAX_BYTES
+    for (part in parts) {
+        val size = if (part.length > budget) MAX_BYTES + 1 else part.reviewedUtf8Size(multiline = true)
+        if (size < 0) return "Remove invalid characters or hidden direction controls from the command."
+        budget -= size + 1
+        if (budget < 0) return "The command and input must fit in 96 KiB."
+    }
+    return null
+}
 
 private fun validDirectory(path: String, home: String) = path == home || (
-    path.startsWith("$home/") && path.length <= 4096 && safeText(path) &&
-        path.none { it.isISOControl() } &&
+    path.startsWith("$home/") && path.length <= 4096 && path.reviewedUtf8Size() >= 0 &&
         path.substring(home.length + 1).split('/').none { it.isEmpty() || it == "." || it == ".." }
 )
 
