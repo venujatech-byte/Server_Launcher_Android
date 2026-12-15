@@ -9,7 +9,9 @@ import androidx.compose.ui.*
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
-import uniffi.server_launcher_core.debianShell
+import uniffi.server_launcher_core.distroShell
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import kotlinx.coroutines.launch
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
@@ -17,24 +19,46 @@ import dev.serverlauncher.ui.theme.*
 
 @Composable
 fun Runtime(a: Actions, project: String = "–", proot: Boolean = false, content: @Composable ColumnScope.() -> Unit = {}) {
-    val pending = { a.go(Page.Placeholder) }
+    val pending = a.back
     val app = a.integration
-    val recheck = { a.go(if (app == null) Page.Placeholder else Page.Setup) }
+    val recheck = { a.go(Page.Setup) }
     val scope = rememberCoroutineScope()
     var choosing by remember { mutableStateOf(false) }
     var shellSent by remember { mutableStateOf(false) }
+    val selected = app?.selectedProfile
+    val shell = remember(selected) { selected?.let { distroShell(it) } }
+    var reviewShell by remember(selected) { mutableStateOf(false) }
     val runShell: () -> Unit = {
-        if (app == null) pending() else if (app.debian != true) scope.launch { app.detectDebian() }
-        else if (!shellSent) {
-            shellSent = app.foreground(debianShell())
-            if (shellSent) a.back()
-        }
+        if (app == null) pending()
+        else if (!app.checkingProfiles && shell == null) scope.launch { app.refreshProfiles() }
+        else if (!app.checkingProfiles && !shellSent) reviewShell = true
     }
+    if (reviewShell && app != null && shell != null) AlertDialog(
+        onDismissRequest = { reviewShell = false }, containerColor = SurfaceColor,
+        title = { Text(s(R.string.linux_shell), color = Ink) },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text((listOf(shell.path) + shell.arguments).joinToString(" "), style = Mono, color = Ink)
+            Spacer(Modifier.height(12.dp))
+            Text(s(R.string.proot_warn), style = Body, color = Muted)
+        } },
+        confirmButton = { TextButton({
+            reviewShell = false
+            if (!shellSent && !app.checkingProfiles && app.selectedProfile == selected) {
+                shellSent = app.foreground(shell)
+                if (shellSent) a.back()
+            }
+        }) { Text(s(R.string.once)) } },
+        dismissButton = { TextButton({ reviewShell = false }) { Text(s(R.string.cancel_run)) } },
+    )
     ScreenScaffold(s(if (proot) R.string.linux_space else R.string.runtime_title),
         s(if (proot) R.string.termux_crumb else R.string.android_crumb), a.back,
-        trailing = { IconButton(pending) { Glyph(R.drawable.ic_ellipsis, description = s(R.string.more)) } },
+        trailing = { IconButton(recheck) { Glyph(R.drawable.ic_settings, description = s(R.string.link_termux)) } },
         actions = {
-            if (proot) BottomActions(s(if (app != null && app.debian != true) R.string.refresh else R.string.linux_shell), runShell, icon = R.drawable.ic_terminal)
+            if (proot) BottomActions(s(when {
+                app?.checkingProfiles == true -> R.string.checking
+                app != null && shell == null -> R.string.refresh
+                else -> R.string.linux_shell
+            }), runShell, icon = R.drawable.ic_terminal)
             else BottomActions(s(R.string.open_termux), { app?.open() ?: pending() }, s(R.string.disconnect), {
                 if (app == null) pending() else { app.disconnect(); a.go(Page.Android) }
             }, icon = R.drawable.ic_external_link, secondaryIcon = R.drawable.ic_link)

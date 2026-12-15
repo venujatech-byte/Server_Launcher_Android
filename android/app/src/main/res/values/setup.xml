@@ -21,7 +21,7 @@
     <string name="check_failed">Could not verify Termux. Check installation, command permission and external app settings.</string>
     <string name="checking">Checking access…</string>
     <string name="last_verified">Verified during the last access check</string>
-    <string name="not_installed">Debian was not detected. Check proot-distro list --quiet in Termux.</string>
+    <string name="not_installed">No installed profiles found. Set up a distribution in Termux, then refresh.</string>
     <string name="verify_info">Check access runs echo launcher-ok in the background and checks the result.</string>
     <string name="termux_failed">Termux did not accept the request. Check access again.</string>
     <string name="termux_permission_help">Grant command access in Android app settings under Permissions → Additional permissions, then check access again.</string>

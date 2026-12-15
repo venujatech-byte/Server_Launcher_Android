@@ -210,14 +210,14 @@ class Termux internal constructor(private val context: Context, private val visi
         if (alias in profiles) selectedProfile = alias
     }
 
-    val debian get() = if (profilesChecked) "debian" in profiles else null
-    suspend fun detectDebian() = refreshProfiles()
-
     /** Foreground launch means accepted by the service, never evidence of process success. */
     fun foreground(spec: CommandSpec): Boolean {
         refresh()
         val request = spec.request(interactive = true)
-        val accepted = visible() && linked && request.validationError == null && send(request, null)
+        val validProfile = request.path != TERMUX_BIN + "proot-distro" ||
+            (!checkingProfiles && request.argv.firstOrNull() == "login" &&
+                request.argv.getOrNull(1)?.let { it in profiles } == true)
+        val accepted = visible() && linked && validProfile && request.validationError == null && send(request, null)
         if (!accepted) failed()
         return accepted
     }

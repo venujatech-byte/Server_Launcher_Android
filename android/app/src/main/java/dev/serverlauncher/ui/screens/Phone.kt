@@ -16,7 +16,7 @@ import dev.serverlauncher.ui.theme.*
 @Composable
 fun Phone(a: Actions, linked: Boolean, runtime: Boolean) {
     ScreenScaffold(s(if (runtime) R.string.runtime_title else R.string.phone), s(R.string.android_crumb), a.back,
-        trailing = { IconButton({ a.go(Page.Placeholder) }) { Glyph(R.drawable.ic_ellipsis, description = s(R.string.more)) } },
+        trailing = { IconButton({ a.go(Page.Setup) }) { Glyph(R.drawable.ic_settings, description = s(R.string.link_termux)) } },
         actions = { BottomActions(s(R.string.switch_workspace), a.panel, icon = R.drawable.ic_arrow_right_left) }) {
         if (runtime) {
             SegmentedTabs(listOf(s(R.string.android),s(R.string.termux),s(R.string.proot)),0) {
@@ -38,7 +38,7 @@ fun Phone(a: Actions, linked: Boolean, runtime: Boolean) {
                 { a.go(if (linked) Page.Termux else Page.Setup) }) {
                 if (linked) StatusChip(s(R.string.linked), Tone.Good) else Glyph(R.drawable.ic_chevron_right)
             }
-            ListRow(R.drawable.ic_box, s(R.string.debian), s(R.string.user_space), Tone.Violet,
+            ListRow(R.drawable.ic_box, a.integration?.selectedProfile ?: s(if (a.preview) R.string.debian else R.string.proot), s(R.string.user_space), Tone.Violet,
                 { a.go(if (linked) Page.Proot else Page.Setup) })
         }
         Spacer(Modifier.height(18.dp))
