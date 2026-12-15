@@ -24,7 +24,7 @@ fun Power(a: Actions,host: Host,info: Remote,samples: Samples?) {
             { show = true },s(R.string.cancel_run),a.back,true,if (restart) R.drawable.ic_refresh_cw else R.drawable.ic_power) }) {
         Card {
             ListRow(R.drawable.ic_server,host.name,s(R.string.up_detail,host.os,info.uptime),Tone.Good,large = true) {
-                StatusChip(s(if (host.online) R.string.online else R.string.offline), if (host.online) Tone.Good else Tone.Quiet)
+                HostStatus(host)
             }
         }
         Spacer(Modifier.height(18.dp))

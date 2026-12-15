@@ -1,0 +1,13 @@
+<resources>
+    <string name="testing">Checking SSH host key…</string>
+    <string name="test_failed">No SSH host key received. Check the address, port and network.</string>
+    <string name="latency_ms">%1$d ms</string>
+    <string name="key_changed">Host key changed — connection blocked</string>
+    <string name="replace_key">Replace saved key</string>
+    <string name="replace_warning">Confirm the new fingerprint with the administrator before replacing the previous key for %1$s.</string>
+    <string name="confirmed_key">Matches saved key</string>
+    <string name="saved_fingerprint">Saved fingerprint</string>
+    <string name="previous_key">Previous fingerprint</string>
+    <string name="unchecked_detail">Strict host checking is off. This probe does not sign in.</string>
+    <string name="one_host">Workspace&#160; / &#160;1 saved host</string>
+</resources>
