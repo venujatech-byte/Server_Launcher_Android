@@ -25,14 +25,16 @@ internal data class Snippet(
         if (!script && (interpreter != Interpreter.Shell || '\n' in source)) return false
         if (name.length > 100 || group.length > 100 || directory.length > 4096) return false
         if (directory.startsWith('-') || directory.startsWith('~') || ".." in directory.split('/')) return false
-        return source.isNotBlank() && source.length <= MAX_SCRIPT_BYTES && source.toByteArray().size <= MAX_SCRIPT_BYTES &&
-            listOf(name, group, directory).none { text -> text.any { it.isISOControl() || it.hidden() } } &&
-            source.none { it.hidden() || it.isISOControl() && it != '\n' && it != '\t' } &&
-            source.toByteArray().decodeToString() == source
+        return source.length <= MAX_SCRIPT_BYTES && source.isNotBlank() && '\r' !in source &&
+            source.reviewedUtf8Size(multiline = true) in 1..MAX_SCRIPT_BYTES &&
+            name.reviewedUtf8Size() >= 0 && group.reviewedUtf8Size() >= 0 && directory.reviewedUtf8Size() >= 0
     }
 
-    fun matches(term: String): Boolean =
-        listOf(name, group, directory, source).any { it.contains(term.trim(), ignoreCase = true) }
+    fun matches(term: String): Boolean {
+        val query = term.trim()
+        return query.isEmpty() || name.contains(query, true) || group.contains(query, true) ||
+            directory.contains(query, true) || source.contains(query, true)
+    }
 
     companion object {
         fun blank() = Snippet(UUID.randomUUID().toString())
@@ -44,8 +46,6 @@ internal data class Snippet(
         }
     }
 }
-
-private fun Char.hidden() = category == CharCategory.FORMAT || this == '\u2028' || this == '\u2029'
 
 internal data class SnippetBook(val original: String?, val entries: List<Snippet>) {
     fun replacement(entry: Snippet, script: Boolean, delete: Boolean): String? {

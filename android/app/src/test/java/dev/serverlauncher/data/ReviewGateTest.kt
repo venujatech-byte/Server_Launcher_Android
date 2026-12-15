@@ -41,6 +41,8 @@ class ReviewGateTest {
     }
 
     @Test fun outputIsBoundedWithoutSplittingSurrogatesOrDroppingCharacters() {
+        assertEquals("\\udb40\\udc01\\u2028\\ud834!", readableOutput("\udb40\udc01\u2028\ud834!"))
+        assertTrue(outputChunks("\ud834".repeat(8000)).all { it.length <= 1024 })
         val clean = "Info\tReady\n→ available 🟢"
         assertSame(clean, readableOutput(clean))
         assertTrue(outputChunks("").isEmpty())

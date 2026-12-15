@@ -55,7 +55,7 @@ private fun outputBoundaries(source: String): List<Int> = buildList {
             lines++
             lastBreak = i
         }
-        if (lines >= 24 || i - begin >= 1024 && !ch.isHighSurrogate()) {
+        if (lines >= 24 || i - begin >= 1024 && !(ch.isHighSurrogate() && source.getOrNull(i)?.isLowSurrogate() == true)) {
             val end = if (lastBreak > begin) lastBreak else i
             add(end)
             begin = end
@@ -67,15 +67,20 @@ private fun outputBoundaries(source: String): List<Int> = buildList {
     if (begin < source.length) add(source.length)
 }
 
-private fun Char.requiresEscape() = (isISOControl() && this != '\t' && this != '\n') ||
-    (this > '\u007f' && category == CharCategory.FORMAT)
-
 internal fun readableOutput(text: String): String {
-    if (text.none { it.requiresEscape() }) return text
-    return buildString {
-        for (ch in text) {
-            if (ch.requiresEscape()) append("\\u").append(ch.code.toString(16).padStart(4, '0'))
-            else append(ch)
+    var output: StringBuilder? = null
+    var start = 0
+    var i = 0
+    while (i < text.length) {
+        val point = text.codePointAt(i)
+        val next = i + Character.charCount(point)
+        if (point == 13 || !point.isReviewable(multiline = true)) {
+            if (output == null) output = StringBuilder(text.length)
+            output.append(text, start, i)
+            for (j in i until next) output.append("\\u").append(text[j].code.toString(16).padStart(4, '0'))
+            start = next
         }
+        i = next
     }
+    return output?.append(text, start, text.length)?.toString() ?: text
 }

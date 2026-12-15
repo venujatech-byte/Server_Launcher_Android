@@ -30,9 +30,8 @@ internal fun portMatches(port: Int, query: String, vararg fields: String): Boole
 @Serializable
 internal data class ProjectFile(val name: String, val port: Int, val cwd: String, val command: String)
 
-internal fun projectNameValid(name: String) = name.isNotBlank() && name.length <= 100 &&
-    name.none { it.isISOControl() || it.category == CharCategory.FORMAT } &&
-    name.encodeToByteArray().let { it.size <= 100 && it.decodeToString() == name }
+internal fun projectNameValid(name: String) = name.length <= 100 && name.isNotBlank() &&
+    name.reviewedUtf8Size() in 1..100
 
 internal fun loopbackLaunch(port: String): String? {
     val number = port.takeIf { it.length in 1..5 && it.all { c -> c in '0'..'9' } }?.toIntOrNull() ?: return null
@@ -52,7 +51,7 @@ private object ProjectImport : DeserializationStrategy<ProjectFile> {
             require(key !in fields)
             val item = decodeSerializableElement(descriptor, index, JsonPrimitive.serializer())
             require(item.isString == (key != "port"))
-            require(item.content.isNotBlank() && item.content.none { it.isISOControl() || it.category == CharCategory.FORMAT })
+            require(item.content.isNotBlank() && item.content.reviewedUtf8Size() > 0)
             fields[key] = item.content
         }
         val name = requireNotNull(fields["name"])

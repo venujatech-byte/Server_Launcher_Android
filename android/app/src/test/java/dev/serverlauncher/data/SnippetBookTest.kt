@@ -17,6 +17,11 @@ class SnippetBookTest {
     }
 
     @Test fun invalidSourceAndEscapingDirectoriesAreRejected() {
+        val hidden = "a\udb40\udc01b"
+        assertFalse(sample.copy(source = hidden).valid(true, false))
+        assertFalse(sample.copy(directory = hidden).valid(true, true))
+        assertFalse(sample.copy(name = "x\ud800").valid(true, true))
+        assertTrue(sample.copy(source = "echo 🚀").valid(false, true))
         for (bad in listOf("\u202eprintf", "a\u0000b", "x\ry", "€".repeat(11000), "", "\u200f", "a\u2028b")) {
             assertFalse(sample.copy(source = bad).valid(script = true, saving = true))
         }
