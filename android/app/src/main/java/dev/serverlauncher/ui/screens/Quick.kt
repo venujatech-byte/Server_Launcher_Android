@@ -1,0 +1,63 @@
+package dev.serverlauncher.ui.screens
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.res.stringResource as s
+import androidx.compose.ui.unit.dp
+import dev.serverlauncher.R
+import dev.serverlauncher.ui.kit.*
+import dev.serverlauncher.ui.nav.*
+import dev.serverlauncher.ui.theme.*
+
+private data class Action(val id: String, val title: String, val detail: String, val icon: Int,
+                          val tone: Tone, val route: Page = Page.Placeholder, val external: Boolean = false)
+
+@Composable
+fun Quick(a: Actions, name: String, samples: Samples?) {
+    val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("quick", 0)
+    val registry = buildList {
+        add(Action("terminal", s(R.string.open_terminal), s(R.string.ssh_detail, name), R.drawable.ic_terminal, Tone.Info))
+        samples?.servers?.takeIf { it.isNotEmpty() }?.let { servers ->
+            add(Action("logs", s(R.string.view_logs), servers.getOrElse(1) { servers.first() }.name, R.drawable.ic_file_text, Tone.Violet))
+            add(Action("start", s(R.string.start_server, servers.last().name.lowercase()), s(R.string.group_name, servers.first().name), R.drawable.ic_play, Tone.Good))
+            add(Action("group", s(R.string.start_group), s(R.string.group_count, servers.first().name, servers.size), R.drawable.ic_boxes, Tone.Info))
+            add(Action("docs", s(R.string.docs), s(R.string.private_preview), R.drawable.ic_external_link, Tone.Good, external = true))
+        }
+        add(Action("theme", s(R.string.change_theme), s(R.string.appearance), R.drawable.ic_palette, Tone.Violet))
+        add(Action("desktop", s(R.string.connect_desktop), s(R.string.rdp_detail, name), R.drawable.ic_monitor, Tone.Info))
+    }
+    var query by remember { mutableStateOf("") }
+    var recent by remember { mutableStateOf(prefs.getString("mru", if (samples == null) "" else "terminal,logs,start")
+        .orEmpty().split(",").filter(String::isNotEmpty)) }
+    ScreenScaffold(s(R.string.quick_launch), s(R.string.quick_sub), a.back, trailing = { Glyph(R.drawable.ic_search) }) {
+        SearchField(query, s(R.string.find_action), { query = it }) {
+            IconButton({ query = "" }) { Glyph(R.drawable.ic_x, description = s(R.string.clear_search)) }
+        }
+        val filtered by remember(registry) { derivedStateOf {
+            registry.filter { it.title.contains(query,true) || it.detail.contains(query,true) }
+        } }
+        val groups = listOf(recent.mapNotNull { id -> filtered.find { it.id == id } }, filtered.filter { it.id !in recent })
+        groups.forEachIndexed { i, group ->
+            if (group.isNotEmpty()) {
+                Spacer(Modifier.height(18.dp))
+                SectionHeader(s(if (i == 0) R.string.recent else R.string.suggested))
+                Rows {
+                    group.forEach { item ->
+                        ListRow(item.icon, item.title, item.detail, item.tone, {
+                            recent = (listOf(item.id) + recent.filterNot { it == item.id }).take(3)
+                            prefs.edit().putString("mru", recent.joinToString(",")).apply()
+                            a.go(item.route)
+                        }) {
+                            if (i == 0 || item.external) Glyph(R.drawable.ic_arrow_up_right, item.tone.fg, 18)
+                            else Glyph(R.drawable.ic_chevron_right, Dim, 16)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
