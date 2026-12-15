@@ -80,10 +80,17 @@ def main():
     key, store_pass, key_pass, alias = (os.environ.pop("ANDROID_" + name, "") for name in
                                         ("KEYSTORE_BASE64", "STORE_PASSWORD", "KEY_PASSWORD", "KEY_ALIAS"))
     fingerprint = os.environ.get("ANDROID_CERT_SHA256", "").lower().replace(":", "")
-    require(key and re.fullmatch("[0-9a-f]{64}", fingerprint) and not alias.startswith("-")
-            and alias.lower() != "androiddebugkey"
-            and all(v and "\n" not in v and "\r" not in v for v in (alias, store_pass, key_pass)),
-            "Configure the android-release environment as documented in docs/releases.md")
+    if (not key or not re.fullmatch("[0-9a-f]{64}", fingerprint) or alias.startswith("-")
+            or alias.lower() == "androiddebugkey"
+            or not all(v and "\n" not in v and "\r" not in v for v in (alias, store_pass, key_pass))):
+        if summary := os.getenv("GITHUB_STEP_SUMMARY"):
+            with open(summary, "a", encoding="utf-8") as output:
+                print("### Release signing is not configured\n\n"
+                      "This run did not publish a release. **Artifacts → `unsigned-*.aab`** is an "
+                      "unverified build for inspection only (2-day retention), not an installable APK.\n\n"
+                      "Check the `android-release` environment in `docs/releases.md`, then re-run all jobs.",
+                      file=output)
+        raise SystemExit("Configure the android-release environment as documented in docs/releases.md")
     require(digest(tool) == BUNDLETOOL_SHA256, "Wrong bundletool checksum")
     check_archive(bundle)
     bt = ["java", "-jar", tool]

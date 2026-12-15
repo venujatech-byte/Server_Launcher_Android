@@ -82,6 +82,9 @@ Each GitHub release has:
   [GitHub's queue](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
   serializes versions and permits 100 pending runs. Re-run the request for a
   canceled push. A queued release is not a published one.
+- If signing is not configured, the signer stops before publishing. The job
+  summary points to the unverified `unsigned-*.aab` under Actions **Artifacts**
+  (two days). It is for inspection only, not an installable APK or a release.
 - After fixing signing configuration or an interrupted build, re-run **all
   jobs** of the controller. An existing successful push is skipped. A prior
   annotated tag for the same push can resume its own unpublished draft.

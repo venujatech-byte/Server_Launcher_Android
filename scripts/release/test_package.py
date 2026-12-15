@@ -82,6 +82,24 @@ class PackageTest(unittest.TestCase):
         check.assert_called_once_with([sdk / "zipalign", "-c", "-P", "16", "4", apk], check=True)
         cert.assert_not_called()
 
+    def test_unconfigured_signer_summary_is_static_and_cannot_leak_credentials(self):
+        with TemporaryDirectory() as temp:
+            summary = Path(temp) / "summary.md"
+            summary.write_text("Build completed\n")
+            env = {"GITHUB_STEP_SUMMARY": str(summary), "ANDROID_HOME": "/sdk", "RELEASE_VERSION": "0.0.1",
+                   "SOURCE_BRANCH": "topic/<mutable>", "ANDROID_STORE_PASSWORD": "not-for-logs"}
+            with patch.dict(os.environ, env, clear=True), patch("sys.argv", ["package.py", "a", "b", "c"]), \
+                    patch("subprocess.run") as run, self.assertRaisesRegex(SystemExit, "android-release"):
+                self.addCleanup(os.umask, os.umask(0o077))
+                package.main()
+            run.assert_not_called()
+            text = summary.read_text()
+            self.assertTrue(text.startswith("Build completed\n"))
+            for phrase in ("did not publish", "unsigned-*.aab", "2-day", "docs/releases.md"):
+                self.assertIn(phrase, text)
+            self.assertNotIn(env["SOURCE_BRANCH"], text)
+            self.assertNotIn(env["ANDROID_STORE_PASSWORD"], text)
+
     def test_missing_secrets_fail_before_any_tool(self):
         with patch.dict(os.environ, {"ANDROID_HOME": "/sdk", "RELEASE_VERSION": "0.0.1"}, clear=True), \
                 patch("sys.argv", ["package.py", "app.aab", "tool.jar", "signed"]), \
