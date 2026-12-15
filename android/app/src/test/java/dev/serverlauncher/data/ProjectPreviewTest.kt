@@ -15,6 +15,15 @@ class ProjectPreviewTest {
         assertNull(output("é".repeat(32768) + "\nHTTP 200\n").issue)
     }
 
+    @Test fun aStatusTrailerAloneCannotProveThatCurlCompletedTheTransfer() {
+        for (code in listOf(18L, 23L, 56L, 137L)) {
+            val result = output("incomplete\nHTTP 200\n", code)
+            assertEquals("", result.stdout)
+            assertNotNull(result.issue)
+            assertEquals(code, result.exitCode)
+        }
+    }
+
     @Test fun errorsAndIncompleteBodiesAreNotDisplayedAsACompletePage() {
         for (result in listOf(output("x", 28), output("x", 127), output("x", 23),
             output("x\nHTTP 200\n", 63), output("x\nHTTP 200\n", clipped = true),
