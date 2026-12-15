@@ -27,7 +27,7 @@ pub struct TaskResult {
 }
 
 impl TaskResult {
-    pub(crate) fn checked(self) -> Result<String, RemoteError> {
+    pub(crate) fn checked(self) -> Result<Self, RemoteError> {
         if self.exit_code != 0 {
             let text = self.stderr.to_ascii_lowercase();
             let permission = [
@@ -43,7 +43,7 @@ impl TaskResult {
         if self.truncated {
             return Err(Failed);
         }
-        Ok(self.stdout)
+        Ok(self)
     }
 }
 
@@ -241,7 +241,13 @@ impl Session {
         self: Arc<Self>,
         command: impl Into<String>,
     ) -> Result<String, RemoteError> {
-        let command = command.into();
+        Ok(self.read_streams(command.into()).await?.stdout)
+    }
+
+    pub(crate) async fn read_streams(
+        self: Arc<Self>,
+        command: String,
+    ) -> Result<TaskResult, RemoteError> {
         scoped(async move {
             tokio::time::timeout(Duration::from_secs(10), self.capture(&command, None))
                 .await

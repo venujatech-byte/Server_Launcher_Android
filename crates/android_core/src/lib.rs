@@ -1,6 +1,7 @@
 mod gate;
 mod listeners;
 mod metrics;
+mod panels;
 mod power;
 mod ssh;
 mod store;

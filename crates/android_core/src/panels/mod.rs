@@ -1,0 +1,83 @@
+//! Read-only panels execute only native, closed-set queries on an active SSH
+//! workspace. A phone or PRoot runtime is never treated as a Docker host.
+mod docker;
+mod machine;
+
+use crate::ssh::{RemoteError, Session};
+use std::sync::Arc;
+
+#[derive(Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum RemotePanel {
+    Engine,
+    Containers,
+    Images,
+    Volumes,
+    Networks,
+    Compose,
+    DiskUsage,
+    ContainerLogs,
+    ContainerStats,
+    ContainerDetail,
+    ImageHistory,
+    Processes,
+    ProcessDetail,
+    Storage,
+    Memory,
+    NetworkIo,
+    Temperatures,
+    Cpu,
+    Battery,
+    Journal,
+}
+
+#[derive(Debug, uniffi::Record)]
+pub struct PanelRow {
+    pub id: String,
+    pub title: String,
+    pub subtitle: String,
+    pub detail: String,
+    pub state: String,
+}
+
+fn visible(text: String) -> String {
+    text.chars().map(|c| {
+        if (c.is_control() && !matches!(c, '\n' | '\t')) || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}') {
+            '�'
+        } else {
+            c
+        }
+    }).collect()
+}
+
+fn row(
+    id: impl Into<String>,
+    title: impl Into<String>,
+    subtitle: impl Into<String>,
+    detail: impl Into<String>,
+    state: impl Into<String>,
+) -> PanelRow {
+    PanelRow {
+        id: id.into(),
+        title: visible(title.into()),
+        subtitle: visible(subtitle.into()),
+        detail: visible(detail.into()),
+        state: visible(state.into()),
+    }
+}
+
+#[uniffi::export]
+impl Session {
+    pub async fn panel(
+        self: Arc<Self>,
+        panel: RemotePanel,
+        target: String,
+    ) -> Result<Vec<PanelRow>, RemoteError> {
+        if let Some(query) = docker::query(panel, &target)? {
+            let data = self.read_streams(query).await?;
+            return docker::parse(panel, &data.stdout, &data.stderr);
+        }
+        let command = machine::query(panel, &target).ok_or(RemoteError::Failed)?;
+        let text = self.exec(command).await?;
+        machine::parse(panel, &text)
+    }
+}
