@@ -31,7 +31,6 @@ fun LiveLauncher() {
     val prefs = rememberLauncherPreferences()
     val app = LocalContext.current.applicationContext
     val activity = LocalActivity.current as MainActivity
-    val access = rememberDeviceAccess()
     val state = rememberSaveableStateHolder()
     var ticket by remember { mutableLongStateOf(0L) }
     var factorPrompt by remember { mutableStateOf(false) }
@@ -60,11 +59,15 @@ fun LiveLauncher() {
         }
     }
 
+    val access = rememberDeviceAccess { if (prefs.requiresLock) retire() }
     if (prefs.requiresLock || factorPrompt || prefs.hidePreviews) SecureWindow()
 
     DisposableEffect(activity) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && prefs.requiresLock && !access.challenge.current) retire()
+            if (prefs.requiresLock) {
+                if (event == Lifecycle.Event.ON_STOP && !access.challenge.holdForPrompt()) retire()
+                if (event == Lifecycle.Event.ON_RESUME && access.challenge.expiredAfterStop) retire()
+            }
         }
         activity.lifecycle.addObserver(observer)
         onDispose {
@@ -77,7 +80,8 @@ fun LiveLauncher() {
         if (!prefs.requiresLock || ticket == 0L) return@LaunchedEffect
         while (true) {
             val now = SystemClock.elapsedRealtime()
-            if (!access.challenge.current && (idleExpired(now, maxOf(activity.lastInteraction, unlockedAt), prefs.idleMinutes)
+            if (!access.challenge.current && (access.challenge.expiredAfterStop
+                    || idleExpired(now, maxOf(activity.lastInteraction, unlockedAt), prefs.idleMinutes)
                     || !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))) {
                 retire()
                 break

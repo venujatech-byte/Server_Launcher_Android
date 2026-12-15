@@ -14,7 +14,32 @@ internal class Challenge(private val now: () -> Long) {
         return true
     }
 
+    private var stopped = false
+    var awaitingResume = false
+        private set
+    val expiredAfterStop: Boolean get() = stopped && !current
+
+    /** Keyguard can stop our Activity. A result from before a new stop is no longer usable. */
+    fun holdForPrompt(): Boolean {
+        if (awaitingResume) finish(false)
+        stopped = current
+        return stopped
+    }
+
+    /** Activity results precede onResume. Keep the one-shot action dormant until then. */
+    fun result(approved: Boolean, resumed: Boolean, relock: () -> Unit): Boolean? {
+        if (!pending) return null
+        awaitingResume = approved && current && !resumed
+        if (awaitingResume) return null
+        val crossedStop = stopped
+        val granted = finish(approved && resumed)
+        if (crossedStop && !granted) relock()
+        return granted
+    }
+
     fun finish(approved: Boolean): Boolean {
+        stopped = false
+        awaitingResume = false
         val next = action?.takeIf { approved && current }
         action = null
         next?.invoke()

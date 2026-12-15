@@ -12,6 +12,8 @@ import androidx.biometric.BiometricManager.Authenticators.*
 import androidx.biometric.BiometricPrompt
 import androidx.compose.runtime.*
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import dev.serverlauncher.R
 
 internal class DeviceAccess(val challenge: Challenge, val request: (() -> Unit) -> Unit)
@@ -27,12 +29,13 @@ fun rememberUnlock(): (() -> Unit) -> Unit {
 }
 
 @Composable
-internal fun rememberDeviceAccess(): DeviceAccess {
+internal fun rememberDeviceAccess(onInterrupted: () -> Unit = {}): DeviceAccess {
+    val relock by rememberUpdatedState(onInterrupted)
     val activity = LocalActivity.current as FragmentActivity
     val challenge = remember(activity) { Challenge(SystemClock::elapsedRealtime) }
     fun finish(ok: Boolean) {
-        if (!challenge.pending) return
-        if (!challenge.finish(ok && !activity.isDestroyed && !activity.isFinishing)) {
+        val resumed = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        if (challenge.result(ok && !activity.isDestroyed && !activity.isFinishing, resumed, relock) == false) {
             Toast.makeText(activity, R.string.unlock_needed, Toast.LENGTH_LONG).show()
         }
     }
@@ -46,7 +49,12 @@ internal fun rememberDeviceAccess(): DeviceAccess {
         })
     }
     DisposableEffect(challenge) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && challenge.awaitingResume) finish(true)
+        }
+        activity.lifecycle.addObserver(observer)
         onDispose {
+            activity.lifecycle.removeObserver(observer)
             if (challenge.pending) {
                 challenge.finish(false)
                 prompt.cancelAuthentication()
