@@ -86,6 +86,7 @@ fn set_server(
     if data.active != workspace {
         return Err(Invalid);
     }
+    let remove_recent = port != 0 && server.as_ref().is_none_or(|item| item.port != port);
     let list = data.servers.entry(workspace).or_default();
     if let Some(value) = server {
         if !value.valid() || list.iter().any(|s| s.port != port && s.port == value.port) {
@@ -101,6 +102,10 @@ fn set_server(
         }
     } else {
         list.remove(list.iter().position(|s| s.port == port).ok_or(Invalid)?);
+    }
+    if remove_recent {
+        let old_id = format!("run_{}_{port}", data.active);
+        data.recent.retain(|id| id != &old_id);
     }
     Ok(())
 }
@@ -138,7 +143,9 @@ fn server_scope() {
     assert!(set_server(&mut data, "phone".into(), 0, Some(item.clone())).is_err());
     item.cwd = "../other".into();
     assert!(set_server(&mut data, "phone".into(), 8000, Some(item)).is_err());
+    record(&mut data.recent, "run_phone_8000".into()).unwrap();
     set_server(&mut data, "phone".into(), 8000, None).unwrap();
+    assert!(data.recent.is_empty());
     assert!(data.servers["phone"].is_empty());
 }
 
@@ -301,7 +308,12 @@ pub fn workspaces() -> Result<Workspaces, VaultError> {
 }
 
 fn record(recent: &mut Vec<String>, id: String) -> Result<(), VaultError> {
-    if id.is_empty() || id.len() > 40 || !id.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
+    if id.is_empty()
+        || id.len() > 40
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    {
         return Err(Invalid);
     }
     recent.retain(|v| v != &id);

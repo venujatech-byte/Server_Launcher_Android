@@ -34,7 +34,7 @@ enum class Page { Home, Servers, Console, Docker, More, Quick, Phone, Android, T
     Proot, Review, Overview, Add, General, Ssh, Trust, Power, Listeners, Placeholder }
 
 @Serializable
-data class Route(val page: Page, val tab: Page)
+data class Route(val page: Page, val tab: Page, val project: String? = null)
 
 private const val PANEL_WIDTH_FRACTION = 1f
 private val tabs = listOf(Page.Home, Page.Servers, Page.Console, Page.Docker, Page.More)
@@ -43,10 +43,14 @@ private val icons = listOf(R.drawable.ic_house, R.drawable.ic_server, R.drawable
 
 data class Host(val id: String, val name: String, val os: String, val detail: String, val online: Boolean, val info: Remote? = null, val config: HostConfig? = null, val identity: Identity? = null)
 
-class Actions(val go: (Page) -> Unit, val back: () -> Unit, val panel: () -> Unit, val review: (Int) -> Unit,
+private fun projectId(workspace: String, port: Int) = "run_${workspace}_$port"
+
+class Actions(val go: (Page) -> Unit, val back: () -> Unit, val panel: () -> Unit, val review: (Int) -> Unit, val workspace: String,
               val save: (HostConfig) -> Unit, val delete: (String) -> Unit,
               val unlock: (() -> Unit) -> Unit, val trust: (Inspection,Boolean,Boolean) -> Unit, val preview: Boolean, val identity: (() -> Unit) -> Unit, val connection: Connection?, val covered: Boolean, val recent: List<String>, val record: (String) -> Unit, val integration: Termux?, val servers: List<SavedServer>,
-              val saveServer: (UShort, SavedServer?, () -> Unit) -> Unit)
+              val saveServer: (UShort, SavedServer?, () -> Unit) -> Unit) {
+    fun project(port: Int) = projectId(workspace,port)
+}
 
 @Composable
 fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start: Page? = null, panel: Boolean = false, initial: Workspaces? = null) = LauncherTheme {
@@ -86,15 +90,14 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
             Page.Servers, Page.Docker -> page
             else -> Page.Home
         }
-    fun go(page: Page) {
+    fun go(page: Page, project: String? = null) {
         val tab = tabFor(page)
         if (drawer.isOpen) close()
-        nav.navigate(Route(page, tab)) {
+        nav.navigate(Route(page, tab, project)) {
             if (page in tabs) popUpTo(nav.graph.startDestinationId)
             launchSingleTop = true
         }
     }
-    var serverIndex by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     fun commit(change: () -> Unit, error: Int = R.string.save_error, done: () -> Unit) {
         if (busy) return
@@ -114,8 +117,8 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
     fun gated(required: Boolean, operation: () -> Unit) {
         if (required && data != null) unlock(operation) else operation()
     }
-    val actions = Actions(::go, { nav.popBackStack() }, { scope.launch { drawer.open() } },
-        { serverIndex = it; go(Page.Review) },
+    val actions = Actions({ go(it) }, { nav.popBackStack() }, { scope.launch { drawer.open() } },
+        { go(Page.Review, projectId(active,it)) }, active,
         { config -> gated(config.unlock || saved?.config?.unlock == true && config.id == saved.id) {
             commit({ saveHost(config) }) { go(Page.Home) }
         } },
@@ -130,7 +133,7 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
         val labels = androidx.compose.ui.res.stringArrayResource(R.array.nav)
         Row(Modifier.fillMaxWidth().background(Nav).windowInsetsPadding(if (start == null) WindowInsets.navigationBars else WindowInsets(bottom = 28.dp)).height(64.dp)) {
             tabs.forEachIndexed { i, tab ->
-                val selected = current.tab == tab
+                val selected = if (current.page == Page.Review && !isLinked) tab == Page.More else current.tab == tab
                 Column(Modifier.weight(1f).fillMaxHeight().padding(top = 9.dp).selectable(selected, role = Role.Tab) { go(tab) },
                     Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                     Box(Modifier.size(58.dp,32.dp).background(if (selected) Selected else Nav, CircleShape),
@@ -159,8 +162,8 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
         }) {
             NavHost(nav, Route(start ?: Page.Home,tabFor(start ?: Page.Home))) {
                 composable<Route> { e ->
-                    val page = e.toRoute<Route>().page
-                    key(active) { Content(page, actions, host, isLinked, active == "termux", hosts.size, samples, serverIndex) }
+                    val route = e.toRoute<Route>()
+                    key(active) { Content(route.page, actions, host, isLinked, active == "termux", hosts.size, samples, route.project) }
                 }
             }
         }
@@ -168,7 +171,7 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
 }
 
 @Composable
-private fun Content(page: Page, actions: Actions, host: Host?, linked: Boolean, termux: Boolean, count: Int, samples: Samples?, serverIndex: Int) {
+private fun Content(page: Page, actions: Actions, host: Host?, linked: Boolean, termux: Boolean, count: Int, samples: Samples?, project: String?) {
     val info = host?.info
     val name = host?.name ?: s(if (termux) R.string.termux else R.string.phone)
     if (page == Page.Home) return Home(actions, host, name, count, samples,
@@ -180,9 +183,9 @@ private fun Content(page: Page, actions: Actions, host: Host?, linked: Boolean, 
     if (page == Page.Setup || !linked && page in listOf(Page.Termux,Page.Proot)) return Setup(actions, linked)
     if (page == Page.Proot && linked) return Proot(actions, samples?.servers?.firstOrNull()?.name)
     if (page == Page.Review) {
-        samples?.servers?.getOrNull(serverIndex)?.let { return Review(actions,it) }
-        if (!linked) return Setup(actions,false)
-        actions.servers.getOrNull(serverIndex)?.let {
+        samples?.servers?.firstOrNull { project == null || actions.project(it.port) == project }?.let { return Review(actions,it) }
+        actions.servers.firstOrNull { host == null && actions.project(it.port.toInt()) == project }?.let {
+            if (!linked) return Setup(actions,false) {}
             return Review(actions,Server(it.name,"Node.js",it.port.toInt(),false,R.drawable.ic_box,it.command,it.cwd))
         }
     }

@@ -66,9 +66,9 @@ fun Home(a: Actions, host: Host?, name: String, count: Int, samples: Samples?, l
             BottomActions(s(R.string.add_host), { a.go(Page.Add) }, icon = R.drawable.ic_plus)
         }
         if (samples != null && host != null) Rows {
-            samples.servers.forEachIndexed { i, item ->
+            samples.servers.forEach { item ->
                 val tone = if (item.running) Tone.Good else Tone.Quiet
-                ListRow(item.icon, item.name, s(R.string.port_detail, item.kind, item.port), tone, { a.review(i) }) {
+                ListRow(item.icon, item.name, s(R.string.port_detail, item.kind, item.port), tone, { a.review(item.port) }) {
                     StatusChip(s(if (item.running) R.string.running else R.string.stopped), tone)
                 }
             }
@@ -119,7 +119,7 @@ private fun SavedServers(a: Actions) {
             val online = running?.contains(port)
             val tone = if (online == true) Tone.Good else Tone.Quiet
             ListRow(R.drawable.ic_box,server.name,s(R.string.port_detail,"Node.js",port),tone,
-                { if (a.connection == null) a.review(index) else edit = index }) {
+                { if (a.connection == null) a.review(port) else edit = index }) {
                 StatusChip(s(when (online) { true -> R.string.running; false -> R.string.stopped; null -> R.string.not_checked }),tone)
                 IconButton({ edit = index }) { Glyph(R.drawable.ic_settings,description = s(R.string.edit_server)) }
             }
