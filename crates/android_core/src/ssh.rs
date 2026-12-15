@@ -279,6 +279,7 @@ impl Session {
 
 const SUMMARY: &str = r#"grep '^PRETTY_NAME=' /etc/os-release 2>/dev/null
 awk '{print "uptime=" int($1)}' /proc/uptime 2>/dev/null
+logins=$(who 2>/dev/null) && printf '%s\n' "$logins" | awk 'NF {n++} END {print "sessions=" n+0}'
 units=$(systemctl list-units --type=service --state=running --no-legend --no-pager 2>/dev/null) && printf '%s\n' "$units" | awk 'NF {n++} END {print "services=" n+0}'
 true"#;
 
@@ -287,6 +288,7 @@ pub struct Summary {
     pub os: Option<String>,
     pub seconds: Option<u64>,
     pub services: Option<u32>,
+    pub sessions: Option<u32>,
     pub latency_ms: u64,
 }
 
@@ -299,6 +301,7 @@ fn parse_summary(text: &str, latency_ms: u64) -> Summary {
     Summary {
         os,
         seconds: field("uptime=").and_then(|s| s.parse().ok()),
+        sessions: field("sessions=").and_then(|s| s.parse().ok()),
         services: field("services=").and_then(|s| s.parse().ok()),
         latency_ms,
     }
@@ -333,10 +336,15 @@ fn strict_pin_and_summary() {
     assert!(!policy.accepts("changed"));
     policy.strict = false;
     assert!(policy.accepts("changed"));
-    let stats = parse_summary("PRETTY_NAME=\"Debian 12\"\nuptime=1234\nservices=0", 7);
+    let stats = parse_summary(
+        "PRETTY_NAME=\"Debian 12\"\nuptime=1234\nsessions=2\nservices=0",
+        7,
+    );
     assert_eq!(stats.os.as_deref(), Some("Debian 12"));
     assert_eq!(stats.seconds, Some(1234));
     assert_eq!(stats.services, Some(0));
+    assert_eq!(stats.sessions, Some(2));
+    assert!(parse_summary("", 0).sessions.is_none());
     assert!(parse_summary("uptime=-1", 0).seconds.is_none());
 }
 

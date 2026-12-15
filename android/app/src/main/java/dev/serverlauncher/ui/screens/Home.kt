@@ -51,6 +51,10 @@ fun Home(a: Actions, host: Host?, name: String, count: Int, samples: Samples?, l
             }
         }
         Spacer(Modifier.height(18.dp))
+        if (a.connection != null && a.connection.error != 0) {
+            Text(s(a.connection.error),style = Body,color = Red,modifier = Modifier.clickable { a.go(Page.Overview) })
+            Spacer(Modifier.height(12.dp))
+        }
         SectionHeader(s(R.string.quick_access), s(R.string.edit)) { a.go(Page.Placeholder) }
         Shortcuts(a)
         Spacer(Modifier.height(18.dp))
