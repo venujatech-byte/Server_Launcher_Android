@@ -85,3 +85,9 @@ Cumulative lines from wc -l across app/src Kotlin files and android_core Rust so
 The local Android debug build passed. APK size was 36,295,308 bytes. SHA256 was 9c63888afabd4ca9596f3a9d5c9f59e486dd97c7f3e91cc376a03c33c5e8bb45. apksigner verified v2. ZIP integrity passed and both architecture copies of the Rust and JNA libraries matched Gradle's stripped inputs. The merged manifest passed the export, backup and cleartext assertions. All 11 offline tests, rustfmt and Clippy with warnings denied passed. The diff from depthaudit contains no changes to desktop code or shared/docker.
 
 The last two ADB checks returned an empty device list. See the [device checklist](../README.md#verification-checklist) for UNVERIFIED flows. No live SSH host, power operation or Termux command was used in validation. Startup, idle CPU, release size and updated screenshot deltas are unmeasured.
+
+## Host JVM integration check
+
+The standalone test in tools/VaultSmoke.kt uses a temporary software AES key and the real debug UniFFI classes. It does not use Android Keystore or SSH. Two separate JVMs created and reopened the vault, generated an ED25519 key, rejected an unlock error without changing the file, recovered the same identity after allowing key use and verified the project arguments. The test is outside all app source sets.
+
+After assembleDebug, run `GRADLE_LIB=/path/to/gradle-9.8.2/lib sh android/tools/vault-smoke.sh` from the repository root. The auxiliary Gradle installation supplies a local JVM compiler and the JNA 5.17.0 JVM jar. The app still builds with its pinned wrapper.
