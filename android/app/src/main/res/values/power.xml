@@ -1,0 +1,17 @@
+<resources>
+    <string name="restart">Restart host</string>
+    <string name="shutdown">Shut down</string>
+    <string name="review_restart">Review restart</string>
+    <string name="review_shutdown">Review shutdown</string>
+    <string name="up_detail">%1$s&#160; ·&#160; %2$s uptime</string>
+    <string name="choose_action">Choose action</string>
+    <string name="reboot_remote">Reboot the remote machine</string>
+    <string name="turn_off">Turn off the host</string>
+    <string name="sessions">Active sessions</string>
+    <string name="running_servers">Running servers</string>
+    <string name="jobs">Docker jobs</string>
+    <string name="in_progress">%1$d in progress</string>
+    <string name="none">None</string>
+    <string name="disconnect_sessions">Sessions will disconnect</string>
+    <string name="affects">This affects every user on %1$s. Wait for active jobs to finish first.</string>
+</resources>
