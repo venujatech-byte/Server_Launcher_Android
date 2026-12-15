@@ -9,6 +9,11 @@ import androidx.compose.ui.*
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
+import uniffi.server_launcher_core.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import dev.serverlauncher.data.rememberMetrics
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
@@ -50,6 +55,7 @@ fun Home(a: Actions, host: Host?, name: String, count: Int, samples: Samples?, l
         Shortcuts(a)
         Spacer(Modifier.height(18.dp))
         SectionHeader(s(R.string.servers), s(R.string.see_all)) { a.go(Page.Servers) }
+        if (!a.preview) SavedServers(a)
         if (count == 0) {
             Text(s(R.string.no_hosts), color = Muted, style = Body)
             Spacer(Modifier.height(12.dp))
@@ -80,5 +86,70 @@ fun Shortcuts(a: Actions, local: Boolean = false) {
                 else -> Purple
             }, Modifier.weight(1f)) { a.go(Page.Placeholder) }
         }
+    }
+}
+
+@Composable
+fun runningPorts(a: Actions): Set<Int>? {
+    val session = a.connection?.session
+    return produceState<Set<Int>?>(null, a.servers, session, a.covered) {
+        value = null
+        if (a.servers.isEmpty()) value = emptySet()
+        else if (!a.covered) {
+            if (a.connection == null) value = withContext(Dispatchers.IO) {
+                a.servers.filter { localRunning(it.port) }.map { it.port.toInt() }.toSet()
+            } else if (session != null) try {
+                value = session.listeners().filterNot { it.udp }.map { it.port.toInt() }.toSet()
+            } catch (_: RemoteException) { value = null }
+        }
+    }.value
+}
+
+@Composable
+private fun SavedServers(a: Actions) {
+    val running = runningPorts(a)
+    var edit by remember { mutableIntStateOf(-1) }
+    Rows {
+        a.servers.forEachIndexed { index, server ->
+            val port = server.port.toInt()
+            val online = running?.contains(port)
+            val tone = if (online == true) Tone.Good else Tone.Quiet
+            ListRow(R.drawable.ic_box,server.name,s(R.string.port_detail,"Node.js",port),tone,
+                { edit = index }) {
+                StatusChip(s(when (online) { true -> R.string.running; false -> R.string.stopped; null -> R.string.not_checked }),tone)
+                IconButton({ edit = index }) { Glyph(R.drawable.ic_settings,description = s(R.string.edit_server)) }
+            }
+        }
+        ListRow(R.drawable.ic_plus,s(R.string.add_server),s(R.string.servers),onClick = { edit = a.servers.size })
+    }
+    Spacer(Modifier.height(12.dp))
+    if (edit >= 0) key(edit) {
+        val old = a.servers.getOrNull(edit)
+        var name by remember { mutableStateOf(old?.name.orEmpty()) }
+        var cwd by remember { mutableStateOf(old?.cwd.orEmpty()) }
+        var port by remember { mutableStateOf(old?.port?.toString().orEmpty()) }
+        var command by remember { mutableStateOf(old?.command ?: "npm run dev") }
+        var invalid by remember { mutableStateOf(false) }
+        var remove by remember { mutableStateOf(false) }
+        val close = { edit = -1 }
+        AlertDialog(onDismissRequest = close, containerColor = SurfaceColor,
+            title = { Text(s(if (remove) R.string.delete_server else if (old == null) R.string.add_server else R.string.edit_server),color = Ink) },
+            text = { if (remove) Text(old?.name.orEmpty(),color = Ink) else Column(Modifier.verticalScroll(rememberScrollState())) {
+                FieldRow(s(R.string.display_name),name,onValue = { name = it })
+                FieldRow(s(R.string.port),port,onValue = { port = it })
+                FieldRow(s(R.string.relative_directory),cwd,onValue = { cwd = it })
+                FieldRow(s(R.string.command),command,onClick = { command = if (command == "npm start") "npm run dev" else "npm start" }) { Glyph(R.drawable.ic_chevron_down,Blue) }
+                if (invalid) Text(s(R.string.server_error),color = Red)
+                if (old != null) TextButton({ remove = true }) { Text(s(R.string.delete_server),color = Red) }
+            } },
+            dismissButton = { TextButton(close) { Text(s(R.string.cancel_run)) } },
+            confirmButton = { TextButton({
+                val number = port.toUShortOrNull()
+                if (remove && old != null) a.saveServer(old.port,null,close)
+                else if (number == null || number.toInt() == 0 || name.isBlank() || cwd.isBlank() ||
+                    a.servers.any { it != old && it.port == number } || cwd.split('/').any { it.isEmpty() || it == "." || it == ".." ||
+                        it.startsWith("-") || it.any { c -> !c.isLetterOrDigit() && c !in "._-" } }) invalid = true
+                else a.saveServer(old?.port ?: 0u,SavedServer(name.trim(),number,cwd,command),close)
+            }) { Text(s(if (remove) R.string.delete_server else R.string.save_server),color = if (remove) Red else Blue) } })
     }
 }

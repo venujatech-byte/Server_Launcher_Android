@@ -26,6 +26,7 @@ fun Power(a: Actions,host: Host,info: Remote,samples: Samples?) {
     var busy by remember(host.id) { mutableStateOf(false) }
     var message by remember(host.id) { mutableIntStateOf(0) }
     val session = a.connection?.session
+    val running = runningPorts(a)
     val action = s(if (restart) R.string.restart else R.string.shutdown)
     ScreenScaffold(s(R.string.power),s(R.string.workspace_ssh,host.name),a.back,
         actions = { BottomActions(s(if (restart) R.string.review_restart else R.string.review_shutdown),
@@ -56,7 +57,7 @@ fun Power(a: Actions,host: Host,info: Remote,samples: Samples?) {
         }
         Spacer(Modifier.height(18.dp))
         KeyValueCard(s(R.string.sessions) to (samples?.sessions?.toString() ?: "–"),
-            s(R.string.running_servers) to (samples?.servers?.count { it.running }?.toString() ?: "–"),
+            s(R.string.running_servers) to (samples?.servers?.count { it.running }?.toString() ?: running?.let { ports -> a.servers.count { it.port.toInt() in ports }.toString() } ?: "–"),
             s(R.string.jobs) to (samples?.jobs?.takeIf { it > 0 }?.let { s(R.string.in_progress,it) } ?: s(R.string.none)),
             highlight = Tone.Warn)
         Spacer(Modifier.height(18.dp))
