@@ -16,7 +16,7 @@ fn data() -> Data {
     .unwrap()
 }
 
-fn fixture() -> (tempfile::TempDir, Vault) {
+pub(super) fn fixture() -> (tempfile::TempDir, Vault) {
     let dir = tempfile::tempdir().unwrap();
     let v = Vault {
         path: dir.path().join("vault"),
