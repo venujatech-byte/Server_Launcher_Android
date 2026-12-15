@@ -2,6 +2,7 @@
 package dev.serverlauncher.data
 
 import java.io.File
+import kotlinx.coroutines.runBlocking
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -26,6 +27,39 @@ object Storage {
     }
 }
 
+private const val notes = """[{"name":"fixture-notebook-marker"}]"""
+
+private fun checkPlans(server: SavedServer) {
+    check(distroShell("--bad") == null)
+    val guest = checkNotNull(distroSpec(server, "ubuntu-24.04"))
+    check(guest.arguments.take(2) == listOf("login", "ubuntu-24.04"))
+    check(guest.arguments.takeLast(4) == listOf("--", "npm", "run", "dev"))
+    check(distroSpec(server.copy(cwd = "../outside"), "debian") == null)
+    check(termuxSpec(server.copy(command = "node src/api.js"), false)?.arguments == listOf("src/api.js"))
+    val python = server.copy(command = "python3 -m http.server 5173 --bind 127.0.0.1")
+    check(termuxSpec(python, false)?.arguments?.last() == "127.0.0.1")
+    check(termuxSpec(python.copy(port = 80u), true) == null)
+    check(userUnitDraft("docs", "/srv/docs", "/bin/node", listOf("app.js"), true)
+        ?.contains("ExecStart=/bin/node app.js\nRestart=on-failure") == true)
+    check(userUnitDraft("docs", "/srv/docs", "/bin/node", listOf("bad\nUser=root"), false) == null)
+
+    val build = "#1 [build 1/2] RUN demo\n#2 [test 1/2] RUN demo\n#2 CACHED\n#1 detail\n#1 DONE 0.1s\n#3 [test 2/2] COPY . ."
+    val steps = dockerBuildSteps(build, true)
+    check(steps.map { it.state } == listOf("Done", "Cached", "Incomplete"))
+    check(steps[0].title == steps[1].title && steps[0].id != steps[1].id)
+    check(steps[0].output == "#1 detail\n#1 DONE 0.1s")
+}
+
+private fun checkLocked(file: File) {
+    val original = file.readBytes()
+    closeVault()
+    closeVault()
+    check(runCatching { workspaces() }.exceptionOrNull() is VaultException.Locked)
+    check(runCatching { readNotebook("phone", "commands") }.exceptionOrNull() is VaultException.Locked)
+    check(runCatching { saveNotebook("phone", "commands", notes, "[]") }.exceptionOrNull() is VaultException.Locked)
+    check(file.readBytes().contentEquals(original))
+}
+
 fun main(args: Array<String>) {
     System.loadLibrary("server_launcher_core")
     val file = File(args[0], "smoke.vault")
@@ -33,11 +67,22 @@ fun main(args: Array<String>) {
     check(create != file.exists())
     Storage.open(file, create)
     val project = SavedServer("demo", 5173u, "projects/demo", "npm run dev")
+    checkPlans(project)
     if (create) {
         check(workspaces().active == "phone")
         saveServer("phone", 0u, project)
+        val firstId = checkNotNull(projectId("phone", project.port))
+        saveServer("phone", project.port, project.copy(port = 8080u))
+        check(projectId("phone", 8080u) == firstId)
+        saveServer("phone", 8080u, project)
+        saveNotebook("phone", "commands", null, notes)
+        val stable = file.readBytes()
+        check(runCatching { saveNotebook("phone", "commands", null, "[]") }.exceptionOrNull() is VaultException.Invalid)
+        check(file.readBytes().contentEquals(stable))
         recordAction("run_phone_5173")
         setActive("termux")
+        check(readNotebook("termux", "commands") == null)
+        check(runCatching { readNotebook("phone", "commands") }.exceptionOrNull() is VaultException.Invalid)
         saveServer("termux", 0u, project.copy(name = "Termux"))
         recordAction("run_termux_5173")
         saveServer("termux", project.port, null)
@@ -45,14 +90,21 @@ fun main(args: Array<String>) {
         val id = saveHost(HostConfig("", "Demo", "demo.invalid", 22u, "test", "", true, true, 30u, false))
         generateKey(id)
         recordAction("listeners")
-        check(!file.readBytes().decodeToString().contains("demo.invalid"))
-        println("Created protected host, key and local project")
+        saveNotebook(id, "desktop", null, "{}")
+        val ciphertext = file.readBytes().decodeToString()
+        check("demo.invalid" !in ciphertext && "fixture-notebook-marker" !in ciphertext)
+        checkLocked(file)
+        Storage.open(file, false)
+        check(workspaces().active == id && readNotebook(id, "desktop") == "{}")
+        println("Created and relocked protected host, stable project and isolated notebook")
     } else {
         val data = workspaces()
         val host = data.hosts.single()
         check(data.active == host.id && data.recent == listOf("listeners", "run_phone_5173"))
         val identity = checkNotNull(data.identities[host.id])
         check(identity.publicKey?.startsWith("ssh-ed25519 ") == true && !identity.hasPassword)
+        check(runBlocking { fingerprint(checkNotNull(identity.publicKey)) } == identity.fingerprint)
+        check(readNotebook(host.id, "desktop") == "{}")
         val unlocked = host.copy(unlock = false)
         val before = file.readBytes()
         Storage.denied = true
@@ -64,6 +116,10 @@ fun main(args: Array<String>) {
         deleteHost(host.id)
         check(workspaces().servers.single() == project)
         check(termuxSpec(project, false)?.arguments == listOf("run", "dev"))
-        println("Reopened vault, denied then allowed key use, preserved identity and project")
+        check(readNotebook("phone", "commands") == notes)
+        saveNotebook("phone", "commands", notes, null)
+        check(readNotebook("phone", "commands") == null)
+        println("Reopened vault; verified fingerprint, key denial, CAS, PRoot, unit and Docker previews")
     }
+    checkLocked(file)
 }
