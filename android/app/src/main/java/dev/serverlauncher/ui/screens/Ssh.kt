@@ -9,7 +9,12 @@ import androidx.compose.ui.*
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
-import uniffi.server_launcher_core.HostConfig
+import uniffi.server_launcher_core.*
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
@@ -24,8 +29,7 @@ fun Ssh(a: Actions, host: Host?, config: HostConfig, update: (HostConfig) -> Uni
     Rows {
         FieldRow(s(R.string.method),s(if (password) R.string.password else R.string.ssh_key),
             onClick = { update(config.copy(passwordAuth = !password)) }) { Glyph(R.drawable.ic_chevron_down,Blue) }
-        FieldRow(s(R.string.identity),if (password || host == null || host.config != null) "–" else s(R.string.key_label,host.name),
-            onClick = { a.go(Page.Placeholder) }) { Glyph(R.drawable.ic_key,Blue) }
+        IdentityField(a,host,password)
         FieldRow(s(R.string.keepalive),if (index == 0) s(R.string.off) else s(R.string.seconds,intervals[index]),
             last = true,onClick = { update(config.copy(keepalive = intervals[(index + 1) % intervals.size].toUShort())) }) { Glyph(R.drawable.ic_chevron_down,Blue) }
     }
@@ -37,4 +41,54 @@ fun Ssh(a: Actions, host: Host?, config: HostConfig, update: (HostConfig) -> Uni
     Spacer(Modifier.height(18.dp))
     if (strict) InfoBanner(Tone.Good,s(R.string.keep_private),s(R.string.trusted_channel))
     else InfoBanner(Tone.Danger,s(R.string.unchecked),s(R.string.trusted_channel))
+}
+
+@Composable
+private fun IdentityField(a: Actions, host: Host?, password: Boolean) {
+    val context = LocalContext.current
+    val identity = host?.identity
+    val publicKey = identity?.publicKey
+    var show by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(OpenDocument()) { uri ->
+        if (uri != null && host != null) a.identity {
+            require(uri.scheme == "content")
+            checkNotNull(context.contentResolver.openFileDescriptor(uri,"r")).use {
+                importIdentity(host.id,it.fd,password)
+            }
+        }
+    }
+    val label = when {
+        password && identity?.hasPassword == true -> s(R.string.password_saved)
+        !password && host != null && (publicKey != null || a.preview) -> s(R.string.key_label,host.name)
+        host == null -> s(R.string.save_first)
+        else -> s(R.string.choose_identity)
+    }
+    FieldRow(s(R.string.identity),label,onClick = {
+        if (a.preview) a.go(Page.Placeholder) else if (host != null) show = true
+    }) { Glyph(R.drawable.ic_key,Blue) }
+    if (show && host != null) AlertDialog(onDismissRequest = { show = false },
+        title = { Text(s(R.string.identity)) },
+        text = {
+            Column {
+                if (!password && publicKey != null) {
+                    Text(identity?.fingerprint.orEmpty(),style = Mono)
+                    TextButton({
+                        context.getSystemService(android.content.ClipboardManager::class.java)
+                            ?.setPrimaryClip(android.content.ClipData.newPlainText(null,publicKey))
+                        show = false
+                    }) { Text(s(R.string.copy_key)) }
+                } else if (password && identity?.hasPassword == true) Text(s(R.string.password_saved))
+                else {
+                    if (!password) TextButton({
+                        show = false
+                        a.identity { generateKey(host.id) }
+                    }) { Text(s(R.string.create_key)) }
+                    TextButton({ show = false; picker.launch(arrayOf("*/*")) }) {
+                        Text(s(if (password) R.string.import_password else R.string.import_key))
+                    }
+                    Text(s(R.string.import_notice),style = Body)
+                }
+            }
+        },
+        confirmButton = { TextButton({ show = false }) { Text(s(R.string.cancel_run)) } })
 }

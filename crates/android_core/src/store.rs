@@ -42,6 +42,10 @@ struct Entry {
     #[serde(flatten)]
     config: HostConfig,
     fingerprint: Option<String>,
+    #[serde(default)]
+    key: Option<Zeroizing<Vec<u8>>>,
+    #[serde(default)]
+    password: Option<Zeroizing<String>>,
     #[serde(flatten)]
     extra: Extra,
 }
@@ -122,6 +126,7 @@ pub struct Workspaces {
     pub hosts: Vec<HostConfig>,
     pub active: String,
     pub pins: std::collections::HashMap<String, String>,
+    pub identities: std::collections::HashMap<String, Identity>,
 }
 
 #[uniffi::export]
@@ -133,6 +138,11 @@ pub fn workspaces() -> Result<Workspaces, VaultError> {
         .ok_or(Locked)?
         .read()?;
     Ok(Workspaces {
+        identities: data
+            .hosts
+            .iter()
+            .map(|h| Ok((h.config.id.clone(), h.identity()?)))
+            .collect::<Result<_, VaultError>>()?,
         pins: data
             .hosts
             .iter()
@@ -182,6 +192,8 @@ fn save(data: &mut Data, mut host: HostConfig) -> Result<String, VaultError> {
         data.hosts.push(Entry {
             config: host.clone(),
             fingerprint: None,
+            key: None,
+            password: None,
             extra: Extra::new(),
         });
     } else {
@@ -259,6 +271,104 @@ pub fn delete_host(id: String) -> Result<(), VaultError> {
             data.active = "phone".into();
         }
         Ok(())
+    })
+}
+
+use russh::keys::{HashAlg, PrivateKey, ssh_key::private::Ed25519Keypair};
+
+#[derive(uniffi::Record)]
+pub struct Identity {
+    pub public_key: Option<String>,
+    pub fingerprint: Option<String>,
+    pub has_password: bool,
+}
+
+impl Entry {
+    fn identity(&self) -> Result<Identity, VaultError> {
+        let key = self
+            .key
+            .as_ref()
+            .map(|k| PrivateKey::from_bytes(k))
+            .transpose()
+            .map_err(|_| Locked)?;
+        let public = key.as_ref().map(PrivateKey::public_key);
+        Ok(Identity {
+            public_key: public
+                .map(|p| p.to_openssh())
+                .transpose()
+                .map_err(|_| Locked)?,
+            fingerprint: public.map(|p| p.fingerprint(HashAlg::Sha256).to_string()),
+            has_password: self.password.is_some(),
+        })
+    }
+
+    fn put_key(&mut self, key: PrivateKey) -> Result<(), VaultError> {
+        if self.key.is_some() || key.is_encrypted() || !key.algorithm().is_ed25519() {
+            return Err(Invalid);
+        }
+        self.key = Some(key.to_bytes().map_err(|_| Invalid)?);
+        Ok(())
+    }
+}
+
+fn generate(name: &str) -> Result<PrivateKey, VaultError> {
+    let seed = Zeroizing::new(random::<32>()?);
+    PrivateKey::new(Ed25519Keypair::from_seed(&seed).into(), name).map_err(|_| Invalid)
+}
+
+#[uniffi::export]
+pub fn generate_key(id: String) -> Result<(), VaultError> {
+    update(|data| {
+        let entry = data
+            .hosts
+            .iter_mut()
+            .find(|h| h.config.id == id)
+            .ok_or(Invalid)?;
+        entry.put_key(generate(&entry.config.name)?)
+    })
+}
+
+#[uniffi::export]
+pub fn import_identity(id: String, fd: i32, password: bool) -> Result<(), VaultError> {
+    use std::{io::Read, os::fd::FromRawFd};
+    if fd < 3 {
+        return Err(Invalid);
+    }
+    // Duplicate the picker descriptor while the Android caller still owns it.
+    let copy = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 3) };
+    if copy < 0 {
+        return Err(Invalid);
+    }
+    let file = unsafe { fs::File::from_raw_fd(copy) };
+    let mut bytes = Zeroizing::new(Vec::with_capacity(65537));
+    file.take(65537)
+        .read_to_end(&mut bytes)
+        .map_err(|_| Invalid)?;
+    if bytes.is_empty() || bytes.len() > 65536 {
+        return Err(Invalid);
+    }
+    update(|data| {
+        let entry = data
+            .hosts
+            .iter_mut()
+            .find(|h| h.config.id == id)
+            .ok_or(Invalid)?;
+        if password {
+            let value = std::str::from_utf8(&bytes)
+                .map_err(|_| Invalid)?
+                .trim_end_matches(['\r', '\n']);
+            if entry.password.is_some()
+                || value.is_empty()
+                || value.len() > 4096
+                || value.contains(char::is_control)
+            {
+                return Err(Invalid);
+            }
+            entry.password = Some(Zeroizing::new(value.to_owned()));
+            Ok(())
+        } else {
+            entry.put_key(PrivateKey::from_openssh(&bytes[..]).map_err(|_| Invalid)?)
+        }
     })
 }
 
@@ -378,7 +488,21 @@ mod tests {
         };
         host.id = save(&mut data, host.clone()).unwrap();
         data.hosts[0].extra.insert("unknown".into(), true.into());
+        data.hosts[0]
+            .put_key(generate(&host.name).unwrap())
+            .unwrap();
+        assert!(data.hosts[0].put_key(generate("second").unwrap()).is_err());
+        let public = data.hosts[0].identity().unwrap().public_key.unwrap();
+        assert!(public.starts_with("ssh-ed25519 ") && public.ends_with(&host.name));
         vault.write(&data).unwrap();
+        assert_eq!(
+            vault.read().unwrap().hosts[0]
+                .identity()
+                .unwrap()
+                .public_key
+                .unwrap(),
+            public
+        );
         let first = fs::read(&path).unwrap();
         assert!(
             !first
