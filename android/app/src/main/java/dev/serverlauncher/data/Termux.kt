@@ -180,7 +180,8 @@ class Termux internal constructor(private val context: Context, private val visi
             if (generation != revision) return@withContext
             val names = result.installedProfiles()
             profiles = names.orEmpty()
-            selectedProfile = selectedProfile?.takeIf { it in profiles } ?: profiles.singleOrNull()
+            // Discovery is not consent to use the only (or a replacement) guest.
+            selectedProfile = selectedProfile?.takeIf { it in profiles }
             profilesChecked = true
             if (names == null) profileError = result.message ?: "Could not list profiles. Check proot-distro in Termux."
         } finally { checkingProfiles = false }
@@ -196,7 +197,7 @@ class Termux internal constructor(private val context: Context, private val visi
         val request = spec.request(interactive = true)
         val validProfile = request.path != TERMUX_BIN + "proot-distro" ||
             (!checkingProfiles && request.argv.firstOrNull() == "login" &&
-                request.argv.getOrNull(1)?.let { it in profiles } == true)
+                request.argv.getOrNull(1)?.let { it == selectedProfile && it in profiles } == true)
         val accepted = visible() && linked && validProfile && request.validationError == null && send(request, null)
         if (!accepted) failed()
         return accepted

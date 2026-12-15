@@ -39,12 +39,13 @@ fun Runtime(a: Actions, project: String = "–", proot: Boolean = false, content
     var choosing by remember { mutableStateOf(false) }
     val selected = app?.selectedProfile
     val shell = remember(selected, proot) { selected?.takeIf { proot }?.let { distroShell(it) } }
+    val needsRefresh = app?.profiles?.isEmpty() == true
     var reviewShell by remember(selected) { mutableStateOf(false) }
     val runShell: () -> Unit = {
         if (app == null) pending()
         else if (!app.checkingProfiles && !a.covered) {
-            if (shell == null) scope.launch { app.checkProfiles(a.workspace) }
-            else reviewShell = true
+            if (needsRefresh) scope.launch { app.checkProfiles(a.workspace) }
+            else if (shell != null) reviewShell = true
         }
     }
     if (reviewShell && app != null && shell != null) {
@@ -64,9 +65,10 @@ fun Runtime(a: Actions, project: String = "–", proot: Boolean = false, content
         actions = {
             if (proot) BottomActions(s(when {
                 app?.checkingProfiles == true -> R.string.checking
-                app != null && shell == null -> R.string.refresh
+                needsRefresh -> R.string.refresh
                 else -> R.string.linux_shell
-            }), runShell, icon = R.drawable.ic_terminal)
+            }), runShell, icon = if (needsRefresh) R.drawable.ic_refresh_cw else R.drawable.ic_terminal,
+                enabled = !a.covered && app?.checkingProfiles != true && (app == null || needsRefresh || shell != null))
             else BottomActions(s(R.string.open_termux), { app?.open() ?: pending() }, s(R.string.disconnect), {
                 if (app == null) pending() else {
                     app.disconnect()

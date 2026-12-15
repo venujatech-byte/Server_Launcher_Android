@@ -23,7 +23,11 @@ fun Applications(a: Actions, name: String): Unit = key(a.workspace) {
     var proot by remember { mutableStateOf(false) }
     var manager by remember(integration?.selectedProfile) { mutableStateOf("apt") }
     val distro = if (proot) integration?.selectedProfile else null
-    val target = if (local) distro?.let { "PRoot / $it" } ?: "Termux" else "$name / SSH"
+    val target = when {
+        !local -> "$name / SSH"
+        proot -> distro?.let { "PRoot / $it" } ?: "PRoot / Choose a profile"
+        else -> "Termux"
+    }
     val available = if (local) integration?.linked == true && (!proot || distro != null)
         else session != null
     if (!available || a.preview) {

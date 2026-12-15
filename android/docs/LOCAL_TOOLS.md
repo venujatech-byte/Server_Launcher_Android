@@ -14,7 +14,7 @@
 ## Choose where a project runs
 
 - **Termux:** create the project under the Termux home directory and install its dependencies there. For example, a saved directory of `apps/docs` means `~/apps/docs`.
-- **PRoot:** set up the guest separately using [PRoot Distro](https://github.com/termux/proot-distro). Refresh in the PRoot screen with a version supporting `proot-distro list --quiet`, then select an installed guest. The same project directory means `/root/apps/docs` inside the guest. The guest root account is not Android root or an isolation boundary.
+- **PRoot:** set up the guest separately using [PRoot Distro](https://github.com/termux/proot-distro). Refresh in the PRoot screen with a version supporting `proot-distro list --quiet`, then select an installed guest. Refresh never picks a different guest for you. The same project directory means `/root/apps/docs` inside the guest. The guest root account is not Android root or an isolation boundary.
 - Review the exact target and command each time. Project plans support `npm start`, a named `npm run` script, a Node entry file or a Python static server bound to `127.0.0.1` at the saved port. A script itself decides what code runs and which addresses it listens on. Opening a terminal does not prove the server started.
 - Use a separate, verified Linux host for Docker Engine and systemd. **Apps** manages Linux packages, not Android APKs. Install, upgrade and removal may run package scripts, prompt, or fail under the account's current permissions. The launcher neither elevates privileges nor supplies automatic confirmations.
 

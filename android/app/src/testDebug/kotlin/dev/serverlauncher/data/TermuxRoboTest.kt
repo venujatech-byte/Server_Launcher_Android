@@ -197,6 +197,23 @@ class TermuxRoboTest {
         val run = run(TermuxRequest("sh", distro="debian", stdin="echo hi\n"))
         assertEquals("echo hi\n", fake.sent.last().getStringExtra(RUN + "_STDIN"))
         deliver(data("hi\n")); assertTrue(run.await().successful)
+        integration.selectProfile("debian")
+        assertEquals("debian", integration.selectedProfile)
+        val refreshed = async(start = CoroutineStart.UNDISPATCHED) { integration.refreshProfiles() }
+        deliver(data("ubuntu\n"))
+        refreshed.await()
+        assertEquals(listOf("ubuntu"), integration.profiles)
+        assertNull("A missing selection must not switch to a different guest", integration.selectedProfile)
+        val linux = requireNotNull(uniffi.server_launcher_core.distroShell("ubuntu"))
+        val before = fake.sent.size
+        assertFalse(integration.foreground(linux))
+        assertEquals(before, fake.sent.size)
+        integration.selectProfile("ubuntu")
+        assertTrue(integration.foreground(linux))
+        assertEquals(before + 1, fake.sent.size)
+        assertEquals(listOf("login", "ubuntu", "--user", "root"),
+            fake.sent.last().getStringArrayExtra(RUN + "_ARGUMENTS")!!.toList())
+        assertFalse(fake.sent.last().getBooleanExtra(RUN + "_BACKGROUND", true))
         integration.disconnect()
         val hidden = async(start = CoroutineStart.UNDISPATCHED) { integration.verify() }
         visible = false
