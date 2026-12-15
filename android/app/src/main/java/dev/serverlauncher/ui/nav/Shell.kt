@@ -39,7 +39,7 @@ private val icons = listOf(R.drawable.ic_house, R.drawable.ic_server, R.drawable
 
 data class Host(val id: String, val name: String, val os: String, val detail: String, val online: Boolean)
 
-class Actions(val go: (Page) -> Unit, val back: () -> Unit, val panel: () -> Unit)
+class Actions(val go: (Page) -> Unit, val back: () -> Unit, val panel: () -> Unit, val review: (Int) -> Unit)
 
 @Composable
 fun Shell(hosts: List<Host>, linked: Boolean, samples: Samples? = null) = LauncherTheme {
@@ -67,7 +67,8 @@ fun Shell(hosts: List<Host>, linked: Boolean, samples: Samples? = null) = Launch
             launchSingleTop = true
         }
     }
-    val actions = Actions(::go, { nav.popBackStack() }, { scope.launch { drawer.open() } })
+    var serverIndex by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
+    val actions = Actions(::go, { nav.popBackStack() }, { scope.launch { drawer.open() } }, { serverIndex = it; go(Page.Review) })
     Scaffold(containerColor = Background, bottomBar = {
         val labels = androidx.compose.ui.res.stringArrayResource(R.array.nav)
         Row(Modifier.fillMaxWidth().background(Nav).navigationBarsPadding().height(64.dp)) {
@@ -100,7 +101,7 @@ fun Shell(hosts: List<Host>, linked: Boolean, samples: Samples? = null) = Launch
             NavHost(nav, Route(Page.Home, Page.Home)) {
                 composable<Route> { e ->
                     val page = e.toRoute<Route>().page
-                    Content(page, actions, host, linked, active == "termux", hosts.size, samples)
+                    Content(page, actions, host, linked, active == "termux", hosts.size, samples, serverIndex)
                 }
             }
         }
@@ -108,13 +109,17 @@ fun Shell(hosts: List<Host>, linked: Boolean, samples: Samples? = null) = Launch
 }
 
 @Composable
-private fun Content(page: Page, actions: Actions, host: Host?, linked: Boolean, termux: Boolean, count: Int, samples: Samples?) {
+private fun Content(page: Page, actions: Actions, host: Host?, linked: Boolean, termux: Boolean, count: Int, samples: Samples?, serverIndex: Int) {
     val name = host?.name ?: s(if (termux) R.string.termux else R.string.phone)
     if (page == Page.Home) return Home(actions, host, name, count, samples,
         if (!termux) Page.Phone else if (linked) Page.Termux else Page.Setup)
     if (page == Page.Quick) return Quick(actions, name, samples)
     if (page == Page.More) return More(actions, name, linked, host != null)
     if (page == Page.Phone || page == Page.Android) return Phone(actions, linked, page == Page.Android)
+    if (page == Page.Termux && linked) return Runtime(actions, samples?.servers?.firstOrNull()?.let { "Projects / " + it.name } ?: "–")
+    if (page == Page.Setup) return Setup(actions)
+    if (page == Page.Proot && linked) return Proot(actions, samples?.servers?.firstOrNull()?.name)
+    if (page == Page.Review && samples != null) return Review(actions, samples.servers[serverIndex])
     ScreenScaffold(s(R.string.pending), name, actions.back)
     { }
 }
