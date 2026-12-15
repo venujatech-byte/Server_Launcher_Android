@@ -86,12 +86,15 @@ fun FieldRow(label: String, value: String, last: Boolean = false, onValue: ((Str
 @Composable
 fun ToggleRow(icon: Int, title: String, subtitle: String, checked: Boolean, change: (Boolean) -> Unit) {
     Box(Modifier.toggleable(checked, role = Role.Switch, onValueChange = change)) {
-        ListRow(icon, title, subtitle) {
-            androidx.compose.material3.Switch(checked, null, colors = androidx.compose.material3.SwitchDefaults.colors(
-                checkedTrackColor = Accent, checkedThumbColor = Color.White, uncheckedTrackColor = Neutral,
-                uncheckedThumbColor = Dim, uncheckedBorderColor = Neutral))
-        }
+        ListRow(icon, title, subtitle) { SwitchIndicator(checked) }
     }
+}
+
+@Composable
+internal fun SwitchIndicator(checked: Boolean) {
+    androidx.compose.material3.Switch(checked, null, colors = androidx.compose.material3.SwitchDefaults.colors(
+        checkedTrackColor = Accent, checkedThumbColor = Color.White, uncheckedTrackColor = Neutral,
+        uncheckedThumbColor = Dim, uncheckedBorderColor = Neutral))
 }
 
 @Composable

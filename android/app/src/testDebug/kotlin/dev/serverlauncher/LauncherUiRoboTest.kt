@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.fragment.app.FragmentActivity
 import dev.serverlauncher.data.ActivityKind
 import dev.serverlauncher.data.ExecutionOutput
@@ -188,20 +189,28 @@ class LauncherUiRoboTest {
         check(requested == draft)
     }
 
-    @Test fun journalKeepsControlsVisibleAndSavesOnlyTheReviewedSnapshot() {
+    @Test @Config(qualifiers = "en-rUS-w320dp-h570dp-port-mdpi")
+    fun journalKeepsControlsVisibleAndSavesOnlyTheReviewedSnapshot() {
         val actions = reviewActions()
         val original = (0 until 400).joinToString("\n") { "Service event $it" }
         var content by mutableStateOf(original)
         var saved: String? = null
         val feed = JournalFollow()
         host.setContent {
-            LauncherTheme { JournalOutput(actions, RemoteRead(content), feed, { saved = it }) }
+            LauncherTheme(Appearance(theme = 1, size = 2)) {
+                JournalOutput(actions, RemoteRead(content), feed, { saved = it })
+            }
         }
         ui.onNode(hasContentDescription("Refresh interval · 5 s")).performClick()
         press("30 s")
         check(feed.seconds == 30 && !feed.enabled)
         ui.onNode(hasScrollToIndexAction()).performScrollToIndex(13)
         expect("Follow output")
+        val layouts = mutableListOf<TextLayoutResult>()
+        ui.onNodeWithText("Follow output", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
+        val layout = layouts.single()
+        check(layout.lineCount <= 2 && (0 until layout.lineCount).none(layout::isLineEllipsized))
         ui.onNode(hasContentDescription("Save visible journal")).assertIsDisplayed().performClick()
         expect("Save visible journal")
         ui.runOnIdle { content = "A later entry must not leak into an approved snapshot" }

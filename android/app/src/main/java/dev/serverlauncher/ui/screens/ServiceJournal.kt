@@ -5,6 +5,8 @@ import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -14,8 +16,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
@@ -89,9 +93,16 @@ internal fun JournalOutput(a: Actions, state: RemoteRead<String>, feed: JournalF
         stickyHeader {
             Row(Modifier.fillMaxWidth().background(Background).padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    Rows { ToggleRow(R.drawable.ic_refresh_cw, s(R.string.service_follow),
-                        s(R.string.service_follow_hint), follow) { feed.enabled = it } }
+                Row(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(SurfaceColor)
+                    .toggleable(follow, role = Role.Switch) { feed.enabled = it }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(s(R.string.service_follow), style = Label, color = Ink)
+                        Text(s(R.string.service_follow_hint), style = Small, color = Dim)
+                    }
+                    SwitchIndicator(follow)
                 }
                 RefreshMenu(feed)
                 val enabled = !matching.isNullOrBlank()
