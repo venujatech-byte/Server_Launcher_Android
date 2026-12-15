@@ -21,7 +21,7 @@ internal fun HttpRoutes(a: Actions, saved: List<HttpTemplate>, statuses: Map<Htt
                         loaded: Boolean, change: (HttpDraft) -> Unit) {
     var filter by remember { mutableStateOf("") }
     SearchField(filter, "Search saved requests", { filter = it.take(128) })
-    if (!a.preview && a.workspace in listOf("phone", "termux") && a.servers.isNotEmpty()) {
+    if (!a.preview && a.deviceWorkspace && a.servers.isNotEmpty()) {
         var open by remember { mutableStateOf(false) }
         Box {
             TextButton({ open = true }) { Text("Use a local project") }

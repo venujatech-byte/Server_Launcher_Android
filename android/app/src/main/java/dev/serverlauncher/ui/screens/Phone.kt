@@ -30,7 +30,11 @@ fun Phone(a: Actions, linked: Boolean, runtime: Boolean) {
             }
         }
         Spacer(Modifier.height(18.dp))
-        Shortcuts(a, local = true)
+        if (a.deviceWorkspace || a.preview) Shortcuts(a, local = true)
+        else Card {
+            ListRow(R.drawable.ic_smartphone, s(R.string.switch_workspace), "Choose This phone to use its tools",
+                onClick = a.panel) { Glyph(R.drawable.ic_arrow_right_left, Blue) }
+        }
         Spacer(Modifier.height(18.dp))
         SectionHeader(s(R.string.runtime))
         Rows {

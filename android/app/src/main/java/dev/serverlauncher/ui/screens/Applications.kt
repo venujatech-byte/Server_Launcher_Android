@@ -14,80 +14,18 @@ import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.nav.Page
 import dev.serverlauncher.ui.theme.*
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import uniffi.server_launcher_core.PackageAction
-import uniffi.server_launcher_core.PackageRow
-
-private class AppReview(val operation: AppOperation, val value: String) {
-    var entries: List<AppPackage>? = null
-    lateinit var request: WorkRequest
-    val listing get() = operation == AppOperation.LIST || operation == AppOperation.SEARCH
-}
-
-private fun packageReview(a: Actions, operation: AppOperation, manager: String, value: String,
-                          local: Boolean, distro: String?): AppReview {
-    val review = AppReview(operation, value)
-    val notice = if (operation.changes) R.string.apps_change else R.string.apps_read
-    val kind = ActivityKind.Package
-    if (local) {
-        val integration = requireNotNull(a.integration)
-        val plan = localPackageRequest(manager, operation, value, distro)
-        require(plan.validationError == null) { plan.validationError.orEmpty() }
-        review.request = WorkRequest(a.workspace, kind, notice, {
-            it.integration === integration && integration.linked &&
-                (distro == null || distro == integration.selectedProfile && distro in integration.profiles)
-        }) {
-            PreparedWork(plan.review) {
-                val reply = integration.executeReviewed(plan, if (operation.changes) 600_000L else 60_000L)
-                if (review.listing && reply.successful && !reply.truncated) {
-                    review.entries = withContext(Dispatchers.Default) {
-                        parseApplications(manager, operation == AppOperation.SEARCH, reply.stdout)
-                    }
-                }
-                val issue = if (review.listing && reply.truncated)
-                    "The package list was clipped. Narrow the search before choosing a package." else reply.message
-                ExecutionOutput(reply.stdout, reply.stderr, reply.exitCode?.toLong(), reply.truncated, issue)
-            }
-        }
-    } else if (review.listing || operation == AppOperation.DETAILS) {
-        val session = requireNotNull(a.connection?.session)
-        review.request = WorkRequest(a.workspace, kind, notice, {
-            it.connection?.session === session && it.connection.host.config?.strict == true
-        }) {
-            val action = when (operation) {
-                AppOperation.LIST -> "Read installed Linux package names, versions and architectures."
-                AppOperation.SEARCH -> "Search configured package metadata for: $value"
-                else -> "Read $manager package information for: $value"
-            }
-            PreparedWork(action) {
-                if (review.listing) {
-                    val rows = if (operation == AppOperation.SEARCH) session.searchPackages(value) else session.packages()
-                    review.entries = rows.map(PackageRow::asEntry).filter { it.valid() }
-                    ExecutionOutput(exitCode = 0L)
-                } else ExecutionOutput(stdout = session.packageDetails(manager, value), exitCode = 0L)
-            }
-        }
-    } else {
-        val action = PackageAction.valueOf(operation.name)
-        review.request = remoteRequest(a, kind, notice) { it.preparePackage(manager, value, action) }
-    }
-    return review
-}
-
-private fun PackageRow.asEntry() = AppPackage(manager, name, readableOutput(version), readableOutput(arch))
 
 @Composable
 fun Applications(a: Actions, name: String): Unit = key(a.workspace) {
-    val local = a.workspace == "phone" || a.workspace == "termux"
+    val local = a.deviceWorkspace
     val integration = a.integration
-    val session = a.connection?.session
+    val session = a.verifiedSession
     var proot by remember { mutableStateOf(false) }
     var manager by remember(integration?.selectedProfile) { mutableStateOf("apt") }
     val distro = if (proot) integration?.selectedProfile else null
     val target = if (local) distro?.let { "PRoot / $it" } ?: "Termux" else "$name / SSH"
     val available = if (local) integration?.linked == true && (!proot || distro != null)
-        else session != null && a.connection.host.config?.strict == true
+        else session != null
     if (!available || a.preview) {
         ScreenScaffold("Apps", target, a.back) {
             val link = if (local) {
@@ -220,7 +158,7 @@ private fun PackageBrowser(a: Actions, target: String, local: Boolean, distro: S
             }
         }
         val visible = remember(tab, installed, catalog, query, filter, lastQuery) {
-            if (tab == 0) installed?.filter { it.name.contains(filter, true) }
+            if (tab == 0) installed?.let { rows -> if (filter.isEmpty()) rows else rows.filter { it.name.contains(filter, true) } }
             else catalog?.takeIf { query.trim() == lastQuery }
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 14.dp),

@@ -1,0 +1,74 @@
+package dev.serverlauncher.ui.screens
+
+import androidx.activity.compose.setContent
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.fragment.app.FragmentActivity
+import dev.serverlauncher.ui.nav.Actions
+import dev.serverlauncher.ui.nav.LauncherPreferences
+import dev.serverlauncher.ui.nav.Page
+import dev.serverlauncher.ui.theme.LauncherTheme
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** No actual SSH, Termux, ADB or package managers are present or contacted. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "en-rUS-w320dp-h570dp-port-mdpi")
+class RuntimeWorkspaceRoboTest {
+    @get:Rule val ui = createEmptyComposeRule()
+    private lateinit var owner: ActivityController<FragmentActivity>
+    private var panel = false
+    private var destination: Page? = null
+
+    @Before fun setup() { owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible() }
+    @After fun close() { if (::owner.isInitialized) owner.pause().stop().destroy() }
+
+    private fun actions(id: String) = Actions(
+        go = { destination = it }, back = {}, panel = { panel = true }, review = {}, workspace = id,
+        save = { error("Unexpected save") }, delete = { error("Unexpected delete") },
+        unlock = {}, trust = { _, _, _ -> error("Unexpected trust") }, preview = false,
+        identity = {}, connection = null, covered = false, recent = emptyList(),
+        record = {}, integration = null, servers = emptyList(),
+        saveServer = { _, _, _ -> error("Unexpected save") }, openServer = {},
+        preferences = LauncherPreferences(null), lock = {}, canRestore = false, restored = {}
+    )
+
+    @Test fun phoneToolsFromRemoteWorkspaceRequireExplicitSwitch() {
+        val a = actions("remote")
+        owner.get().setContent { LauncherTheme { Phone(a, false, false) } }
+        ui.onNodeWithText("Choose This phone to use its tools").performClick()
+        ui.runOnIdle { assertTrue(panel); assertNull(destination) }
+    }
+
+    @Test fun disconnectedHostCannotRunLocalPackageAction() {
+        val a = actions("remote")
+        owner.get().setContent { LauncherTheme { Applications(a, "Remote") } }
+        ui.onNodeWithText("Choose a local runtime").assertDoesNotExist()
+        ui.onNodeWithText("Connect a verified SSH host").performClick()
+        ui.runOnIdle { assertEquals(Page.Overview, destination) }
+    }
+
+    @Test fun localAppsOpenSetupInsteadOfUnrelatedHost() {
+        val a = actions("phone")
+        owner.get().setContent { LauncherTheme { Applications(a, "This phone") } }
+        ui.onNodeWithText("Connect a verified SSH host").assertDoesNotExist()
+        ui.onNodeWithText("Choose a local runtime").performClick()
+        ui.runOnIdle { assertEquals(Page.Setup, destination) }
+    }
+
+    @Test fun adbOnDisconnectedHostDoesNotFallBackToThePhone() {
+        val a = actions("remote")
+        owner.get().setContent { LauncherTheme { Devices(a, "Remote") } }
+        ui.onNodeWithText("Connected").performClick()
+        ui.onNodeWithText("Review connected devices").assertDoesNotExist()
+        ui.onNodeWithText("Connect a verified SSH host").performClick()
+        ui.runOnIdle { assertEquals(Page.Overview, destination) }
+    }
+}

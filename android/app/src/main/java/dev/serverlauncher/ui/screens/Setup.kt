@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun Setup(a: Actions, previewInstalled: Boolean, onLinked: () -> Unit = { a.go(Page.Termux) }) {
-    val pending = { a.go(Page.Placeholder) }
+    val pending = a.back
     val app = a.integration
     val installed = app?.installed ?: previewInstalled
     val allowed = app?.allowed == true

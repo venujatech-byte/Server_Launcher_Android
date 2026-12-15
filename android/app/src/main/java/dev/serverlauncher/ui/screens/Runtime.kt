@@ -107,7 +107,8 @@ fun Runtime(a: Actions, project: String = "–", proot: Boolean = false, content
 
 @Composable
 fun ProjectPicker(a: Actions, home: Boolean, close: () -> Unit, select: (String) -> Unit) {
-    val paths = (if (home) listOf("") else emptyList()) + a.servers.map { it.cwd }.distinct()
+    val projects = if (a.deviceWorkspace) a.servers.map { it.cwd } else emptyList()
+    val paths = ((if (home) listOf("") else emptyList()) + projects).distinct()
     androidx.compose.material3.AlertDialog(onDismissRequest = close, containerColor = SurfaceColor,
         title = { Text(s(R.string.workdir),color = Ink) },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) {
