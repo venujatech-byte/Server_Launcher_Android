@@ -1,0 +1,11 @@
+<resources>
+    <string name="listener_protocols">Both</string>
+    <string name="listener_port">Port %1$d</string>
+    <string name="listener_project">Open saved project</string>
+    <string name="listener_import">Import as server</string>
+    <string name="listener_address">Bound address</string>
+    <string name="listener_transport">Transport</string>
+    <string name="listener_snapshot">Listener snapshot</string>
+    <string name="listener_notice">Names can be based on the port number. A matching port does not prove process ownership or external reachability. Importing only pre-fills a project form.</string>
+    <string name="listener_udp_notice">Only TCP projects can be linked to a saved server.</string>
+</resources>

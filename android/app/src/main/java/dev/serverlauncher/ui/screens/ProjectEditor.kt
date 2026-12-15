@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
+import dev.serverlauncher.data.ProjectFile
 import dev.serverlauncher.data.parseProjectFile
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.Actions
@@ -17,11 +18,12 @@ import uniffi.server_launcher_core.SavedServer
 import uniffi.server_launcher_core.termuxSpec
 
 @Composable
-internal fun ProjectEditor(a: Actions, subtitle: String, old: SavedServer?, cancel: () -> Unit, done: (Int?) -> Unit) {
-    var name by remember { mutableStateOf(old?.name.orEmpty()) }
-    var cwd by remember { mutableStateOf(old?.cwd ?: if (a.connection == null) a.integration?.directory.orEmpty() else "") }
-    var port by remember { mutableStateOf(old?.port?.toString().orEmpty()) }
-    var command by remember { mutableStateOf(old?.command ?: "npm run dev") }
+internal fun ProjectEditor(a: Actions, subtitle: String, old: SavedServer?, cancel: () -> Unit,
+                           preset: ProjectFile? = null, done: (Int?) -> Unit) {
+    var name by remember { mutableStateOf((old?.name ?: preset?.name).orEmpty()) }
+    var cwd by remember { mutableStateOf(old?.cwd ?: preset?.cwd ?: if (a.connection == null) a.integration?.directory.orEmpty() else "") }
+    var port by remember { mutableStateOf((old?.port?.toString() ?: preset?.port?.toString()).orEmpty()) }
+    var command by remember { mutableStateOf(old?.command ?: preset?.command ?: "npm run dev") }
     var remove by remember { mutableStateOf(false) }
     var error by remember { mutableIntStateOf(0) }
     var tab by remember { mutableIntStateOf(0) }

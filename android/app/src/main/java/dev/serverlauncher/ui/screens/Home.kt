@@ -1,17 +1,19 @@
 package dev.serverlauncher.ui.screens
 
-import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
-import androidx.compose.ui.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource as s
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
-import uniffi.server_launcher_core.*
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import dev.serverlauncher.data.rememberMetrics
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
@@ -22,120 +24,110 @@ data class Samples(val cpu: List<Float>, val memory: List<Float>, val servers: L
 
 @Composable
 fun Home(a: Actions, host: Host?, name: String, count: Int, samples: Samples?, local: Page) {
-    val history = rememberMetrics(a.connection, a.covered)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-        Row(Modifier.heightIn(min = 76.dp).padding(bottom = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(a.panel, Modifier.offset(x = (-4).dp)) { Badge(R.drawable.ic_server, Tone.Info, 40) }
-            Column(Modifier.weight(1f), Arrangement.spacedBy(7.dp)) {
-                Text(s(R.string.app_name), style = Title, color = Ink)
-                Text(if (count == 1) s(R.string.one_host) else s(R.string.saved_hosts, count), style = Body, color = Muted)
+    val history = rememberMetrics(a.connection, a.covered, a.preferences.autoConnect)
+    val workspaceLabel = s(R.string.workspaces)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = 1000.dp).fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp)) {
+            Row(Modifier.heightIn(min = 76.dp).padding(bottom = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(a.panel, Modifier.offset(x = (-4).dp).semantics { contentDescription = workspaceLabel }) {
+                    Badge(R.drawable.ic_server, Tone.Info, 40)
+                }
+                Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
+                    Text(s(R.string.app_name), Modifier.semantics { heading() }, style = Title, color = Ink)
+                    Text(if (count == 1) s(R.string.one_host) else s(R.string.saved_hosts, count), style = Body, color = Muted)
+                }
+                IconButton({ a.go(Page.Quick) }) { Glyph(R.drawable.ic_search, size = 24, description = s(R.string.quick_launch)) }
             }
-            IconButton({ a.go(Page.Quick) }, Modifier.offset(x = 4.dp)) { Glyph(R.drawable.ic_search, size = 24, description = s(R.string.quick_launch)) }
-        }
-        Card(radius = 24) {
-            ListRow(R.drawable.ic_server, name, host?.let { s(R.string.ssh_detail,it.os) } ?: s(R.string.space),
-                onClick = { a.go(if (host == null) local else Page.Overview) }, large = true) {
-                if (host != null) HostStatus(host)
+            val summary: @Composable () -> Unit = {
+                Card(radius = 24) {
+                    ListRow(if (host == null) R.drawable.ic_smartphone else R.drawable.ic_server, name,
+                        host?.let { s(R.string.ssh_detail, it.os) } ?: s(if (a.workspace == "termux") R.string.runtime_sub else R.string.space),
+                        onClick = { a.go(if (host == null) local else Page.Overview) }, large = true) {
+                        if (host != null) HostStatus(host) else Glyph(R.drawable.ic_chevron_right, Dim)
+                    }
+                    if (host != null && (samples != null || history.cpu.isNotEmpty() || history.memory.isNotEmpty())) {
+                        Row(Modifier.padding(20.dp, 6.dp, 20.dp, 22.dp), Arrangement.spacedBy(20.dp)) {
+                            listOf(samples?.cpu ?: history.cpu, samples?.memory ?: history.memory).forEachIndexed { i, values ->
+                                Column(Modifier.weight(1f).heightIn(min = 114.dp), Arrangement.SpaceBetween) {
+                                    Text(s(if (i == 0) R.string.cpu else R.string.memory), style = Body, color = Dim)
+                                    Text(values.lastOrNull()?.let { if (i == 0) s(R.string.percent, it.toInt()) else s(R.string.gb, it) }
+                                        ?: "–", style = type(28, 700), color = Ink)
+                                    Sparkline(values, if (i == 0) Blue else Green)
+                                }
+                            }
+                        }
+                    }
+                }
+                val error = a.connection?.error ?: 0
+                if (error != 0) {
+                    Spacer(Modifier.height(12.dp))
+                    Rows { ListRow(R.drawable.ic_triangle_alert, s(R.string.project_ssh_status), s(error), Tone.Warn,
+                        { a.go(Page.Overview) }) }
+                }
+                Spacer(Modifier.height(12.dp))
+                SectionHeader(s(R.string.quick_access), s(R.string.edit)) { a.go(Page.Shortcuts) }
+                Shortcuts(a)
             }
-            if (host != null) Row(Modifier.padding(20.dp,6.dp,20.dp,22.dp), Arrangement.spacedBy(20.dp)) {
-                listOf(samples?.cpu ?: history.cpu, samples?.memory ?: history.memory).forEachIndexed { i, values ->
-                    Column(Modifier.weight(1f).height(114.dp), Arrangement.SpaceBetween) {
-                        Text(s(if (i == 0) R.string.cpu else R.string.memory), style = Body, color = Dim)
-                        Text(values.lastOrNull()?.let { if (i == 0) s(R.string.percent, it.toInt()) else s(R.string.gb, it) }
-                            ?: "–", style = type(28,700), color = Ink)
-                        Sparkline(values, if (i == 0) Blue else Green)
+            val directory: @Composable () -> Unit = {
+                SectionHeader(s(R.string.servers), s(R.string.see_all)) { a.go(Page.Servers) }
+                if (!a.preview) HomeProjects(a)
+                if (count == 0) {
+                    Text(s(R.string.no_hosts), color = Muted, style = Body)
+                    Spacer(Modifier.height(12.dp))
+                    BottomActions(s(R.string.add_host), { a.go(Page.Add) }, icon = R.drawable.ic_plus)
+                }
+                if (samples != null && host != null) Rows {
+                    samples.servers.forEach { item ->
+                        val tone = if (item.running) Tone.Good else Tone.Quiet
+                        ListRow(item.icon, item.name, s(R.string.port_detail, item.kind, item.port), tone, { a.review(item.port) }) {
+                            StatusChip(s(if (item.running) R.string.running else R.string.stopped), tone)
+                        }
                     }
                 }
             }
-        }
-        Spacer(Modifier.height(18.dp))
-        if (a.connection != null && a.connection.error != 0) {
-            Text(s(a.connection.error),style = Body,color = Red,modifier = Modifier.clickable { a.go(Page.Overview) })
-            Spacer(Modifier.height(12.dp))
-        }
-        SectionHeader(s(R.string.quick_access), s(R.string.edit)) { a.go(Page.Placeholder) }
-        Shortcuts(a)
-        Spacer(Modifier.height(18.dp))
-        SectionHeader(s(R.string.servers), s(R.string.see_all)) { a.go(Page.Servers) }
-        if (!a.preview) SavedServers(a)
-        if (count == 0) {
-            Text(s(R.string.no_hosts), color = Muted, style = Body)
-            Spacer(Modifier.height(12.dp))
-            BottomActions(s(R.string.add_host), { a.go(Page.Add) }, icon = R.drawable.ic_plus)
-        }
-        if (samples != null && host != null) Rows {
-            samples.servers.forEach { item ->
-                val tone = if (item.running) Tone.Good else Tone.Quiet
-                ListRow(item.icon, item.name, s(R.string.port_detail, item.kind, item.port), tone, { a.review(item.port) }) {
-                    StatusChip(s(if (item.running) R.string.running else R.string.stopped), tone)
-                }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (maxWidth >= 780.dp) Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    Column(Modifier.weight(1f)) { summary() }
+                    Column(Modifier.weight(1f)) { directory() }
+                } else Column { summary(); Spacer(Modifier.height(12.dp)); directory() }
             }
+            Spacer(Modifier.height(20.dp))
         }
     }
 }
 
 @Composable
 fun Shortcuts(a: Actions, local: Boolean = false) {
+    val defaults = when {
+        local -> listOf(Page.Files, Page.Console, Page.Scripts)
+        a.connection == null && !a.preview -> listOf(Page.Console, Page.Files, Page.Scripts)
+        else -> listOf(Page.Console, Page.Files, Page.Desktop)
+    }
+    val tiles = a.shortcuts.ifEmpty { defaults.map { shortcutByName.getValue(it.name) } }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        val items = if (local) listOf(R.drawable.ic_folder, R.drawable.ic_terminal, R.drawable.ic_scroll_text)
-            else listOf(R.drawable.ic_terminal, R.drawable.ic_folder, R.drawable.ic_monitor)
-        val labels = if (local) listOf(R.string.files, R.string.terminal, R.string.scripts)
-            else listOf(R.string.terminal, R.string.files, R.string.desktop)
-        items.forEachIndexed { i, icon ->
-            QuickTile(icon, s(labels[i]), when (icon) {
-                R.drawable.ic_folder -> Orange
-                R.drawable.ic_terminal -> Blue
+        tiles.forEach { item ->
+            val tint = when (item.page) {
+                Page.Files, Page.Docker -> Orange
+                Page.Console, Page.Servers, Page.Services -> Blue
+                Page.System, Page.Http -> Green
+                Page.Logs, Page.Listeners -> Cyan
                 else -> Purple
-            }, Modifier.weight(1f)) { a.go(Page.Placeholder) }
+            }
+            QuickTile(item.icon, s(item.label), tint, Modifier.weight(1f)) { a.go(item.page) }
         }
     }
 }
 
 @Composable
-private fun SavedServers(a: Actions) {
-    val running = runningPorts(a)
-    var edit by remember { mutableIntStateOf(-1) }
+private fun HomeProjects(a: Actions) {
+    val status = projectStatus(a)
     Rows {
-        a.servers.forEachIndexed { index, server ->
-            val port = server.port.toInt()
-            val online = running?.contains(port)
-            val tone = if (online == true) Tone.Good else Tone.Quiet
-            ListRow(R.drawable.ic_box,server.name,s(R.string.port_detail,"Node.js",port),tone,
-                { if (a.connection == null) a.review(port) else edit = index }) {
-                StatusChip(s(when (online) { true -> R.string.running; false -> R.string.stopped; null -> R.string.not_checked }),tone)
-                IconButton({ edit = index }) { Glyph(R.drawable.ic_settings,description = s(R.string.edit_server)) }
-            }
+        a.servers.take(4).forEach { server ->
+            ProjectRow(server, status) { a.openServer(server.port.toInt()) }
         }
-        ListRow(R.drawable.ic_plus,s(R.string.add_server),s(R.string.servers),onClick = { edit = a.servers.size })
+        if (a.servers.size < 64) ListRow(R.drawable.ic_plus, s(R.string.add_server), s(R.string.project_directory_title),
+            onClick = { a.openServer(0) })
     }
     Spacer(Modifier.height(12.dp))
-    if (edit >= 0) key(edit) {
-        val old = a.servers.getOrNull(edit)
-        var name by remember { mutableStateOf(old?.name.orEmpty()) }
-        var cwd by remember { mutableStateOf(old?.cwd ?: a.integration?.directory.orEmpty()) }
-        var port by remember { mutableStateOf(old?.port?.toString().orEmpty()) }
-        var command by remember { mutableStateOf(old?.command ?: "npm run dev") }
-        var invalid by remember { mutableStateOf(false) }
-        var remove by remember { mutableStateOf(false) }
-        val close = { edit = -1 }
-        AlertDialog(onDismissRequest = close, containerColor = SurfaceColor,
-            title = { Text(s(if (remove) R.string.delete_server else if (old == null) R.string.add_server else R.string.edit_server),color = Ink) },
-            text = { if (remove) Text(old?.name.orEmpty(),color = Ink) else Column(Modifier.verticalScroll(rememberScrollState())) {
-                FieldRow(s(R.string.display_name),name,onValue = { name = it })
-                FieldRow(s(R.string.port),port,onValue = { port = it })
-                FieldRow(s(R.string.relative_directory),cwd,onValue = { cwd = it })
-                FieldRow(s(R.string.command),command,onValue = { command = it })
-                if (invalid) Text(s(R.string.server_error),color = Red)
-                if (old != null) TextButton({ remove = true }) { Text(s(R.string.delete_server),color = Red) }
-            } },
-            dismissButton = { TextButton(close) { Text(s(R.string.cancel_run)) } },
-            confirmButton = { TextButton({
-                val number = port.toUShortOrNull()
-                val item = number?.let { SavedServer(name.trim(),it,cwd,command) }
-                if (remove && old != null) a.saveServer(old.port,null,close)
-                else if (item == null || termuxSpec(item,false) == null ||
-                    a.servers.any { it != old && it.port == number }) invalid = true
-                else a.saveServer(old?.port ?: 0u,item,close)
-            }) { Text(s(if (remove) R.string.delete_server else R.string.save_server),color = if (remove) Red else Blue) } })
-    }
 }
