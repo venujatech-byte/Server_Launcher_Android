@@ -33,7 +33,7 @@ import uniffi.server_launcher_core.readNotebook
 import uniffi.server_launcher_core.saveNotebook
 
 @Composable
-fun HTTP(a: Actions, name: String) = key(a.workspace) {
+fun HTTP(a: Actions, name: String): Unit = key(a.workspace) {
     val window = LocalActivity.current?.window
     DisposableEffect(window) {
         val alreadySecure = window?.attributes?.flags?.and(FLAG_SECURE) != 0

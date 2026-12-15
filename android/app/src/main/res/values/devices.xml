@@ -1,0 +1,3 @@
+<resources>
+    <string name="device_read">Read only connected device status through the selected ADB service. The service may start locally. There is no pairing or device control. Verify the device and host before continuing.</string>
+</resources>

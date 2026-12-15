@@ -1,0 +1,144 @@
+package dev.serverlauncher.ui.screens
+
+import android.content.ContentResolver
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.text.format.Formatter
+import android.view.WindowManager.LayoutParams.FLAG_SECURE
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts.*
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import dev.serverlauncher.R
+import dev.serverlauncher.data.*
+import dev.serverlauncher.ui.kit.*
+import dev.serverlauncher.ui.nav.Actions
+import dev.serverlauncher.ui.theme.*
+import kotlinx.coroutines.*
+
+private class PickedDocument(
+    val uri: Uri, val name: String, val length: Long?, val preview: ImageBitmap?, val dimensions: String?,
+)
+
+private fun ContentResolver.picked(uri: Uri, image: Boolean): PickedDocument {
+    require(uri.scheme == ContentResolver.SCHEME_CONTENT)
+    var name: String? = null
+    var length: Long? = null
+    query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
+        if (it.moveToFirst()) {
+            val title = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            val size = it.getColumnIndex(OpenableColumns.SIZE)
+            if (title >= 0) name = it.getString(title)
+            if (size >= 0 && !it.isNull(size)) length = it.getLong(size).takeIf { bytes -> bytes >= 0 }
+        }
+    }
+    var dimensions: String? = null
+    val thumbnail = if (image && (length ?: 0L) <= PICK_LIMIT) {
+        val bytes = requireNotNull(openInputStream(uri)).use { it.readPickedBytes() }
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        opts.inSampleSize = imageSample(opts.outWidth, opts.outHeight)
+        dimensions = opts.outWidth.toString() + " × " + opts.outHeight
+        opts.inJustDecodeBounds = false
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
+    } else null
+    return PickedDocument(uri, safeDocumentName(name), length, thumbnail, dimensions)
+}
+
+@Composable
+internal fun DeviceFiles(a: Actions) {
+    val context = LocalContext.current
+    val resolver = context.contentResolver
+    val scope = rememberCoroutineScope()
+    var document by remember { mutableStateOf<PickedDocument?>(null) }
+    var approved by remember { mutableStateOf<PickedDocument?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    val window = LocalActivity.current?.window
+    DisposableEffect(window) {
+        val protected = window?.attributes?.flags?.and(FLAG_SECURE) != 0
+        if (!protected) window?.addFlags(FLAG_SECURE)
+        onDispose { if (!protected) window?.clearFlags(FLAG_SECURE) }
+    }
+
+    fun pick(uri: Uri?, image: Boolean) {
+        if (uri == null || busy) return
+        busy = true
+        notice = null
+        document = null
+        scope.launch {
+            try { document = withContext(Dispatchers.IO) { resolver.picked(uri, image) } }
+            catch (e: Exception) {
+                if (e is CancellationException) throw e
+                notice = "Could not open this item. Choose a readable document or a smaller image."
+            } finally { busy = false }
+        }
+    }
+
+    val photo = rememberLauncherForActivityResult(PickVisualMedia()) { pick(it, true) }
+    val file = rememberLauncherForActivityResult(OpenDocument()) { pick(it, false) }
+    val destination = rememberLauncherForActivityResult(CreateDocument("application/octet-stream")) { uri ->
+        val source = approved
+        approved = null
+        if (uri != null && source != null && !busy) {
+            busy = true
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        require(uri.scheme == ContentResolver.SCHEME_CONTENT && uri != source.uri)
+                        // Read first; provider sizes are hints, not security boundaries.
+                        val bytes = requireNotNull(resolver.openInputStream(source.uri)).use { it.readPickedBytes() }
+                        ensureActive()
+                        requireNotNull(resolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
+                    }
+                    notice = "Copy saved."
+                    ActivityLog.record(a.workspace, ActivityKind.Device)
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    notice = "Copy incomplete. Check access, storage and the 12 MiB limit."
+                    ActivityLog.record(a.workspace, ActivityKind.Device, ActivityResultCode.Failed)
+                } finally { busy = false }
+            }
+        }
+    }
+    fun launch(block: () -> Unit) {
+        if (busy || approved != null || a.covered) return
+        try { block() }
+        catch (_: RuntimeException) { approved = null; notice = "The Android file picker is unavailable." }
+    }
+    Rows {
+        ListRow(R.drawable.ic_folder, "Choose a document", "Read only the selected file’s name and size",
+            onClick = { launch { file.launch(arrayOf("*/*")) } })
+        ListRow(R.drawable.ic_smartphone, "Choose a photo", "Preview one selected image",
+            onClick = { launch { photo.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) } })
+    }
+    Spacer(Modifier.height(16.dp))
+    if (busy) Text("Working…", style = Body, color = Blue)
+    notice?.let { Text(it, style = Body, color = Muted) }
+    document?.let { item ->
+        SectionHeader("Selected on this phone", "Clear") { if (!busy) { document = null; notice = null } }
+        Card {
+            item.preview?.let {
+                Image(it, item.name, Modifier.fillMaxWidth().heightIn(max = 260.dp), contentScale = ContentScale.Fit)
+            }
+            ListRow(R.drawable.ic_file_text, item.name,
+                listOfNotNull(item.length?.let { Formatter.formatShortFileSize(context, it) }, item.dimensions)
+                    .joinToString(" · ").ifEmpty { "Unknown size" })
+            if ((item.length ?: 0) <= PICK_LIMIT) ListRow(R.drawable.ic_copy, "Save a copy",
+                "Choose a new destination", onClick = { launch { approved = item; destination.launch(item.name) } })
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+    InfoBanner(Tone.Info, "Only selected items", "No folder or photo-library access is requested. Preview and copy are limited to 12 MiB. Files are not uploaded to the active host.")
+}

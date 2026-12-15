@@ -78,7 +78,7 @@ private fun packageReview(a: Actions, operation: AppOperation, manager: String, 
 private fun PackageRow.asEntry() = AppPackage(manager, name, readableOutput(version), readableOutput(arch))
 
 @Composable
-fun Applications(a: Actions, name: String) = key(a.workspace) {
+fun Applications(a: Actions, name: String): Unit = key(a.workspace) {
     val local = a.workspace == "phone" || a.workspace == "termux"
     val integration = a.integration
     val session = a.connection?.session
