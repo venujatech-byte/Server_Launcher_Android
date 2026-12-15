@@ -13,8 +13,8 @@ use serde_json::Value;
 pub(super) const THERMAL: &str = r#"for file in /sys/class/thermal/thermal_zone*/temp /sys/class/hwmon/hwmon*/temp*_input; do
     [ -r "$file" ] || continue
     read -r value < "$file" || continue
-    directory=$(dirname "$file") || continue
-    label=$(basename "$directory")
+    directory=${file%/*}
+    label=${directory##*/}
     if [ -r "$directory/type" ]; then read -r label < "$directory/type"; fi
     if [ -r "$directory/name" ]; then read -r label < "$directory/name"; fi
     title="${file%_input}_label"
@@ -27,7 +27,7 @@ const FANS: &str = r#"for file in /sys/class/hwmon/hwmon*/fan*_input; do
     [ -r "$file" ] && read -r value < "$file" || continue
     title="${file%_input}_label"
     if [ -r "$title" ]; then read -r label < "$title" || continue
-    else label=$(basename "$file" _input); fi
+    else label=${file##*/}; label=${label%_input}; fi
     printf 'rpm\t%s\t%s\t%s\n' "$file" "$label" "$value"
 done
 true"#;
@@ -36,7 +36,7 @@ const POWER: &str = r#"for device in /sys/class/power_supply/*; do
     [ -r "$device/capacity" ] && [ -r "$device/status" ] || continue
     read -r capacity < "$device/capacity" || continue
     read -r status < "$device/status" || continue
-    printf '%s\t%s\t%s' "$(basename "$device")" "$capacity" "$status"
+    printf '%s\t%s\t%s' "${device##*/}" "$capacity" "$status"
     for key in power_now voltage_now cycle_count energy_full energy_full_design; do
         [ -r "$device/$key" ] && read -r n < "$device/$key" || continue
         printf '\t%s=%s' "$key" "$n"

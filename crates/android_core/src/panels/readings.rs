@@ -34,7 +34,8 @@ snapshot && sleep 1 && snapshot || exit 1
 
 const GRAPHICS: &str = r#"for dev in /sys/class/drm/card[0-9]*/device; do
     [ -d "$dev" ] || continue
-    card=$(basename "$(dirname "$dev")")
+    card=${dev%/*}
+    card=${card##*/}
     case "$card" in *-*) continue;; esac
     for key in gpu_busy_percent mem_info_vram_used mem_info_vram_total; do
         [ -r "$dev/$key" ] || continue
@@ -47,7 +48,7 @@ true"#;
 const BLUETOOTH: &str = r#"for dev in /sys/class/rfkill/rfkill*; do
     [ -r "$dev/type" ] && read -r type < "$dev/type" && [ "$type" = bluetooth ] || continue
     read -r soft < "$dev/soft" && read -r hard < "$dev/hard" || continue
-    printf '%s\t%s\t%s\n' "$(basename "$dev")" "$soft" "$hard"
+    printf '%s\t%s\t%s\n' "${dev##*/}" "$soft" "$hard"
 done
 true"#;
 
