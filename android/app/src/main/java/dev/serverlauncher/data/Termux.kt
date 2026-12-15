@@ -148,15 +148,16 @@ class Termux internal constructor(private val context: Context, private val visi
     suspend fun executeReviewed(request: TermuxRequest, timeoutMillis: Long = 60_000L): TermuxResult =
         withContext(Dispatchers.Main.immediate) { dispatch(request, timeoutMillis) }
 
-    suspend fun verify(): Boolean = withContext(Dispatchers.Main.immediate) {
-        if (retired || verifying) return@withContext false
+    suspend fun verify(current: () -> Boolean = { true }): Boolean = withContext(Dispatchers.Main.immediate) {
+        if (retired || verifying || !visible() || !current()) return@withContext false
         refresh()
         val generation = revision
         verifying = true
         linkError = null
         try {
             val result = dispatch(checkAccess().request(), 15_000L, probe = true)
-            if (generation != revision) return@withContext false
+            // An echo arriving after the user leaves setup is not ongoing consent.
+            if (generation != revision || !visible() || !current()) return@withContext false
             if (result.verifiesLink() && allowed && binding != null) {
                 prefs.edit().putString("linkedInstall", binding).remove("linked").apply()
                 linked = true

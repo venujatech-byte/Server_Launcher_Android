@@ -197,6 +197,23 @@ class TermuxRoboTest {
         val run = run(TermuxRequest("sh", distro="debian", stdin="echo hi\n"))
         assertEquals("echo hi\n", fake.sent.last().getStringExtra(RUN + "_STDIN"))
         deliver(data("hi\n")); assertTrue(run.await().successful)
+        integration.disconnect()
+        val hidden = async(start = CoroutineStart.UNDISPATCHED) { integration.verify() }
+        visible = false
+        deliver(data("launcher-ok\n"))
+        assertFalse("A setup probe cannot link after losing foreground", hidden.await())
+        visible = true
+        var current = true
+        val covered = async(start = CoroutineStart.UNDISPATCHED) { integration.verify { current } }
+        current = false
+        deliver(data("launcher-ok\n"))
+        assertFalse(covered.await())
+        val cancelled = async(start = CoroutineStart.UNDISPATCHED) { integration.verify() }
+        cancelled.cancelAndJoin()
+        assertThrows(PendingIntent.CanceledException::class.java) { receipt().send() }
+        deliver(data("launcher-ok\n"))
+        integration.refresh()
+        assertFalse(integration.linked)
     }
     @Test fun changingPackagesOrRevokingPermissionRetiresResults() = runBlocking {
         val first = run(TermuxRequest("echo"))
