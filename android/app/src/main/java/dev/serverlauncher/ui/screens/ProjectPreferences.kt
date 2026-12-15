@@ -53,6 +53,7 @@ internal fun ProjectPreferences(a: Actions, server: SavedServer, record: Project
     val links = remember { options.links.map { LinkDraft(it.label, it.url) }.toMutableStateList() }
     val policy = options.policy
     var custom by remember { mutableStateOf(policy != null) }
+    var observe by remember { mutableStateOf(options.observePort) }
     var restart by remember { mutableStateOf(policy?.restartOnFailure == true) }
     var delay by remember { mutableStateOf((policy?.delay ?: 5).toString()) }
     var timeout by remember { mutableStateOf((policy?.stopTimeout ?: 30).toString()) }
@@ -66,7 +67,7 @@ internal fun ProjectPreferences(a: Actions, server: SavedServer, record: Project
                 !custom -> null
                 else -> StartPolicy(restart, if (restart) delay.toInt() else 5, timeout.toInt())
             }
-            ProjectOptions(links.map { ProjectLink(it.label.trim(), it.url.trim()) }, start)
+            ProjectOptions(links.map { ProjectLink(it.label.trim(), it.url.trim()) }, start, observe)
         } catch (_: IllegalArgumentException) {
             error = R.string.project_options_invalid
             return
@@ -99,6 +100,9 @@ internal fun ProjectPreferences(a: Actions, server: SavedServer, record: Project
         }
         if (!a.deviceWorkspace) {
             Rows {
+                ToggleRow(R.drawable.ic_activity, s(R.string.project_observe), s(R.string.project_observe_hint), observe) {
+                    observe = it
+                }
                 ToggleRow(R.drawable.ic_settings, s(R.string.project_custom), s(R.string.project_custom_hint), custom) {
                     custom = it
                 }

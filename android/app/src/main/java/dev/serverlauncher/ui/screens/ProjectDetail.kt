@@ -1,5 +1,6 @@
 package dev.serverlauncher.ui.screens
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -29,6 +30,9 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
     var settings by remember(a.workspace, server) { mutableStateOf(false) }
     val record = projectRecord(a, server, refresh)
     val unit = projectUnit(record?.id)
+    val session = a.verifiedSession
+    var observeStart by remember(session, server) { mutableStateOf(false) }
+    var window by remember(session, server) { mutableStateOf<ListenerWindow?>(null) }
     if (settings && record != null) {
         ProjectPreferences(a, server, record) { saved ->
             settings = false
@@ -37,14 +41,25 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
         return
     }
     output?.let { result ->
-        ExecutionResult(subtitle, result) { output = null; refresh++ }
+        ExecutionResult(subtitle, result) {
+            window = if (observeStart && result.outcome == ActivityResultCode.Success)
+                ListenerWindow(server.port.toInt(), SystemClock.elapsedRealtime()) else null
+            observeStart = false
+            output = null
+            refresh++
+        }
         return
     }
     review?.let { request ->
-        WorkReview(a, subtitle, request) { result -> output = result; review = null }
+        WorkReview(a, subtitle, request) { result ->
+            if (result == null) observeStart = false
+            output = result
+            review = null
+        }
         return
     }
     fun manage(action: UnitAction) {
+        observeStart = action == UnitAction.START && record?.options?.observePort == true
         val policy = record?.options?.policy?.takeIf { action == UnitAction.START }
         val notice = if (policy == null) R.string.execution_project_warning else R.string.project_policy_warning
         review = remoteRequest(a, ActivityKind.Project, notice) { session ->
@@ -57,7 +72,7 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
             }
         }
     }
-    val connected = a.verifiedSession != null
+    val connected = session != null
     val canRun = if (local) a.integration?.linked == true else connected
     fun runAction(item: Snippet) { review = snippetRequest(a, item, ActivityKind.Command) }
     draft?.let { (book, item) ->
@@ -86,7 +101,10 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
         }
     }) {
         val selector: @Composable () -> Unit = {
-            SegmentedTabs(listOf(s(R.string.project_overview), s(R.string.console_title), s(R.string.project_actions)), tab) { tab = it }
+            SegmentedTabs(listOf(s(R.string.project_overview), s(R.string.console_title), s(R.string.project_actions)), tab) {
+                if (it != 0) window = null
+                tab = it
+            }
             Spacer(Modifier.height(14.dp))
         }
         if (tab == 2) {
@@ -100,7 +118,7 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
                 0 -> if (record == null) Text(s(R.string.project_checking), style = Body, color = Muted)
                     else {
                         if (record.failed) WorkspaceNotice(s(R.string.project_options), s(R.string.project_options_read_failed), true)
-                        ProjectInfo(a, server, local, unit, refresh, samples)
+                        ProjectInfo(a, server, local, unit, refresh, samples, window)
                     }
                 1 -> {
                     WorkspaceNotice(s(R.string.console_title), s(if (local) R.string.project_terminal_detail else R.string.project_missing_id))
@@ -115,8 +133,9 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
 }
 
 @Composable
-private fun ProjectInfo(a: Actions, server: SavedServer, local: Boolean, unit: String?, refresh: Int, samples: Samples?) {
-    val snapshot = projectStatus(a, refresh, samples)
+private fun ProjectInfo(a: Actions, server: SavedServer, local: Boolean, unit: String?, refresh: Int,
+                        samples: Samples?, window: ListenerWindow?) {
+    val snapshot = projectStatus(a, refresh, samples, window)
     Rows {
         ProjectRow(server, snapshot) { a.go(if (local) Page.Console else Page.Listeners) }
         FieldRow(s(R.string.relative_directory), server.cwd)

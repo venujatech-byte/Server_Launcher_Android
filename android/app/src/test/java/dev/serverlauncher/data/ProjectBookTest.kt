@@ -26,12 +26,24 @@ class ProjectBookTest {
         val one = ProjectBook.decode(raw)
         assertEquals(raw, one.original)
         assertEquals(existing, one.entries[first])
-        val next = ProjectOptions(policy = StartPolicy(true, 5, 30))
+        val next = ProjectOptions(policy = StartPolicy(true, 5, 30), observePort = true)
         val two = ProjectBook.decode(one.replacement(second, next))
         assertEquals(mapOf(first to existing, second to next), two.entries)
         val remaining = ProjectBook.decode(two.replacement(first, ProjectOptions()))
         assertEquals(mapOf(second to next), remaining.entries)
         assertNull(remaining.replacement(second, ProjectOptions()))
+    }
+
+    @Test fun listenerFollowUpIsOptInLimitedAndStopsAsSoonAsThePortAppears() {
+        assertFalse(ProjectOptions().observePort)
+        val wait = ListenerWindow(8080, 500)
+        repeat(4) { assertTrue(wait.retry(setOf(80), 500L + 2_000L * it)) }
+        assertFalse(wait.retry(emptySet(), 8_500))
+        val early = ListenerWindow(8080, 500)
+        assertFalse(early.retry(setOf(8080), 501))
+        assertFalse(early.retry(emptySet(), 503))
+        assertFalse(ListenerWindow(8080, 500).retry(emptySet(), 8_501))
+        assertFalse(ListenerWindow(8080, 500).retry(emptySet(), 498))
     }
 
     @Test fun invalidPolicyOrForeignContentDoesNotBecomeAnEditableDefault() {

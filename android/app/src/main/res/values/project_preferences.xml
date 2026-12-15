@@ -5,6 +5,8 @@
     <string name="project_options_read_failed">Could not read project settings. Refresh before starting the service.</string>
     <string name="project_writing">Saving project settings…</string>
     <string name="project_custom">Custom start policy</string>
+    <string name="project_observe">Wait for the TCP listener</string>
+    <string name="project_observe_hint">When you return after a successful start, check the host socket list up to five times. An open port does not prove process ownership.</string>
     <string name="project_custom_hint">Applies on the next reviewed start. Saving does not restart or enable a service at boot.</string>
     <string name="project_retry">Restart on failure</string>
     <string name="project_retry_hint">The host allows up to five starts within five minutes.</string>

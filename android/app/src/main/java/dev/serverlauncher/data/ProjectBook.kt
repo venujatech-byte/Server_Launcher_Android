@@ -31,8 +31,22 @@ internal data class StartPolicy(val restartOnFailure: Boolean, val delay: Int, v
 }
 
 @Serializable
-internal data class ProjectOptions(val links: List<ProjectLink> = emptyList(), val policy: StartPolicy? = null) {
+internal data class ProjectOptions(
+    val links: List<ProjectLink> = emptyList(), val policy: StartPolicy? = null, val observePort: Boolean = false
+) {
     init { require(links.size <= 8 && links.distinctBy { it.url }.size == links.size) }
+}
+
+/** At most four extra snapshots after the normal read. No retry loop can outlive the screen. */
+internal class ListenerWindow(private val port: Int, private val started: Long) {
+    private var remaining = 4
+
+    fun retry(open: Set<Int>, now: Long): Boolean {
+        if (port in open || now - started !in 0L..8_000L) remaining = 0
+        if (remaining == 0) return false
+        remaining--
+        return true
+    }
 }
 
 // Stable project identifiers survive port changes. Rust independently checks that every ID

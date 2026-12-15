@@ -1,5 +1,6 @@
 package dev.serverlauncher.ui.screens
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -11,20 +12,21 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import dev.serverlauncher.R
+import dev.serverlauncher.data.ListenerWindow
 import dev.serverlauncher.data.PortState
 import dev.serverlauncher.data.portState
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.theme.*
 import kotlinx.coroutines.*
-import uniffi.server_launcher_core.RemoteException
 import uniffi.server_launcher_core.SavedServer
 import uniffi.server_launcher_core.localRunning
 
 internal data class ProjectStatus(val ports: Set<Int>? = null, val checking: Boolean = false)
 
 @Composable
-internal fun projectStatus(a: Actions, refresh: Int = 0, samples: Samples? = null): ProjectStatus {
+internal fun projectStatus(a: Actions, refresh: Int = 0, samples: Samples? = null,
+                           window: ListenerWindow? = null): ProjectStatus {
     if (a.preview) return remember(samples) {
         ProjectStatus(samples?.servers?.filter { it.running }?.map { it.port }?.toSet())
     }
@@ -33,15 +35,15 @@ internal fun projectStatus(a: Actions, refresh: Int = 0, samples: Samples? = nul
     val projects = a.servers
     val local = a.deviceWorkspace
     // Key the snapshot, not just the effect. No frame of another workspace's results on switch.
-    return key(a.workspace, projects, lifecycle, session, refresh, a.covered) {
+    return key(a.workspace, projects, lifecycle, session, refresh, a.covered, window) {
         produceState(ProjectStatus()) {
             if (a.covered || projects.isEmpty() || (!local && session == null)) return@produceState
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 value = ProjectStatus(checking = true)
                 try {
-                    val ports = if (local) {
+                    if (local) {
                         // Check only saved loopback ports, with at most four in flight.
-                        buildSet {
+                        val ports = buildSet {
                             for (batch in projects.chunked(4)) {
                                 currentCoroutineContext().ensureActive()
                                 val found = batch.map { project ->
@@ -52,11 +54,22 @@ internal fun projectStatus(a: Actions, refresh: Int = 0, samples: Samples? = nul
                                 addAll(found.filterNotNull())
                             }
                         }
-                    } else {
-                        session?.listeners()?.filterNot { it.udp }?.map { it.port.toInt() }?.toSet()
+                        value = ProjectStatus(ports)
+                    } else if (session != null) {
+                        // Reuse the authenticated host's socket list, never connect to a remote port.
+                        while (true) {
+                            val ports = session.listeners().mapNotNullTo(mutableSetOf()) {
+                                if (it.udp) null else it.port.toInt()
+                            }
+                            val retry = window?.retry(ports, SystemClock.elapsedRealtime()) == true
+                            value = ProjectStatus(ports, checking = retry)
+                            if (!retry) break
+                            delay(2_000)
+                        }
                     }
-                    value = ProjectStatus(ports)
-                } catch (_: RemoteException) {
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
                     value = ProjectStatus()
                 }
                 try { awaitCancellation() } finally { value = ProjectStatus() }
