@@ -203,6 +203,12 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
 private fun Content(page: Page, actions: Actions, host: Host?, linked: Boolean, termux: Boolean, count: Int, samples: Samples?, project: String?) {
     val info = host?.info
     val name = host?.name ?: s(if (termux) R.string.termux else R.string.phone)
+    if (page == Page.Http) return HTTP(actions, name)
+    if (page == Page.Files) return Files(actions, name)
+    if (page == Page.Devices) return Devices(actions, name)
+    if (page == Page.Apps) return Applications(actions, name)
+    if (page == Page.Console || page == Page.Commands || page == Page.Scripts)
+        return Console(actions, name, when (page) { Page.Commands -> 1; Page.Scripts -> 2; else -> 0 })
     if (page == Page.Servers) return Servers(actions, name, project)
     if (page == Page.Desktop) return Desktop(actions, name)
     if (page == Page.Logs) return ActivityLogs(actions, name)
