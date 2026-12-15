@@ -10,6 +10,8 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.fragment.app.FragmentActivity
 import dev.serverlauncher.data.ActivityKind
 import dev.serverlauncher.data.ExecutionOutput
+import dev.serverlauncher.data.Snippet
+import dev.serverlauncher.data.SnippetBook
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.screens.*
 import dev.serverlauncher.ui.theme.LauncherTheme
@@ -144,6 +146,34 @@ class LauncherUiRoboTest {
         expect("Add server")
     }
 
+    private fun reviewActions() = Actions(
+        go = {}, back = {}, panel = {}, review = {}, workspace = "fixture",
+        save = { error("Unexpected save") }, delete = { error("Unexpected delete") },
+        unlock = {}, trust = { _, _, _ -> error("Unexpected trust") }, preview = false,
+        identity = {}, connection = null, covered = false, recent = emptyList(),
+        record = {}, integration = null, servers = emptyList(),
+        saveServer = { _, _, _ -> error("Unexpected save") }, openServer = {},
+        preferences = LauncherPreferences(null), lock = {}, canRestore = false, restored = {}
+    )
+
+    @Test fun folderEditorLocksTheWorkingDirectoryAndOnlyRequestsReview() {
+        val actions = reviewActions()
+        val book = SnippetBook(null, emptyList())
+        val draft = Snippet("edit", "Build", directory = "apps/demo", source = "npm run build")
+        var requested: Snippet? = null
+        host.setContent {
+            LauncherTheme {
+                SnippetEditor(actions, "Test", book, "commands", false, draft, 0, true,
+                    { error("Unexpected edit") }, {}, { requested = it }, fixedFolder = true)
+            }
+        }
+        expect("apps/demo")
+        ui.onNode(hasText("apps/demo") and hasSetTextAction()).assertDoesNotExist()
+        check(requested == null)
+        press("Review command")
+        check(requested == draft)
+    }
+
     @Test fun doubleSubmissionRunsOnlyOnce() = checkReview(interrupted = false)
     @Test fun returningFromBackgroundRequiresFreshReview() = checkReview(interrupted = true)
     @Test fun stoppingWaitDoesNotReleaseInFlightTaskOrAcceptItsLateReply() =
@@ -163,15 +193,7 @@ class LauncherUiRoboTest {
                 ExecutionOutput("Synthetic success", exitCode = 0L)
             }.also { ready.countDown() }
         }
-        val actions = Actions(
-            go = {}, back = {}, panel = {}, review = {}, workspace = request.workspace,
-            save = { error("Unexpected save") }, delete = { error("Unexpected delete") },
-            unlock = {}, trust = { _, _, _ -> error("Unexpected trust") }, preview = false,
-            identity = {}, connection = null, covered = false, recent = emptyList(),
-            record = {}, integration = null, servers = emptyList(),
-            saveServer = { _, _, _ -> error("Unexpected save") }, openServer = {},
-            preferences = LauncherPreferences(null), lock = {}, canRestore = false, restored = {}
-        )
+        val actions = reviewActions()
         host.setContent {
             LauncherTheme {
                 val result = completed

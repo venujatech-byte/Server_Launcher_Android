@@ -11,6 +11,7 @@
     <string name="project_local_notice">Continue to %1$s on this phone? Another app could own this port. Only open a service you recognize.</string>
     <string name="project_no_browser">No compatible browser found.</string>
     <string name="project_saved_actions">Folder actions</string>
-    <string name="project_action_hint">Commands saved with the working directory “%1$s” appear here. Each run requires review.</string>
+    <string name="project_action_hint">Shared by projects in “%1$s”. Tap a command to edit or the play icon to review.</string>
+    <string name="project_all_commands">View every folder in this workspace</string>
     <string name="project_run_adhoc">Run a one-time command after review</string>
 </resources>

@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -27,7 +28,37 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import uniffi.server_launcher_core.readNotebook
 import uniffi.server_launcher_core.saveNotebook
+
+@Composable
+internal fun readSnippets(a: Actions, page: String, refresh: Int) = key(a.workspace, page, refresh, a.preview) {
+    produceState<Result<SnippetBook>?>(null) {
+        if (a.preview) return@produceState
+        value = try {
+            Result.success(withContext(Dispatchers.IO) {
+                SnippetBook.decode(readNotebook(a.workspace, page), page == "scripts")
+            })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) { Result.failure(e) }
+    }.value
+}
+
+@Composable
+internal fun SnippetRow(item: Snippet, script: Boolean, available: Boolean, edit: () -> Unit, review: () -> Unit) {
+    Card(radius = 16) {
+        val detail = if (script) s(R.string.console_lines,
+            if (item.interpreter == Interpreter.Python) "Python 3" else "sh",
+            item.source.lineSequence().count()) else item.source
+        ListRow(if (script) R.drawable.ic_scroll_text else R.drawable.ic_terminal,
+            item.name, detail, if (item.favorite) Tone.Good else Tone.Info, edit) {
+            IconButton(review, enabled = available) {
+                Glyph(R.drawable.ic_play, if (available) Blue else Dim, 18, s(R.string.review_command))
+            }
+        }
+    }
+}
 
 @Composable
 internal fun SourceField(value: String, script: Boolean, set: (String) -> Unit) {
@@ -54,7 +85,8 @@ internal fun SourceField(value: String, script: Boolean, set: (String) -> Unit) 
 @Composable
 internal fun SnippetEditor(
     a: Actions, target: String, book: SnippetBook, key: String, script: Boolean, item: Snippet,
-    error: Int, canRun: Boolean, update: (Snippet) -> Unit, close: (Boolean) -> Unit, review: (Snippet) -> Unit
+    error: Int, canRun: Boolean, update: (Snippet) -> Unit, close: (Boolean) -> Unit, review: (Snippet) -> Unit,
+    fixedFolder: Boolean = false
 ) {
     val scope = rememberCoroutineScope()
     val exists = book.entries.any { it.id == item.id }
@@ -92,13 +124,15 @@ internal fun SnippetEditor(
     BackHandler { back() }
     ScreenScaffold(s(if (script) R.string.console_edit_script else R.string.console_edit_command), target, back,
         actions = { BottomActions(s(R.string.console_save), { save(false) }, s(R.string.review_command),
-            { review(item) }, enabled = !busy, secondaryEnabled = !busy && canRun && item.source.isNotBlank()) }) {
+            { if (item.valid(script, saving = false)) review(item) else issue = R.string.console_invalid },
+            enabled = !busy, secondaryEnabled = !busy && canRun && item.source.isNotBlank()) }) {
         val problem = if (issue != 0) issue else error
         if (problem != 0) WorkspaceNotice(s(R.string.project_check_input), s(problem), true)
         Rows {
             FieldRow(s(R.string.display_name), item.name, onValue = { change(item.copy(name = it)) })
             FieldRow(s(R.string.console_group), item.group, onValue = { change(item.copy(group = it)) })
-            FieldRow(s(R.string.console_folder), item.directory, last = true, onValue = { change(item.copy(directory = it)) })
+            FieldRow(s(R.string.console_folder), item.directory, last = true,
+                onValue = if (fixedFolder) null else ({ change(item.copy(directory = it)) }))
         }
         Spacer(Modifier.height(14.dp))
         if (script) {

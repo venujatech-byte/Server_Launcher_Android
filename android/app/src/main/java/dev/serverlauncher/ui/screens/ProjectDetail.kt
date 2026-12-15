@@ -25,8 +25,6 @@ import dev.serverlauncher.ui.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import uniffi.server_launcher_core.*
 
 @Composable
@@ -35,6 +33,7 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
     var refresh by remember { mutableIntStateOf(0) }
     var review by remember { mutableStateOf<WorkRequest?>(null) }
     var output by remember { mutableStateOf<ExecutionOutput?>(null) }
+    var draft by remember(a.workspace, server) { mutableStateOf<Pair<SnippetBook, Snippet>?>(null) }
     val local = a.deviceWorkspace
     val id by produceState<String?>(null, a.workspace, server, refresh) {
         value = null
@@ -61,7 +60,17 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
             else session.prepareProjectAction(server, action)
         }
     }
-    val connected = a.connection?.session != null
+    val connected = a.verifiedSession != null
+    val canRun = if (local) a.integration?.linked == true else connected
+    fun runAction(item: Snippet) { review = snippetRequest(a, item, ActivityKind.Command) }
+    draft?.let { (book, item) ->
+        SnippetEditor(a, if (local) s(R.string.termux) else subtitle, book, "commands", false, item,
+            0, canRun, { draft = book to it }, { saved ->
+                draft = null
+                if (saved) refresh++
+            }, ::runAction, fixedFolder = true)
+        return
+    }
     ScreenScaffold(server.name, subtitle, back, scroll = false, trailing = {
         Row {
             IconButton({ refresh++ }) { Glyph(R.drawable.ic_refresh_cw, description = s(R.string.refresh)) }
@@ -81,7 +90,10 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
             SegmentedTabs(listOf(s(R.string.project_overview), s(R.string.console_title), s(R.string.project_actions)), tab) { tab = it }
             Spacer(Modifier.height(14.dp))
         }
-        if (tab == 1 && !local && unit != null) {
+        if (tab == 2) {
+            ProjectActions(a, server, if (local) null else unit, refresh, canRun,
+                { book, item -> draft = book to item }, ::runAction, ::manage, selector)
+        } else if (tab == 1 && !local && unit != null) {
             ServiceJournal(a, true, unit, refresh, selector)
         } else Column(Modifier.verticalScroll(rememberScrollState())) {
             selector()
@@ -93,22 +105,6 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
                         ListRow(R.drawable.ic_terminal, s(R.string.open_terminal), subtitle, onClick = { a.go(Page.Console) })
                         ListRow(R.drawable.ic_list_tree, s(R.string.logs), s(R.string.log_detail), Tone.Aqua, { a.go(Page.Logs) })
                     }
-                }
-                else -> {
-                    if (!local && unit != null) {
-                        SectionHeader(s(R.string.project_managed))
-                        if (connected) Rows {
-                            ListRow(R.drawable.ic_refresh_cw, s(R.string.service_restart), unit, Tone.Warn,
-                                { manage(UnitAction.RESTART) })
-                            ListRow(R.drawable.ic_power, s(R.string.service_stop), unit, Tone.Danger,
-                                { manage(UnitAction.STOP) })
-                        } else Rows {
-                            ListRow(R.drawable.ic_link, s(R.string.project_ssh_status), s(R.string.connect_first),
-                                Tone.Warn, { a.go(Page.Overview) })
-                        }
-                        Spacer(Modifier.height(12.dp))
-                    }
-                    ProjectActions(a, server, local, refresh) { review = it }
                 }
             }
         }
@@ -168,45 +164,4 @@ private fun LocalPreview(port: Int) {
             try { context.startActivity(Intent.createChooser(intent, null)) }
             catch (_: ActivityNotFoundException) { Toast.makeText(context, R.string.project_no_browser, Toast.LENGTH_LONG).show() }
         }) { Text(s(R.string.open)) } })
-}
-
-@Composable
-private fun ProjectActions(a: Actions, server: SavedServer, local: Boolean, refresh: Int, review: (WorkRequest) -> Unit) {
-    val export = rememberTextExport("application/json", "server-${server.port}.json")
-    var commands by remember(server, refresh) { mutableStateOf<List<Snippet>?>(null) }
-    var failed by remember(server, refresh) { mutableStateOf(false) }
-    LaunchedEffect(a.workspace, server, refresh) {
-        if (a.preview) return@LaunchedEffect
-        try {
-            commands = withContext(Dispatchers.IO) {
-                SnippetBook.decode(readNotebook(a.workspace, "commands"), false).entries
-                    .filter { it.directory == server.cwd }
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) { failed = true }
-    }
-    SectionHeader(s(R.string.project_saved_actions), s(R.string.console_commands)) { a.go(Page.Commands) }
-    when {
-        failed -> WorkspaceNotice(s(R.string.activity_failed), s(R.string.console_load_error), true)
-        commands == null -> Text(s(R.string.console_loading), style = Body, color = Muted)
-        commands.isNullOrEmpty() -> Text(s(R.string.project_action_hint, server.cwd), style = Body, color = Muted)
-        else -> Rows {
-            commands.orEmpty().forEach { command ->
-                ListRow(R.drawable.ic_play, command.name, command.source, Tone.Info, {
-                    review(snippetRequest(a, command, ActivityKind.Command))
-                })
-            }
-        }
-    }
-    Spacer(Modifier.height(12.dp))
-    Rows {
-        ListRow(R.drawable.ic_terminal, s(R.string.open_terminal), s(R.string.project_run_adhoc), Tone.Info,
-            { a.go(Page.Console) })
-        if (!local) ListRow(R.drawable.ic_settings, s(R.string.services), s(R.string.service_loaded), Tone.Good,
-            { a.go(Page.Services) })
-        ListRow(R.drawable.ic_file_text, s(R.string.project_export), s(R.string.project_export_hint), Tone.Violet, {
-            export(Json.encodeToString(ProjectFile(server.name, server.port.toInt(), server.cwd, server.command)))
-        })
-    }
 }

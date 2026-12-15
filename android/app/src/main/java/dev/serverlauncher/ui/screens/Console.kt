@@ -15,10 +15,6 @@ import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import uniffi.server_launcher_core.readNotebook
 
 /** Called only after the user selects a specific entry or types a one-shot request. */
 internal fun snippetRequest(a: Actions, item: Snippet, kind: ActivityKind, profile: String? = null): WorkRequest {
@@ -62,20 +58,10 @@ fun Console(a: Actions, name: String, initialTab: Int = 0) {
     }
     val script = tab == 2
     val page = if (script) "scripts" else "commands"
-    var book by remember(a.workspace, page, request) { mutableStateOf<SnippetBook?>(null) }
-    var loadError by remember(a.workspace, page, request) { mutableStateOf(false) }
-    LaunchedEffect(a.workspace, tab, request) {
-        if (tab == 0 || a.preview) return@LaunchedEffect
-        try {
-            book = withContext(Dispatchers.IO) { SnippetBook.decode(readNotebook(a.workspace, page), script) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            loadError = true
-        }
-    }
+    val library = if (tab == 0) null else readSnippets(a, page, request)
+    val book = library?.getOrNull()
     val validProfile = profile == null || profile in a.integration?.profiles.orEmpty()
-    val available = if (remote) a.connection?.session != null else a.integration?.linked == true && validProfile
+    val available = if (remote) a.verifiedSession != null else a.integration?.linked == true && validProfile
     fun reviewItem(item: Snippet) {
         error = when {
             !item.valid(script = script, saving = false) -> R.string.console_invalid
@@ -166,7 +152,7 @@ fun Console(a: Actions, name: String, initialTab: Int = 0) {
                             Tone.Aqua, { a.go(if (profile == null) Page.Termux else Page.Proot) })
                     }
                 }
-            } else if (loadError) {
+            } else if (library?.isFailure == true) {
                 item {
                     WorkspaceNotice(s(R.string.activity_failed), s(R.string.console_load_error), true)
                     BottomActions(s(R.string.retry), { request++ })
@@ -185,17 +171,7 @@ fun Console(a: Actions, name: String, initialTab: Int = 0) {
                 grouped.forEach { (group, rows) ->
                     item { SectionHeader(group) }
                     items(rows, key = { it.id }) { item ->
-                        Card(radius = 16) {
-                            val detail = if (script) s(R.string.console_lines,
-                                if (item.interpreter == Interpreter.Python) "Python 3" else "sh",
-                                item.source.lineSequence().count()) else item.source
-                            ListRow(if (script) R.drawable.ic_scroll_text else R.drawable.ic_terminal,
-                                item.name, detail, if (item.favorite) Tone.Good else Tone.Info, { edit = item; error = 0 }) {
-                                IconButton({ reviewItem(item) }, enabled = available) {
-                                    Glyph(R.drawable.ic_play, if (available) Blue else Dim, 18, s(R.string.review_command))
-                                }
-                            }
-                        }
+                        SnippetRow(item, script, available, { edit = item; error = 0 }, { reviewItem(item) })
                     }
                 }
             }
