@@ -91,6 +91,21 @@ Each GitHub release has:
   `python3 -B -m unittest discover -s scripts/release -v`.
   These tests use temporary Git fixtures and mocked GitHub operations.
   They do not exercise your signing key or publish a release.
+- To check a real unsigned bundle locally, run the following from the repository
+  root with JDK 17, Linux `readelf`, Python 3.11+, `ANDROID_HOME` containing
+  Build Tools 36.0.0 and [bundletool 1.18.3](https://github.com/google/bundletool/releases/tag/1.18.3).
+  Pass the exact `0.0.N` used for the build (defaults to `0.0.1`).
+
+  ```sh
+  python3 -B scripts/release/smoke.py android/app/build/outputs/bundle/release/app-release.aab /path/to/bundletool.jar 0.0.1
+  ```
+
+  This offline check creates a disposable key outside the checkout, rejects a
+  wrong certificate, then signs and checks the real split set and universal APK.
+  It verifies app identity, R8, baseline profile, both JNI bridges, matching
+  native payloads, [16 KiB ELF alignment](https://developer.android.com/guide/practices/page-sizes)
+  and SHA-256 sums. It removes its temporary output and does not publish,
+  install, touch your production key or run the app on a device.
 - References: [bundletool](https://developer.android.com/tools/bundletool),
   [signing](https://developer.android.com/studio/publish/app-signing),
   [workflow_run](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run),
