@@ -28,17 +28,17 @@ class VncFrameRoboTest {
     }
 
     @Test fun rejectOffScreenPositionsAndPreserveLastPixel() {
-        assertEquals(0u.toUShort(),vncAxis(0f,100,640))
-        assertEquals(320u.toUShort(),vncAxis(50f,100,640))
-        assertEquals(639u.toUShort(),vncAxis(99.99f,100,640))
+        assertEquals(0u.toUShort(),viewerAxis(0f,100,640))
+        assertEquals(320u.toUShort(),viewerAxis(50f,100,640))
+        assertEquals(639u.toUShort(),viewerAxis(99.99f,100,640))
         for (invalid in listOf(-1f,Float.NaN,Float.POSITIVE_INFINITY,100f))
-            assertNull(vncAxis(invalid,100,640))
-        assertNull(vncAxis(0f,0,640))
-        assertNull(vncAxis(0f,100,0))
+            assertNull(viewerAxis(invalid,100,640))
+        assertNull(viewerAxis(0f,0,640))
+        assertNull(viewerAxis(0f,100,0))
     }
 
     @Test fun updateCrossesStripeBoundaryAndReusesTheSameBitmap() {
-        val frame = VncFrame(257,257)
+        val frame = ViewerFrame(257,257)
         val image = frame.image.asAndroidBitmap()
         val bgra = byteArrayOf(0xaa.toByte(),0x22,0x33,-1)
         val pixels = ByteArray(257 * 257 * 4) { bgra[it and 3] }
@@ -56,9 +56,9 @@ class VncFrameRoboTest {
     }
 
     @Test fun invalidUpdateNeverPartiallyPaints() {
-        assertThrows(IllegalArgumentException::class.java) { VncFrame(4097,1) }
-        assertThrows(IllegalArgumentException::class.java) { VncFrame(2048,1153) }
-        val frame = VncFrame(512,512)
+        assertThrows(IllegalArgumentException::class.java) { ViewerFrame(4097,1) }
+        assertThrows(IllegalArgumentException::class.java) { ViewerFrame(2048,1153) }
+        val frame = ViewerFrame(512,512)
         val tile = DesktopRect(0u,0u,1u,1u,byteArrayOf(0,0,-1,-1))
         for (bad in listOf(tile.copy(x = 512u),tile.copy(y = 512u),tile.copy(width = 0u),
             tile.copy(height = 0u),tile.copy(bgra = byteArrayOf(1)),

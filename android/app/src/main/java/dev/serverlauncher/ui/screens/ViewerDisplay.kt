@@ -21,7 +21,7 @@ import dev.serverlauncher.R
 import dev.serverlauncher.ui.theme.*
 import kotlin.math.roundToInt
 
-internal fun vncAxis(value: Float, pixels: Int, remote: Int): UShort? =
+internal fun viewerAxis(value: Float, pixels: Int, remote: Int): UShort? =
     if (!value.isFinite() || value < 0f || value >= pixels || remote !in 1..4096) null
     else (value.toDouble() * remote / pixels).toInt().toUShort()
 
@@ -31,7 +31,7 @@ private val keys = listOf(
 )
 
 @Composable
-internal fun ColumnScope.VncDisplay(run: VncRun, frame: VncFrame) {
+internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label: String) {
     var zoom by remember { mutableIntStateOf(1) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         val mode = s(if (run.interactive) R.string.vnc_control else R.string.vnc_view_only)
@@ -42,7 +42,6 @@ internal fun ColumnScope.VncDisplay(run: VncRun, frame: VncFrame) {
         }
     }
     val density = LocalDensity.current
-    val label = s(R.string.vnc_display)
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
         val scale = minOf(constraints.maxWidth.toDouble() / frame.width,
             constraints.maxHeight.toDouble() / frame.height) * zoom
@@ -53,8 +52,8 @@ internal fun ColumnScope.VncDisplay(run: VncRun, frame: VncFrame) {
                 contentAlignment = Alignment.Center) {
                 val pointer = if (!run.interactive) Modifier else Modifier.pointerInput(run,frame) {
                     fun at(point: Offset, button: UByte) {
-                        val x = vncAxis(point.x,size.width,frame.width) ?: return
-                        val y = vncAxis(point.y,size.height,frame.height) ?: return
+                        val x = viewerAxis(point.x,size.width,frame.width) ?: return
+                        val y = viewerAxis(point.y,size.height,frame.height) ?: return
                         run.click(x,y,button)
                     }
                     detectTapGestures(onTap = { at(it,1u) },onLongPress = { at(it,3u) })

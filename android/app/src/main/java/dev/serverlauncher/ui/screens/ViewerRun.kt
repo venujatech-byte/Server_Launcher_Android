@@ -19,8 +19,8 @@ internal fun vncPasswordAllowed(value: CharSequence) =
     value.length in 1..8 && value.all { it in ' '..'~' }
 
 /** A single foreground review. Never retry login, reconnect or queue input behind a slow send. */
-internal class VncRun(
-    private val scope: CoroutineScope, private val ssh: Session, private val port: UShort,
+internal class ViewerRun(
+    private val scope: CoroutineScope, private val ssh: Session, val port: UShort,
     private val current: () -> Boolean,
 ) {
     var started by mutableStateOf(false)
@@ -29,7 +29,7 @@ internal class VncRun(
         private set
     var failure by mutableIntStateOf(0)
         private set
-    var frame by mutableStateOf<VncFrame?>(null)
+    var frame by mutableStateOf<ViewerFrame?>(null)
         private set
 
     private var closed = false
@@ -37,9 +37,17 @@ internal class VncRun(
     private var reader: Job? = null
     private var input: Job? = null
 
-    fun start(password: ByteArray, control: Boolean) {
-        if (closed || started || !scope.isActive || port.toInt() !in 5900..5999 ||
+    fun startVnc(password: ByteArray, control: Boolean) {
+        if (port.toInt() !in 5900..5999 ||
             password.size !in 1..8 || password.any { it.toInt() !in 32..126 }) {
+            password.fill(0)
+            return
+        }
+        start(password,control) { ssh.openVnc(port,password,control) }
+    }
+
+    private fun start(password: ByteArray, control: Boolean, open: suspend () -> DesktopViewer) {
+        if (closed || started || !scope.isActive) {
             password.fill(0)
             return
         }
@@ -53,11 +61,11 @@ internal class VncRun(
         interactive = control
         reader = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                val device = try { ssh.openVnc(port,password,control) } finally { password.fill(0) }
+                val device = try { open() } finally { password.fill(0) }
                 viewer = device
                 ensureActive()
                 if (closed || !current() || !device.connected()) throw RemoteException.Offline()
-                val display = VncFrame(device.width().toInt(),device.height().toInt())
+                val display = ViewerFrame(device.width().toInt(),device.height().toInt())
                 frame = display
                 receive(device,display)
             } catch (cancelled: CancellationException) {
@@ -73,7 +81,7 @@ internal class VncRun(
         }
     }
 
-    private suspend fun receive(device: DesktopViewer, display: VncFrame) = withContext(Dispatchers.Default) {
+    private suspend fun receive(device: DesktopViewer, display: ViewerFrame) = withContext(Dispatchers.Default) {
         while (isActive) {
             val start = SystemClock.elapsedRealtime()
             val rects = device.nextFrame()

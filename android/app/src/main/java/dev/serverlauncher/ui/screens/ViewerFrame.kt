@@ -13,7 +13,7 @@ import uniffi.server_launcher_core.DesktopRect
 private const val MAX_PIXELS = 2_359_296
 
 /** One mutable display. Only the UI thread changes it; the draw phase observes revision. */
-internal class VncFrame(val width: Int, val height: Int) {
+internal class ViewerFrame(val width: Int, val height: Int) {
     init {
         require(width in 1..4096 && height in 1..4096 && width * height <= MAX_PIXELS)
     }

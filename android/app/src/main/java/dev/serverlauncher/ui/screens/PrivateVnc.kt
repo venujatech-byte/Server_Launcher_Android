@@ -1,6 +1,5 @@
 package dev.serverlauncher.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
@@ -8,16 +7,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource as s
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.serverlauncher.R
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
@@ -46,9 +38,9 @@ internal fun PrivateVnc(a: Actions, address: String, service: String) {
                 val owner = rememberCoroutineScope()
                 val latest by rememberUpdatedState(a)
                 val run = remember(session,port) {
-                    VncRun(owner,session,port) { !latest.covered && latest.verifiedSession === session }
+                    ViewerRun(owner,session,port) { !latest.covered && latest.verifiedSession === session }
                 }
-                VncPanel(run,account,host.info?.fingerprint.orEmpty(),port,
+                VncPanel(run,account,host.info?.fingerprint.orEmpty(),
                     { ActivityLog.record(a.workspace,ActivityKind.Desktop,it) }) { open = false }
             }
         }
@@ -58,41 +50,11 @@ internal fun PrivateVnc(a: Actions, address: String, service: String) {
 
 @Composable
 internal fun VncPanel(
-    run: VncRun, account: String, pin: String, port: UShort,
-    record: (ActivityResultCode) -> Unit, dismiss: () -> Unit,
-) {
-    SecureWindow()
-    val close = { run.close(); dismiss() }
-    DisposableEffect(run) { onDispose { run.close() } }
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { close() }
-    val frame = run.frame
-    LaunchedEffect(run.failure,frame) {
-        if (run.failure != 0) record(ActivityResultCode.Failed)
-        else if (frame != null) record(ActivityResultCode.Success)
-    }
-    Dialog(onDismissRequest = close,properties = DialogProperties(
-        dismissOnClickOutside = false,usePlatformDefaultWidth = false,securePolicy = SecureFlagPolicy.SecureOn,
-    )) {
-        Column(Modifier.fillMaxSize().background(Background).safeDrawingPadding().imePadding()
-            .padding(horizontal = 12.dp,vertical = 4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(s(R.string.vnc_private),Modifier.weight(1f),style = Section,color = Ink,
-                    maxLines = 1,overflow = TextOverflow.Ellipsis)
-                val running = run.started && run.failure == 0
-                TextButton(close) {
-                    Text(s(if (running) R.string.vnc_disconnect else R.string.back),color = if (running) Red else Blue)
-                }
-            }
-            when {
-                run.failure != 0 -> Text(s(run.failure),style = Body,color = Red)
-                frame != null -> VncDisplay(run,frame)
-                run.started -> Text(s(R.string.connecting),style = Body,color = Muted)
-                else -> VncApproval(account,pin,port) { password,input ->
-                    run.start(password,input)
-                    if (run.started) record(ActivityResultCode.Started)
-                }
-            }
-        }
+    run: ViewerRun, account: String, pin: String, record: (ActivityResultCode) -> Unit, dismiss: () -> Unit,
+) = ViewerPanel(run,s(R.string.vnc_private),s(R.string.vnc_display),record,dismiss) {
+    VncApproval(account,pin,run.port) { password,input ->
+        run.startVnc(password,input)
+        if (run.started) record(ActivityResultCode.Started)
     }
 }
 

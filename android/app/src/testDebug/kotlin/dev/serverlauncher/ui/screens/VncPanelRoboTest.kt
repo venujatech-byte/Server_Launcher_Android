@@ -85,25 +85,25 @@ class VncPanelRoboTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         try {
             val refused = Owner { throw RemoteException.Permission() }
-            val run = VncRun(scope,refused,5901u) { true }
+            val run = ViewerRun(scope,refused,5901u) { true }
             repeat(2) {
                 val input = ByteArray(4) { 65 }
-                run.start(input,false)
+                run.startVnc(input,false)
                 assertTrue(input.all { it == 0.toByte() })
             }
             assertEquals(1,refused.calls)
             assertEquals(R.string.vnc_rejected,run.failure)
             val pending = Owner { awaitCancellation() }
-            val cancelled = VncRun(scope,pending,5901u) { true }
-            cancelled.start(ByteArray(4) { 65 },true)
+            val cancelled = ViewerRun(scope,pending,5901u) { true }
+            cancelled.startVnc(ByteArray(4) { 65 },true)
             cancelled.close()
             shadowOf(Looper.getMainLooper()).idle()
             assertTrue(pending.bytes.all { it == 0.toByte() })
             assertNull(cancelled.frame)
             val stale = Owner()
-            val blocked = VncRun(scope,stale,5901u) { false }
+            val blocked = ViewerRun(scope,stale,5901u) { false }
             val bytes = ByteArray(4) { 65 }
-            blocked.start(bytes,false)
+            blocked.startVnc(bytes,false)
             assertEquals(0,stale.calls)
             assertTrue(bytes.all { it == 0.toByte() })
             assertEquals(R.string.vnc_offline,blocked.failure)
@@ -114,9 +114,9 @@ class VncPanelRoboTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         var valid = true
         val ssh = Owner()
-        val run = VncRun(scope,ssh,5901u) { valid }
+        val run = ViewerRun(scope,ssh,5901u) { valid }
         try {
-            run.start(ByteArray(4) { 65 },true)
+            run.startVnc(ByteArray(4) { 65 },true)
             ui.waitUntil(10_000) { shadowOf(Looper.getMainLooper()).idle(); run.frame?.revision == 1 }
             valid = false
             run.key(0xff0du)
@@ -133,13 +133,13 @@ class VncPanelRoboTest {
         val activity = owner.get()
         val ssh = Owner()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val run = VncRun(scope,ssh,5901u) { true }
+        val run = ViewerRun(scope,ssh,5901u) { true }
         val log = mutableListOf<ActivityResultCode>()
         var open by mutableStateOf(true)
         try {
             activity.setContent {
                 LauncherTheme {
-                    if (open) VncPanel(run,"host.test:22 · user","Synthetic fingerprint",5901u,
+                    if (open) VncPanel(run,"host.test:22 · user","Synthetic fingerprint",
                         { log += it }) { open = false }
                 }
             }
