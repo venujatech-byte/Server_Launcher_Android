@@ -1,0 +1,117 @@
+package dev.serverlauncher.data
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+
+class TermuxProtocolTest {
+    private fun result(
+        out: String = "launcher-ok\n", error: String? = "", err: Int? = -1, exit: Int? = 0,
+        outLength: String? = out.length.toString(), errLength: String? = error.orEmpty().length.toString(),
+    ) = decodeTermuxResult(err, exit, out, error, outLength, errLength)
+
+    @Test fun argumentsRemainDataEvenAfterCallerMutation() {
+        val args = mutableListOf("a b", "x,y", "\"", "a\nb", "$(uname)", "", "東京")
+        val request = TermuxRequest("printf", args, workingDirectory = "My projects/東京")
+        val original = args.toList()
+        args.clear()
+        assertNull(request.validationError)
+        assertEquals(original, request.argv)
+        assertEquals(TERMUX_BIN + "printf", request.path)
+        assertEquals("$TERMUX_HOME/My projects/東京", request.workdir)
+        assertTrue(request.review.contains("Argument 4: \"a\\nb\""))
+        assertTrue(request.review.contains("Argument 6: \"\""))
+    }
+
+    @Test fun profileWrapPreservesInputAndDirectory() {
+        val input = "printf '%s' \"Hello\"\n"
+        val request = TermuxRequest("sh", stdin = input, distro = "debian-12", workingDirectory = "code/web")
+        assertNull(request.validationError)
+        assertEquals(TERMUX_BIN + "proot-distro", request.path)
+        assertEquals(TERMUX_HOME, request.workdir)
+        assertEquals(listOf("login", "debian-12", "--user", "root", "--work-dir", "/root/code/web", "--", "sh"), request.argv)
+        assertEquals(input, request.stdin)
+        assertTrue(request.review.endsWith(input))
+        assertFalse(request.toString().contains(input))
+        assertNotNull(TermuxRequest("sh", stdin = input, interactive = true).validationError)
+    }
+
+    @Test fun malformedProgramsDirectoriesAndAliasesAreRejected() {
+        for (program in listOf("", "-x", "sh -c", "../sh", "/bin/ls", TERMUX_BIN + "../bin/sh")) {
+            assertNotNull(program, TermuxRequest(program).validationError)
+        }
+        for (cwd in listOf(".", "/root", "/sdcard", "a//b", "a/..", "../etc", "$TERMUX_HOME/../etc", "a\nb")) {
+            assertNotNull(cwd, TermuxRequest("ls", workingDirectory = cwd).validationError)
+        }
+        for (alias in listOf("--foo", "", "a/b", "a b", ".user", "a".repeat(65))) {
+            assertNotNull(alias, TermuxRequest("ls", distro = alias).validationError)
+        }
+        assertNull(TermuxRequest(TERMUX_BIN + "ls", workingDirectory = TERMUX_HOME).validationError)
+    }
+
+    @Test fun invalidAndOversizePayloadsNeverDispatch() {
+        for (invalid in listOf("a\u0000b", "\ud800", "x\u202ey", "東京".repeat(18000))) {
+            assertNotNull(TermuxRequest("cat", listOf(invalid)).validationError)
+            assertNotNull(TermuxRequest("cat", stdin = invalid).validationError)
+        }
+        assertNotNull(TermuxRequest("cat", List(257) { "" }).validationError)
+        assertNotNull(TermuxRequest("sh", stdin = "").validationError)
+    }
+
+    @Test fun onlyRealProtocolSuccessVerifiesTheProbe() {
+        assertTrue(result().verifiesLink())
+        assertTrue(result("launcher-ok").verifiesLink())
+        assertFalse(result(err = 0).successful)
+        assertFalse(result(err = null).successful)
+        assertFalse(result(exit = null).successful)
+        assertFalse(result(exit = 1).successful)
+        assertFalse(result(error = "warn").verifiesLink())
+        assertFalse(result("prefixlauncher-ok").verifiesLink())
+        assertFalse(result(outLength = null).successful)
+        assertFalse(result(errLength = "oops").successful)
+        assertFalse(result(outLength = "1").successful)
+        assertFalse(decodeTermuxResult(-1, 0, null, "", "0", "0").successful)
+    }
+
+    @Test fun commandFailuresKeepBothStreamsButNotAFalseSuccess() {
+        val r = result("stdout", "stderr", exit = 42)
+        assertEquals("stdout", r.stdout)
+        assertEquals("stderr", r.stderr)
+        assertEquals(42, r.exitCode)
+        assertFalse(r.successful)
+        assertNull(r.message)
+        val internal = result("discard me", err = 1)
+        assertNotNull(internal.message)
+        assertTrue(internal.stdout.isEmpty())
+    }
+
+    @Test fun truncationCannotFabricateAccessOrAProfile() {
+        assertTrue(result(outLength = "9999").truncated)
+        assertFalse(result(outLength = "9999").verifiesLink())
+        assertFalse(result(errLength = "1").verifiesLink())
+        assertNull(result("debian", outLength = "9").installedProfiles())
+        assertNull(result("debian\n--help\n").installedProfiles())
+        assertEquals(emptyList<String>(), result("").installedProfiles())
+        assertEquals(listOf("alpine", "debian", "my-Ubuntu_1.2"),
+            result("debian\nalpine\ndebian\nmy-Ubuntu_1.2\n").installedProfiles())
+    }
+
+    @Test fun callbacksAreSingleUseAndCorrelated() = runBlocking {
+        val a = TermuxCallbacks.register("a")
+        val b = TermuxCallbacks.register("b")
+        TermuxCallbacks.deliver("b") { result("second") }
+        assertFalse(a.isCompleted)
+        assertEquals("second", b.await().stdout)
+        TermuxCallbacks.deliver("b") { error("duplicate consumed") }
+        TermuxCallbacks.withdraw("a")
+        assertTrue(a.isCancelled)
+        TermuxCallbacks.deliver("a") { error("retired consumed") }
+        TermuxCallbacks.deliver("unregistered") { error("unknown consumed") }
+    }
+
+    @Test fun malformedCallbackCompletesAsFailure() = runBlocking {
+        val pending = TermuxCallbacks.register("bad")
+        TermuxCallbacks.deliver("bad") { throw IllegalArgumentException("bad input") }
+        assertFalse(pending.await().successful)
+    }
+}

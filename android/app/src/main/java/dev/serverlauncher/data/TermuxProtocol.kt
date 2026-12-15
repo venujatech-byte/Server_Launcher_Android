@@ -1,0 +1,129 @@
+package dev.serverlauncher.data
+
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CompletableDeferred
+
+internal const val TERMUX_HOME = "/data/data/com.termux/files/home"
+internal const val TERMUX_BIN = "/data/data/com.termux/files/usr/bin/"
+private val binary = Regex("[a-zA-Z0-9_][a-zA-Z0-9_.+-]{0,127}")
+private val profile = Regex("[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}")
+private const val MAX_BYTES = 96 * 1024
+
+/** A snapshot: mutating a caller's list after review cannot change the outgoing argv. */
+class TermuxRequest(
+    val executable: String,
+    arguments: List<String> = emptyList(),
+    val stdin: String? = null,
+    val distro: String? = null,
+    val workingDirectory: String? = null,
+    val interactive: Boolean = false,
+) {
+    val arguments: List<String> = Collections.unmodifiableList(arguments.toList())
+    private val program = if (distro == null) executable.removePrefix(TERMUX_BIN) else executable
+    private val home = if (distro == null) TERMUX_HOME else "/root"
+    private val cwd = when {
+        workingDirectory.isNullOrEmpty() -> home
+        workingDirectory.startsWith("/") -> workingDirectory
+        else -> "$home/$workingDirectory"
+    }
+    internal val path = TERMUX_BIN + (if (distro == null) program else "proot-distro")
+    internal val workdir = if (distro == null) cwd else TERMUX_HOME
+    internal val argv = if (distro == null) this.arguments else buildList {
+        addAll(listOf("login", distro, "--user", "root", "--work-dir", cwd, "--", program))
+        addAll(this@TermuxRequest.arguments)
+    }
+
+    val validationError: String? = when {
+        !binary.matches(program) -> "Use a program name, not a path or shell command."
+        distro != null && !profile.matches(distro) -> "Choose an installed PRoot profile."
+        !validDirectory(cwd, home) -> "Choose a working directory inside $home."
+        interactive && stdin != null -> "Use a noninteractive command to send standard input."
+        stdin != null && stdin.isEmpty() -> "Standard input must not be empty."
+        argv.size > 256 -> "Use at most 256 arguments including the PRoot options."
+        (argv + listOf(workdir, path, stdin.orEmpty())).sumOf {
+            if (it.length > MAX_BYTES) MAX_BYTES + 1 else it.toByteArray().size + 1
+        } > MAX_BYTES -> "The command and input must fit in 96 KiB."
+        argv.any { !safeText(it) } || !safeText(stdin.orEmpty()) ->
+            "Remove invalid characters or hidden direction controls from the command."
+        else -> null
+    }
+
+    /** Only for the review surface. No shell ever parses this display text. */
+    val review: String get() = validationError ?: buildString {
+        appendLine(if (interactive) "Interactive Termux session" else "Termux command")
+        appendLine("Directory: " + quote(workdir))
+        appendLine("Program: " + quote(path))
+        argv.forEachIndexed { i, value -> appendLine("Argument " + (i + 1) + ": " + quote(value)) }
+        if (stdin != null) append("Standard input:\n").append(stdin)
+    }
+}
+
+private fun safeText(value: String): Boolean = value.none {
+    (it.isISOControl() && it !in "\t\r\n") || it.category == CharCategory.FORMAT
+} && value.toByteArray().decodeToString() == value
+
+private fun validDirectory(path: String, home: String) = path == home || (
+    path.startsWith("$home/") && path.length <= 4096 && safeText(path) &&
+        path.none { it.isISOControl() } &&
+        path.substring(home.length + 1).split('/').none { it.isEmpty() || it == "." || it == ".." }
+)
+
+private fun quote(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"")
+    .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + "\""
+
+class TermuxResult internal constructor(
+    val stdout: String = "",
+    val stderr: String = "",
+    val exitCode: Int? = null,
+    val truncated: Boolean = false,
+    val message: String? = null,
+) {
+    val successful get() = message == null && exitCode == 0
+}
+
+internal fun invalidResult() = TermuxResult(message = "Termux returned an incomplete result. Check its version and retry.")
+
+/** Termux sends err = Activity.RESULT_OK (-1), not the process exit code. */
+internal fun decodeTermuxResult(
+    err: Int?, exitCode: Int?, stdout: String?, stderr: String?,
+    stdoutLength: String?, stderrLength: String?,
+): TermuxResult {
+    if (err == null) return invalidResult()
+    if (err != -1) return TermuxResult(message = "Termux error $err. Check external app access, packages and directory.")
+    if (exitCode == null || stdout == null) return invalidResult()
+    val out = stdout.takeLast(MAX_BYTES)
+    val error = stderr.orEmpty().takeLast(MAX_BYTES)
+    val outSize = stdoutLength?.toLongOrNull() ?: return invalidResult()
+    val errSize = stderrLength?.toLongOrNull() ?: return invalidResult()
+    if (outSize < stdout.length || errSize < stderr.orEmpty().length) return invalidResult()
+    return TermuxResult(out, error, exitCode, outSize > out.length || errSize > error.length)
+}
+
+internal fun TermuxResult.verifiesLink() = successful && !truncated && stderr.isEmpty() &&
+    stdout.removeSuffix("\n").removeSuffix("\r") == "launcher-ok"
+
+/** A clipped result must never turn a partial container name into a selectable profile. */
+internal fun TermuxResult.installedProfiles(): List<String>? {
+    if (!successful || truncated) return null
+    val names = stdout.lineSequence().filter { it.isNotEmpty() }.toList()
+    if (names.size > 256 || names.any { !profile.matches(it) }) return null
+    return names.distinct().sorted()
+}
+
+/** The receiver only completes an already-pending result. No command is queued here. */
+internal object TermuxCallbacks {
+    private val waiting = ConcurrentHashMap<String, CompletableDeferred<TermuxResult>>()
+    fun register(id: String) = CompletableDeferred<TermuxResult>().also {
+        check(waiting.putIfAbsent(id, it) == null)
+    }
+
+    fun deliver(id: String, decode: () -> TermuxResult) {
+        val request = waiting.remove(id) ?: return
+        request.complete(try { decode() } catch (_: RuntimeException) { invalidResult() })
+    }
+
+    fun withdraw(id: String) {
+        waiting.remove(id)?.cancel()
+    }
+}
