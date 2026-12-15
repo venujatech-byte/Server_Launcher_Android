@@ -46,7 +46,7 @@ internal fun DockerActions(
         var request by remember { mutableStateOf<WorkRequest?>(null) }
         val review = request
         if (review != null) {
-            WorkReview(a, name, review) { result ->
+            WorkReview(a, name, review, action) { result ->
                 request = null
                 if (result != null) finished(action, result)
             }

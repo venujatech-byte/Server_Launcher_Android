@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -82,27 +81,28 @@ internal fun DockerJobHistory(name: String, jobs: List<EngineJob>, open: (Engine
 }
 
 @Composable
-internal fun DockerJobDetails(name: String, job: EngineJob, back: () -> Unit) {
+internal fun DockerJobDetails(name: String, job: EngineJob, live: Boolean = false, back: () -> Unit) {
     BackHandler { back() }
-    var tab by remember(job) { mutableIntStateOf(0) }
+    var tab by remember(job.finished) { mutableIntStateOf(0) }
     val build = job.action == EngineChange.Build
-    var raw by remember(job) { mutableStateOf(!build) }
-    var confirm by remember { mutableStateOf(false) }
+    var raw by remember(job.finished) { mutableStateOf(!build) }
+    var copy by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val output = remember(job) { job.combined() }
     val save = rememberTextExport("text/plain", "docker-${job.finished}.log")
     val steps by produceState<List<DockerStep>?>(null, job) {
         value = if (build && output.isNotBlank()) withContext(Dispatchers.Default) {
-            dockerBuildSteps(output, true)
+            dockerBuildSteps(output, !live)
         } else emptyList()
     }
     val counts = remember(steps) { steps?.let(::summarizeSteps) }
-    val expanded = remember(job) { mutableStateMapOf<String, Boolean>() }
-    if (confirm) AlertDialog(onDismissRequest = { confirm = false },
+    val expanded = remember(job.finished) { mutableStateMapOf<String, Boolean>() }
+    val snapshot = copy
+    if (snapshot != null) AlertDialog(onDismissRequest = { copy = null },
         title = { Text(s(R.string.engine_confirm_copy)) },
         text = { Text(s(R.string.engine_privacy)) },
-        confirmButton = { TextButton({ confirm = false; context.copyJobLog(output) }) { Text(s(R.string.engine_copy)) } },
-        dismissButton = { TextButton({ confirm = false }) { Text(s(R.string.back)) } })
+        confirmButton = { TextButton({ copy = null; context.copyJobLog(snapshot) }) { Text(s(R.string.engine_copy)) } },
+        dismissButton = { TextButton({ copy = null }) { Text(s(R.string.back)) } })
     ScreenScaffold(s(job.action.label), name, back, scroll = false) {
         SegmentedTabs(listOf(s(R.string.engine_job_summary), s(R.string.logs)), tab) { tab = it }
         if (tab == 0) {
@@ -110,15 +110,23 @@ internal fun DockerJobDetails(name: String, job: EngineJob, back: () -> Unit) {
                 contentPadding = PaddingValues(vertical = 14.dp)) {
                 item {
                     val outcome = job.result.exitCode
-                    StatusChip(s(job.status()), when (outcome) { null -> Tone.Warn; 0L -> Tone.Good; else -> Tone.Danger })
-                    if (outcome == null) Text(s(R.string.engine_retry_safely), Modifier.padding(vertical = 10.dp),
+                    if (live) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StatusChip(s(R.string.engine_job_running), Tone.Info)
+                            TextButton(back) { Text(s(R.string.execution_leave)) }
+                        }
+                        Text(s(R.string.execution_wait_hint), style = Body, color = Muted)
+                    } else StatusChip(s(job.status()), when (outcome) {
+                        null -> Tone.Warn; 0L -> Tone.Good; else -> Tone.Danger
+                    })
+                    if (!live && outcome == null) Text(s(R.string.engine_retry_safely), Modifier.padding(vertical = 10.dp),
                         style = Body, color = Orange)
                 }
                 if (build) item {
                     val total = counts
                     when {
                         total == null -> Text(s(R.string.engine_build_parse), color = Muted, style = Body)
-                        total.total == 0 -> Text(s(R.string.engine_build_empty), color = Muted, style = Body)
+                        total.total == 0 -> Text(s(if (live) R.string.engine_waiting_output else R.string.engine_build_empty), color = Muted, style = Body)
                         else -> Card {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(s(R.string.engine_progress, total.completed, total.total), color = Ink, style = Section)
@@ -132,7 +140,7 @@ internal fun DockerJobDetails(name: String, job: EngineJob, back: () -> Unit) {
                         }
                     }
                 }
-                item {
+                if (!live) item {
                     KeyValueCard(s(R.string.engine_job_end) to DateFormat.getDateTimeInstance().format(Date(job.finished)),
                         s(R.string.engine_outcome) to (job.result.exitCode?.let { s(R.string.execution_exit, it) }
                             ?: s(R.string.execution_unknown)))
@@ -151,7 +159,7 @@ internal fun DockerJobDetails(name: String, job: EngineJob, back: () -> Unit) {
                     JobButton(s(R.string.engine_raw), raw) { raw = true }
                 }
                 Spacer(Modifier.weight(if (build) 0.08f else 1f))
-                JobButton(s(R.string.engine_copy), false, output.isNotEmpty()) { confirm = true }
+                JobButton(s(R.string.engine_copy), false, output.isNotEmpty()) { copy = output }
                 JobButton(s(R.string.engine_save_log), false, output.isNotEmpty()) { save(output) }
             }
             if (job.result.truncated) Text(s(R.string.execution_limit), color = Orange, style = Small)
@@ -159,10 +167,10 @@ internal fun DockerJobDetails(name: String, job: EngineJob, back: () -> Unit) {
             key(raw) {
                 LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     when {
-                        output.isEmpty() -> item { Text(s(R.string.execution_empty), color = Dim, style = Body) }
+                        output.isEmpty() -> item { Text(s(if (live) R.string.engine_waiting_output else R.string.execution_empty), color = Dim, style = Body) }
                         raw -> outputBlocks(chunks)
                         steps == null -> item { Text(s(R.string.engine_build_parse), color = Muted, style = Body) }
-                        counts?.total == 0 -> item { Text(s(R.string.engine_build_empty), color = Muted, style = Body) }
+                        counts?.total == 0 -> item { Text(s(if (live) R.string.engine_waiting_output else R.string.engine_build_empty), color = Muted, style = Body) }
                         else -> stepGroups(steps.orEmpty(), expanded)
                     }
                 }

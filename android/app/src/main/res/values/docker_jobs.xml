@@ -23,4 +23,6 @@
     <string name="engine_reported">Captured output</string>
     <string name="engine_job_unknown">Outcome unknown</string>
     <string name="engine_retry_safely">The remote command may still be running. Check its result before starting it again.</string>
+    <string name="engine_job_running">Running</string>
+    <string name="engine_waiting_output">Waiting for reported output…</string>
 </resources>

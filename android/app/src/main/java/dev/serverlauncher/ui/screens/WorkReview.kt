@@ -22,12 +22,14 @@ import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.theme.*
 import kotlinx.coroutines.*
+import uniffi.server_launcher_core.DockerProgress
 import uniffi.server_launcher_core.ReviewedTask
 import uniffi.server_launcher_core.Session
 
 internal class PreparedWork(
     val preview: String,
     val release: () -> Unit = {},
+    val progress: ((ULong) -> DockerProgress?)? = null,
     val execute: suspend () -> ExecutionOutput
 )
 
@@ -46,7 +48,8 @@ internal fun remoteRequest(a: Actions, kind: ActivityKind, notice: Int, prepare:
     }) {
         val task = session?.let(prepare) ?: return@WorkRequest null
         try {
-            PreparedWork(task.preview(), task::close) {
+            val follow = if (kind == ActivityKind.Docker && task.enableDockerProgress()) task::dockerProgress else null
+            PreparedWork(task.preview(), task::close, follow) {
                 val result = task.run()
                 ExecutionOutput(result.stdout, result.stderr, result.exitCode.toLong(), result.truncated)
             }
@@ -105,7 +108,8 @@ internal fun ExecutionResult(name: String, result: ExecutionOutput, back: () -> 
 
 /** Preparation and execution are separate. No coroutine effect, rotation or resume starts a task. */
 @Composable
-internal fun WorkReview(a: Actions, name: String, request: WorkRequest, done: (ExecutionOutput?) -> Unit) {
+internal fun WorkReview(a: Actions, name: String, request: WorkRequest, docker: EngineChange? = null,
+                        done: (ExecutionOutput?) -> Unit) {
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val gate = remember(request) { ReviewGate(SystemClock.elapsedRealtime()) }
@@ -196,6 +200,10 @@ internal fun WorkReview(a: Actions, name: String, request: WorkRequest, done: (E
             }
         }
     }
+    val follow = ready?.progress
+    if (running && currentRoute && docker != null && follow != null)
+        return RunningDockerJob(name, docker, follow, cancel)
+
     ScreenScaffold(s(R.string.review_command), name, cancel, scroll = false, actions = {
         BottomActions(s(if (running) R.string.execution_waiting else R.string.once), run,
             s(if (running) R.string.execution_leave else R.string.cancel_run), cancel, icon = R.drawable.ic_play,
