@@ -4,10 +4,7 @@ import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -67,10 +64,10 @@ fun Files(a: Actions, name: String) = key(a.workspace, a.connection) {
     val download: (ReviewedFile) -> Unit = { selected ->
         picker { state.receive = selected; save.launch(selected.entry.name) }
     }
-    state.review?.let { UploadReview(state, name, it) }
+    state.review?.let { UploadReview(state, state.endpoint ?: name, it) }
     val host = a.connection?.host
     val config = host?.config
-    val subtitle = if (config == null) name else s(R.string.file_workspace,name)
+    val subtitle = state.endpoint?.let { s(R.string.file_workspace,it) } ?: name
     ScreenScaffold(s(R.string.files), subtitle, a.back, scroll = false) {
         SegmentedTabs(listOf(s(R.string.file_remote),s(R.string.phone),s(R.string.file_transfers)),state.tab) {
             state.tab = it
@@ -92,12 +89,7 @@ fun Files(a: Actions, name: String) = key(a.workspace, a.connection) {
                     BottomActions(s(R.string.missing_identity),{ a.go(Page.Ssh) })
                 else -> RemoteFiles(state,config.directory,upload,download)
             }
-            1 -> Column(Modifier.verticalScroll(rememberScrollState())) {
-                InfoBanner(Tone.Info,s(R.string.file_phone_grant),s(R.string.file_phone_help),R.drawable.ic_smartphone)
-                Spacer(Modifier.height(16.dp))
-                if (state.directory == null) BottomActions(s(R.string.file_browse),{ state.tab = 0 })
-                else if (!state.busy) BottomActions(s(R.string.file_phone_select),upload,icon = R.drawable.ic_folder)
-            }
+            1 -> PhoneFiles(state,a.preview,upload)
             else -> Transfers(state)
         }
     }

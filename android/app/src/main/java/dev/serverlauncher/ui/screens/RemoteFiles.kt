@@ -51,9 +51,10 @@ internal fun RemoteFiles(
     var create by remember(folder) { mutableStateOf(false) }
     var selected by remember(folder) { mutableStateOf<RemoteEntry?>(null) }
     val rows = remember(folder,query) { folder.entries.filter { it.name.contains(query,ignoreCase = true) } }
-    if (create) CreateFolder(folder.path,{ create = false }) { name -> create = false; state.newFolder(folder.path,name) }
+    val endpoint = state.endpoint ?: return
+    if (create) CreateFolder(endpoint,folder.path,{ create = false }) { name -> create = false; state.newFolder(folder.path,name) }
     selected?.let { entry ->
-        FileDetails(entry,folder.path,{ selected = null }) { selected = null; download(ReviewedFile(folder.path,entry)) }
+        FileDetails(endpoint,entry,folder.path,{ selected = null }) { selected = null; download(ReviewedFile(folder.path,entry)) }
     }
     SearchField(query,s(R.string.file_search),{ query = it }) {
         IconButton({ state.browse(folder.path) },enabled = !state.busy) {
@@ -93,12 +94,13 @@ internal fun RemoteFiles(
 }
 
 @Composable
-private fun CreateFolder(parent: String, cancel: () -> Unit, create: (String) -> Unit) {
+private fun CreateFolder(endpoint: String, parent: String, cancel: () -> Unit, create: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
     AlertDialog(onDismissRequest = cancel, properties = fileDialog, containerColor = SurfaceColor,
         title = { Text(s(R.string.file_new_folder)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(s(R.string.file_target,endpoint),style = Label,color = Ink)
                 Text(parent,style = Mono,color = Dim)
                 FieldRow(s(R.string.file_name),name,last = true,onValue = { name = it })
                 if (name.isNotEmpty() && !validFileName(name)) Text(s(R.string.file_invalid),color = Red)
@@ -109,12 +111,13 @@ private fun CreateFolder(parent: String, cancel: () -> Unit, create: (String) ->
 }
 
 @Composable
-private fun FileDetails(entry: RemoteEntry, folder: String, cancel: () -> Unit, download: () -> Unit) {
+private fun FileDetails(endpoint: String, entry: RemoteEntry, folder: String, cancel: () -> Unit, download: () -> Unit) {
     val regular = entry.kind == EntryKind.FILE
     AlertDialog(onDismissRequest = cancel, properties = fileDialog, containerColor = SurfaceColor,
         title = { Text(s(R.string.file_info)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(s(R.string.file_workspace,endpoint),style = Label,color = Ink)
                 Text(childPath(folder,entry.name),style = Mono,color = Ink)
                 val modified = entry.modified?.let {
                     DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault())

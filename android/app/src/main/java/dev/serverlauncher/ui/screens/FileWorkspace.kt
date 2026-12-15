@@ -21,6 +21,13 @@ internal class FileWorkspace(
     private val actions: Actions, private val scope: CoroutineScope, private val resolver: ContentResolver,
 ) {
     private val connection = actions.connection
+    // Show the address and account separately: a user-supplied nickname is not a trust boundary.
+    val endpoint = connection?.host?.config?.let {
+        val account = it.user.map { c ->
+            if (c.category == CharCategory.FORMAT || c.isISOControl()) "U+" + c.code.toString(16) else c.toString()
+        }.joinToString("")
+        endpointLabel(it.address, it.port.toInt()) + " · " + account
+    }
     private var pending: Job? = null
     var tab by mutableIntStateOf(if (connection == null) 1 else 0)
     var directory by mutableStateOf<RemoteDirectory?>(null)
@@ -33,6 +40,7 @@ internal class FileWorkspace(
     var history by mutableStateOf<List<TransferRow>>(emptyList())
         private set
     var receive by mutableStateOf<ReviewedFile?>(null)
+    var phone by mutableStateOf<PhoneGrant?>(null)
     var uploadFolder by mutableStateOf<String?>(null)
     var review by mutableStateOf<DocumentTransfer.Upload?>(null)
 
@@ -41,8 +49,10 @@ internal class FileWorkspace(
 
     fun onStop() {
         cancel()
+        review = null
         if (connection?.host?.config?.unlock == true) {
             directory = null
+            transfer = null
             history = emptyList()
         }
     }
@@ -126,8 +136,8 @@ internal class FileWorkspace(
                 } finally {
                     transfer?.let {
                         history = listOf(it.copy(status = status)) + history.take(19)
-                        ActivityLog.record(actions.workspace, ActivityKind.Transfer, status)
                     }
+                    if (request != null) ActivityLog.record(actions.workspace, ActivityKind.Transfer, status)
                     transfer = null
                     busy = false
                 }
