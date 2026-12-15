@@ -21,5 +21,6 @@
 ## HTTP, files and device status
 
 - HTTP requests originate on this phone, **even in an SSH workspace**. Only HTTPS and direct HTTP on `localhost` or `127.0.0.1` are allowed. Other local apps can listen on these ports. No automatic redirect or retry. Do not put secrets in saved route names or paths. Headers, query strings, bodies and responses are not saved to the route book. A copied preview leaves the app for the Android clipboard.
+- **Devices → This phone** shows Android-reported battery and storage data. Open **Hardware sensors** and start a 60-second check to see available light, proximity and acceleration magnitude readings. They stay in memory only and are cleared when the check ends or you leave the page.
 - In **Devices → Files**, use Android's system pickers to choose one document or up to nine images. Preview and copy are limited to 12 MiB per item. Only one downsampled photo is decoded at a time. The chosen provider may store content in the cloud.
 - **Connected** lists already authorized ADB devices from Termux or the verified host. Listing can start that runtime's ADB service. Select an online entry and review a specific model, Android release, storage or battery request. There is no automatic pairing, scanning, remote input or private message access. Calls and texts open this phone's system apps for the user to complete.

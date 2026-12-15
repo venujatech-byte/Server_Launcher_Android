@@ -115,6 +115,16 @@ internal fun readPhoneMonitor(context: Context, page: MonitorPage): MonitorSnaps
                         else -> null
                     }
                     if (status != null) rows += reading("status", R.string.monitor_status, context.getString(status))
+                    val health = when (battery.getIntExtra(BatteryManager.EXTRA_HEALTH, -1)) {
+                        BatteryManager.BATTERY_HEALTH_GOOD -> "Good"
+                        BatteryManager.BATTERY_HEALTH_COLD -> "Cold"
+                        BatteryManager.BATTERY_HEALTH_OVERHEAT -> "Overheated"
+                        BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "Overvoltage"
+                        BatteryManager.BATTERY_HEALTH_DEAD -> "Dead"
+                        BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE -> "Failure"
+                        else -> null
+                    }
+                    if (health != null) rows += PanelRow("health", "Battery health", health, "", "")
                     val voltage = battery.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)
                     if (voltage > 0) rows += reading("voltage", R.string.monitor_voltage, "$voltage mV")
                 }

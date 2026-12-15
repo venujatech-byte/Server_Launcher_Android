@@ -1,5 +1,7 @@
 package dev.serverlauncher.ui.screens
 
+import android.hardware.Sensor
+import android.hardware.SensorManager
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -13,7 +15,9 @@ import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
+import org.robolectric.shadows.ShadowSensor
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -61,6 +65,27 @@ class RuntimeWorkspaceRoboTest {
         ui.onNodeWithText("Connect a verified SSH host").assertDoesNotExist()
         ui.onNodeWithText("Choose a local runtime").performClick()
         ui.runOnIdle { assertEquals(Page.Setup, destination) }
+    }
+
+    @Test fun deviceCheckRequiresATapAndStopsWhenSwitchingTabs() {
+        val sensors = shadowOf(owner.get().application.getSystemService(SensorManager::class.java))
+        val light = ShadowSensor.newInstance(Sensor.TYPE_LIGHT)
+        shadowOf(light).setName("Ambient light")
+        sensors.addSensor(light)
+        val a = actions("phone")
+        owner.get().setContent { LauncherTheme { Devices(a, "This phone") } }
+        ui.onNodeWithText("Hardware sensors").performScrollTo().performClick()
+        ui.onNodeWithText("Ambient light").assertExists()
+        assertTrue(sensors.listeners.isEmpty())
+        ui.onNodeWithText("Start 60-second check").performScrollTo().performClick()
+        ui.waitForIdle()
+        assertTrue(sensors.listeners.isNotEmpty())
+        ui.onNodeWithText("Connected").performScrollTo().performClick()
+        ui.waitForIdle()
+        assertTrue(sensors.listeners.isEmpty())
+        ui.onNodeWithText("This phone").performClick()
+        ui.onNodeWithText("Stop check").assertDoesNotExist()
+        assertTrue(sensors.listeners.isEmpty())
     }
 
     @Test fun adbOnDisconnectedHostDoesNotFallBackToThePhone() {
