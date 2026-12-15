@@ -15,6 +15,7 @@ import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
 import dev.serverlauncher.data.hasVerifiedRoute
+import dev.serverlauncher.data.mayConnectAutomatically
 import dev.serverlauncher.data.validRemoteAddress
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
@@ -25,7 +26,6 @@ data class Remote(val address: String, val port: Int, val user: String, val dire
 
 @Composable
 fun Overview(a: Actions, host: Host, info: Remote) {
-    val pending = { a.go(Page.Placeholder) }
     val check = rememberCheck(host.id)
     if (check.review != null) return check.Result(a)
     val test = {
@@ -41,8 +41,9 @@ fun Overview(a: Actions, host: Host, info: Remote) {
     val configured = if (host.config?.passwordAuth == true) host.identity?.hasPassword == true else host.identity?.publicKey != null
     val pinned = hasVerifiedRoute(host.config?.strict == true, info.address, info.fingerprint)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(connection,lifecycle) {
-        if (configured && pinned && host.config?.strict == true && !host.config.unlock)
+    val autoConnect = a.preferences.autoConnect
+    LaunchedEffect(connection,lifecycle,autoConnect,a.covered) {
+        if (!a.covered && mayConnectAutomatically(autoConnect, configured, pinned, host.config?.unlock != false))
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { connection?.load(true) }
     }
     fun connect() {
@@ -82,8 +83,8 @@ fun Overview(a: Actions, host: Host, info: Remote) {
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             QuickTile(R.drawable.ic_network,s(R.string.listeners),Cyan,Modifier.weight(1f)) { a.go(Page.Listeners) }
-            QuickTile(R.drawable.ic_chart_line,s(R.string.sensors),Green,Modifier.weight(1f),pending)
-            QuickTile(R.drawable.ic_box,s(R.string.docker),Blue,Modifier.weight(1f),pending)
+            QuickTile(R.drawable.ic_chart_line,s(R.string.sensors),Green,Modifier.weight(1f)) { a.go(Page.System) }
+            QuickTile(R.drawable.ic_box,s(R.string.docker),Blue,Modifier.weight(1f)) { a.go(Page.Docker) }
         }
         Spacer(Modifier.height(18.dp))
         Rows {

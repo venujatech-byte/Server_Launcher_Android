@@ -5,6 +5,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.collectLatest
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.serverlauncher.R
@@ -58,21 +59,33 @@ class Connection(val host: Host) {
             pending = currentCoroutineContext().job
             busy = true
             error = 0
+            var attempting = false
             try {
                 if (session?.connected() != true) {
                     if (config.unlock && !unlocked) { error = R.string.unlock_needed; return }
                     session?.retireAndClose()
                     session = null
+                    attempting = true
                     val next = connectSaved(host.id)
-                    if (generation != epoch) { next.retireAndClose(); return }
+                    if (generation != epoch) {
+                        next.retireAndClose()
+                        ActivityLog.record(host.id, ActivityKind.Connection, ActivityResultCode.Cancelled)
+                        return
+                    }
                     session = next
+                    attempting = false
+                    ActivityLog.record(host.id, ActivityKind.Connection)
                 }
                 val result = session?.summary()
                 if (generation == epoch) stats = result
+            } catch (e: CancellationException) {
+                if (attempting) ActivityLog.record(host.id, ActivityKind.Connection, ActivityResultCode.Cancelled)
+                throw e
             } catch (e: RemoteException) {
                 if (generation == epoch) {
                     reset()
                     error = e.messageId()
+                    if (attempting) ActivityLog.record(host.id, ActivityKind.Connection, ActivityResultCode.Failed)
                 }
             } finally { pending = null; busy = false }
         }
@@ -106,30 +119,34 @@ fun rememberConnection(host: Host?): Connection? {
 data class History(val cpu: List<Float> = emptyList(), val memory: List<Float> = emptyList(), val total: Float = 0f)
 
 @Composable
-fun rememberMetrics(connection: Connection?, covered: Boolean): History {
+fun rememberMetrics(connection: Connection?, covered: Boolean, autoConnect: Boolean = false): History {
     var history by remember(connection) { mutableStateOf(History()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(connection, lifecycle, covered) {
+    LaunchedEffect(connection, lifecycle, covered, autoConnect) {
         if (covered || connection == null) return@LaunchedEffect
         val host = connection.host
         val config = host.config ?: return@LaunchedEffect
         val configured = if (config.passwordAuth) host.identity?.hasPassword == true else host.identity?.publicKey != null
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            if (configured && config.strict && !config.unlock && !host.info?.fingerprint.isNullOrEmpty()) connection.load()
-            val session = connection.session ?: return@repeatOnLifecycle
-            try {
-                callbackFlow {
-                    val stream = session.metrics(object : MetricListener {
-                        override fun sample(cpu: Float, usedKib: ULong, totalKib: ULong) {
-                            trySend(Triple(cpu, usedKib.toFloat() * 1.024e-6f, totalKib.toFloat() * 1.024e-6f))
-                        }
-                        override fun ended() { channel.close() }
-                    })
-                    awaitClose { stream.close() }
-                }.collect { (cpu, memory, total) ->
-                    history = History(history.cpu.takeLast(59) + cpu, history.memory.takeLast(59) + memory, total)
-                }
-            } finally { history = History() }
+            val pinned = hasVerifiedRoute(config.strict, config.address, host.info?.fingerprint)
+            if (mayConnectAutomatically(autoConnect, configured, pinned, config.unlock)) connection.load()
+            snapshotFlow { connection.session }.collectLatest { session ->
+                if (session == null || session !== connection.session) return@collectLatest
+                try {
+                    callbackFlow {
+                        if (session !== connection.session) { channel.close(); return@callbackFlow }
+                        val stream = session.metrics(object : MetricListener {
+                            override fun sample(cpu: Float, usedKib: ULong, totalKib: ULong) {
+                                trySend(Triple(cpu, usedKib.toFloat() * 1.024e-6f, totalKib.toFloat() * 1.024e-6f))
+                            }
+                            override fun ended() { channel.close() }
+                        })
+                        awaitClose { stream.close() }
+                    }.collect { (cpu, memory, total) ->
+                        history = History(history.cpu.takeLast(59) + cpu, history.memory.takeLast(59) + memory, total)
+                    }
+                } finally { history = History() }
+            }
         }
     }
     return history

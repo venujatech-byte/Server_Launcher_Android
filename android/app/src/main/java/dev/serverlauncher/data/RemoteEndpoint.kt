@@ -28,5 +28,8 @@ internal fun validRemoteAddress(address: String): Boolean {
 internal fun hasVerifiedRoute(strict: Boolean, address: String, pin: String?) =
     strict && validRemoteAddress(address) && pin != null && sshPin.matches(pin)
 
+internal fun mayConnectAutomatically(optedIn: Boolean, identityReady: Boolean, pinned: Boolean, locked: Boolean) =
+    optedIn && identityReady && pinned && !locked
+
 internal fun endpointLabel(address: String, port: Int) =
     if (':' in address) "[$address]:$port" else "$address:$port"

@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RemoteEndpointTest {
+    @Test fun automaticLoginNeedsEveryGuard() {
+        for (mask in 0..15) {
+            val allowed = mayConnectAutomatically(mask and 1 != 0, mask and 2 != 0, mask and 4 != 0, mask and 8 != 0)
+            assertEquals("mask $mask", mask == 7, allowed)
+        }
+    }
+
     @Test fun acceptsSingleHostsWithoutResolvingThem() {
         listOf("host", "nas-1.local.", "Example.test", "192.0.2.1", "2001:db8::1",
             "::1", "a:b:c:d:e:f:10:11").forEach { assertTrue(it, validRemoteAddress(it)) }

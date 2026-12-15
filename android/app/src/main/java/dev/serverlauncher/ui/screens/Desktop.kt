@@ -20,6 +20,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import dev.serverlauncher.R
+import dev.serverlauncher.data.ActivityKind
+import dev.serverlauncher.data.ActivityLog
+import dev.serverlauncher.data.ActivityResultCode
 import dev.serverlauncher.data.ViewerProtocol
 import dev.serverlauncher.data.ViewerRoute
 import dev.serverlauncher.ui.kit.*
@@ -104,7 +107,11 @@ internal fun DesktopForm(a: Actions, protocol: ViewerProtocol, initialAddress: S
                     Text(s(R.string.viewer_disclose), Modifier.padding(vertical = 12.dp), style = Body)
                     for (app in apps) TextButton({
                         review = null
-                        if (!context.openViewer(route, app)) error = R.string.viewer_changed
+                        val launched = context.openViewer(route, app)
+                        // The external app does not report whether the desktop authenticated.
+                        ActivityLog.record(a.workspace, ActivityKind.Desktop,
+                            if (launched) ActivityResultCode.Started else ActivityResultCode.Failed)
+                        if (!launched) error = R.string.viewer_changed
                     }) { Text(app.component.packageName) }
                 }
             },
