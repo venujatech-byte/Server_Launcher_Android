@@ -206,6 +206,7 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
 private fun Content(page: Page, actions: Actions, host: Host?, linked: Boolean, termux: Boolean, count: Int, samples: Samples?, project: String?) {
     val info = host?.info
     val name = host?.name ?: s(if (termux) R.string.termux else R.string.phone)
+    if (page == Page.Docker) return Docker(actions, name)
     if (page == Page.Http) return HTTP(actions, name)
     if (page == Page.Files) return Files(actions, name)
     if (page == Page.Devices) return Devices(actions, name)

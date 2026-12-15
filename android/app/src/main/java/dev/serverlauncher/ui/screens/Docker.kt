@@ -1,0 +1,194 @@
+package dev.serverlauncher.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource as s
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.serverlauncher.R
+import dev.serverlauncher.data.*
+import dev.serverlauncher.ui.kit.*
+import dev.serverlauncher.ui.nav.Actions
+import dev.serverlauncher.ui.theme.*
+import uniffi.server_launcher_core.PanelRow
+
+internal val EnginePage.title: Int get() = when (this) {
+    EnginePage.Overview -> R.string.engine_overview
+    EnginePage.Containers -> R.string.engine_containers
+    EnginePage.Images -> R.string.engine_images
+    EnginePage.Networks -> R.string.engine_networks
+    EnginePage.Volumes -> R.string.engine_volumes
+    EnginePage.Compose -> R.string.engine_compose
+    EnginePage.Disk -> R.string.engine_storage
+    EnginePage.Container -> R.string.engine_container
+    EnginePage.Statistics -> R.string.engine_stats
+    EnginePage.Logs -> R.string.engine_container_logs
+    EnginePage.Image -> R.string.engine_image
+    EnginePage.Layers -> R.string.engine_layers
+    EnginePage.History -> R.string.engine_history
+    EnginePage.Network -> R.string.engine_network
+    EnginePage.Volume -> R.string.engine_volume
+    EnginePage.Services -> R.string.engine_services
+    EnginePage.Dependencies -> R.string.engine_dependencies
+    EnginePage.Mounts -> R.string.engine_mounts
+}
+
+private val EnginePage.icon: Int get() = when (this) {
+    EnginePage.Containers -> R.drawable.ic_boxes
+    EnginePage.Networks -> R.drawable.ic_network
+    EnginePage.Volumes -> R.drawable.ic_folder
+    EnginePage.Disk -> R.drawable.ic_database
+    EnginePage.Compose -> R.drawable.ic_scroll_text
+    else -> R.drawable.ic_box
+}
+
+@Composable
+fun Docker(a: Actions, name: String) = key(a.workspace, a.connection?.session) {
+    val path = remember { mutableStateListOf(EngineLocation()) }
+    val current = path.last()
+    val page = current.page
+    fun back() { if (path.size > 1) path.removeAt(path.lastIndex) else a.back() }
+    fun visit(next: EngineLocation) { path.add(next) }
+    BackHandler(path.size > 1, ::back)
+    key(current) {
+        var refresh by remember { mutableIntStateOf(0) }
+        var follow by remember { mutableStateOf(false) }
+        var query by remember { mutableStateOf("") }
+        var filtered by remember { mutableStateOf(false) }
+        val status = remoteRead(a, current, refresh, follow) { current.read(it) }
+        val rows = status.value.orEmpty()
+        val visible = remember(rows, query, filtered) {
+            val matching = matchingRows(rows, query, page == EnginePage.Logs && filtered)
+            if (page == EnginePage.Containers && filtered) matching.filter { it.state == "running" } else matching
+        }
+        val save = rememberTextExport("text/plain", "container-log.txt")
+        val top = page == EnginePage.Overview
+        ScreenScaffold(s(if (top) R.string.docker_title else page.title), current.label.ifEmpty { name },
+            ::back, scroll = false, trailing = {
+                if (a.connection?.session != null) IconButton({ refresh++ }) {
+                    Glyph(R.drawable.ic_refresh_cw, description = s(R.string.engine_refresh))
+                }
+            }) {
+            if (a.connection?.session == null) {
+                WorkspaceNotice(s(R.string.docker_title), s(R.string.engine_ssh_hint))
+                RemoteReadStatus(a, status)
+                return@ScreenScaffold
+            }
+            if (!top && page != EnginePage.Disk) {
+                ProjectSearch(query, s(R.string.engine_filter)) { query = it }
+                Spacer(Modifier.height(8.dp))
+            }
+            if (page == EnginePage.Logs || page == EnginePage.Containers) {
+                val labels = if (page == EnginePage.Logs) listOf(s(R.string.engine_all), s(R.string.engine_stderr))
+                else listOf(s(R.string.engine_all_containers), s(R.string.engine_active))
+                SegmentedTabs(labels, if (filtered) 1 else 0) { filtered = it == 1 }
+            }
+            LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(vertical = 8.dp)) {
+                item {
+                    if (top) {
+                        SectionHeader(s(R.string.engine_inventory))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            engineLists.chunked(3).forEach { group ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    for (category in group) QuickTile(category.icon, s(category.title), Blue,
+                                        Modifier.weight(1f)) { visit(EngineLocation(category)) }
+                                }
+                            }
+                        }
+                        SectionHeader(s(R.string.engine_overview))
+                        Text(s(R.string.engine_socket), style = Mono, color = Dim)
+                    }
+                    if (current.id.isNotEmpty()) {
+                        SectionHeader(s(R.string.engine_full_id))
+                        SelectionContainer { Text(readableOutput(current.id), color = Dim, style = Mono) }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    if (page == EnginePage.Image || page == EnginePage.Container) {
+                        val details = if (page == EnginePage.Image) listOf(EnginePage.Layers, EnginePage.History)
+                            else listOf(EnginePage.Statistics, EnginePage.Logs)
+                        Rows {
+                            for (target in details) ListRow(target.icon, s(target.title), current.label,
+                                onClick = { visit(current.copy(page = target)) })
+                        }
+                    }
+                    if (page == EnginePage.Statistics || page == EnginePage.Logs) {
+                        Rows { ToggleRow(R.drawable.ic_refresh_cw, s(R.string.service_follow),
+                            s(R.string.service_follow_hint), follow) { follow = it } }
+                    }
+                    if (page == EnginePage.Logs) {
+                        Text(s(R.string.engine_log_scope), Modifier.padding(vertical = 8.dp), style = Body, color = Dim)
+                        if (visible.isNotEmpty()) SectionHeader(s(R.string.logs), s(R.string.engine_log_export)) {
+                            save(visible.joinToString("\n") { "${it.subtitle} [${it.state}] ${readableOutput(it.title)}" })
+                        }
+                    }
+                    if (page == EnginePage.Disk) WorkspaceNotice(s(page.title), s(R.string.engine_disk_note))
+                    RemoteReadStatus(a, status)
+                    if (status.error != 0) Text(s(R.string.engine_client), style = Body, color = Dim)
+                    if (status.value != null) {
+                        SectionHeader(if (page == EnginePage.Containers && query.isEmpty() && !filtered)
+                            s(R.string.engine_running, rows.count { it.state == "running" }, rows.size)
+                        else s(R.string.engine_summary, visible.size, rows.size))
+                        if (visible.isEmpty()) Text(s(R.string.engine_empty), style = Body, color = Dim)
+                    }
+                }
+                itemsIndexed(visible) { _, row ->
+                    key(row) {
+                        val child = current.child(row)
+                        if (page == EnginePage.Logs) ContainerLine(row)
+                        else EngineRow(page, row, child?.let { { visit(it) } })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EngineRow(page: EnginePage, row: PanelRow, select: (() -> Unit)?) {
+    val tone = when (row.state) {
+        "running" -> Tone.Good
+        "exited", "dead" -> Tone.Warn
+        else -> Tone.Info
+    }
+    Card(modifier = Modifier.tap(select), radius = 14) {
+        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(readableOutput(row.title), Modifier.weight(1f), color = Ink, style = Label)
+                if (select != null) Glyph(R.drawable.ic_chevron_right, Dim)
+            }
+            if (row.subtitle.isNotBlank()) Text(readableOutput(row.subtitle), color = Muted, style = Mono)
+            if (row.detail.isNotBlank()) Text(readableOutput(row.detail), color = Dim, style = Body)
+            if (page == EnginePage.Disk) Text(s(R.string.engine_own, row.state), color = Orange, style = Small)
+            else if (row.state.isNotBlank()) StatusChip(readableOutput(row.state), tone)
+        }
+    }
+}
+
+@Composable
+private fun ContainerLine(row: PanelRow) {
+    var open by remember(row) { mutableStateOf(false) }
+    val hint = s(if (open) R.string.engine_hide else R.string.engine_expand)
+    val line = readableOutput(row.title)
+    Card(Modifier.semantics { stateDescription = hint }.tap { open = !open }, color = Inset, radius = 12) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatusChip(row.state, if (row.state == "stderr") Tone.Warn else Tone.Info, false)
+                Text(row.subtitle, Modifier.weight(1f), color = Dim, style = Mono)
+                Glyph(if (open) R.drawable.ic_chevron_down else R.drawable.ic_chevron_right, Dim, 16)
+            }
+            if (open) SelectionContainer { Text(line, color = Ink, style = Mono) }
+            else Text(line, color = Muted, style = Mono, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
