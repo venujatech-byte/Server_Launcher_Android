@@ -33,7 +33,7 @@ fn verified_auth() -> Result<(), VaultError> {
     Ok(())
 }
 
-fn read_file(path: &Path) -> Result<Vec<u8>, VaultError> {
+pub(super) fn read_file(path: &Path) -> Result<Vec<u8>, VaultError> {
     let file = fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -53,7 +53,7 @@ fn read_file(path: &Path) -> Result<Vec<u8>, VaultError> {
     Ok(bytes)
 }
 
-fn authenticated(v: &Vault, bytes: &[u8]) -> Result<Data, VaultError> {
+pub(super) fn authenticated(v: &Vault, bytes: &[u8]) -> Result<Data, VaultError> {
     let data = v.decode(bytes)?;
     if data.format_version != 2 {
         return Err(Locked);
@@ -61,7 +61,7 @@ fn authenticated(v: &Vault, bytes: &[u8]) -> Result<Data, VaultError> {
     Ok(data)
 }
 
-fn atomic_file(path: &Path, bytes: &[u8]) -> Result<(), VaultError> {
+pub(super) fn atomic_file(path: &Path, bytes: &[u8]) -> Result<(), VaultError> {
     let dir = path.parent().ok_or(Write)?;
     let mut file = tempfile::NamedTempFile::new_in(dir).map_err(|_| Write)?;
     file.write_all(bytes)
@@ -99,7 +99,7 @@ fn safety_copy(v: &Vault, expected: &[u8]) -> Result<(), VaultError> {
     Ok(())
 }
 
-fn seal_candidate(v: &Vault, data: &Data) -> Result<Vec<u8>, VaultError> {
+pub(super) fn seal_candidate(v: &Vault, data: &Data) -> Result<Vec<u8>, VaultError> {
     // Reuse the active vault's writer, but only in an app-private staging directory.
     let dir = tempfile::tempdir_in(v.path.parent().ok_or(Write)?).map_err(|_| Write)?;
     let staging = Vault {
@@ -348,4 +348,25 @@ pub fn inspect_safety_copy() -> Result<Arc<ArchiveReview>, VaultError> {
     let vault = guard.as_ref().ok_or(Locked)?;
     let previous = authenticated(vault, &read_file(&safety_path(vault))?)?;
     review(vault, Destination::capture(vault)?, previous, 0, 0)
+}
+
+// The target is an unpublished, empty generation under noBackupFilesDir.
+// Preserve the dates, authenticate every managed file and never move, prune
+// or overwrite the source. A corrupt or linked managed copy blocks promotion.
+pub(super) fn migrate_history(old: &Vault, next: &Vault) -> Result<(), VaultError> {
+    let path = safety_path(old);
+    match fs::symlink_metadata(&path) {
+        Ok(_) => {
+            let data = authenticated(old, &read_file(&path)?)?;
+            let new = seal_candidate(next, &data)?;
+            let target = safety_path(next);
+            atomic_file(&target, &new)?;
+            if read_file(&target)? != new {
+                return Err(Write);
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+        _ => return Err(Locked),
+    }
+    history::migrate(old, next)
 }

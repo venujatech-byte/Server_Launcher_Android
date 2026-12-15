@@ -9,12 +9,16 @@ for jar in "$lib"/kotlin-stdlib-[0-9]*.jar "$lib"/kotlinx-coroutines-core-jvm-*.
     classpath="$classpath:$jar"
 done
 cargo build --manifest-path crates/android_core/Cargo.toml --locked --lib
-native="$PWD/crates/android_core/target/debug"
+native="${CARGO_TARGET_DIR:-$PWD/crates/android_core/target}/debug"
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 java -Xmx360m -cp "$lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect \
-    -classpath "$classpath" -d "$out" android/tools/VaultSmoke.kt
+    -classpath "$classpath" -d "$out" android/tools/VaultSmoke.kt android/tools/ProtectionSmoke.kt
 for phase in create reopen; do
     java -Xmx128m -cp "$out:$classpath" -Djava.library.path="$native" -Djna.library.path="$native" \
         dev.serverlauncher.data.VaultSmokeKt "$out" "$phase"
+done
+for phase in create reopen; do
+    java -Xmx128m -cp "$out:$classpath" -Djava.library.path="$native" -Djna.library.path="$native" \
+        dev.serverlauncher.data.ProtectionSmokeKt "$out" "$phase"
 done

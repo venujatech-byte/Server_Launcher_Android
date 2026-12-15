@@ -10,6 +10,7 @@ use zeroize::Zeroizing;
 mod archive;
 mod kdf;
 mod notebooks;
+mod protection;
 
 const MAGIC: &[u8] = b"SLA\x01";
 const HEADER: usize = 4 + 12 + 48; // version, Keystore IV, wrapped 256-bit key with tag
@@ -857,10 +858,13 @@ pub extern "system" fn Java_dev_serverlauncher_data_Storage_openNative(
         crate::gate::register(&env, &_this)?;
         let path = PathBuf::from(String::from(env.get_string(&path).ok()?));
         let mut guard = VAULT.lock().ok()?;
+        if protection::enabled_at(&path).ok()? {
+            return None;
+        }
         ROUTES.send_replace(None);
         VAULT_EPOCH.fetch_add(1, Ordering::AcqRel);
         if let Some(v) = guard.as_ref() {
-            if v.path != path {
+            if v.path != path || !v.header.starts_with(MAGIC) {
                 return None;
             }
             return v.read().ok().map(|_| ());

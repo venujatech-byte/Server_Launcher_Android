@@ -89,6 +89,49 @@ fn open(v: &Vault, dir: &Path, seconds: u64) -> Result<Vec<u8>, VaultError> {
     Ok(raw)
 }
 
+pub(super) fn migrate(old: &Vault, next: &Vault) -> Result<(), VaultError> {
+    let Some(src) = directory(old, false)? else {
+        return Ok(());
+    };
+    let dst = directory(next, true)?.ok_or(Write)?;
+    for seconds in dates(&src)? {
+        let data = authenticated(old, &open(old, &src, seconds)?)?;
+        let raw = seal_candidate(next, &data)?;
+        write_copy(next, &dst, seconds, &raw)?;
+    }
+    Ok(())
+}
+
+fn write_copy(v: &Vault, dir: &Path, seconds: u64, raw: &[u8]) -> Result<fs::File, VaultError> {
+    if raw.len() > LIMIT - 40 {
+        return Err(Write);
+    }
+    let nonce = random::<24>()?;
+    let sealed = XChaCha20Poly1305::new((&*v.key).into())
+        .encrypt(
+            (&nonce).into(),
+            Payload {
+                msg: raw,
+                aad: &label(v, seconds),
+            },
+        )
+        .map_err(|_| Write)?;
+    let mut temp = tempfile::NamedTempFile::new_in(dir).map_err(|_| Write)?;
+    temp.write_all(&nonce)
+        .and_then(|_| temp.write_all(&sealed))
+        .and_then(|_| temp.as_file().sync_all())
+        .map_err(|_| Write)?;
+    temp.persist_noclobber(dir.join(name(seconds)))
+        .map_err(|_| Write)?;
+    let handle = fs::File::open(dir).map_err(|_| Write)?;
+    handle.sync_all().map_err(|_| Write)?;
+    if open(v, dir, seconds)? != raw {
+        return Err(Write);
+    }
+
+    Ok(handle)
+}
+
 fn snapshot(v: &Vault, seconds: u64) -> Result<bool, VaultError> {
     if seconds == 0 || seconds > 253_402_300_799 {
         return Err(Invalid);
@@ -104,31 +147,7 @@ fn snapshot(v: &Vault, seconds: u64) -> Result<bool, VaultError> {
     }
     let raw = read_file(&v.path)?;
     authenticated(v, &raw)?;
-    if raw.len() > LIMIT - 40 {
-        return Err(Write);
-    }
-    let nonce = random::<24>()?;
-    let sealed = XChaCha20Poly1305::new((&*v.key).into())
-        .encrypt(
-            (&nonce).into(),
-            Payload {
-                msg: &raw,
-                aad: &label(v, seconds),
-            },
-        )
-        .map_err(|_| Write)?;
-    let mut temp = tempfile::NamedTempFile::new_in(&dir).map_err(|_| Write)?;
-    temp.write_all(&nonce)
-        .and_then(|_| temp.write_all(&sealed))
-        .and_then(|_| temp.as_file().sync_all())
-        .map_err(|_| Write)?;
-    temp.persist_noclobber(dir.join(name(seconds)))
-        .map_err(|_| Write)?;
-    let handle = fs::File::open(&dir).map_err(|_| Write)?;
-    handle.sync_all().map_err(|_| Write)?;
-    if open(v, &dir, seconds)? != raw {
-        return Err(Write);
-    }
+    let handle = write_copy(v, &dir, seconds, &raw)?;
 
     // External documents and the mandatory rollback file are outside this namespace.
     // Preserve unknown, malformed, linked and foreign-key copies.
@@ -246,5 +265,29 @@ mod tests {
             key: Zeroizing::new([99; 32]),
         };
         assert!(open(&other, &dir, EVERY).is_err());
+    }
+    #[test]
+    fn resealing_daily_history_preserves_dates_but_not_keys() {
+        let (_root, old) = super::super::tests::fixture();
+        let (_other, mut next) = super::super::tests::fixture();
+        next.header[12] ^= 1;
+        next.key[0] ^= 1;
+        for stamp in [EVERY, EVERY * 3] {
+            snapshot(&old, stamp).unwrap();
+        }
+        migrate(&old, &next).unwrap();
+        let old_dir = directory(&old, false).unwrap().unwrap();
+        let new_dir = directory(&next, false).unwrap().unwrap();
+        assert_eq!(dates(&old_dir).unwrap(), dates(&new_dir).unwrap());
+        for stamp in [EVERY, EVERY * 3] {
+            assert!(open(&old, &new_dir, stamp).is_err());
+            assert!(open(&next, &old_dir, stamp).is_err());
+            let before = authenticated(&old, &open(&old, &old_dir, stamp).unwrap()).unwrap();
+            let after = authenticated(&next, &open(&next, &new_dir, stamp).unwrap()).unwrap();
+            assert_eq!(
+                serde_json::to_vec(&before).unwrap(),
+                serde_json::to_vec(&after).unwrap()
+            );
+        }
     }
 }
