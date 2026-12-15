@@ -115,7 +115,7 @@ private fun SavedServers(a: Actions) {
             val online = running?.contains(port)
             val tone = if (online == true) Tone.Good else Tone.Quiet
             ListRow(R.drawable.ic_box,server.name,s(R.string.port_detail,"Node.js",port),tone,
-                { edit = index }) {
+                { if (a.connection == null) a.review(index) else edit = index }) {
                 StatusChip(s(when (online) { true -> R.string.running; false -> R.string.stopped; null -> R.string.not_checked }),tone)
                 IconButton({ edit = index }) { Glyph(R.drawable.ic_settings,description = s(R.string.edit_server)) }
             }

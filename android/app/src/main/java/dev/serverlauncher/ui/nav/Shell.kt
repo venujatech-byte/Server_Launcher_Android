@@ -171,7 +171,13 @@ private fun Content(page: Page, actions: Actions, host: Host?, linked: Boolean, 
     if (page == Page.Termux && linked) return Runtime(actions, samples?.servers?.firstOrNull()?.let { "Projects / " + it.name } ?: "–")
     if (page == Page.Setup || !linked && page in listOf(Page.Termux,Page.Proot)) return Setup(actions, linked)
     if (page == Page.Proot && linked) return Proot(actions, samples?.servers?.firstOrNull()?.name)
-    if (page == Page.Review && samples != null) return Review(actions, samples.servers[serverIndex])
+    if (page == Page.Review) {
+        samples?.servers?.getOrNull(serverIndex)?.let { return Review(actions,it) }
+        if (!linked) return Setup(actions,false)
+        actions.servers.getOrNull(serverIndex)?.let {
+            return Review(actions,Server(it.name,"Node.js",it.port.toInt(),false,R.drawable.ic_box,it.command,it.cwd))
+        }
+    }
     if (page == Page.Overview && host != null && info != null) return Overview(actions, host, info)
     if (page == Page.General || page == Page.Add || page == Page.Ssh)
         return General(actions, host.takeUnless { page == Page.Add }, page == Page.Ssh)
