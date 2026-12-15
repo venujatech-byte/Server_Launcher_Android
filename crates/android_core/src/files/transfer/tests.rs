@@ -3,14 +3,14 @@ use crate::files::tests::{home, opened, peer};
 use russh_sftp::protocol::{Attrs, Data, Packet};
 use std::sync::Mutex as StdMutex;
 
-fn attributes(size: u64) -> FileAttributes {
+pub(super) fn attributes(size: u64) -> FileAttributes {
     let mut attrs = FileAttributes::empty();
     attrs.permissions = Some(0o100600);
     attrs.size = Some(size);
     attrs
 }
 
-fn attrs(id: u32, size: u64) -> Packet {
+pub(super) fn attrs(id: u32, size: u64) -> Packet {
     Attrs {
         id,
         attrs: attributes(size),
@@ -18,7 +18,7 @@ fn attrs(id: u32, size: u64) -> Packet {
     .into()
 }
 
-async fn download_source(size: u64, content: Vec<u8>) -> RawSftpSession {
+pub(super) async fn download_source(size: u64, content: Vec<u8>) -> RawSftpSession {
     peer(move |packet| match packet {
         Packet::RealPath(r) => home(r.id),
         Packet::Lstat(r) => attrs(r.id, size),
@@ -44,7 +44,7 @@ async fn download_source(size: u64, content: Vec<u8>) -> RawSftpSession {
     .await
 }
 
-fn file(size: u64) -> RemoteEntry {
+pub(super) fn file(size: u64) -> RemoteEntry {
     RemoteEntry::new("source.bin".into(), &attributes(size))
 }
 

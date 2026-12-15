@@ -3,6 +3,9 @@ use super::*;
 use russh_sftp::protocol::{OpenFlags, SftpHandle};
 use tokio::sync::Mutex;
 
+mod actions;
+pub(super) use actions::reviewed_path;
+
 const BLOCK: usize = 32 * 1024;
 
 enum Mode {
@@ -36,7 +39,7 @@ impl Transfer {
         if entry.kind != EntryKind::File {
             return Err(Invalid);
         }
-        let path = child(&folder, &entry.name)?;
+        let path = reviewed_path(&folder, &entry.name, false)?;
         check_folder(&client, &folder).await?;
         same_file(&entry, &client.lstat(path.as_str()).await?.attrs)?;
         let handle = client
@@ -92,7 +95,7 @@ impl Transfer {
         name: &str,
         size: Option<u64>,
     ) -> Result<Self> {
-        let destination = child(&folder, name)?;
+        let destination = reviewed_path(&folder, name, true)?;
         check_folder(&client, &folder).await?;
         require_absent(&client, &destination).await?;
         let mut nonce = [0_u8; 16];

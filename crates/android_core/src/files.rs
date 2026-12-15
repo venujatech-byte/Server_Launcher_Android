@@ -22,6 +22,10 @@ pub enum RemoteFileError {
     Missing,
     #[error("Entry already exists")]
     Exists,
+    #[error("Protected file or location")]
+    Protected,
+    #[error("Preview requires a small UTF-8 text file")]
+    NotText,
     #[error("Remote entry has changed")]
     Changed,
     #[error("SFTP unavailable")]
@@ -261,7 +265,7 @@ async fn list(client: &RawSftpSession, requested: &str) -> Result<RemoteDirector
 }
 
 async fn mkdir(client: &RawSftpSession, folder: &str, name: &str) -> Result<()> {
-    let path = child(folder, name)?;
+    let path = transfer::reviewed_path(folder, name, true)?;
     check_folder(client, folder).await?;
     require_absent(client, &path).await?;
     let mut attrs = FileAttributes::empty();
