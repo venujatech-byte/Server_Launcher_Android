@@ -1,0 +1,107 @@
+package dev.serverlauncher.ui.kit
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.serverlauncher.R
+import dev.serverlauncher.ui.theme.*
+
+@Composable
+fun Glyph(id: Int, tint: Color = Muted, size: Int = 20, description: String? = null) =
+    Icon(ImageVector.vectorResource(id), description, Modifier.size(size.dp), tint)
+
+fun Modifier.tap(action: (() -> Unit)?) = if (action == null) this else clickable(onClick = action)
+
+@Composable
+fun Card(modifier: Modifier = Modifier, color: Color = SurfaceColor, radius: Int = 20,
+         content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(radius.dp)).background(color), content = content)
+}
+
+@Composable
+fun Badge(icon: Int, tone: Tone, size: Int = 36) {
+    Box(Modifier.size(size.dp).background(tone.bg, CircleShape), Alignment.Center) {
+        Glyph(icon, tone.fg, if (size == 36) 18 else 24)
+    }
+}
+
+@Composable
+fun StatusChip(text: String, tone: Tone, dot: Boolean = true) {
+    Row(Modifier.background(tone.bg, CircleShape).padding(horizontal = 10.dp).height(27.dp),
+        Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+        if (dot) Box(Modifier.size(6.dp).background(tone.fg, CircleShape))
+        Text(text, color = tone.fg, style = Small, maxLines = 1)
+    }
+}
+
+@Composable
+fun ListRow(icon: Int, title: String, subtitle: String, tone: Tone = Tone.Info,
+            onClick: (() -> Unit)? = null, large: Boolean = false,
+            trailing: @Composable () -> Unit = { if (onClick != null) Glyph(R.drawable.ic_chevron_right, Dim, 16) }) {
+    Row(Modifier.fillMaxWidth().heightIn(min = if (large) 86.dp else 64.dp).tap(onClick)
+        .padding(horizontal = if (large) 19.dp else 16.dp, vertical = 6.dp),
+        Arrangement.spacedBy(if (large) 15.dp else 12.dp), Alignment.CenterVertically) {
+        Badge(icon, tone, if (large) 48 else 36)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+            Text(title, style = if (large) type(18, 700) else Label, color = Ink,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = Body, color = if (large) Muted else Dim,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        trailing()
+    }
+}
+
+@Composable
+fun Rows(content: @Composable ColumnScope.() -> Unit) = Card {
+    Column(Modifier.padding(vertical = 4.dp), content = content)
+}
+
+@Composable
+fun SectionHeader(title: String, action: String? = null, onClick: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f).padding(start = 4.dp), style = Section, color = Ink)
+        if (action != null) Text(action, Modifier.tap(onClick).padding(4.dp, 12.dp), color = Blue, style = type(13, 600))
+    }
+}
+
+@Composable
+fun QuickTile(icon: Int, label: String, tint: Color, modifier: Modifier, onClick: () -> Unit) {
+    Column(modifier.clip(RoundedCornerShape(18.dp)).background(SurfaceColor).clickable(onClick = onClick)
+        .heightIn(min = 84.dp).padding(14.dp), Arrangement.SpaceBetween) {
+        Glyph(icon, tint, 22)
+        Text(label, color = Ink, style = type(13, 600))
+    }
+}
+
+@Composable
+fun StatTile(label: String, value: String, modifier: Modifier, color: Color = Ink) {
+    Card(modifier, radius = 18) {
+        Column(Modifier.heightIn(min = 89.dp).padding(15.dp), Arrangement.SpaceBetween) {
+            Text(label, color = Dim, style = Body)
+            Text(value, color = color, style = Title)
+        }
+    }
+}
+
+@Composable
+fun InfoBanner(tone: Tone, title: String, body: String, icon: Int = R.drawable.ic_shield) {
+    Row(Modifier.fillMaxWidth().background(tone.bg, RoundedCornerShape(18.dp))
+        .heightIn(min = 86.dp).padding(16.dp, 14.dp), Arrangement.spacedBy(12.dp)) {
+        Glyph(icon, tone.fg)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = Label, color = tone.fg)
+            Text(body, style = Body, color = Muted)
+        }
+    }
+}
