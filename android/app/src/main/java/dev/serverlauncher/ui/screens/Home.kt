@@ -12,8 +12,6 @@ import dev.serverlauncher.R
 import uniffi.server_launcher_core.*
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import dev.serverlauncher.data.rememberMetrics
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
@@ -91,22 +89,6 @@ fun Shortcuts(a: Actions, local: Boolean = false) {
             }, Modifier.weight(1f)) { a.go(Page.Placeholder) }
         }
     }
-}
-
-@Composable
-fun runningPorts(a: Actions): Set<Int>? {
-    val session = a.connection?.session
-    return produceState<Set<Int>?>(null, a.servers, session, a.covered) {
-        value = null
-        if (a.servers.isEmpty()) value = emptySet()
-        else if (!a.covered) {
-            if (a.connection == null) value = withContext(Dispatchers.IO) {
-                a.servers.filter { localRunning(it.port) }.map { it.port.toInt() }.toSet()
-            } else if (session != null) try {
-                value = session.listeners().filterNot { it.udp }.map { it.port.toInt() }.toSet()
-            } catch (_: RemoteException) { value = null }
-        }
-    }.value
 }
 
 @Composable

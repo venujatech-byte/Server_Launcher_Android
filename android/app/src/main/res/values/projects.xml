@@ -1,0 +1,37 @@
+<resources>
+    <string name="document_read_error">Could not import this file. Check its format, size and access.</string>
+    <string name="document_write_error">Could not save the file. Check storage and try again.</string>
+    <string name="document_exported">Saved to the selected location</string>
+    <string name="project_directory_title">Servers</string>
+    <string name="project_search">Find by name, port, directory or command</string>
+    <string name="project_quiet">No listener</string>
+    <string name="project_checking">Checking…</string>
+    <string name="project_listening">Listening</string>
+    <string name="project_all">All · %1$d</string>
+    <string name="project_open_count">Listening · %1$d</string>
+    <string name="project_quiet_count">Quiet · %1$d</string>
+    <string name="project_limit">This workspace has 64 saved projects. Remove one to add a new project.</string>
+    <string name="project_ssh_status">SSH connection</string>
+    <string name="project_empty">No saved servers yet</string>
+    <string name="project_empty_detail">Add a project and its expected port. Saving does not start it.</string>
+    <string name="project_no_match">No matching servers</string>
+    <string name="project_try_filter">Clear the search or choose All to include unchecked ports.</string>
+    <string name="project_count">Saved projects · %1$d</string>
+    <string name="project_listener">Port status</string>
+    <string name="project_port_note">A listening port does not prove this project owns the process.</string>
+    <string name="project_export">Export project JSON</string>
+    <string name="project_export_hint">Includes the name, port, directory and command</string>
+    <string name="project_import">Import JSON</string>
+    <string name="project_import_hint">Review a single project file (up to 16 KB)</string>
+    <string name="project_review_import">Review imported settings</string>
+    <string name="project_import_notice">Check the launch tab before saving. Nothing has run.</string>
+    <string name="project_basics">Basics</string>
+    <string name="project_launch">Launch</string>
+    <string name="project_check_input">Check project settings</string>
+    <string name="project_basics_error">Enter a name and a port from 1 to 65535.</string>
+    <string name="project_port_conflict">A project in this workspace already uses that port.</string>
+    <string name="project_launch_error">Use a supported command and a path relative to home. Avoid spaces and parent folders.</string>
+    <string name="project_launch_hint">Examples: npm start or npm run dev. Use a project path like Projects/site. Do not enter secrets.</string>
+    <string name="project_command_notice">Only run trusted code</string>
+    <string name="project_delete_notice">Remove “%1$s” from this workspace? This does not stop a running process or delete project files.</string>
+</resources>
