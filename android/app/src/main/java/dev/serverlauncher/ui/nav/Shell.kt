@@ -31,7 +31,9 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 enum class Page { Home, Servers, Console, Docker, More, Quick, Phone, Android, Termux, Setup,
-    Proot, Review, Overview, Add, General, Ssh, Trust, Power, Listeners, Placeholder }
+    Proot, Review, Overview, Add, General, Ssh, Trust, Power, Listeners,
+    Files, Desktop, Scripts, Commands, Services, Logs, LogSettings, Apps, System, Http, Devices,
+    Settings, Appearance, Shortcuts, Startup, Security, Backups, About, Diagnostics, Placeholder }
 
 @Serializable
 data class Route(val page: Page, val tab: Page, val project: String? = null)
@@ -48,17 +50,22 @@ private fun projectId(workspace: String, port: Int) = "run_${workspace}_$port"
 class Actions(val go: (Page) -> Unit, val back: () -> Unit, val panel: () -> Unit, val review: (Int) -> Unit, val workspace: String,
               val save: (HostConfig) -> Unit, val delete: (String) -> Unit,
               val unlock: (() -> Unit) -> Unit, val trust: (Inspection,Boolean,Boolean) -> Unit, val preview: Boolean, val identity: (() -> Unit) -> Unit, val connection: Connection?, val covered: Boolean, val recent: List<String>, val record: (String) -> Unit, val integration: Termux?, val servers: List<SavedServer>,
-              val saveServer: (UShort, SavedServer?, () -> Unit) -> Unit) {
+              val saveServer: (UShort, SavedServer?, () -> Unit) -> Unit,
+              val openServer: (Int) -> Unit, val preferences: LauncherPreferences) {
+    val shortcuts: List<Shortcut> get() = preferences.shortcuts.mapNotNull { shortcutByName[it] }
     fun project(port: Int) = projectId(workspace,port)
 }
 
 @Composable
-fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start: Page? = null, panel: Boolean = false, initial: Workspaces? = null) = LauncherTheme {
+fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start: Page? = null, panel: Boolean = false, initial: Workspaces? = null,
+          preferences: LauncherPreferences = rememberLauncherPreferences(preview = initial == null)) = LauncherTheme {
     val nav = rememberNavController()
     val integration = if (initial != null) rememberTermux() else null
     val isLinked = integration?.linked ?: linked
     val drawer = rememberDrawerState(if (panel) DrawerValue.Open else DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    // Freeze the start graph for this session so changing Startup never resets active editors.
+    val first = remember { start ?: preferences.startPage }
     val entry by nav.currentBackStackEntryAsState()
     val current = entry?.toRoute<Route>() ?: Route(Page.Home, Page.Home)
     val context = LocalContext.current
@@ -84,8 +91,11 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
             verified = saved.config?.strict == true))
     val close = { scope.launch { drawer.close() }; Unit }
     fun tabFor(page: Page) = when (page) {
-            Page.More, Page.Termux, Page.Android, Page.Proot, Page.Setup -> Page.More
-            Page.Review, Page.Console -> Page.Console
+            Page.More, Page.Termux, Page.Android, Page.Proot, Page.Setup, Page.Settings,
+            Page.Appearance, Page.Startup, Page.Security, Page.Backups, Page.About, Page.Diagnostics,
+            Page.Shortcuts, Page.Files, Page.Desktop, Page.Logs, Page.LogSettings, Page.Devices,
+            Page.Services, Page.System, Page.Http, Page.Apps -> Page.More
+            Page.Review, Page.Console, Page.Commands, Page.Scripts -> Page.Console
             Page.Placeholder -> current.tab
             Page.Servers, Page.Docker -> page
             else -> Page.Home
@@ -94,7 +104,7 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
         val tab = tabFor(page)
         if (drawer.isOpen) close()
         nav.navigate(Route(page, tab, project)) {
-            if (page in tabs) popUpTo(nav.graph.startDestinationId)
+            if (page in tabs && project == null) popUpTo(nav.graph.startDestinationId)
             launchSingleTop = true
         }
     }
@@ -117,7 +127,9 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
     fun gated(required: Boolean, operation: () -> Unit) {
         if (required && data != null) unlock(operation) else operation()
     }
-    val actions = Actions({ go(it) }, { nav.popBackStack() }, { scope.launch { drawer.open() } },
+    val actions = Actions({ go(it) }, {
+        if (nav.previousBackStackEntry == null) go(Page.Home) else nav.popBackStack()
+    }, { scope.launch { drawer.open() } },
         { go(Page.Review, projectId(active,it)) }, active,
         { config -> gated(config.unlock || saved?.config?.unlock == true && config.id == saved.id) {
             commit({ saveHost(config) }) { go(Page.Home) }
@@ -128,13 +140,14 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
         } }, data == null,
         { operation -> gated(saved?.config?.unlock == true) { commit(operation, R.string.key_error) {} } }, connection, drawer.isOpen || drawer.targetValue == DrawerValue.Open,
         data?.recent.orEmpty(), { id -> commit({ recordAction(id) }) {} }, integration, data?.servers.orEmpty(),
-        { port, server, done -> commit({ saveServer(active,port,server) }, done = done) })
-    Scaffold(containerColor = Background, contentWindowInsets = if (start == null) WindowInsets.safeDrawing else WindowInsets(top = 40.dp), bottomBar = {
+        { port, server, done -> commit({ saveServer(active,port,server) }, done = done) },
+        { port -> go(Page.Servers, projectId(active,port)) }, preferences)
+    Scaffold(modifier = Modifier.imePadding(), containerColor = Background, contentWindowInsets = if (start == null) WindowInsets.safeDrawing else WindowInsets(top = 40.dp), bottomBar = {
         val labels = androidx.compose.ui.res.stringArrayResource(R.array.nav)
-        Row(Modifier.fillMaxWidth().background(Nav).windowInsetsPadding(if (start == null) WindowInsets.navigationBars else WindowInsets(bottom = 28.dp)).height(64.dp)) {
+        Row(Modifier.fillMaxWidth().background(Nav).windowInsetsPadding(if (start == null) WindowInsets.navigationBars else WindowInsets(bottom = 28.dp)).heightIn(min = 64.dp)) {
             tabs.forEachIndexed { i, tab ->
                 val selected = if (current.page == Page.Review && !isLinked) tab == Page.More else current.tab == tab
-                Column(Modifier.weight(1f).fillMaxHeight().padding(top = 9.dp).selectable(selected, role = Role.Tab) { go(tab) },
+                Column(Modifier.weight(1f).heightIn(min = 64.dp).selectable(selected, role = Role.Tab) { go(tab) }.padding(vertical = 6.dp),
                     Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                     Box(Modifier.size(58.dp,32.dp).background(if (selected) Selected else Nav, CircleShape),
                         Alignment.Center) { Glyph(icons[i], if (selected) Blue else Dim, 21) }
@@ -147,7 +160,7 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
             ModalDrawerSheet(drawerState = drawer, modifier = Modifier.fillMaxWidth(PANEL_WIDTH_FRACTION),
                 drawerContainerColor = Background, drawerShape = androidx.compose.ui.graphics.RectangleShape,
                 windowInsets = WindowInsets(0)) {
-                Workspaces(drawer.isOpen && drawer.targetValue == DrawerValue.Open, hosts.map { if (it.id == active && host != null) host else it }, active, isLinked, samples?.devices.orEmpty(), { go(Page.Placeholder) }, close, { go(Page.Add) }) { id ->
+                Workspaces(preferences.checkHosts && drawer.isOpen && drawer.targetValue == DrawerValue.Open, hosts.map { if (it.id == active && host != null) host else it }, active, isLinked, samples?.devices.orEmpty(), { go(Page.Devices) }, close, { go(Page.Add) }) { id ->
                     fun selected() {
                         when (id) {
                             "phone" -> go(Page.Phone)
@@ -160,7 +173,7 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
                 }
             }
         }) {
-            NavHost(nav, Route(start ?: Page.Home,tabFor(start ?: Page.Home))) {
+            NavHost(nav, Route(first,tabFor(first))) {
                 composable<Route> { e ->
                     val route = e.toRoute<Route>()
                     key(active) { Content(route.page, actions, host, isLinked, active == "termux", hosts.size, samples, route.project) }
@@ -174,6 +187,8 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
 private fun Content(page: Page, actions: Actions, host: Host?, linked: Boolean, termux: Boolean, count: Int, samples: Samples?, project: String?) {
     val info = host?.info
     val name = host?.name ?: s(if (termux) R.string.termux else R.string.phone)
+    if (page == Page.Shortcuts) return ShortcutSettings(actions)
+    if (page == Page.Startup) return StartupSettings(actions)
     if (page == Page.Home) return Home(actions, host, name, count, samples,
         if (!termux) Page.Phone else if (linked) Page.Termux else Page.Setup)
     if (page == Page.Quick) return Quick(actions, name, samples)
@@ -186,7 +201,7 @@ private fun Content(page: Page, actions: Actions, host: Host?, linked: Boolean, 
         samples?.servers?.firstOrNull { project == null || actions.project(it.port) == project }?.let { return Review(actions,it) }
         actions.servers.firstOrNull { host == null && actions.project(it.port.toInt()) == project }?.let {
             if (!linked) return Setup(actions,false) {}
-            return Review(actions,Server(it.name,"Node.js",it.port.toInt(),false,R.drawable.ic_box,it.command,it.cwd))
+            return Review(actions,Server(it.name,if (it.command.startsWith("python3 ")) "Python" else "Node.js",it.port.toInt(),false,R.drawable.ic_box,it.command,it.cwd))
         }
     }
     if (page == Page.Overview && host != null && info != null) return Overview(actions, host, info)

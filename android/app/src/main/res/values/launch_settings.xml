@@ -1,0 +1,23 @@
+<resources>
+    <string name="docker_title">Docker</string>
+    <string name="launch_startup">Startup</string>
+    <string name="launch_apply">Save settings</string>
+    <string name="launch_start_page">Open on this page</string>
+    <string name="launch_saved_hosts">Saved SSH hosts</string>
+    <string name="launch_auto">Reconnect on Home</string>
+    <string name="launch_auto_detail">Only for the selected host with a verified key and no unlock requirement.</string>
+    <string name="launch_check">Check visible hosts</string>
+    <string name="launch_check_detail">Inspect saved host keys when opening Workspaces. No credentials are sent.</string>
+    <string name="launch_foreground">No background launches</string>
+    <string name="launch_foreground_detail">Opening the app never starts a saved project, a Termux session or a system service.</string>
+    <string name="launch_shortcuts">Shortcuts</string>
+    <string name="launch_save_order">Save order</string>
+    <string name="launch_reset">Reset defaults</string>
+    <string name="launch_three">Choose up to three actions</string>
+    <string name="launch_shortcut_hint">Move a shortcut up or remove it to add another. With none selected, Home adapts to the workspace.</string>
+    <string name="launch_pos">Position %1$d</string>
+    <string name="launch_up">Move %1$s up</string>
+    <string name="launch_remove">Remove %1$s</string>
+    <string name="launch_choose">More actions</string>
+    <string name="launch_pin">Add to Home</string>
+</resources>
