@@ -44,6 +44,12 @@ controller uses the default branch's trusted scripts. It assigns the next global
 `0.0.N` tag and Android versionCode `N`, beginning at `0.0.1`/1 in an empty
 history. It runs Rust and Kotlin tests and builds the exact source SHA on an
 isolated runner with read-only repository access and no signing credentials.
+Before signing, the generated Kotlin bindings must also pass fresh host-JVM
+create and reopen checks for both Android vault formats. To run these locally
+after building the release, use `sh android/tools/vault-smoke.sh release`.
+The script uses the Gradle wrapper's compiler and a SHA-256 pinned JNA 5.17.0
+host jar. For an offline run set `GRADLE_LIB` to the Gradle 8.13 lib directory
+and `JNA_JAR` to the same pre-downloaded jar.
 
 A fresh protected job accepts the unsigned bundle as data, checks the app ID,
 version, release manifest and both native ABIs, verifies the pinned bundletool

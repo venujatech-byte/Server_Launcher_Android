@@ -13,9 +13,9 @@ import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
 from release import VERSION
+from surface import ANDROID, check_surface
 
 BUNDLETOOL_SHA256 = "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29"
-ANDROID = "{http://schemas.android.com/apk/res/android}"
 LIBS = {f"lib/{abi}/lib{library}.so" for abi in ("arm64-v8a", "x86_64")
         for library in ("server_launcher_core", "jnidispatch")}
 
@@ -57,9 +57,7 @@ def check_manifest(xml, version):
             and app.get(ANDROID + "testOnly", "false") == "false"
             and app.get(ANDROID + "allowBackup") == "false"
             and app.get(ANDROID + "usesCleartextTraffic") == "false", "Unsafe release manifest")
-    require(any(a.get(ANDROID + "name") in (".MainActivity", "dev.serverlauncher.MainActivity")
-                and a.get(ANDROID + "exported") == "true" for a in app.findall("activity")),
-            "Missing launcher activity")
+    check_surface(root)
 
 
 def verify_apk(sdk, path, fingerprint):

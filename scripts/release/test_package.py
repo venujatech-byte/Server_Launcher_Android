@@ -10,8 +10,15 @@ import package
 
 MANIFEST = """<manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.serverlauncher" android:versionCode="1" android:versionName="0.0.1">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="com.termux.permission.RUN_COMMAND"/>
     <application android:allowBackup="false" android:usesCleartextTraffic="false">
-        <activity android:name="dev.serverlauncher.MainActivity" android:exported="true"/>
+        <activity android:name="dev.serverlauncher.MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
     </application>
 </manifest>"""
 
@@ -26,6 +33,22 @@ class PackageTest(unittest.TestCase):
                     MANIFEST.replace("<application", '<application android:debuggable="true"'),
                     MANIFEST.replace("<application", '<application android:testOnly="true"'),
                     MANIFEST.replace('allowBackup="false"', 'allowBackup="true"')):
+            with self.subTest(xml=bad), self.assertRaises(SystemExit):
+                package.check_manifest(bad, "0.0.1")
+
+    def test_merged_surface_rejects_unexpected_public_components_and_permissions(self):
+        guarded = ('<receiver android:name="androidx.profileinstaller.ProfileInstallReceiver" '
+                   'android:exported="true" android:permission="android.permission.DUMP"/>')
+        with_receiver = MANIFEST.replace('</application>', guarded + '</application>')
+        package.check_manifest(with_receiver, "0.0.1")
+        for bad in (with_receiver.replace('android.permission.DUMP', 'android.permission.INTERNET'),
+                    with_receiver.replace('ProfileInstallReceiver', 'OtherReceiver'),
+                    MANIFEST.replace('android.intent.action.MAIN', 'android.intent.action.VIEW'),
+                    MANIFEST.replace('android.intent.category.LAUNCHER', 'android.intent.category.DEFAULT'),
+                    MANIFEST.replace('android:exported="true"', 'android:enabled="false" android:exported="true"'),
+                    MANIFEST.replace('com.termux.permission.RUN_COMMAND', 'other'),
+                    MANIFEST.replace('<application ', '<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/><application '),
+                    MANIFEST.replace('</application>', '<provider android:exported="true"/></application>')):
             with self.subTest(xml=bad), self.assertRaises(SystemExit):
                 package.check_manifest(bad, "0.0.1")
 

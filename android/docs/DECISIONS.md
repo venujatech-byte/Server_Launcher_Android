@@ -90,4 +90,4 @@ The last two ADB checks returned an empty device list. See the [device checklist
 
 The standalone test in tools/VaultSmoke.kt uses a temporary software AES key and the real debug UniFFI classes. It does not use Android Keystore or SSH. Two separate JVMs created and reopened the vault, generated an ED25519 key, rejected an unlock error without changing the file, recovered the same identity after allowing key use and verified the project arguments. The test is outside all app source sets.
 
-After assembleDebug, run `GRADLE_LIB=/path/to/gradle-9.8.2/lib sh android/tools/vault-smoke.sh` from the repository root. The auxiliary Gradle installation supplies a local JVM compiler and the JNA 5.17.0 JVM jar. The app still builds with its pinned wrapper.
+After assembleDebug, run `sh android/tools/vault-smoke.sh` from the repository root. It uses the wrapper compiler and a checksum-verified JVM JNA jar. See [release checks](../../docs/releases.md) for offline inputs.
