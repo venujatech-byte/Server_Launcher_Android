@@ -16,6 +16,7 @@ import androidx.compose.material3.TextButton
 import uniffi.server_launcher_core.RemoteException
 import dev.serverlauncher.data.messageId
 import dev.serverlauncher.data.validRemoteAddress
+import dev.serverlauncher.data.ViewerProtocol
 import kotlinx.coroutines.launch
 import uniffi.server_launcher_core.HostConfig
 import dev.serverlauncher.ui.kit.*
@@ -25,7 +26,7 @@ import dev.serverlauncher.ui.theme.*
 @Composable
 fun General(a: Actions, host: Host?, startSsh: Boolean) {
     val info = host?.info
-    var ssh by remember { mutableStateOf(startSsh) }
+    var tab by remember(host?.id) { mutableIntStateOf(if (startSsh) 1 else 0) }
     var config by remember(host?.id) { mutableStateOf(host?.config ?: HostConfig(
         "",host?.name.orEmpty(),info?.address.orEmpty(),info?.port?.toUShort() ?: 22u,
         info?.user.orEmpty(),info?.directory.orEmpty(),true,host != null,30u,false)) }
@@ -73,20 +74,22 @@ fun General(a: Actions, host: Host?, startSsh: Boolean) {
             confirmButton = { TextButton({ browse = false }) { Text(s(R.string.cancel_run)) } })
     }
     ScreenScaffold(s(R.string.edit_remote), host?.let { s(R.string.workspace_ssh,it.name) } ?: s(R.string.add_host),a.back,
-        trailing = { IconButton({ if (host?.config != null) deleting = true else pending() }) {
-            Glyph(R.drawable.ic_ellipsis, description = s(if (host?.config != null) R.string.remove_host else R.string.more))
+        trailing = { if (tab < 2 && host?.config != null) IconButton({ deleting = true }) {
+            Glyph(R.drawable.ic_ellipsis, description = s(R.string.remove_host))
         } },
-        actions = { BottomActions(s(R.string.save_host), { if (!valid) tried = true else if (moved || !config.strict) check.test(draft()) else a.save(draft()) },
+        actions = { if (tab < 2) BottomActions(s(R.string.save_host), { if (!valid) tried = true else if (moved || !config.strict) check.test(draft()) else a.save(draft()) },
             s(R.string.test), { if (!valid) tried = true else if (!a.preview) check.test(draft()) else if (info != null) a.go(Page.Trust) else pending() }, icon = R.drawable.ic_check, secondaryIcon = R.drawable.ic_activity) }) {
-        SegmentedTabs(listOf(s(R.string.general),s(R.string.ssh),s(R.string.rdp),s(R.string.vnc)),if (ssh) 1 else 0) {
-            if (it < 2) ssh = it == 1 else pending()
+        SegmentedTabs(listOf(s(R.string.general),s(R.string.ssh),s(R.string.rdp),s(R.string.vnc)),tab) { tab = it }
+        if (tab >= 2) {
+            DesktopForm(a, if (tab == 2) ViewerProtocol.RDP else ViewerProtocol.VNC, address)
+            return@ScreenScaffold
         }
         Spacer(Modifier.height(18.dp))
         check.Message()
         if (moved) Text(s(R.string.recheck_identity),style = Body,color = Muted)
         else if (!config.strict) Text(s(R.string.trust_needed),style = Body,color = Muted)
         if (tried && !valid) Text(s(R.string.invalid),style = Body,color = Red)
-        if (ssh) Ssh(a,host,config) { config = it } else {
+        if (tab == 1) Ssh(a,host,config) { config = it } else {
             Card {
                 Spacer(Modifier.height(1.dp))
                 FieldRow(s(R.string.display_name),name,onValue = { name = it })

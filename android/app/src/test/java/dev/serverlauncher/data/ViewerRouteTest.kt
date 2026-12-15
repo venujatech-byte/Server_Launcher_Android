@@ -1,0 +1,26 @@
+package dev.serverlauncher.data
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class ViewerRouteTest {
+    @Test fun addressAndPortAreTheEntirePayload() {
+        val rdp = ViewerRoute.from(ViewerProtocol.RDP, "host.test", "3389")!!
+        assertEquals("rdp://full%20address=s:host.test:3389", rdp.uri)
+        val vnc = ViewerRoute.from(ViewerProtocol.VNC, "2001:db8::4", "05901")!!
+        assertEquals("vnc://[2001:db8::4]:5901", vnc.uri)
+        assertEquals("rdp://full%20address=s:[::1]:65535", ViewerRoute.from(ViewerProtocol.RDP, "::1", "65535")?.uri)
+    }
+
+    @Test fun rejectsCredentialsAndAdditionalViewerProperties() {
+        for (protocol in ViewerProtocol.entries) {
+            listOf("user:pass@host", "host&username=s:a", "host%26a", "host#x", "host?x",
+                "evil\\host", "host:1", "host\r\npassword=s:abc").forEach {
+                assertNull(ViewerRoute.from(protocol, it, "1"))
+            }
+            listOf("", "0", "-1", "65536", " 1", "1&a", "1.1", "１", "1\n").forEach {
+                assertNull(ViewerRoute.from(protocol, "server", it))
+            }
+        }
+    }
+}
