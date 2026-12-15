@@ -9,6 +9,8 @@ import androidx.compose.ui.*
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
+import uniffi.server_launcher_core.SavedServer
+import uniffi.server_launcher_core.termuxSpec
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
@@ -17,11 +19,29 @@ import dev.serverlauncher.ui.theme.*
 fun Review(a: Actions, server: Server) {
     val pending = { a.go(Page.Placeholder) }
     var expanded by remember { mutableStateOf(false) }
-    var proot by remember { mutableStateOf(true) }
+    val app = a.integration
+    var proot by remember { mutableStateOf(a.preview) }
+    var choosing by remember { mutableStateOf(false) }
+    var directory by remember(server) {
+        mutableStateOf(app?.directory?.takeIf { path -> a.servers.any { it.cwd == path } } ?: server.directory)
+    }
+    var sent by remember { mutableStateOf(false) }
+    if (choosing) ProjectPicker(a,false,{ choosing = false }) { directory = it }
+    val spec = remember(server,directory,proot) {
+        if (app == null) null else termuxSpec(SavedServer(server.name,server.port.toUShort(),directory,server.command),proot)
+    }
+    val launch: () -> Unit = {
+        if (app == null) pending()
+        else if (!sent && spec != null) {
+            sent = app.foreground(spec)
+            if (sent) a.back()
+        }
+    }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val command = server.command
+    val command = spec?.let { (listOf(it.path) + it.arguments).joinToString(" ") } ?: server.command
+    val details = if (app == null) s(R.string.localhost,server.port) else s(R.string.port_detail,"Node.js",server.port)
     ScreenScaffold(s(R.string.review_command), s(R.string.termux_crumb),a.back,
-        actions = { BottomActions(s(R.string.once), pending, s(R.string.cancel_run), a.back, icon = R.drawable.ic_play) }) {
+        actions = { BottomActions(s(R.string.once), launch, s(R.string.cancel_run), a.back, icon = R.drawable.ic_play) }) {
         Card { ListRow(server.icon,s(R.string.preview),s(R.string.saved_server,server.name),large = true) }
         Spacer(Modifier.height(18.dp))
         Rows {
@@ -35,14 +55,14 @@ fun Review(a: Actions, server: Server) {
                 }
             }
             Spacer(Modifier.height(1.dp))
-            FieldRow(s(R.string.directory),server.directory,last = true,onClick = pending) { Glyph(R.drawable.ic_folder,Blue) }
+            FieldRow(s(R.string.directory),spec?.workdir ?: directory,last = true,onClick = { if (app == null) pending() else choosing = true }) { Glyph(R.drawable.ic_folder,Blue) }
         }
         Spacer(Modifier.height(18.dp))
-        MonoBlock(s(R.string.command), listOf("$ " + command,s(R.string.localhost,server.port))) {
+        MonoBlock(s(R.string.command), listOf("$ " + command,details)) {
             context.getSystemService(android.content.ClipboardManager::class.java)
                 ?.setPrimaryClip(android.content.ClipData.newPlainText(null,command))
         }
         Spacer(Modifier.height(18.dp))
-        InfoBanner(Tone.Warn,s(R.string.one_run),s(R.string.one_run_body))
+        InfoBanner(Tone.Warn,s(R.string.one_run),s(if (app == null) R.string.one_run_body else R.string.project_warning))
     }
 }
