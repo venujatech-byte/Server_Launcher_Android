@@ -24,3 +24,8 @@
 - Navigation Compose 2.9.0 uses a serializable Route with a page and selected tab. Workspaces uses the Material drawer inside Scaffold, with the bar outside it. Persist only the local workspace identifier in preferences pending vault integration.
 - Launch the debug-only gallery with the boolean gallery extra. Only the debug launcher supplies host fixtures.
 - P2 adds 168 Kotlin lines, 640 cumulative. Gradle clients disconnected during compilation under memory pressure. Direct Kotlin compilation and ./gradlew assembleDebug --offline --max-workers=1 succeeded.
+- ADB confirmed the shell process was running. A right swipe from x=210 to 770 at y=550 opened Workspaces and a foreground screenshot showed all five bottom tabs below it. Predictive back and exact reference dimensions remain unverified.
+
+## P3
+
+- 001 Home compiled against debug fixtures. Release does not supply sample hosts, metrics or servers. Live data is pending.
