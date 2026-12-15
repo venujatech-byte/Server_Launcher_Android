@@ -28,15 +28,6 @@ import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.screens.*
 import dev.serverlauncher.ui.theme.*
 import kotlinx.coroutines.launch
-import kotlinx.serialization.Serializable
-
-enum class Page { Home, Servers, Console, Docker, More, Quick, Phone, Android, Termux, Setup,
-    Proot, Review, Overview, Add, General, Ssh, Trust, Power, Listeners,
-    Files, Desktop, Scripts, Commands, Services, Logs, LogSettings, Apps, System, Http, Devices,
-    Settings, Appearance, Keyboard, Shortcuts, Startup, Security, Protection, Backups, About, Diagnostics, Placeholder }
-
-@Serializable
-data class Route(val page: Page, val tab: Page, val project: String? = null)
 
 private const val PANEL_WIDTH_FRACTION = 1f
 private val tabs = listOf(Page.Home, Page.Servers, Page.Console, Page.Docker, Page.More)
@@ -195,62 +186,9 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
             NavHost(nav, Route(first,tabFor(first))) {
                 composable<Route> { e ->
                     val route = e.toRoute<Route>()
-                    key(active) { Content(route.page, actions, host, isLinked, active == "termux", hosts.size, samples, route.project) }
+                    key(active) { Destination(route, actions, host, isLinked, hosts.size, samples) }
                 }
             }
         }
     }
-}
-
-@Composable
-private fun Content(page: Page, actions: Actions, host: Host?, linked: Boolean, termux: Boolean, count: Int, samples: Samples?, project: String?) {
-    val info = host?.info
-    val name = host?.name ?: s(if (termux) R.string.termux else R.string.phone)
-    if (page == Page.System) return SystemMonitor(actions, name)
-    if (page == Page.Docker) return Docker(actions, name)
-    if (page == Page.Http) return HTTP(actions, name)
-    if (page == Page.Files) return Files(actions, name)
-    if (page == Page.Devices) return Devices(actions, name)
-    if (page == Page.Apps) return Applications(actions, name)
-    if (page == Page.Console || page == Page.Commands || page == Page.Scripts)
-        return Console(actions, name, when (page) { Page.Commands -> 1; Page.Scripts -> 2; else -> 0 })
-    if (page == Page.Servers) return Servers(actions, name, project)
-    if (page == Page.Desktop) return Desktop(actions, name)
-    if (page == Page.Logs) return ActivityLogs(actions, name)
-    if (page == Page.LogSettings) return ActivityLogSettings(actions, name)
-    if (page == Page.Services) return Services(actions, name)
-    if (page == Page.Protection && !actions.preview)
-        return VaultSecurity(actions.back, actions.restored, actions.canRestore)
-    if (page == Page.Security) return Security(actions)
-    if (page == Page.Backups && !actions.preview) return Backups(actions.back, actions.restored, actions.canRestore)
-    if (page == Page.Settings) return Settings(actions)
-    if (page == Page.Appearance) return AppearanceSettings(actions)
-    if (page == Page.Keyboard) return KeyboardShortcuts(actions)
-    if (page == Page.About) return About(actions)
-    if (page == Page.Diagnostics) return Diagnostics(actions)
-    if (page == Page.Shortcuts) return ShortcutSettings(actions)
-    if (page == Page.Startup) return StartupSettings(actions)
-    if (page == Page.Home) return Home(actions, host, name, count, samples,
-        if (!termux) Page.Phone else if (linked) Page.Termux else Page.Setup)
-    if (page == Page.Quick) return Quick(actions, name, samples)
-    if (page == Page.More) return More(actions, name, linked, host != null)
-    if (page == Page.Phone || page == Page.Android) return Phone(actions, linked, page == Page.Android)
-    if (page == Page.Termux && linked) return Runtime(actions, samples?.servers?.firstOrNull()?.let { "Projects / " + it.name } ?: "–")
-    if (page == Page.Setup || !linked && page in listOf(Page.Termux,Page.Proot)) return Setup(actions, linked)
-    if (page == Page.Proot && linked) return Proot(actions, samples?.servers?.firstOrNull()?.name)
-    if (page == Page.Review) {
-        samples?.servers?.firstOrNull { project == null || actions.project(it.port) == project }?.let { return Review(actions,it) }
-        actions.servers.firstOrNull { host == null && actions.project(it.port.toInt()) == project }?.let {
-            if (!linked) return Setup(actions,false) {}
-            return Review(actions,Server(it.name,if (it.command.startsWith("python3 ")) "Python" else "Node.js",it.port.toInt(),false,R.drawable.ic_box,it.command,it.cwd))
-        }
-    }
-    if (page == Page.Overview && host != null && info != null) return Overview(actions, host, info)
-    if (page == Page.General || page == Page.Add || page == Page.Ssh)
-        return General(actions, host.takeUnless { page == Page.Add }, page == Page.Ssh)
-    if (page == Page.Trust && host != null && info != null) return Trust(actions, host.name, info.address, info.port, info.user, info.fingerprint)
-    if (page == Page.Power && host != null && info != null) return Power(actions,host,info,samples)
-    if (page == Page.Listeners) return Listeners(actions, name, samples)
-    ScreenScaffold(s(R.string.pending), name, actions.back)
-    { }
 }

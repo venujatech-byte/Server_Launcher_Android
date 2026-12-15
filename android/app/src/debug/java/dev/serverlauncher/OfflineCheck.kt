@@ -39,7 +39,7 @@ fun Fixtures(page: Page? = null, panel: Boolean = false) {
         listOf(5f, 6f, 5f, 7f, 6f, 8f, 6f, 8f, 5f, 6f, 7f, 5f, 6.2f), listOf(
             Server("Storefront", "Vite", 5173, true, R.drawable.ic_globe, "npm run dev", "/home/dev/storefront"),
             Server("Orders API", "Node.js", 3000, true, R.drawable.ic_box, "npm start", "/home/dev/orders"),
-            Server("Inventory", "PostgreSQL", 5432, false, R.drawable.ic_database, "postgres", "/home/dev/inventory")
+            Server("Inventory", "Node.js", 3030, false, R.drawable.ic_database, "node index.js", "/home/dev/inventory")
         ), sessions = 2, jobs = 1, ports = listOf(
             Listener("Storefront","127.0.0.1",5173,false,R.drawable.ic_globe,Tone.Good),
             Listener("Orders API","127.0.0.1",3000,false,R.drawable.ic_box,Tone.Good),

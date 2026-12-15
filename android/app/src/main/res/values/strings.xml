@@ -3,7 +3,8 @@
     <string name="app_name">Server Launcher</string>
     <string name="back">Back</string>
     <string name="copy">Copy</string>
-    <string name="pending">Not built yet</string>
+    <string name="read_only_preview">The sample workspace does not use credentials, save changes or start commands. Open the app normally to use this action.</string>
+    <string name="target_changed">This project or host is no longer selected. Choose a workspace and reopen the action.</string>
     <string-array name="nav">
         <item>Home</item>
         <item>Servers</item>

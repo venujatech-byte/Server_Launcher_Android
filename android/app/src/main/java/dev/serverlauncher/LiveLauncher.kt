@@ -121,7 +121,7 @@ fun LiveLauncher() {
         if (data != null) {
             state.SaveableStateProvider("workspace") {
                 Shell(emptyList(), linked = false, initial = data, preferences = prefs,
-                    lock = { retire() }, restored = { retire(restored = true) })
+                    lock = { state.removeState("workspace"); retire() }, restored = { retire(restored = true) })
             }
         } else if (factorPrompt && ticket != 0L) LauncherTheme(prefs.appearance) {
             val current = ticket
