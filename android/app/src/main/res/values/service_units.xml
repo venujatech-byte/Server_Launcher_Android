@@ -8,6 +8,13 @@
     <string name="service_failed_count">Failed · %1$d</string>
     <string name="service_idle_count">Idle · %1$d</string>
     <string name="service_loaded">Loaded services</string>
+    <string name="service_runtime">Loaded</string>
+    <string name="service_installed">Installed files</string>
+    <string name="service_files_count">Service files · %1$d</string>
+    <string name="service_installed_hint">File settings do not show whether a service is running. Open a service to check its status.</string>
+    <string name="service_template">%1$s · Template. Select a named instance in Loaded.</string>
+    <string name="service_enablement">Startup: %1$s</string>
+    <string name="service_preset">Startup: %1$s · Preset: %2$s</string>
     <string name="service_loaded_hint">Only loaded .service units are listed. Check the scope and search.</string>
     <string name="service_empty">No matching units</string>
     <string name="service_loading">Reading from the SSH host…</string>

@@ -1,11 +1,9 @@
 package dev.serverlauncher.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -18,7 +16,7 @@ import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
 import uniffi.server_launcher_core.*
 
-private fun serviceTone(state: String) = when (state) {
+internal fun serviceTone(state: String) = when (state) {
     "active" -> Tone.Good
     "failed" -> Tone.Danger
     "inactive" -> Tone.Quiet
@@ -28,11 +26,12 @@ private fun serviceTone(state: String) = when (state) {
 @Composable
 fun Services(a: Actions, name: String) {
     val target = if (a.deviceWorkspace) name else s(R.string.workspace_ssh, name)
-    var user by rememberSaveable { mutableStateOf(false) }
+    var user by rememberSaveable(a.workspace) { mutableStateOf(false) }
+    var installed by rememberSaveable(a.workspace) { mutableStateOf(false) }
     var selected by rememberSaveable(a.workspace) { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
-    var query by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf(ServiceState.All) }
+    var query by remember(user, installed) { mutableStateOf("") }
+    var filter by remember(user, installed) { mutableStateOf(ServiceState.All) }
     var creating by remember { mutableStateOf(false) }
     if (creating) {
         CreateUserUnit(a, target) { creating = false; refresh++ }
@@ -42,15 +41,23 @@ fun Services(a: Actions, name: String) {
         UnitDetail(a, target, user, unit) { selected = null; refresh++ }
         return
     }
-    val state = remoteRead(a, user, refresh) { it.units(user) }
-    val units = state.value.orEmpty()
+    // One read for the visible scope and inventory. File enablement never implies runtime status.
+    val scope = user
+    val loaded = if (installed) null else remoteRead(a, user, refresh) { it.units(scope) }
+    val files = if (installed) remoteRead(a, user, refresh) { it.installedUnits(scope) } else null
+    val units = loaded?.value.orEmpty()
     val groups = remember(units) { units.groupingBy { it.active }.eachCount() }
     val visible = remember(units, query, filter) {
         val term = query.trim()
-        units.filter {
+        if (term.isEmpty() && filter == ServiceState.All) units else units.filter {
             filter.accepts(it.active) && (it.name.contains(term, true) || it.description.contains(term, true) ||
                 it.substate.contains(term, true))
         }
+    }
+    val fileRows = remember(files?.value, query) {
+        val entries = files?.value.orEmpty()
+        val term = query.trim()
+        if (term.isEmpty()) entries else entries.filter { it.name.contains(term, true) || it.state.contains(term, true) }
     }
     ScreenScaffold(s(R.string.service_title), target, a.back, scroll = false, actions = {
         if (user && !a.preview) BottomActions(s(R.string.unit_create), { creating = true }, icon = R.drawable.ic_plus)
@@ -63,15 +70,28 @@ fun Services(a: Actions, name: String) {
             item {
                 SegmentedTabs(listOf(s(R.string.service_system), s(R.string.service_user)), if (user) 1 else 0) {
                     user = it == 1
-                    filter = ServiceState.All
-                    query = ""
+                }
+                Spacer(Modifier.height(8.dp))
+                SegmentedTabs(listOf(s(R.string.service_runtime), s(R.string.service_installed)), if (installed) 1 else 0) {
+                    installed = it == 1
                 }
                 Spacer(Modifier.height(14.dp))
+                val state = files ?: checkNotNull(loaded)
                 RemoteReadStatus(a, state)
+                if (state.value != null) ProjectSearch(query, s(R.string.service_find)) {
+                    if (it.length <= 120) query = it
+                }
             }
-            if (state.value != null) {
+            if (files?.value != null) {
                 item {
-                    ProjectSearch(query, s(R.string.service_find)) { query = it }
+                    SectionHeader(s(R.string.service_files_count, fileRows.size))
+                    WorkspaceNotice(s(if (fileRows.isEmpty()) R.string.service_empty else R.string.service_startup),
+                        s(R.string.service_installed_hint))
+                }
+                items(fileRows) { file -> InstalledServiceRow(file) { selected = it } }
+            }
+            if (loaded?.value != null) {
+                item {
                     Spacer(Modifier.height(14.dp))
                     SegmentedTabs(listOf(s(R.string.service_all_count, units.size),
                         s(R.string.service_active_count, groups["active"] ?: 0),
@@ -94,114 +114,15 @@ fun Services(a: Actions, name: String) {
 }
 
 @Composable
-private fun UnitDetail(a: Actions, target: String, user: Boolean, unit: String, back: () -> Unit) {
-    var tab by rememberSaveable(user, unit) { mutableIntStateOf(0) }
-    var refresh by remember { mutableIntStateOf(0) }
-    var review by remember { mutableStateOf<WorkRequest?>(null) }
-    var output by remember { mutableStateOf<ExecutionOutput?>(null) }
-    output?.let { result ->
-        ExecutionResult(target, result) { output = null; refresh++ }
-        return
+internal fun InstalledServiceRow(file: InstalledUnit, select: (String) -> Unit) {
+    val template = file.name.endsWith("@.service")
+    val note = when {
+        template -> s(R.string.service_template, file.state)
+        file.preset == null -> s(R.string.service_enablement, file.state)
+        else -> s(R.string.service_preset, file.state, file.preset.orEmpty())
     }
-    review?.let { request ->
-        WorkReview(a, target, request) { output = it; review = null }
-        return
-    }
-    BackHandler { back() }
-    val view = UnitView.entries[tab]
-    val scope = s(if (user) R.string.service_user else R.string.service_system)
-    ScreenScaffold(unit, "$target · $scope", back, scroll = false, trailing = {
-        IconButton({ refresh++ }) { Glyph(R.drawable.ic_refresh_cw, description = s(R.string.refresh)) }
-    }) {
-        val labels = listOf(s(R.string.service_status), s(R.string.service_files),
-            s(R.string.service_links), s(R.string.service_journal))
-        val selector: @Composable () -> Unit = {
-            SegmentedTabs(labels, tab) { tab = it }
-            Spacer(Modifier.height(14.dp))
-        }
-        if (view == UnitView.JOURNAL) {
-            ServiceJournal(a, user, unit, refresh, selector)
-        } else {
-            val state = remoteRead(a, Triple(user, unit, view), refresh) { it.unitDetails(user, unit, view) }
-            val fields = remember(state.value) { serviceFields(state.value.orEmpty()) }
-            LazyColumn(Modifier.fillMaxSize()) {
-                item { selector(); RemoteReadStatus(a, state) }
-                if (state.value != null) {
-                    when (view) {
-                        UnitView.STATUS -> item {
-                            UnitStatus(unit, fields) { action ->
-                                review = remoteRequest(a, ActivityKind.Service, R.string.execution_unit_warning) {
-                                    it.prepareUnit(user, unit, action)
-                                }
-                            }
-                        }
-                        UnitView.FILES -> item {
-                            WorkspaceNotice(s(R.string.service_paths), s(R.string.service_path_hint))
-                            if (fields.isNotEmpty()) KeyValueCard(*fields.toList().toTypedArray())
-                            else Text(s(R.string.service_no_paths), style = Body, color = Muted)
-                        }
-                        UnitView.DEPENDENCIES -> {
-                            item { WorkspaceNotice(s(R.string.service_links), s(R.string.service_links_hint)) }
-                            fields.forEach { (label, value) ->
-                                item { SectionHeader(label) }
-                                outputBlocks(outputChunks(value.replace(' ', '\n')))
-                            }
-                            if (fields.isEmpty()) item { Text(s(R.string.service_no_links), style = Body, color = Muted) }
-                        }
-                        UnitView.JOURNAL -> Unit
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun UnitStatus(unit: String, fields: Map<String, String>, request: (UnitAction) -> Unit) {
-    val active = fields["ActiveState"].orEmpty()
-    val fileState = fields["UnitFileState"].orEmpty()
-    val identity = fields["Id"] == unit && fields["LoadState"] == "loaded"
-    val status = fields["SubState"].orEmpty()
-    val tone = serviceTone(active)
-    Card {
-        ListRow(R.drawable.ic_settings, unit, fields["Description"].orEmpty(), tone) {
-            StatusChip(active.ifEmpty { "–" }, tone)
-        }
-    }
-    Spacer(Modifier.height(12.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        StatTile(s(R.string.memory), serviceMemory(fields["MemoryCurrent"]) ?: "–", Modifier.weight(1f))
-        StatTile(s(R.string.service_pid), fields["MainPID"]?.takeUnless { it == "0" } ?: "–", Modifier.weight(1f), Blue)
-    }
-    Spacer(Modifier.height(12.dp))
-    KeyValueCard(s(R.string.service_status) to status.ifEmpty { "–" },
-        s(R.string.service_load) to (fields["LoadState"] ?: "–"),
-        s(R.string.service_startup) to fileState.ifEmpty { "–" },
-        s(R.string.service_entered) to (fields["ActiveEnterTimestamp"] ?: "–"),
-        s(R.string.service_cpu_time) to (serviceCpu(fields["CPUUsageNSec"]) ?: "–"),
-        s(R.string.service_restarts) to (fields["NRestarts"] ?: "–"),
-        s(R.string.service_result) to (fields["Result"] ?: "–"))
-    Spacer(Modifier.height(12.dp))
-    if (!identity) {
-        WorkspaceNotice(s(R.string.service_unavailable), s(R.string.service_mismatch), true)
-        return
-    }
-    Rows {
-        if (fileState == "enabled" || fileState == "disabled") {
-            val enabled = fileState == "enabled"
-            ListRow(R.drawable.ic_power, s(if (enabled) R.string.service_disable else R.string.service_enable),
-                s(R.string.service_startup_hint), Tone.Warn, {
-                    request(if (enabled) UnitAction.DISABLE else UnitAction.ENABLE)
-                })
-        }
-        if (active == "active") {
-            ListRow(R.drawable.ic_refresh_cw, s(R.string.service_restart), s(R.string.service_review), Tone.Warn,
-                { request(UnitAction.RESTART) })
-            ListRow(R.drawable.ic_power, s(R.string.service_stop), s(R.string.service_review), Tone.Danger,
-                { request(UnitAction.STOP) })
-        } else if (active == "inactive" || active == "failed") {
-            ListRow(R.drawable.ic_play, s(R.string.service_start), s(R.string.service_review), Tone.Good,
-                { request(UnitAction.START) })
-        }
+    Card(radius = 16) {
+        ListRow(R.drawable.ic_file_text, file.name, note, if (template) Tone.Quiet else Tone.Info,
+            if (template) null else ({ select(file.name) }))
     }
 }

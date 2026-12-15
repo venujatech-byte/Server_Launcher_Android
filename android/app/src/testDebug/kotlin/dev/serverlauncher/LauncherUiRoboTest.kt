@@ -35,6 +35,7 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import uniffi.server_launcher_core.SavedServer
+import uniffi.server_launcher_core.InstalledUnit
 
 /** Debug fixtures only. No real launch, native calls, permissions, network or Termux process. */
 @RunWith(RobolectricTestRunner::class)
@@ -124,6 +125,22 @@ class LauncherUiRoboTest {
         press("More")
         press("Activity logs")
         expect("Activity logs")
+    }
+
+    @Test fun installedFilesSeparateStartupFromPresetAndDoNotLaunchTemplates() {
+        var selected: String? = null
+        host.setContent {
+            LauncherTheme {
+                androidx.compose.foundation.layout.Column {
+                    InstalledServiceRow(InstalledUnit("worker@.service", "static", null)) { selected = it }
+                    InstalledServiceRow(InstalledUnit("notes.service", "disabled", "enabled")) { selected = it }
+                }
+            }
+        }
+        expect("Startup: disabled · Preset: enabled")
+        ui.onNodeWithText("worker@.service").assertHasNoClickAction()
+        press("notes.service")
+        check(selected == "notes.service")
     }
 
     @Test fun sensitiveRoutesReachTheirRealContent() {

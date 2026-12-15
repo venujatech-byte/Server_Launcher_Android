@@ -1,6 +1,7 @@
 //! Remote Linux only: a PRoot guest does not imply a running systemd.
 //! Mirrors materaudit's shared/systemd service rows and user/system scope.
 mod create;
+mod installed;
 
 use crate::{
     panels::{MAX_ROWS, bounded_lines},
@@ -118,6 +119,9 @@ fn details(user: bool, name: &str, view: UnitView) -> Option<String> {
 }
 
 fn action_command(user: bool, name: &str, action: UnitAction) -> Option<String> {
+    if name.ends_with("@.service") {
+        return None; // A template is not a specific instance.
+    }
     valid_unit(name).then(|| format!("{} {} -- {}", systemctl(user), action.verb(), literal(name)))
 }
 
@@ -306,6 +310,8 @@ mod tests {
             assert!(action_command(false, bad, UnitAction::Disable).is_none());
             assert!(details(true, bad, UnitView::Dependencies).is_none());
         }
+        assert!(action_command(true, "job@.service", UnitAction::Start).is_none());
+        assert!(action_command(true, "job@demo.service", UnitAction::Start).is_some());
     }
 
     #[test]
