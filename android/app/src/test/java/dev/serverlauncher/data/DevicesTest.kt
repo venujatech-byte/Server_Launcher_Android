@@ -54,7 +54,27 @@ class DevicesTest {
         assertEquals("photo.png", safeDocumentName("../\u202ephoto.png"))
         assertEquals("document", safeDocumentName(".."))
         assertEquals(4, imageSample(4096, 3000))
+        assertEquals(4, imageSample(2049, 9))
         assertThrows(IllegalArgumentException::class.java) { imageSample(100000, 100000) }
         assertThrows(IllegalArgumentException::class.java) { imageSample(0, -1) }
+    }
+
+    @Test fun providerLengthNeverTruncatesOrPadsAndStorageStaysBounded() {
+        val sample = ByteArray(31_337) { it.toByte() }
+        for (hint in listOf(null, 0L, 1L, 8_193L, sample.size.toLong(), 32_000L, Long.MAX_VALUE)) {
+            val item = ByteArrayInputStream(sample).readPickedBytes(32_000, hint)
+            assertTrue(item.storage.size <= 32_000)
+            assertEquals(sample.size, item.size)
+            assertArrayEquals(sample, item.storage.copyOf(item.size))
+            assertThrows(IllegalArgumentException::class.java) {
+                ByteArrayInputStream(sample).readPickedBytes(sample.size - 1, hint)
+            }
+        }
+        assertEquals(0, ByteArrayInputStream(byteArrayOf()).readPickedBytes().size)
+        val stalled = object : java.io.InputStream() {
+            override fun read() = error("unexpected")
+            override fun read(bytes: ByteArray, offset: Int, length: Int) = 0
+        }
+        assertThrows(IllegalArgumentException::class.java) { stalled.readPickedBytes() }
     }
 }

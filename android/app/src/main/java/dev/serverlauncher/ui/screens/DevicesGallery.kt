@@ -23,10 +23,10 @@ import dev.serverlauncher.ui.theme.*
 import java.nio.ByteBuffer
 
 /** Decode one bounded in-memory item, never a whole gallery, animation or original-size stream. */
-internal fun photoPreview(bytes: ByteArray): Pair<ImageBitmap, String> {
+internal fun photoPreview(bytes: ByteArray, length: Int = bytes.size): Pair<ImageBitmap, String> {
     var dimensions = ""
     val bitmap = if (Build.VERSION.SDK_INT >= 28) {
-        val source = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
+        val source = ImageDecoder.createSource(ByteBuffer.wrap(bytes, 0, length))
         ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             val size = info.size
             decoder.setTargetSampleSize(imageSample(size.width, size.height))
@@ -35,11 +35,11 @@ internal fun photoPreview(bytes: ByteArray): Pair<ImageBitmap, String> {
         }
     } else {
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        BitmapFactory.decodeByteArray(bytes, 0, length, opts)
         opts.inSampleSize = imageSample(opts.outWidth, opts.outHeight)
         dimensions = opts.outWidth.toString() + " × " + opts.outHeight
         opts.inJustDecodeBounds = false
-        requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts))
+        requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, length, opts))
     }
     return bitmap.asImageBitmap() to dimensions
 }

@@ -46,8 +46,8 @@ private fun ContentResolver.picked(uri: Uri, image: Boolean): PickedDocument {
         }
     }
     val preview = if (image && (length ?: 0L) <= PICK_LIMIT) {
-        val bytes = requireNotNull(openInputStream(uri)).use { it.readPickedBytes() }
-        photoPreview(bytes)
+        val bytes = requireNotNull(openInputStream(uri)).use { it.readPickedBytes(hint = length) }
+        photoPreview(bytes.storage, bytes.size)
     } else null
     return PickedDocument(uri, safeDocumentName(name), length, preview?.first, preview?.second)
 }
@@ -104,12 +104,13 @@ internal fun DeviceFiles(a: Actions) {
         work { document = withContext(Dispatchers.IO) { resolver.picked(uri, image) } }
     }
     fun copy(source: Uri, destination: Uri) = work(copy = true) {
+        val hint = document?.takeIf { it.uri == source }?.length
         withContext(Dispatchers.IO) {
             require(destination != source)
             // Read first; provider sizes are hints, not security boundaries.
-            val bytes = requireNotNull(resolver.openInputStream(source)).use { it.readPickedBytes() }
+            val bytes = requireNotNull(resolver.openInputStream(source)).use { it.readPickedBytes(hint = hint) }
             ensureActive()
-            requireNotNull(resolver.openOutputStream(destination, "wt")).use { it.write(bytes) }
+            requireNotNull(resolver.openOutputStream(destination, "wt")).use { it.write(bytes.storage, 0, bytes.size) }
         }
         notice = "Copy saved."
         ActivityLog.record(a.workspace, ActivityKind.Device)

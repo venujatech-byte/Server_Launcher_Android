@@ -1,6 +1,5 @@
 package dev.serverlauncher.data
 
-import java.io.ByteArrayOutputStream
 import java.io.InputStream
 
 private val serialPattern = Regex("[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
@@ -84,15 +83,31 @@ internal fun phoneReading(probe: PhoneProbe, output: String): String? {
 
 internal const val PICK_LIMIT = 12 * 1024 * 1024
 
-internal fun InputStream.readPickedBytes(limit: Int = PICK_LIMIT): ByteArray {
-    val output = ByteArrayOutputStream()
-    val buffer = ByteArray(8192)
+internal class PickedBytes(val storage: ByteArray, val size: Int)
+
+// A provider's length is just an allocation hint. Bound the stream itself, and give decoding and
+// copying the actual length so a partially used buffer does not require a second full-size copy.
+internal fun InputStream.readPickedBytes(limit: Int = PICK_LIMIT, hint: Long? = null): PickedBytes {
+    require(limit in 1..PICK_LIMIT)
+    val initial = hint?.takeIf { it in 1L..limit.toLong() }?.toInt() ?: 8192
+    var bytes = ByteArray(initial.coerceIn(minOf(8192, limit), limit))
+    var size = 0
     while (true) {
-        val count = read(buffer, 0, minOf(buffer.size, limit - output.size() + 1))
-        if (count < 0) return output.toByteArray()
-        require(count in 1..(limit - output.size()))
-        output.write(buffer, 0, count)
+        if (size == bytes.size) {
+            val next = read()
+            if (next < 0) break
+            require(size < limit)
+            bytes = bytes.copyOf(minOf(limit, size * 2))
+            bytes[size++] = next.toByte()
+        } else {
+            val room = minOf(8192, bytes.size - size)
+            val count = read(bytes, size, room)
+            if (count < 0) break
+            require(count in 1..room)
+            size += count
+        }
     }
+    return PickedBytes(bytes, size)
 }
 
 internal fun safeDocumentName(name: String?) = name.orEmpty().filter {
@@ -102,6 +117,6 @@ internal fun safeDocumentName(name: String?) = name.orEmpty().filter {
 internal fun imageSample(width: Int, height: Int): Int {
     require(width > 0 && height > 0 && width.toLong() * height <= 64_000_000L)
     var sample = 1
-    while (maxOf(width, height) / sample > 1024) sample *= 2
+    while (maxOf(width, height) > 1024 * sample) sample *= 2
     return sample
 }
