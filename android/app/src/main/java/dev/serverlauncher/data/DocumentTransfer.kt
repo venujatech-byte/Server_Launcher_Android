@@ -1,0 +1,85 @@
+package dev.serverlauncher.data
+
+import android.content.ContentResolver
+import android.net.Uri
+import android.provider.OpenableColumns
+import java.io.IOException
+import kotlinx.coroutines.*
+import uniffi.server_launcher_core.RemoteEntry
+import uniffi.server_launcher_core.RemoteFileException
+import uniffi.server_launcher_core.Session
+
+/** A temporary, single-document SAF grant. Never persist the URI or forward it to SSH or Termux. */
+internal data class AndroidDocument(val uri: Uri, val displayName: String, val size: ULong?)
+
+private fun checkGrant(uri: Uri) {
+    if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority.isNullOrBlank()) throw IOException()
+}
+
+internal suspend fun ContentResolver.describeDocument(uri: Uri): AndroidDocument = withContext(Dispatchers.IO) {
+    checkGrant(uri)
+    val projection = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+    query(uri, projection, null, null, null)?.use { cursor ->
+        if (!cursor.moveToFirst()) throw IOException()
+        val name = cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))
+        val column = cursor.getColumnIndex(OpenableColumns.SIZE)
+        val size = if (column < 0 || cursor.isNull(column)) null else cursor.getLong(column).takeIf { it >= 0 }?.toULong()
+        if (name == null || !validFileName(name)) throw IOException()
+        AndroidDocument(uri, name, size)
+    } ?: throw IOException()
+}
+
+internal sealed interface DocumentTransfer {
+    val folder: String
+    val name: String
+    val expected: ULong?
+
+    data class Upload(override val folder: String, override val name: String, val document: AndroidDocument) : DocumentTransfer {
+        override val expected = document.size
+    }
+    data class Download(override val folder: String, val file: RemoteEntry, val destination: Uri) : DocumentTransfer {
+        override val name = file.name
+        override val expected = file.size
+    }
+}
+
+internal suspend fun DocumentTransfer.copyDocument(
+    resolver: ContentResolver, session: Session, progress: suspend (ULong) -> Unit,
+): ULong = withContext(Dispatchers.IO) {
+    when (val request = this@copyDocument) {
+        is DocumentTransfer.Upload -> {
+            // Refuse a visibly changed source between confirmation and opening it.
+            if (resolver.describeDocument(request.document.uri) != request.document) throw IOException()
+            val source = resolver.openInputStream(request.document.uri) ?: throw IOException()
+            source.use { stream ->
+                currentCoroutineContext().ensureActive()
+                session.beginRemoteUpload(request.folder, request.name, request.expected).use { transfer ->
+                    var publishing = false
+                    try {
+                        val total = sendBlocks(stream, request.expected, transfer::writeBlock, progress)
+                        currentCoroutineContext().ensureActive()
+                        // Never retry an ambiguous final ACK or reconnect automatically for cleanup.
+                        publishing = true
+                        transfer.endUpload(true)
+                        total
+                    } finally {
+                        if (!publishing) withContext(NonCancellable) {
+                            withTimeoutOrNull(2500) {
+                                try { transfer.endUpload(false) }
+                                catch (_: RemoteFileException) { /* Disconnected: a private .part may remain. */ }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        is DocumentTransfer.Download -> {
+            checkGrant(request.destination)
+            session.beginRemoteDownload(request.folder, request.file).use { transfer ->
+                currentCoroutineContext().ensureActive()
+                val target = resolver.openOutputStream(request.destination, "wt") ?: throw IOException()
+                target.use { stream -> receiveBlocks(stream, request.expected, transfer::readBlock, progress) }
+            }
+        }
+    }
+}
