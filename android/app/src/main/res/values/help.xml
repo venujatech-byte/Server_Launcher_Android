@@ -8,7 +8,7 @@
     <string name="opt_permissions">Privacy and permissions</string>
     <string name="opt_permissions_hint">Review this app in Android settings</string>
     <string name="opt_licenses">Open-source licences</string>
-    <string name="opt_licenses_hint">Icons and typography</string>
+    <string name="opt_licenses_hint">Desktop code, icons and typography</string>
     <string name="opt_notes">Release notes</string>
     <string name="opt_notes_hint">Open GitHub Releases</string>
     <string name="opt_no_app">No app can open this destination.</string>

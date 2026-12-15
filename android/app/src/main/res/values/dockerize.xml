@@ -1,0 +1,16 @@
+<resources>
+    <string name="recipe_title">Dockerize a project</string>
+    <string name="recipe_stack">Vite · npm · Node 24</string>
+    <string name="recipe_port">Host port on 127.0.0.1</string>
+    <string name="recipe_production">Production</string>
+    <string name="recipe_development">Development</string>
+    <string name="recipe_invalid">Use a tagged image such as web:local and a port from 1 to 65535.</string>
+    <string name="recipe_dev_detail">The dev script must accept Vite options. It will listen on port 5173 inside the container.</string>
+    <string name="recipe_prod_detail">The build script must produce dist/index.html. Nginx serves the static files with single-page routing.</string>
+    <string name="recipe_scope">For a trusted project with package.json and package-lock.json. Check the ignore file for secrets before building. Creating the files does not build, pull or start an image.</string>
+    <string name="recipe_preview">Review files</string>
+    <string name="recipe_publish">The SSH option creates all three files under your home directory. Existing files are not replaced. After interruption, check for partial results before retrying.</string>
+    <string name="recipe_offline">Save a file here or connect to an SSH workspace to create all three.</string>
+    <string name="recipe_write">Review on SSH</string>
+    <string name="recipe_save">Save this file</string>
+</resources>

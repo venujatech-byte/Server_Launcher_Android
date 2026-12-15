@@ -1,0 +1,79 @@
+package dev.serverlauncher
+
+import android.content.Intent
+import androidx.activity.compose.setContent
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.fragment.app.FragmentActivity
+import dev.serverlauncher.data.EngineChange
+import dev.serverlauncher.data.EngineJob
+import dev.serverlauncher.data.ExecutionOutput
+import dev.serverlauncher.ui.screens.DockerJobDetails
+import dev.serverlauncher.ui.theme.LauncherTheme
+import java.io.File
+import org.junit.*
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Actual debug entry, preview data and host Rust. No account, server, or device required. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "en-rUS-w390dp-h820dp-port-mdpi")
+class EntryRoboTest {
+    @get:Rule val ui = createEmptyComposeRule()
+
+    private val key = "uniffi.component.server_launcher_core.libraryOverride"
+    private var previous: String? = null
+
+    @Before fun bind() {
+        previous = System.getProperty(key)
+        val path = System.getenv("LAUNCHER_HOST_CORE")
+        Assume.assumeTrue("Optional host UniFFI test", !path.isNullOrBlank())
+        val library = File(requireNotNull(path))
+        require(library.isAbsolute && library.isFile && library.name == System.mapLibraryName("server_launcher_core"))
+        System.setProperty(key, library.absolutePath)
+    }
+
+    @After fun unbind() {
+        previous?.let { System.setProperty(key, it) } ?: System.clearProperty(key)
+    }
+
+    private fun press(text: String) {
+        ui.onNode(hasText(text) and hasClickAction()).performClick()
+        ui.waitForIdle()
+    }
+
+    @Test fun previewLaunchCanReviewButNeverPublishARecipe() {
+        val intent = Intent().putExtra("preview", true)
+        val owner = Robolectric.buildActivity(MainActivity::class.java, intent).setup().visible()
+        try {
+            ui.onAllNodesWithText("Atlas").onFirst().assertIsDisplayed()
+            press("Docker")
+            press("Dockerize a project")
+            press("Review files")
+            ui.onNodeWithText("RUN npm ci", substring = true).assertExists()
+            press("compose.yaml")
+            ui.onNodeWithText("127.0.0.1:8080:80", substring = true).assertExists()
+            ui.onNodeWithText("Review on SSH").assertIsNotEnabled()
+        } finally { owner.pause().stop().destroy() }
+    }
+
+    @Test fun buildOutputIsCollapsedUntilItsStepIsChosen() {
+        val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val stream = "#1 [internal] load Dockerfile\n#1 DONE 0.1s\n#2 [builder 2/4] RUN npm ci\n#2 0.5 downloading\n#2 CACHED"
+        val job = EngineJob(EngineChange.Build, 1L, ExecutionOutput(stream, exitCode = 0))
+        try {
+            owner.get().setContent { LauncherTheme { DockerJobDetails("Fixture", job) {} } }
+            val progress = hasText("2 of 2 reported build steps completed")
+            ui.waitUntil(5_000) { ui.onAllNodes(progress).fetchSemanticsNodes().isNotEmpty() }
+            press("Logs")
+            val output = hasText("downloading", substring = true)
+            ui.onNode(output).assertDoesNotExist()
+            ui.onNode(hasText("RUN npm ci", substring = true) and hasClickAction()).performClick()
+            ui.onNode(output).assertExists()
+            press("Raw")
+            ui.onNode(hasText("#1 DONE", substring = true)).assertExists()
+        } finally { owner.pause().stop().destroy() }
+    }
+}

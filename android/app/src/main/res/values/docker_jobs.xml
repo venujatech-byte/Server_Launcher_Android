@@ -1,4 +1,5 @@
 <resources>
+    <string name="engine_job_logs">Logs</string>
     <string name="engine_jobs">Jobs</string>
     <string name="engine_job_scope">Up to eight recent results in this Docker session. Output can contain sensitive data. Closing this workspace clears the list.</string>
     <string name="engine_clear_jobs">Clear</string>

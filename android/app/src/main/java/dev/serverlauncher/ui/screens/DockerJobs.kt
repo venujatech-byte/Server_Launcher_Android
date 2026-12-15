@@ -104,7 +104,7 @@ internal fun DockerJobDetails(name: String, job: EngineJob, live: Boolean = fals
         confirmButton = { TextButton({ copy = null; context.copyJobLog(snapshot) }) { Text(s(R.string.engine_copy)) } },
         dismissButton = { TextButton({ copy = null }) { Text(s(R.string.back)) } })
     ScreenScaffold(s(job.action.label), name, back, scroll = false) {
-        SegmentedTabs(listOf(s(R.string.engine_job_summary), s(R.string.logs)), tab) { tab = it }
+        SegmentedTabs(listOf(s(R.string.engine_job_summary), s(R.string.engine_job_logs)), tab) { tab = it }
         if (tab == 0) {
             LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(vertical = 14.dp)) {
@@ -170,7 +170,7 @@ internal fun DockerJobDetails(name: String, job: EngineJob, live: Boolean = fals
                         output.isEmpty() -> item { Text(s(if (live) R.string.engine_waiting_output else R.string.execution_empty), color = Dim, style = Body) }
                         raw -> outputBlocks(chunks)
                         steps == null -> item { Text(s(R.string.engine_build_parse), color = Muted, style = Body) }
-                        counts?.total == 0 -> item { Text(s(if (live) R.string.engine_waiting_output else R.string.engine_build_empty), color = Muted, style = Body) }
+                        steps?.isEmpty() == true -> item { Text(s(if (live) R.string.engine_waiting_output else R.string.engine_build_empty), color = Muted, style = Body) }
                         else -> stepGroups(steps.orEmpty(), expanded)
                     }
                 }

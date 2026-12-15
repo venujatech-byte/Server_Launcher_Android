@@ -2,6 +2,8 @@ package dev.serverlauncher.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -54,20 +56,30 @@ private val EnginePage.icon: Int get() = when (this) {
 
 @Composable
 fun Docker(a: Actions, name: String) = key(a.workspace, a.connection?.session) {
+    DockerWorkspace(a, name)
+}
+
+@Composable
+private fun DockerWorkspace(a: Actions, name: String) {
     val path = remember { mutableStateListOf(EngineLocation()) }
     val current = path.last()
     val page = current.page
     fun back() { if (path.size > 1) path.removeAt(path.lastIndex) else a.back() }
     fun visit(next: EngineLocation) { path.add(next) }
     BackHandler(path.size > 1, ::back)
+    var recipe by remember { mutableStateOf(false) }
+    if (recipe) return Dockerize(a, name) { recipe = false }
+    val openRecipe: @Composable () -> Unit = {
+        ListRow(R.drawable.ic_file_text, s(R.string.recipe_title), s(R.string.recipe_stack), Tone.Info, { recipe = true })
+    }
     var actions by remember { mutableStateOf(false) }
     var jobs by remember { mutableStateOf<List<EngineJob>>(emptyList()) }
     var history by remember { mutableStateOf(false) }
     var showing by remember { mutableStateOf<EngineJob?>(null) }
     val receipt = showing
-    if (receipt != null) return@key DockerJobDetails(name, receipt) { showing = null }
-    if (history) return@key DockerJobHistory(name, jobs, { showing = it }, { jobs = emptyList() }) { history = false }
-    if (actions) return@key DockerActions(a, name, current, { actions = false },
+    if (receipt != null) return DockerJobDetails(name, receipt) { showing = null }
+    if (history) return DockerJobHistory(name, jobs, { showing = it }, { jobs = emptyList() }) { history = false }
+    if (actions) return DockerActions(a, name, current, { actions = false },
         { actions = false; visit(it) }, { operation, output ->
             actions = false
             val job = EngineJob(operation, System.currentTimeMillis(), output)
@@ -97,8 +109,11 @@ fun Docker(a: Actions, name: String) = key(a.workspace, a.connection?.session) {
                 }
             }) {
             if (a.connection?.session == null) {
-                WorkspaceNotice(s(R.string.docker_title), s(R.string.engine_ssh_hint))
-                RemoteReadStatus(a, status)
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    WorkspaceNotice(s(R.string.docker_title), s(R.string.engine_ssh_hint))
+                    Rows { openRecipe() }
+                    RemoteReadStatus(a, status)
+                }
                 return@ScreenScaffold
             }
             if (!top && page != EnginePage.Disk) {
@@ -115,6 +130,7 @@ fun Docker(a: Actions, name: String) = key(a.workspace, a.connection?.session) {
                 item {
                     if (top) {
                         Rows {
+                            openRecipe()
                             ListRow(R.drawable.ic_list_tree, s(R.string.engine_jobs), s(R.string.engine_job_scope),
                                 Tone.Violet, { history = true }) { StatusChip(jobs.size.toString(), Tone.Violet, false) }
                         }
