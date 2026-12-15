@@ -10,6 +10,9 @@ use crate::{
 };
 use std::sync::Arc;
 
+mod index;
+use index::packages;
+
 #[derive(Debug, uniffi::Record)]
 pub struct PackageRow {
     pub manager: String,
@@ -67,65 +70,6 @@ elif command -v apk >/dev/null; then
 printf 'apk\n'; exec apk --no-network search -q {pattern}
 else exit 127; fi"#
     ))
-}
-
-fn packages(text: &str, catalog: bool) -> Result<Vec<PackageRow>, RemoteError> {
-    let mut lines = text.lines();
-    let manager = lines
-        .next()
-        .filter(|m| matches!(*m, "apt" | "dnf" | "pacman" | "apk"))
-        .ok_or(Failed)?;
-    let mut rows = Vec::new();
-    for line in lines {
-        let mut cols = line.split_ascii_whitespace();
-        let (name, version, arch) = if catalog {
-            (cols.next().unwrap_or_default(), "", "")
-        } else {
-            match manager {
-                "apt" | "dnf" => {
-                    if manager == "apt" && cols.next() != Some("installed") {
-                        continue;
-                    }
-                    (
-                        cols.next().ok_or(Failed)?,
-                        cols.next().ok_or(Failed)?,
-                        cols.next().ok_or(Failed)?,
-                    )
-                }
-                "pacman" => (cols.next().ok_or(Failed)?, cols.next().ok_or(Failed)?, ""),
-                "apk" => {
-                    let Some((base, _)) = line.rsplit_once("-r") else {
-                        continue;
-                    };
-                    let Some((name, _)) = base.rsplit_once('-') else {
-                        continue;
-                    };
-                    (name, &line[name.len() + 1..], "")
-                }
-                _ => return Err(Failed),
-            }
-        };
-        if !name_ok(name)
-            || version.len() > 200
-            || arch.len() > 64
-            || version.contains(char::is_control)
-            || arch.contains(char::is_control)
-        {
-            continue;
-        }
-        rows.push(PackageRow {
-            manager: manager.to_owned(),
-            name: name.to_owned(),
-            version: version.to_owned(),
-            arch: arch.to_owned(),
-        });
-    }
-    rows.sort_by(|a, b| (&a.name, &a.arch, &a.version).cmp(&(&b.name, &b.arch, &b.version)));
-    rows.dedup_by(|a, b| a.name == b.name && a.version == b.version && a.arch == b.arch);
-    if catalog {
-        rows.truncate(200);
-    }
-    Ok(rows)
 }
 
 fn details(manager: &str, name: &str) -> Option<String> {
@@ -225,33 +169,6 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn installed_and_catalog_fixtures_cover_each_adapter() {
-        let rows = packages(
-            "apt\ninstalled\tfoo\t1.8.0\tarm64\nconfig-files\ttmp\t1\tall\n",
-            false,
-        )
-        .unwrap();
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].arch, "arm64");
-        assert_eq!(
-            packages("apk\nexample-libs-1.2.3-r8", false).unwrap()[0].version,
-            "1.2.3-r8"
-        );
-        assert_eq!(
-            packages("pacman\nexample 1.2-1", false).unwrap()[0].name,
-            "example"
-        );
-        assert_eq!(
-            packages("dnf\nexample\t1-2\tx86_64", false).unwrap()[0].manager,
-            "dnf"
-        );
-        let rows = packages("apt\nfoo - example\nfoo - other\n--bad\n", true).unwrap();
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].name, "foo");
-        assert!(packages("unknown\nfoo", true).is_err());
-    }
 
     #[test]
     fn no_caller_can_invert_an_apt_operation_or_inject_options() {
