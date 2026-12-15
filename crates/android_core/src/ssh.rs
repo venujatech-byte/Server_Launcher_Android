@@ -339,3 +339,35 @@ fn strict_pin_and_summary() {
     assert_eq!(stats.services, Some(0));
     assert!(parse_summary("uptime=-1", 0).seconds.is_none());
 }
+
+fn parse_folders(output: &str) -> Vec<String> {
+    output
+        .split_terminator('\0')
+        .filter(|p| p.starts_with('/') && p.len() <= 4096 && !p.contains(char::is_control))
+        .take(512)
+        .map(str::to_owned)
+        .collect()
+}
+
+#[uniffi::export]
+impl Session {
+    pub async fn folders(self: Arc<Self>) -> Result<Vec<String>, RemoteError> {
+        let output = self
+            .exec(r#"find "$HOME" -maxdepth 2 -type d -print0"#)
+            .await?;
+        let paths = parse_folders(&output);
+        if paths.is_empty() {
+            Err(Failed)
+        } else {
+            Ok(paths)
+        }
+    }
+}
+
+#[test]
+fn folder_boundaries() {
+    assert_eq!(
+        parse_folders("/home/user\0/home/user/two words\0invalid\0/line\nbreak\0/東京\0"),
+        ["/home/user", "/home/user/two words", "/東京"]
+    );
+}

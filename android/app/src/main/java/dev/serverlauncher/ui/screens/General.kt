@@ -9,6 +9,13 @@ import androidx.compose.ui.*
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import uniffi.server_launcher_core.RemoteException
+import dev.serverlauncher.data.messageId
+import kotlinx.coroutines.launch
 import uniffi.server_launcher_core.HostConfig
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
@@ -44,6 +51,26 @@ fun General(a: Actions, host: Host?, startSsh: Boolean) {
     val hasCredential = host?.identity?.let { it.hasPassword || it.publicKey != null } == true
     val moved = hasCredential && (config.address != address || config.port != port.toUShortOrNull() || config.user != user)
     var tried by remember { mutableStateOf(false) }
+    val session = a.connection?.session
+    val scope = rememberCoroutineScope()
+    var browse by remember { mutableStateOf(false) }
+    if (browse) {
+        var paths by remember { mutableStateOf<List<String>?>(null) }
+        var failure by remember { mutableIntStateOf(0) }
+        LaunchedEffect(session) {
+            if (session == null || moved || host == null) failure = R.string.connect_first
+            else try { paths = session.folders() } catch (e: RemoteException) { failure = e.messageId() }
+        }
+        AlertDialog(onDismissRequest = { browse = false },containerColor = SurfaceColor,
+            title = { Text(s(R.string.start_directory),color = Ink) },
+            text = {
+                if (paths == null) Text(s(if (failure != 0) failure else R.string.connecting),color = Muted)
+                else LazyColumn { items(paths.orEmpty()) { path ->
+                    TextButton({ directory = path; browse = false }) { Text(path,color = Blue) }
+                } }
+            },
+            confirmButton = { TextButton({ browse = false }) { Text(s(R.string.cancel_run)) } })
+    }
     ScreenScaffold(s(R.string.edit_remote), host?.let { s(R.string.workspace_ssh,it.name) } ?: s(R.string.add_host),a.back,
         trailing = { IconButton({ if (host?.config != null) deleting = true else pending() }) {
             Glyph(R.drawable.ic_ellipsis, description = s(if (host?.config != null) R.string.remove_host else R.string.more))
@@ -65,13 +92,16 @@ fun General(a: Actions, host: Host?, startSsh: Boolean) {
                 FieldRow(s(R.string.port),port,onValue = { port = it })
                 FieldRow(s(R.string.user),user,onValue = { user = it })
                 FieldRow(s(R.string.start_directory),directory,last = true,onValue = { directory = it }) {
-                    IconButton(pending) { Glyph(R.drawable.ic_folder,Blue,description = s(R.string.start_directory)) }
+                    IconButton({ if (a.preview) pending() else browse = true }) { Glyph(R.drawable.ic_folder,Blue,description = s(R.string.start_directory)) }
                 }
                 Spacer(Modifier.height(10.dp))
             }
-            if (host != null && host.config == null) {
+            if (host != null && (a.preview || session != null && !moved)) {
                 Spacer(Modifier.height(18.dp))
-                Rows { ListRow(R.drawable.ic_server,host.os,info?.lastVerified.orEmpty(),Tone.Good,pending) {
+                Rows { ListRow(R.drawable.ic_server,if (a.preview) host.os else a.connection?.stats?.os ?: "–",
+                    if (a.preview) info?.lastVerified.orEmpty() else host.detail,Tone.Good,{
+                        if (a.preview) pending() else scope.launch { a.connection?.load(true) }
+                    }) {
                     Glyph(R.drawable.ic_refresh_cw,Green)
                 } }
             }
