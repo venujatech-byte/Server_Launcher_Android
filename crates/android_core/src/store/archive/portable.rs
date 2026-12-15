@@ -1,34 +1,16 @@
 //! Android-only SLAB v1, distinct from desktop SLV1 and Android Keystore blobs.
 //! The fixed profile prevents an imported file from selecting an expensive KDF.
 use super::*;
-use argon2::{Algorithm, Argon2, Params, Version};
 use std::collections::BTreeSet;
 
 const FORMAT: &[u8; 5] = b"SLAB\x01";
 const PREFIX: usize = FORMAT.len() + 16 + 24;
-static DERIVING: Mutex<()> = Mutex::new(());
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Document {
     pub created: u64,
     pub data: Data,
-}
-
-fn key(password: &[u8], salt: &[u8]) -> Result<Key, VaultError> {
-    if password.len() > 512
-        || !std::str::from_utf8(password)
-            .is_ok_and(|v| v.trim().chars().count() >= 12 && !v.contains(char::is_control))
-    {
-        return Err(Invalid);
-    }
-    let _limit = DERIVING.lock().map_err(|_| Locked)?;
-    let params = Params::new(65_536, 3, 4, Some(32)).map_err(|_| Locked)?;
-    let mut key = Zeroizing::new([0; 32]);
-    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
-        .hash_password_into(password, salt, key.as_mut())
-        .map_err(|_| Locked)?;
-    Ok(key)
 }
 
 fn id(value: &str) -> bool {
@@ -152,7 +134,7 @@ pub(super) fn seal(doc: &Document, password: &[u8]) -> Result<Vec<u8>, VaultErro
     let nonce = random::<24>()?;
     out.extend_from_slice(&salt);
     out.extend_from_slice(&nonce);
-    let key = key(password, &salt)?;
+    let key = kdf::derive(password, &salt, None)?;
     let body = Zeroizing::new(serde_json::to_vec(doc).map_err(|_| Write)?);
     if body.len() + PREFIX + 16 > LIMIT {
         return Err(Invalid);
@@ -189,7 +171,7 @@ pub(super) fn open(bytes: &[u8], password: &[u8]) -> Result<Document, VaultError
     if !(PREFIX + 16..=LIMIT).contains(&bytes.len()) || !bytes.starts_with(FORMAT) {
         return Err(Invalid);
     }
-    let key = key(password, &bytes[FORMAT.len()..PREFIX - 24])?;
+    let key = kdf::derive(password, &bytes[FORMAT.len()..PREFIX - 24], None)?;
     let nonce = XNonce::from_slice(&bytes[PREFIX - 24..PREFIX]);
     let body = Zeroizing::new(
         XChaCha20Poly1305::new((&*key).into())

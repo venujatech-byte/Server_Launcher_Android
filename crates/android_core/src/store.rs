@@ -8,6 +8,7 @@ use std::{collections::BTreeMap, fs, io::Write, path::PathBuf, sync::Mutex};
 use zeroize::Zeroizing;
 
 mod archive;
+mod kdf;
 mod notebooks;
 
 const MAGIC: &[u8] = b"SLA\x01";
