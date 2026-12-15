@@ -1,6 +1,8 @@
 package dev.serverlauncher.ui.kit
 
+import android.content.ActivityNotFoundException
 import android.content.ContentResolver
+import android.content.Context
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,6 +17,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private inline fun Context.launchDocument(error: Int, launch: () -> Unit): Boolean = try {
+    launch()
+    true
+} catch (e: RuntimeException) {
+    if (e !is ActivityNotFoundException && e !is SecurityException && e !is IllegalStateException) throw e
+    Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+    false
+}
+
 /** Read one document selected in the system picker. Never retain the URI or run its contents. */
 @Composable
 internal fun rememberTextImport(
@@ -25,8 +36,19 @@ internal fun rememberTextImport(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val current by rememberUpdatedState(receive)
+    // Never restore permission to consume a late result after recreation or a workspace change.
+    var pending by remember { mutableStateOf(false) }
+    var reading by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
+        val approved = pending
+        pending = false
+        if (uri == null) return@rememberLauncherForActivityResult
+        if (!approved) {
+            Toast.makeText(context, R.string.document_read_error, Toast.LENGTH_LONG).show()
+            return@rememberLauncherForActivityResult
+        }
+        reading = true
+        scope.launch {
             try {
                 val text = withContext(Dispatchers.IO) {
                     require(uri.scheme == ContentResolver.SCHEME_CONTENT)
@@ -37,10 +59,17 @@ internal fun rememberTextImport(
                 throw e
             } catch (_: Exception) {
                 Toast.makeText(context, R.string.document_read_error, Toast.LENGTH_LONG).show()
+            } finally {
+                reading = false
             }
         }
     }
-    return { picker.launch(types) }
+    return {
+        if (!pending && !reading) {
+            pending = true
+            if (!context.launchDocument(R.string.document_read_error) { picker.launch(types) }) pending = false
+        }
+    }
 }
 
 /** Snapshot the approved export before leaving the app, never a later filter/selection. */
@@ -69,7 +98,9 @@ internal fun rememberTextExport(mime: String, filename: String): (String) -> Uni
         }
     }
     return { text ->
-        approved = text
-        picker.launch(filename)
+        if (approved == null) {
+            approved = text
+            if (!context.launchDocument(R.string.document_write_error) { picker.launch(filename) }) approved = null
+        }
     }
 }
