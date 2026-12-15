@@ -17,11 +17,11 @@ import dev.serverlauncher.ui.theme.*
 
 @Composable
 fun ScreenScaffold(title: String, subtitle: String, onBack: () -> Unit,
-                   trailing: @Composable () -> Unit = {}, actions: @Composable () -> Unit = {},
+                   leading: Int = R.drawable.ic_arrow_left, trailing: @Composable () -> Unit = {}, actions: @Composable () -> Unit = {},
                    content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().background(Background).padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 76.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onBack) { Glyph(R.drawable.ic_arrow_left, Ink, 22, stringResource(R.string.back)) }
+            IconButton(onBack) { Glyph(leading, Ink, 22, stringResource(if (leading == R.drawable.ic_arrow_left) R.string.back else R.string.workspaces)) }
             Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
                 Text(title, color = Ink, style = Title)
                 Text(subtitle, color = Muted, style = Body)
