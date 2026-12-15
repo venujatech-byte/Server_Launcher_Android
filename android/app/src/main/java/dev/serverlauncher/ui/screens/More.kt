@@ -27,7 +27,7 @@ fun More(a: Actions, name: String, linked: Boolean, remote: Boolean) {
     ScreenScaffold(s(R.string.more), if (remote) s(R.string.workspace_ssh,name) else name, a.panel, trailing = {
         IconButton(settings) { Glyph(R.drawable.ic_settings, description = s(R.string.settings)) }
     }, leading = R.drawable.ic_layout_grid) {
-        SectionHeader(s(R.string.manage,name), s(R.string.change_host), a.panel)
+        SectionHeader(s(R.string.workspace_tools), s(R.string.change_host), a.panel)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             labels.indices.chunked(3).forEach { group ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

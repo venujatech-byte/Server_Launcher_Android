@@ -1,7 +1,7 @@
 <resources>
     <string name="more">More</string>
     <string name="workspace_ssh">%1$s&#160; /&#160; SSH</string>
-    <string name="manage">Manage %1$s</string>
+    <string name="workspace_tools">Workspace tools</string>
     <string name="change_host">Change host</string>
     <string name="sensors">Sensors</string>
     <string name="services">Services</string>

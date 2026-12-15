@@ -93,7 +93,7 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
             Page.Shortcuts, Page.Files, Page.Desktop, Page.Logs, Page.LogSettings, Page.Devices,
             Page.Services, Page.System, Page.Http, Page.Apps -> Page.More
             Page.Review, Page.Console, Page.Commands, Page.Scripts -> Page.Console
-            Page.Placeholder -> current.tab
+            Page.Placeholder, Page.Listeners -> current.tab
             Page.Servers, Page.Docker -> page
             else -> Page.Home
         }

@@ -113,6 +113,7 @@ class LauncherUiRoboTest {
     @Test fun portDetailAndServiceNavigation() {
         host.setContent { Fixtures(Page.More) }
         press("Ports")
+        button("More").assertIsSelected()
         press("Storefront")
         expect("Port 5173")
         ui.onNode(hasContentDescription("Back") and visible).performClick()
