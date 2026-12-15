@@ -70,7 +70,7 @@ fn label(v: &Vault, seconds: u64) -> Vec<u8> {
     .concat()
 }
 
-fn open(v: &Vault, dir: &Path, seconds: u64) -> Result<Vec<u8>, VaultError> {
+fn open(v: &Vault, dir: &Path, seconds: u64) -> Result<(Vec<u8>, Data), VaultError> {
     let bytes = read_file(&dir.join(name(seconds)))?;
     if bytes.len() < 40 {
         return Err(Locked);
@@ -85,8 +85,9 @@ fn open(v: &Vault, dir: &Path, seconds: u64) -> Result<Vec<u8>, VaultError> {
             },
         )
         .map_err(|_| Locked)?;
-    authenticated(v, &raw)?;
-    Ok(raw)
+    drop(bytes);
+    let data = authenticated(v, &raw)?;
+    Ok((raw, data))
 }
 
 pub(super) fn migrate(old: &Vault, next: &Vault) -> Result<(), VaultError> {
@@ -95,7 +96,7 @@ pub(super) fn migrate(old: &Vault, next: &Vault) -> Result<(), VaultError> {
     };
     let dst = directory(next, true)?.ok_or(Write)?;
     for seconds in dates(&src)? {
-        let data = authenticated(old, &open(old, &src, seconds)?)?;
+        let (_, data) = open(old, &src, seconds)?;
         let raw = seal_candidate(next, &data)?;
         write_copy(next, &dst, seconds, &raw)?;
     }
@@ -121,11 +122,12 @@ fn write_copy(v: &Vault, dir: &Path, seconds: u64, raw: &[u8]) -> Result<fs::Fil
         .and_then(|_| temp.write_all(&sealed))
         .and_then(|_| temp.as_file().sync_all())
         .map_err(|_| Write)?;
+    drop(sealed);
     temp.persist_noclobber(dir.join(name(seconds)))
         .map_err(|_| Write)?;
     let handle = fs::File::open(dir).map_err(|_| Write)?;
     handle.sync_all().map_err(|_| Write)?;
-    if open(v, dir, seconds)? != raw {
+    if open(v, dir, seconds)?.0 != raw {
         return Err(Write);
     }
 
@@ -148,6 +150,11 @@ fn snapshot(v: &Vault, seconds: u64) -> Result<bool, VaultError> {
     let raw = read_file(&v.path)?;
     authenticated(v, &raw)?;
     let handle = write_copy(v, &dir, seconds, &raw)?;
+    drop(raw);
+    // The new copy is already durable. No older file could be pruned yet.
+    if existing.len() < KEEP {
+        return Ok(true);
+    }
 
     // External documents and the mandatory rollback file are outside this namespace.
     // Preserve unknown, malformed, linked and foreign-key copies.
@@ -205,7 +212,7 @@ pub fn inspect_device_backup(created_seconds: u64) -> Result<Arc<ArchiveReview>,
     let guard = VAULT.lock().map_err(|_| Locked)?;
     let v = guard.as_ref().ok_or(Locked)?;
     let dir = directory(v, false)?.ok_or(Locked)?;
-    let previous = authenticated(v, &open(v, &dir, created_seconds)?)?;
+    let (_, previous) = open(v, &dir, created_seconds)?;
     review(v, Destination::capture(v)?, previous, created_seconds, 0)
 }
 
@@ -231,7 +238,7 @@ mod tests {
         assert_eq!(status.iter().filter(|item| item.verified).count(), KEEP + 1);
         assert_eq!(status.iter().filter(|item| !item.verified).count(), 2);
         assert_eq!(status[0].created_seconds, 0);
-        assert_eq!(open(&v, &dir, 3 * EVERY).unwrap(), original);
+        assert_eq!(open(&v, &dir, 3 * EVERY).unwrap().0, original);
         assert!(!dir.join(name(2 * EVERY)).exists());
         assert_eq!(read_file(&safety_path(&v)).unwrap(), original);
         assert_eq!(read_file(&unrelated).unwrap(), b"unrelated");
@@ -282,12 +289,9 @@ mod tests {
         for stamp in [EVERY, EVERY * 3] {
             assert!(open(&old, &new_dir, stamp).is_err());
             assert!(open(&next, &old_dir, stamp).is_err());
-            let before = authenticated(&old, &open(&old, &old_dir, stamp).unwrap()).unwrap();
-            let after = authenticated(&next, &open(&next, &new_dir, stamp).unwrap()).unwrap();
-            assert_eq!(
-                serde_json::to_vec(&before).unwrap(),
-                serde_json::to_vec(&after).unwrap()
-            );
+            let (_, before) = open(&old, &old_dir, stamp).unwrap();
+            let (_, after) = open(&next, &new_dir, stamp).unwrap();
+            assert!(before == after);
         }
     }
 }
