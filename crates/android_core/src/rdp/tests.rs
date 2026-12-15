@@ -235,3 +235,6 @@ async fn view_only_idle_partial_and_retirement_never_send_input() {
     peer.read_to_end(&mut bytes).await.unwrap();
     assert!(bytes.is_empty());
 }
+
+#[cfg(target_os = "linux")]
+mod tls;
