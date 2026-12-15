@@ -60,6 +60,17 @@ pub struct SavedServer {
     pub command: String,
 }
 
+// Preserve desktop and future fields in the vault without exposing them over UniFFI.
+#[derive(Serialize, Deserialize)]
+struct StoredServer {
+    #[serde(default)]
+    key: String,
+    #[serde(flatten)]
+    config: SavedServer,
+    #[serde(flatten)]
+    extra: Extra,
+}
+
 impl SavedServer {
     pub fn valid(&self) -> bool {
         !self.name.trim().is_empty()
@@ -89,19 +100,35 @@ fn set_server(
     let remove_recent = port != 0 && server.as_ref().is_none_or(|item| item.port != port);
     let list = data.servers.entry(workspace).or_default();
     if let Some(value) = server {
-        if !value.valid() || list.iter().any(|s| s.port != port && s.port == value.port) {
+        if !value.valid()
+            || list
+                .iter()
+                .any(|s| s.config.port != port && s.config.port == value.port)
+        {
             return Err(Invalid);
         }
         if port == 0 {
             if list.len() >= 64 {
                 return Err(Invalid);
             }
-            list.push(value);
+            list.push(StoredServer {
+                key: format!("{:032x}", u128::from_be_bytes(random()?)),
+                config: value,
+                extra: Extra::new(),
+            });
         } else {
-            *list.iter_mut().find(|s| s.port == port).ok_or(Invalid)? = value;
+            let saved = list
+                .iter_mut()
+                .find(|s| s.config.port == port)
+                .ok_or(Invalid)?;
+            saved.config = value;
         }
     } else {
-        list.remove(list.iter().position(|s| s.port == port).ok_or(Invalid)?);
+        list.remove(
+            list.iter()
+                .position(|s| s.config.port == port)
+                .ok_or(Invalid)?,
+        );
     }
     if remove_recent {
         let old_id = format!("run_{}_{port}", data.active);
@@ -126,6 +153,19 @@ pub fn local_running(port: u16) -> bool {
         std::time::Duration::from_millis(250),
     )
     .is_ok()
+}
+
+#[test]
+fn server_edit_retains_unmodeled_fields() {
+    let mut data:Data = serde_json::from_str(r#"{"format_version":2,"hosts":[],"active":"phone","servers":{"phone":[{"name":"One","cwd":"one","port":8080,"command":"npm start","key":"original","future":{"flag":true}}]}}"#).unwrap();
+    let mut edited = data.servers["phone"][0].config.clone();
+    edited.name = "Two".into();
+    set_server(&mut data, "phone".into(), 8080, Some(edited)).unwrap();
+    let json = serde_json::to_value(data).unwrap();
+    let project = &json["servers"]["phone"][0];
+    assert_eq!(project["name"], "Two");
+    assert_eq!(project["key"], "original");
+    assert_eq!(project["future"]["flag"], true);
 }
 
 #[test]
@@ -157,7 +197,7 @@ struct Data {
     #[serde(default)]
     recent: Vec<String>,
     #[serde(default)]
-    servers: BTreeMap<String, Vec<SavedServer>>,
+    servers: BTreeMap<String, Vec<StoredServer>>,
     #[serde(flatten)]
     extra: Extra,
 }
@@ -300,7 +340,13 @@ pub fn workspaces() -> Result<Workspaces, VaultError> {
             .iter()
             .filter_map(|h| Some((h.config.id.clone(), h.fingerprint.clone()?)))
             .collect(),
-        servers: data.servers.get(&data.active).cloned().unwrap_or_default(),
+        servers: data
+            .servers
+            .get(&data.active)
+            .into_iter()
+            .flatten()
+            .map(|s| s.config.clone())
+            .collect(),
         active: data.active,
         recent: data.recent,
         hosts: data.hosts.into_iter().map(|h| h.config).collect(),
