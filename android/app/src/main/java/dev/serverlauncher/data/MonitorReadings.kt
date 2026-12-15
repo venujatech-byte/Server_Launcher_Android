@@ -15,6 +15,7 @@ import java.util.Locale
 import uniffi.server_launcher_core.MonitorSource
 import uniffi.server_launcher_core.PanelRow
 import uniffi.server_launcher_core.Session
+import uniffi.server_launcher_core.RemoteException
 
 internal suspend fun readRemoteMonitor(session: Session, page: MonitorPage, pid: String?): MonitorSnapshot {
     check(session.connected())
@@ -25,10 +26,15 @@ internal suspend fun readRemoteMonitor(session: Session, page: MonitorPage, pid:
         MonitorPage.Sensors -> rows
         MonitorPage.Cpu, MonitorPage.Top, MonitorPage.Ram -> {
             val id = if (page == MonitorPage.Ram) "ram" else "cpu"
-            session.monitor(MonitorSource.HIGHLIGHTS, "").filter { it.id == id }
+            try {
+                session.monitor(MonitorSource.HIGHLIGHTS, "").filter { it.id == id }
+            } catch (_: RemoteException.Failed) {
+                // A restricted /proc/stat must not hide usable memory or process rows.
+                emptyList()
+            }
         }
         MonitorPage.Graphics -> rows.filter { it.id.endsWith(":gpu_busy_percent") }
-        MonitorPage.Temperature -> rows.maxByOrNull {
+        MonitorPage.Temperature -> rows.filter { it.subtitle.endsWith(" °C") }.maxByOrNull {
             it.subtitle.removeSuffix(" °C").toFloatOrNull() ?: Float.NEGATIVE_INFINITY
         }?.let { listOf(it) }.orEmpty()
         MonitorPage.Storage -> rows.filter { it.id == "/" }.map {

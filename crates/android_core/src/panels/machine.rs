@@ -17,7 +17,18 @@ pub(super) const THERMAL: &str = r#"for file in /sys/class/thermal/thermal_zone*
     label=$(basename "$directory")
     if [ -r "$directory/type" ]; then read -r label < "$directory/type"; fi
     if [ -r "$directory/name" ]; then read -r label < "$directory/name"; fi
+    title="${file%_input}_label"
+    if [ -r "$title" ] && read -r field < "$title"; then label="$label · $field"; fi
     printf '%s\t%s\t%s\n' "$file" "$label" "$value"
+done
+true"#;
+
+const FANS: &str = r#"for file in /sys/class/hwmon/hwmon*/fan*_input; do
+    [ -r "$file" ] && read -r value < "$file" || continue
+    title="${file%_input}_label"
+    if [ -r "$title" ]; then read -r label < "$title" || continue
+    else label=$(basename "$file" _input); fi
+    printf 'rpm\t%s\t%s\t%s\n' "$file" "$label" "$value"
 done
 true"#;
 
@@ -25,11 +36,30 @@ const POWER: &str = r#"for device in /sys/class/power_supply/*; do
     [ -r "$device/capacity" ] && [ -r "$device/status" ] || continue
     read -r capacity < "$device/capacity" || continue
     read -r status < "$device/status" || continue
-    printf '%s\t%s\t%s\n' "$(basename "$device")" "$capacity" "$status"
+    printf '%s\t%s\t%s' "$(basename "$device")" "$capacity" "$status"
+    for key in power_now voltage_now cycle_count energy_full energy_full_design; do
+        [ -r "$device/$key" ] && read -r n < "$device/$key" || continue
+        printf '\t%s=%s' "$key" "$n"
+    done
+    printf '\n'
 done
 true"#;
 
-const CPU_INFO: &str = r#"LC_ALL=C awk -F ': *' '/^processor[ \t]*:/ {n++} /^model name[ \t]*:|^Hardware[ \t]*:/ {if(!model) model=$2} END {if(model) print "Model\t" model; if(n) print "Logical processors\t" n}' /proc/cpuinfo
+const CPU_INFO: &str = r#"architecture=$(uname -m) && printf 'Architecture\t%s\n' "$architecture"
+LC_ALL=C awk -F ': *' '
+    /^processor[ \t]*:/ {n++; package=""}
+    /^model name[ \t]*:|^Hardware[ \t]*:/ {if (!model) model=$2}
+    /^cpu MHz[ \t]*:/ {if ($2 > 0) {freq+=$2; speeds++}}
+    /^physical id[ \t]*:/ {package=$2}
+    /^core id[ \t]*:/ {if (package!="" && $2!="") ids[package, $2]=1}
+    END {
+        if(model) print "Model\t" model
+        if(n) print "Logical processors\t" n
+        for (id in ids) cores++
+        if(cores) print "Physical cores\t" cores
+        if(speeds) printf "Mean reported clock\t%.0f MHz\n",freq/speeds
+    }
+' /proc/cpuinfo
 awk '{print "Load average (1 / 5 / 15 min)\t" $1 " / " $2 " / " $3}' /proc/loadavg"#;
 
 pub(super) fn process_id(target: &str) -> Option<u32> {
@@ -51,7 +81,7 @@ pub(super) fn query(panel: RemotePanel, target: &str) -> Option<String> {
         Processes => "LC_ALL=C ps -eo pid=,user=,pcpu=,pmem=,rss=,stat=,comm= --sort=-pcpu",
         Memory => "cat /proc/meminfo",
         NetworkIo => return Some(Counters::Network.query()),
-        Temperatures => THERMAL,
+        Temperatures => return Some(format!("{THERMAL}\n{FANS}")),
         Storage => "LC_ALL=C df -P -k",
         Cpu => CPU_INFO,
         Battery => POWER,
@@ -116,6 +146,36 @@ pub(super) fn temperature(line: &str) -> Option<(&str, &str, i32)> {
         .then_some((id, label, raw))
 }
 
+// Linux power_supply reports micro-units. Keep each battery separate; a
+// missing design capacity is not an estimate of battery health.
+fn power_detail<'a>(fields: impl Iterator<Item = &'a str>) -> String {
+    let mut details = Vec::new();
+    let (mut full, mut design) = (None, None);
+    for field in fields {
+        let Some((key, value)) = field.split_once('=') else {
+            continue;
+        };
+        let Ok(value) = value.parse::<u64>() else {
+            continue;
+        };
+        match key {
+            "power_now" => details.push(format!("{:.2} W", value as f64 / 1e6)),
+            "voltage_now" if value > 0 => details.push(format!("{:.2} V", value as f64 / 1e6)),
+            "cycle_count" => details.push(format!("{value} cycles")),
+            "energy_full" if value > 0 => full = Some(value),
+            "energy_full_design" if value > 0 => design = Some(value),
+            _ => {}
+        }
+    }
+    if let (Some(full), Some(design)) = (full, design) {
+        details.push(format!(
+            "Full/design {:.1}%",
+            100.0 * full as f64 / design as f64
+        ));
+    }
+    details.join(" · ")
+}
+
 fn sensor(panel: RemotePanel, line: &str) -> Option<PanelRow> {
     match panel {
         Processes => process(line),
@@ -141,6 +201,13 @@ fn sensor(panel: RemotePanel, line: &str) -> Option<PanelRow> {
             Some(row(field, label, size, "", ""))
         }
         Temperatures => {
+            if let Some(fan) = line.strip_prefix("rpm\t") {
+                let mut parts = fan.split('\t');
+                let path = parts.next()?;
+                let label = parts.next()?;
+                let speed = parts.next()?.parse::<u32>().ok()?;
+                return Some(row(path, label, format!("{speed} RPM"), path, ""));
+            }
             let (id, label, raw) = temperature(line)?;
             Some(row(
                 id,
@@ -157,7 +224,13 @@ fn sensor(panel: RemotePanel, line: &str) -> Option<PanelRow> {
             if level > 100 {
                 return None;
             }
-            Some(row(label, label, fields.next()?, "", format!("{level}%")))
+            Some(row(
+                label,
+                label,
+                fields.next()?,
+                power_detail(fields),
+                format!("{level}%"),
+            ))
         }
         Storage => {
             let mut fields = line.split_ascii_whitespace();
@@ -223,6 +296,10 @@ pub(super) fn parse(panel: RemotePanel, text: &str) -> Result<Vec<PanelRow>, Rem
     if panel == NetworkIo {
         return Counters::Network.parse(text);
     }
+    let limit = if panel == Journal { 300 } else { 16_384 };
+    if text.lines().nth(limit).is_some() {
+        return Err(Failed);
+    }
     if panel == Journal {
         return text
             .lines()
@@ -265,6 +342,25 @@ mod tests {
         let disk = sensor(Storage, "/dev/demo  2048 1024 1024 50% /a dir").unwrap();
         assert_eq!(disk.title, "/a dir");
         assert_eq!(disk.state, "50%");
+    }
+
+    #[test]
+    fn optional_fans_and_battery_telemetry_have_distinct_units() {
+        let fan = sensor(Temperatures, "rpm\t/sys/demo\tfan1\t1650").unwrap();
+        assert_eq!(fan.subtitle, "1650 RPM");
+        let supply=sensor(Battery,"BAT1\t63\tDischarging\tpower_now=5800000\tvoltage_now=3990000\tcycle_count=20\tenergy_full=30000000\tenergy_full_design=40000000").unwrap();
+        assert_eq!(
+            supply.detail,
+            "5.80 W · 3.99 V · 20 cycles · Full/design 75.0%"
+        );
+        let missing = sensor(
+            Battery,
+            "BAT0\t0\tUnknown\tpower_now=?\tenergy_full=1200\tenergy_full_design=0",
+        )
+        .unwrap();
+        assert!(missing.detail.is_empty());
+        assert!(parse(Journal, &"{}\n".repeat(301)).is_err());
+        assert!(parse(Cpu, &"x\t1\n".repeat(16_385)).is_err());
     }
 
     #[test]
