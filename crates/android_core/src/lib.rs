@@ -4,6 +4,7 @@ mod metrics;
 mod power;
 mod ssh;
 mod store;
+mod tasks;
 mod termux;
 use russh::keys::{HashAlg, PublicKey};
 use std::sync::LazyLock;

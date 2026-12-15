@@ -3,6 +3,7 @@ use chacha20poly1305::{
     aead::{Aead, Payload},
 };
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::{collections::BTreeMap, fs, io::Write, path::PathBuf, sync::Mutex};
 use zeroize::Zeroizing;
 
@@ -312,6 +313,24 @@ fn update<T>(change: impl FnOnce(&mut Data) -> Result<T, VaultError>) -> Result<
     Ok(result)
 }
 
+// Invalidate in-flight reviews on any route or identity edit, including
+// switching away and back. Bump inside the vault lock, even on write failure.
+static ROUTES: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn route_epoch() -> u64 {
+    ROUTES.load(Ordering::Acquire)
+}
+
+fn update_routes<T>(
+    change: impl FnOnce(&mut Data) -> Result<T, VaultError>,
+) -> Result<T, VaultError> {
+    update(|data| {
+        let result = change(data)?;
+        ROUTES.fetch_add(1, Ordering::AcqRel);
+        Ok(result)
+    })
+}
+
 #[derive(uniffi::Record)]
 pub struct Workspaces {
     pub hosts: Vec<HostConfig>,
@@ -386,7 +405,7 @@ fn recent_actions() {
 
 #[uniffi::export]
 pub fn set_active(id: String) -> Result<(), VaultError> {
-    update(|data| {
+    update_routes(|data| {
         if !matches!(id.as_str(), "phone" | "termux")
             && !data.hosts.iter().any(|h| h.config.id == id)
         {
@@ -500,17 +519,17 @@ pub fn trust(
     candidate: &str,
     replace: bool,
 ) -> Result<(), VaultError> {
-    update(|data| accept(data, host, old, candidate, replace))
+    update_routes(|data| accept(data, host, old, candidate, replace))
 }
 
 #[uniffi::export]
 pub fn save_host(host: HostConfig) -> Result<String, VaultError> {
-    update(|data| save(data, host, false))
+    update_routes(|data| save(data, host, false))
 }
 
 #[uniffi::export]
 pub fn delete_host(id: String) -> Result<(), VaultError> {
-    update(|data| {
+    update_routes(|data| {
         let i = data
             .hosts
             .iter()
@@ -612,7 +631,7 @@ fn generate(name: &str) -> Result<PrivateKey, VaultError> {
 
 #[uniffi::export]
 pub fn generate_key(id: String) -> Result<(), VaultError> {
-    update(|data| {
+    update_routes(|data| {
         let entry = data
             .hosts
             .iter_mut()
@@ -712,7 +731,7 @@ pub fn import_identity(
         let pass = passphrase_fd.map(read_descriptor).transpose()?;
         Some(decode(&bytes, pass.as_ref().map(|v| v.as_slice()))?)
     };
-    update(|data| {
+    update_routes(|data| {
         let entry = data
             .hosts
             .iter_mut()

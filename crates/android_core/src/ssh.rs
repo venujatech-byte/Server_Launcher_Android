@@ -155,10 +155,7 @@ pub enum RemoteError {
     Permission,
 }
 use RemoteError::*;
-use russh::{
-    ChannelMsg,
-    keys::{PrivateKey, PrivateKeyWithHashAlg},
-};
+use russh::keys::{PrivateKey, PrivateKeyWithHashAlg};
 
 pub(crate) struct Verify {
     pin: String,
@@ -194,14 +191,21 @@ impl client::Handler for Verify {
 pub struct Session {
     pub(crate) handle: client::Handle<Verify>,
     latency_ms: u64,
+    pub(crate) route: String,
+    epoch: u64,
 }
 
 #[uniffi::export]
 pub async fn connect_saved(id: String) -> Result<Arc<Session>, RemoteError> {
     scoped(async move {
+        let epoch = store::route_epoch();
         let h = store::login(&id).map_err(|_| Locked)?;
         let cfg = h.config;
         let verify = Verify::require_pin(cfg.strict, h.fingerprint)?;
+        let route = format!(
+            "{}@[{}]:{}\n{}",
+            cfg.user, cfg.address, cfg.port, verify.pin
+        );
         let options = client::Config {
             keepalive_interval: (cfg.keepalive > 0)
                 .then(|| Duration::from_secs(cfg.keepalive.into())),
@@ -223,6 +227,9 @@ pub async fn connect_saved(id: String) -> Result<Arc<Session>, RemoteError> {
             }
         })?;
         let latency_ms = at.elapsed().as_millis() as u64;
+        if store::route_epoch() != epoch {
+            return Err(Trust);
+        }
         let authenticate = async {
             if cfg.password_auth {
                 let mut value = h.password.ok_or(Missing)?;
@@ -248,66 +255,18 @@ pub async fn connect_saved(id: String) -> Result<Arc<Session>, RemoteError> {
         {
             return Err(Denied);
         }
-        Ok(Arc::new(Session { handle, latency_ms }))
+        if store::route_epoch() != epoch {
+            return Err(Trust);
+        }
+        Ok(Arc::new(Session {
+            handle,
+            latency_ms,
+            route,
+            epoch,
+        }))
     })
     .await
     .map_err(|_| Offline)?
-}
-
-impl Session {
-    async fn run(&self, command: &'static str) -> Result<String, RemoteError> {
-        let mut channel = self
-            .handle
-            .channel_open_session()
-            .await
-            .map_err(|_| Offline)?;
-        channel.exec(true, command).await.map_err(|_| Failed)?;
-        channel.eof().await.map_err(|_| Failed)?;
-        let mut out = Vec::new();
-        let mut status = None;
-        let mut permission = false;
-        while let Some(msg) = channel.wait().await {
-            match msg {
-                ChannelMsg::Data { data } => {
-                    if out.len() + data.len() > 1024 * 1024 {
-                        return Err(Failed);
-                    }
-                    out.extend_from_slice(&data);
-                }
-                ChannelMsg::ExtendedData { data, .. } => {
-                    let text = String::from_utf8_lossy(&data).to_ascii_lowercase();
-                    permission |= [
-                        "permission denied",
-                        "authentication required",
-                        "access denied",
-                        "not authorized",
-                    ]
-                    .iter()
-                    .any(|s| text.contains(s));
-                }
-                ChannelMsg::ExitStatus { exit_status } => status = Some(exit_status),
-                ChannelMsg::Close => break,
-                _ => {}
-            }
-        }
-        if status != Some(0) {
-            return Err(if permission { Permission } else { Failed });
-        }
-        String::from_utf8(out).map_err(|_| Failed)
-    }
-
-    pub(crate) async fn exec(
-        self: Arc<Self>,
-        command: &'static str,
-    ) -> Result<String, RemoteError> {
-        scoped(async move {
-            tokio::time::timeout(Duration::from_secs(10), self.run(command))
-                .await
-                .map_err(|_| Offline)?
-        })
-        .await
-        .map_err(|_| Offline)?
-    }
 }
 
 const SUMMARY: &str = r#"grep '^PRETTY_NAME=' /etc/os-release 2>/dev/null
@@ -353,7 +312,7 @@ impl Session {
     }
 
     pub fn connected(&self) -> bool {
-        !self.handle.is_closed()
+        self.epoch == store::route_epoch() && !self.handle.is_closed()
     }
 }
 

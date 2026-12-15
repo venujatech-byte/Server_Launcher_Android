@@ -1,0 +1,366 @@
+//! The only native entry point for a reviewed SSH command. A preview holds
+//! immutable input and a weak reference, never a reusable shell or identity.
+use crate::ssh::{
+    RemoteError::{self, Failed, Offline, Permission, Trust},
+    Session, scoped,
+};
+use russh::ChannelMsg;
+use std::{
+    sync::{
+        Arc, Weak,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+use zeroize::Zeroizing;
+
+const REVIEW_TTL: Duration = Duration::from_secs(120);
+const STREAM_LIMIT: usize = 1024 * 1024;
+const SCRIPT_LIMIT: usize = 32 * 1024;
+
+#[derive(uniffi::Record)]
+pub struct TaskResult {
+    pub stdout: String,
+    pub stderr: String,
+    pub exit_code: u32,
+    pub truncated: bool,
+}
+
+impl TaskResult {
+    pub(crate) fn checked(self) -> Result<String, RemoteError> {
+        if self.exit_code != 0 {
+            let text = self.stderr.to_ascii_lowercase();
+            let permission = [
+                "permission denied",
+                "authentication required",
+                "access denied",
+                "not authorized",
+            ]
+            .iter()
+            .any(|s| text.contains(s));
+            return Err(if permission { Permission } else { Failed });
+        }
+        if self.truncated {
+            return Err(Failed);
+        }
+        Ok(self.stdout)
+    }
+}
+
+#[derive(Default)]
+struct Capture {
+    out: Vec<u8>,
+    error: Vec<u8>,
+    status: Option<u32>,
+    truncated: bool,
+}
+
+impl Capture {
+    fn append(&mut self, stderr: bool, data: &[u8]) {
+        let buf = if stderr {
+            &mut self.error
+        } else {
+            &mut self.out
+        };
+        let take = data.len().min(STREAM_LIMIT - buf.len());
+        buf.extend_from_slice(&data[..take]);
+        self.truncated |= take < data.len();
+    }
+
+    fn finish(self, reviewed: bool) -> Result<TaskResult, RemoteError> {
+        let text = |v: Vec<u8>| {
+            if reviewed {
+                Ok(String::from_utf8_lossy(&v).into_owned())
+            } else {
+                String::from_utf8(v).map_err(|_| Failed)
+            }
+        };
+        Ok(TaskResult {
+            exit_code: self.status.ok_or(Failed)?,
+            stdout: text(self.out)?,
+            stderr: String::from_utf8_lossy(&self.error).into_owned(),
+            truncated: self.truncated,
+        })
+    }
+}
+
+struct Approval {
+    issued: Instant,
+    used: AtomicBool,
+}
+
+impl Approval {
+    fn claim(&self) -> Result<(), RemoteError> {
+        if self.issued.elapsed() >= REVIEW_TTL || self.used.swap(true, Ordering::AcqRel) {
+            return Err(Failed);
+        }
+        Ok(())
+    }
+}
+
+#[derive(uniffi::Object)]
+pub struct ReviewedTask {
+    session: Weak<Session>,
+    approval: Approval,
+    route: String,
+    command: String,
+    source: Option<Zeroizing<String>>,
+}
+
+// POSIX quoting is applied exactly once, at russh's exec boundary, not to a
+// user's script body. No Kotlin-provided field is interpolated as shell code.
+pub(crate) fn literal(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+fn hidden(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
+}
+
+fn script_command(source: &str, directory: &str) -> Option<String> {
+    if source.trim().is_empty()
+        || source.len() > SCRIPT_LIMIT
+        || source
+            .chars()
+            .any(|c| hidden(c) && !matches!(c, '\n' | '\t'))
+    {
+        return None;
+    }
+    let shell = "exec sh -s --";
+    if directory.is_empty() || directory == "." {
+        return Some(shell.into());
+    }
+    if directory.len() > 4096
+        || directory.contains(hidden)
+        || directory.starts_with(['-', '~'])
+        || directory.split('/').any(|component| component == "..")
+    {
+        return None;
+    }
+    let prefix = if directory.starts_with('/') {
+        ""
+    } else {
+        "\"$HOME\"/"
+    };
+    Some(format!(
+        "CDPATH= cd {prefix}{} && {shell}",
+        literal(directory)
+    ))
+}
+
+impl Session {
+    pub(crate) fn review(
+        self: &Arc<Self>,
+        command: String,
+        source: Option<String>,
+    ) -> Option<Arc<ReviewedTask>> {
+        if !self.connected() || self.route.lines().any(|s| s.contains(hidden)) {
+            return None;
+        }
+        Some(Arc::new(ReviewedTask {
+            session: Arc::downgrade(self),
+            route: self.route.clone(),
+            approval: Approval {
+                issued: Instant::now(),
+                used: AtomicBool::new(false),
+            },
+            command,
+            source: source.map(Zeroizing::new),
+        }))
+    }
+
+    async fn capture(
+        &self,
+        command: &str,
+        approval: Option<&ReviewedTask>,
+    ) -> Result<TaskResult, RemoteError> {
+        if !self.connected() {
+            return Err(Offline);
+        }
+        let mut channel = self
+            .handle
+            .channel_open_session()
+            .await
+            .map_err(|_| Offline)?;
+        // Check the active route and approval again after the async channel open.
+        if !self.connected() {
+            return Err(Trust);
+        }
+        if approval.is_some_and(|task| task.approval.issued.elapsed() >= REVIEW_TTL) {
+            return Err(Failed);
+        }
+        channel
+            .exec(true, command.as_bytes())
+            .await
+            .map_err(|_| Failed)?;
+        if let Some(source) = approval.and_then(|task| task.source.as_ref()) {
+            channel.data(source.as_bytes()).await.map_err(|_| Failed)?;
+        }
+        channel.eof().await.map_err(|_| Failed)?;
+        let mut captured = Capture::default();
+        while let Some(msg) = channel.wait().await {
+            match msg {
+                ChannelMsg::Data { data } => captured.append(false, &data),
+                ChannelMsg::ExtendedData { data, .. } => captured.append(true, &data),
+                ChannelMsg::ExitStatus { exit_status } => {
+                    if captured.status.replace(exit_status).is_some() {
+                        return Err(Failed);
+                    }
+                }
+                ChannelMsg::Failure | ChannelMsg::ExitSignal { .. } => return Err(Failed),
+                ChannelMsg::Close => break,
+                _ => {}
+            }
+            if approval.is_none() && captured.truncated {
+                return Err(Failed);
+            }
+        }
+        captured.finish(approval.is_some())
+    }
+
+    pub(crate) async fn exec(
+        self: Arc<Self>,
+        command: impl Into<String>,
+    ) -> Result<String, RemoteError> {
+        let command = command.into();
+        scoped(async move {
+            tokio::time::timeout(Duration::from_secs(10), self.capture(&command, None))
+                .await
+                .map_err(|_| Offline)??
+                .checked()
+        })
+        .await
+        .map_err(|_| Offline)?
+    }
+}
+
+#[uniffi::export]
+impl Session {
+    pub fn prepare_script(self: Arc<Self>, source: String) -> Option<Arc<ReviewedTask>> {
+        self.prepare_script_at(source, String::new())
+    }
+
+    pub fn prepare_script_at(
+        self: Arc<Self>,
+        source: String,
+        directory: String,
+    ) -> Option<Arc<ReviewedTask>> {
+        let command = script_command(&source, &directory)?;
+        self.review(command, Some(source))
+    }
+}
+
+#[uniffi::export]
+impl ReviewedTask {
+    pub fn preview(&self) -> String {
+        let mut text = format!("{}\n\n{}", self.route, self.command);
+        if let Some(source) = &self.source {
+            text.push_str("\n\nstdin:\n");
+            text.push_str(source);
+        }
+        text
+    }
+
+    pub async fn run(self: Arc<Self>) -> Result<TaskResult, RemoteError> {
+        self.approval.claim()?;
+        let session = self.session.upgrade().ok_or(Offline)?;
+        scoped(async move {
+            tokio::time::timeout(
+                Duration::from_secs(120),
+                session.capture(&self.command, Some(&self)),
+            )
+            .await
+            .map_err(|_| Offline)?
+        })
+        .await
+        .map_err(|_| Offline)?
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commands_and_directory_cannot_rewrite_each_other() {
+        let source = "printf '%s' \"$HOME\"\n";
+        assert_eq!(script_command(source, "").as_deref(), Some("exec sh -s --"));
+        assert_eq!(
+            script_command(source, "Bo's demo/$(date)").unwrap(),
+            "CDPATH= cd \"$HOME\"/'Bo'\\''s demo/$(date)' && exec sh -s --"
+        );
+        assert_eq!(
+            script_command(source, "/srv/a b").unwrap(),
+            "CDPATH= cd '/srv/a b' && exec sh -s --"
+        );
+        for dir in ["-P", "../x", "~/demo", "x/../demo", "x\ny", "x\u{202e}"] {
+            assert!(script_command(source, dir).is_none());
+        }
+        for body in [
+            "",
+            "\t \n",
+            "a\0b",
+            "abc\u{202e}",
+            &"x".repeat(SCRIPT_LIMIT + 1),
+        ] {
+            assert!(script_command(body, "").is_none());
+        }
+    }
+
+    #[test]
+    fn preview_is_immutable_and_cannot_be_replayed_or_outlive_session() {
+        let task = Arc::new(ReviewedTask {
+            approval: Approval {
+                issued: Instant::now(),
+                used: AtomicBool::new(false),
+            },
+            route: "fixture".into(),
+            session: Weak::new(),
+            command: "exec sh -s --".into(),
+            source: Some(Zeroizing::new("printf hello".into())),
+        });
+        assert_eq!(
+            task.preview(),
+            "fixture\n\nexec sh -s --\n\nstdin:\nprintf hello"
+        );
+        assert!(matches!(
+            crate::RUNTIME.block_on(task.clone().run()),
+            Err(Offline)
+        ));
+        assert!(matches!(crate::RUNTIME.block_on(task.run()), Err(Failed)));
+        let expired = Approval {
+            issued: Instant::now() - REVIEW_TTL,
+            used: AtomicBool::new(false),
+        };
+        assert!(expired.claim().is_err());
+    }
+
+    #[test]
+    fn require_exit_and_bound_both_streams() {
+        assert!(Capture::default().finish(false).is_err());
+        let mut result = Capture {
+            status: Some(1),
+            ..Default::default()
+        };
+        result.append(true, b"permission ");
+        result.append(true, b"denied");
+        assert!(matches!(
+            result.finish(false).unwrap().checked(),
+            Err(Permission)
+        ));
+        let mut result = Capture {
+            status: Some(0),
+            ..Default::default()
+        };
+        for stderr in [true, false] {
+            result.append(stderr, &vec![b'a'; STREAM_LIMIT]);
+            result.append(stderr, &[0xff; 32]);
+        }
+        let output = result.finish(true).unwrap();
+        assert_eq!(output.stdout.len(), STREAM_LIMIT);
+        assert_eq!(output.stderr.len(), STREAM_LIMIT);
+        assert!(output.truncated);
+        assert!(output.checked().is_err());
+    }
+}
