@@ -33,6 +33,7 @@ class CommandResult : BroadcastReceiver() {
 
 class Termux(private val context: Context) {
     private val prefs = context.getSharedPreferences("integration",0)
+    var directory by mutableStateOf("")
     var installed by mutableStateOf(false)
         private set
     var allowed by mutableStateOf(false)
@@ -52,6 +53,7 @@ class Termux(private val context: Context) {
     fun disconnect() {
         linked = false
         debian = null
+        directory = ""
         prefs.edit().remove("linked").apply()
     }
 
