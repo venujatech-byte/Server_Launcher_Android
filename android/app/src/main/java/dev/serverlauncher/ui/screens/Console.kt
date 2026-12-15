@@ -42,8 +42,8 @@ internal fun snippetRequest(a: Actions, item: Snippet, kind: ActivityKind, profi
 fun Console(a: Actions, name: String, initialTab: Int = 0) {
     var tab by rememberSaveable(a.workspace, initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     var source by remember { mutableStateOf("") }
-    var cwd by remember { mutableStateOf("") }
-    var profile by remember { mutableStateOf<String?>(null) }
+    val folders = remember(a.workspace) { mutableStateMapOf<String, String>() }
+    var profile by remember(a.workspace) { mutableStateOf<String?>(null) }
     var review by remember { mutableStateOf<WorkRequest?>(null) }
     var output by remember { mutableStateOf<ExecutionOutput?>(null) }
     var edit by remember { mutableStateOf<Snippet?>(null) }
@@ -51,6 +51,7 @@ fun Console(a: Actions, name: String, initialTab: Int = 0) {
     var request by remember { mutableIntStateOf(0) }
     var error by remember { mutableIntStateOf(0) }
     val remote = !a.deviceWorkspace
+    val cwd = consoleDirectory(!remote, profile, a.integration?.directory, folders)
     val label = when {
         remote -> s(R.string.workspace_ssh, name)
         profile != null -> s(R.string.console_profile, profile.orEmpty())
@@ -141,7 +142,11 @@ fun Console(a: Actions, name: String, initialTab: Int = 0) {
             }
             if (tab == 0) {
                 item {
-                    Rows { FieldRow(s(R.string.console_folder), cwd, last = true, onValue = { cwd = it; error = 0 }) }
+                    Rows {
+                        FieldRow(s(R.string.console_folder), cwd, last = true, onValue = {
+                            if (it.length <= 4096) { folders[profile.orEmpty()] = it; error = 0 }
+                        })
+                    }
                     Spacer(Modifier.height(14.dp))
                     SourceField(source, false) { source = it; error = 0 }
                     Spacer(Modifier.height(14.dp))

@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SnippetBookTest {
+    @Test fun runtimeFolderPrefillsTermuxOnlyAndNeverReplacesAnExplicitEdit() {
+        val home = "apps/example"
+        assertEquals(home, consoleDirectory(true, null, home, emptyMap()))
+        assertEquals("", consoleDirectory(false, null, home, emptyMap()))
+        assertEquals("", consoleDirectory(true, "debian", home, emptyMap()))
+        val edits = mapOf("" to "", "debian" to "/root/site")
+        assertEquals("", consoleDirectory(true, null, home, edits))
+        assertEquals("/root/site", consoleDirectory(true, "debian", home, edits))
+        assertEquals("", consoleDirectory(true, "ubuntu", home, edits))
+    }
+
     private val sample = Snippet.blank().copy(name = "Release", group = "Tools", source = "printf ok", directory = "Project directory")
 
     @Test fun distinguishesSingleLineCommandsAndMultilineScripts() {

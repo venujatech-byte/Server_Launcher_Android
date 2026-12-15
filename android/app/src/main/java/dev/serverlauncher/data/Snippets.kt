@@ -7,6 +7,10 @@ import java.util.UUID
 
 internal const val MAX_SCRIPT_BYTES = 32 * 1024
 
+/** A manually cleared folder is still an edit. A PRoot guest does not share Termux home. */
+internal fun consoleDirectory(local: Boolean, guest: String?, preferred: String?, edits: Map<String, String>) =
+    edits[guest.orEmpty()] ?: if (local && guest == null) preferred.orEmpty() else ""
+
 @Serializable
 internal enum class Interpreter { Shell, Python }
 
