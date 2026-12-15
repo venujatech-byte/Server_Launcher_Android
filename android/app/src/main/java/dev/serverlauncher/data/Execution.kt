@@ -36,8 +36,15 @@ internal class ReviewGate(private val opened: Long) {
 }
 
 // Avoid laying out a single giant Text node for untrusted or newline-heavy command output.
-// Preserve UTF-16 surrogate pairs and every input character. Callers draw only visible chunks.
-internal fun outputChunks(source: String): List<String> = buildList {
+// Keep offsets, not a second copy of the entire stream. Only visible lazy rows materialize text.
+internal fun outputChunks(source: String): List<String> = object : AbstractList<String>() {
+    private val boundaries = outputBoundaries(source)
+    override val size get() = boundaries.size - 1
+    override fun get(index: Int) = source.substring(boundaries[index], boundaries[index + 1])
+}
+
+private fun outputBoundaries(source: String): List<Int> = buildList {
+    add(0)
     var begin = 0
     var lines = 0
     var lastBreak = -1
@@ -50,20 +57,25 @@ internal fun outputChunks(source: String): List<String> = buildList {
         }
         if (lines >= 24 || i - begin >= 1024 && !ch.isHighSurrogate()) {
             val end = if (lastBreak > begin) lastBreak else i
-            add(source.substring(begin, end))
+            add(end)
             begin = end
             i = end
             lines = 0
             lastBreak = -1
         }
     }
-    if (begin < source.length) add(source.substring(begin))
+    if (begin < source.length) add(source.length)
 }
 
-internal fun readableOutput(text: String): String = buildString {
-    for (ch in text) {
-        if ((ch.isISOControl() && ch != '\t' && ch != '\n') || ch.category == CharCategory.FORMAT)
-            append("\\u").append(ch.code.toString(16).padStart(4, '0'))
-        else append(ch)
+private fun Char.requiresEscape() = (isISOControl() && this != '\t' && this != '\n') ||
+    (this > '\u007f' && category == CharCategory.FORMAT)
+
+internal fun readableOutput(text: String): String {
+    if (text.none { it.requiresEscape() }) return text
+    return buildString {
+        for (ch in text) {
+            if (ch.requiresEscape()) append("\\u").append(ch.code.toString(16).padStart(4, '0'))
+            else append(ch)
+        }
     }
 }

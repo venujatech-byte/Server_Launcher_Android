@@ -41,6 +41,11 @@ class ReviewGateTest {
     }
 
     @Test fun outputIsBoundedWithoutSplittingSurrogatesOrDroppingCharacters() {
+        val clean = "Info\tReady\n→ available 🟢"
+        assertSame(clean, readableOutput(clean))
+        assertTrue(outputChunks("").isEmpty())
+        assertEquals(listOf("sample"), outputChunks("sample"))
+        assertEquals("\\u0000\\u007f\\u0085\\u00ad\\u200b", readableOutput("\u0000\u007f\u0085\u00ad\u200b"))
         val raw = "\n" + "a".repeat(1022) + "🚀".repeat(5000) + "\n".repeat(8000) + "end"
         val pieces = outputChunks(raw)
         assertEquals(raw, pieces.joinToString(""))
