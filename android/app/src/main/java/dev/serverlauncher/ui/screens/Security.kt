@@ -39,19 +39,26 @@ internal fun Security(a: Actions) {
         }
     }
     ScreenScaffold(s(R.string.opt_security), s(R.string.settings), a.back, actions = {
-        if (options.appLock) BottomActions(s(R.string.guard_lock), a.lock, enabled = !busy, icon = R.drawable.ic_lock)
+        if (options.requiresLock) BottomActions(s(R.string.guard_lock), a.lock, enabled = !busy, icon = R.drawable.ic_lock)
     }) {
         if (!a.preview) InfoBanner(Tone.Good, s(R.string.guard_stored), s(R.string.guard_vault))
+        Spacer(Modifier.height(14.dp))
+        if (!a.preview) Card {
+            ListRow(R.drawable.ic_key, s(R.string.secret_label),
+                s(if (options.vaultPassword) R.string.secret_manage else R.string.secret_setup),
+                Tone.Violet, { a.go(Page.Protection) })
+        }
         SectionHeader(s(R.string.guard_app_lock))
-        Rows {
+        if (options.vaultPassword) InfoBanner(Tone.Good, s(R.string.secret_required), s(R.string.secret_policy))
+        else Rows {
             ToggleRow(R.drawable.ic_lock, s(R.string.guard_app_lock), s(R.string.require_unlock), options.appLock) {
                 update(enabled = it)
             }
             if (!options.appLock) ToggleRow(R.drawable.ic_shield, s(R.string.guard_hide),
                 s(R.string.guard_hide_detail), options.hidePreviews) { update(hidden = it) }
         }
-        Text(s(R.string.guard_app_detail), Modifier.padding(12.dp), style = Body, color = Muted)
-        if (options.appLock) {
+        if (!options.vaultPassword) Text(s(R.string.guard_app_detail), Modifier.padding(12.dp), style = Body, color = Muted)
+        if (options.requiresLock) {
             val times = listOf(1, 5, 15)
             SectionHeader(s(R.string.guard_idle))
             SegmentedTabs(times.map { s(R.string.guard_minutes, it) }, times.indexOf(options.idleMinutes)) {

@@ -57,6 +57,10 @@ class LauncherPreferences internal constructor(private val prefs: SharedPreferen
         appearance = next
     }
 
+    // Derived from the authenticated native format, never from a persisted UI flag.
+    internal var vaultPassword by mutableStateOf(false)
+    internal val requiresLock get() = appLock || vaultPassword
+
     var appLock by mutableStateOf(prefs?.getBoolean("protection", false) == true)
         private set
     var hidePreviews by mutableStateOf(prefs?.getBoolean("private", true) != false)

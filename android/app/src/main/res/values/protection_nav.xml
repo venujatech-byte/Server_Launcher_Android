@@ -1,0 +1,9 @@
+<resources>
+    <string name="secret_label">Vault password and recovery</string>
+    <string name="secret_setup">Add a password and a one-time recovery key alongside the Android device key.</string>
+    <string name="secret_manage">Change your password or replace the existing recovery key.</string>
+    <string name="secret_required">Protected vault</string>
+    <string name="secret_policy">Protected workspaces always lock in the background, hide previews and require a password plus device authentication.</string>
+    <string name="secret_reopen">Unlock protected vault</string>
+    <string name="secret_resubmit">Reopen your encrypted workspace to continue.</string>
+</resources>

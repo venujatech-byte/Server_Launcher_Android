@@ -33,7 +33,7 @@ import kotlinx.serialization.Serializable
 enum class Page { Home, Servers, Console, Docker, More, Quick, Phone, Android, Termux, Setup,
     Proot, Review, Overview, Add, General, Ssh, Trust, Power, Listeners,
     Files, Desktop, Scripts, Commands, Services, Logs, LogSettings, Apps, System, Http, Devices,
-    Settings, Appearance, Keyboard, Shortcuts, Startup, Security, Backups, About, Diagnostics, Placeholder }
+    Settings, Appearance, Keyboard, Shortcuts, Startup, Security, Protection, Backups, About, Diagnostics, Placeholder }
 
 @Serializable
 data class Route(val page: Page, val tab: Page, val project: String? = null)
@@ -62,7 +62,7 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
           lock: () -> Unit = {}, restored: () -> Unit = {},
           preferences: LauncherPreferences = rememberLauncherPreferences(preview = initial == null)) = LauncherTheme(preferences.appearance) {
     val nav = rememberNavController()
-    val integration = if (initial != null) rememberTermux(stopWhenLocked = { preferences.appLock }) else null
+    val integration = if (initial != null) rememberTermux(stopWhenLocked = { preferences.requiresLock }) else null
     val isLinked = integration?.linked ?: linked
     val drawer = rememberDrawerState(if (panel) DrawerValue.Open else DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -98,7 +98,7 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
     val close = { scope.launch { drawer.close() }; Unit }
     fun tabFor(page: Page) = when (page) {
             Page.More, Page.Termux, Page.Android, Page.Proot, Page.Setup, Page.Settings,
-            Page.Appearance, Page.Keyboard, Page.Startup, Page.Security, Page.Backups, Page.About, Page.Diagnostics,
+            Page.Appearance, Page.Keyboard, Page.Startup, Page.Security, Page.Protection, Page.Backups, Page.About, Page.Diagnostics,
             Page.Shortcuts, Page.Files, Page.Desktop, Page.Logs, Page.LogSettings, Page.Devices,
             Page.Services, Page.System, Page.Http, Page.Apps -> Page.More
             Page.Review, Page.Console, Page.Commands, Page.Scripts -> Page.Console
@@ -219,6 +219,8 @@ private fun Content(page: Page, actions: Actions, host: Host?, linked: Boolean, 
     if (page == Page.Logs) return ActivityLogs(actions, name)
     if (page == Page.LogSettings) return ActivityLogSettings(actions, name)
     if (page == Page.Services) return Services(actions, name)
+    if (page == Page.Protection && !actions.preview)
+        return VaultSecurity(actions.back, actions.restored, actions.canRestore)
     if (page == Page.Security) return Security(actions)
     if (page == Page.Backups && !actions.preview) return Backups(actions.back, actions.restored, actions.canRestore)
     if (page == Page.Settings) return Settings(actions)

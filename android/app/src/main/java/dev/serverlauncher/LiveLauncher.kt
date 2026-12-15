@@ -18,6 +18,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.Shell
+import dev.serverlauncher.ui.screens.VaultUnlock
 import dev.serverlauncher.ui.nav.rememberLauncherPreferences
 import dev.serverlauncher.ui.theme.*
 import kotlinx.coroutines.CancellationException
@@ -34,6 +35,7 @@ fun LiveLauncher() {
     val access = rememberDeviceAccess()
     val state = rememberSaveableStateHolder()
     var ticket by remember { mutableLongStateOf(0L) }
+    var factorPrompt by remember { mutableStateOf(false) }
     var initial by remember { mutableStateOf<Workspaces?>(null) }
     var failed by remember { mutableStateOf(false) }
     var afterRestore by remember { mutableStateOf(false) }
@@ -49,6 +51,7 @@ fun LiveLauncher() {
     fun retire(restored: Boolean = false) {
         if (ticket != 0L) VaultLease.retire(ticket)
         initial = null
+        factorPrompt = false
         failed = false
         ticket = 0L
         if (restored) {
@@ -58,7 +61,7 @@ fun LiveLauncher() {
         }
     }
 
-    val secure = prefs.appLock || prefs.hidePreviews
+    val secure = prefs.requiresLock || factorPrompt || prefs.hidePreviews
     DisposableEffect(activity, secure) {
         val acquired = secure && (activity.window.attributes.flags and FLAG_SECURE == 0)
         if (acquired) activity.window.addFlags(FLAG_SECURE)
@@ -67,7 +70,7 @@ fun LiveLauncher() {
 
     DisposableEffect(activity) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && prefs.appLock && !access.challenge.current) retire()
+            if (event == Lifecycle.Event.ON_STOP && prefs.requiresLock && !access.challenge.current) retire()
         }
         activity.lifecycle.addObserver(observer)
         onDispose {
@@ -76,8 +79,8 @@ fun LiveLauncher() {
         }
     }
     LaunchedEffect(Unit) { if (!prefs.appLock) open() }
-    LaunchedEffect(ticket, prefs.appLock, prefs.idleMinutes) {
-        if (!prefs.appLock || ticket == 0L) return@LaunchedEffect
+    LaunchedEffect(ticket, prefs.requiresLock, prefs.idleMinutes) {
+        if (!prefs.requiresLock || ticket == 0L) return@LaunchedEffect
         while (true) {
             val now = SystemClock.elapsedRealtime()
             if (!access.challenge.current && (idleExpired(now, maxOf(activity.lastInteraction, unlockedAt), prefs.idleMinutes)
@@ -92,6 +95,15 @@ fun LiveLauncher() {
         val opening = ticket
         if (opening == 0L) return@LaunchedEffect
         val data = try {
+            // Only native format detection can choose the unlock path. Any read error
+            // is a storage failure, not permission to create or open a legacy vault.
+            val requiresFactor = protectionEnabled(app)
+            if (ticket != opening || !VaultLease.current(opening)) return@LaunchedEffect
+            prefs.vaultPassword = requiresFactor
+            if (requiresFactor) {
+                factorPrompt = true
+                return@LaunchedEffect
+            }
             withContext(Dispatchers.IO) { VaultLease.open(app, opening) }
         } catch (e: CancellationException) {
             throw e
@@ -105,8 +117,10 @@ fun LiveLauncher() {
         } else {
             initial = data
             afterRestore = false
-            maybeCreateDeviceBackup(app)
         }
+    }
+    LaunchedEffect(initial, ticket) {
+        if (initial != null && VaultLease.current(ticket)) maybeCreateDeviceBackup(app)
     }
     CompositionLocalProvider(LocalAccess provides access) {
         val data = initial
@@ -115,6 +129,18 @@ fun LiveLauncher() {
                 Shell(emptyList(), linked = false, initial = data, preferences = prefs,
                     lock = { retire() }, restored = { retire(restored = true) })
             }
+        } else if (factorPrompt && ticket != 0L) LauncherTheme(prefs.appearance) {
+            val current = ticket
+            Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+                VaultUnlock({ opened ->
+                    if (ticket == current && VaultLease.current(current)) {
+                        unlockedAt = SystemClock.elapsedRealtime()
+                        initial = opened
+                        factorPrompt = false
+                        afterRestore = false
+                    }
+                }, current)
+            }
         } else LauncherTheme(prefs.appearance) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
                 Arrangement.spacedBy(20.dp)) {
@@ -122,14 +148,16 @@ fun LiveLauncher() {
                 if (ticket != 0L) Text(stringResource(R.string.guard_busy), color = Muted, style = Body)
                 else {
                     if (failed) Text(stringResource(R.string.storage_error), style = Body, color = Red)
-                    if (prefs.appLock) InfoBanner(Tone.Info, stringResource(R.string.guard_locked),
+                    if (prefs.vaultPassword) Text(stringResource(R.string.secret_resubmit), style = Body, color = Muted)
+                    else if (prefs.appLock) InfoBanner(Tone.Info, stringResource(R.string.guard_locked),
                         stringResource(R.string.guard_locked_detail), R.drawable.ic_lock)
                     else if (afterRestore) Text(stringResource(R.string.guard_reopen), style = Body, color = Muted)
                     BottomActions(stringResource(when {
+                        prefs.vaultPassword -> R.string.secret_reopen
                         prefs.appLock -> R.string.guard_unlock
                         failed -> R.string.retry
                         else -> R.string.guard_manual
-                    }), { if (prefs.appLock) access.request { open() } else open() })
+                    }), { if (prefs.appLock && !prefs.vaultPassword) access.request { open() } else open() })
                 }
             }
         }

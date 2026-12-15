@@ -51,7 +51,12 @@ internal object VaultLease {
     }
 
     fun retire(ticket: Long) {
-        epoch.compareAndSet(ticket, ticket + 1)
-        io.launch { synchronized(lock) { if (owner == ticket) release() } }
+        val retired = epoch.compareAndSet(ticket, ticket + 1)
+        io.launch {
+            synchronized(lock) {
+                // Even with no owner the lock screen may hold a pending recovery proposal.
+                if (owner == ticket || retired && owner == null && current(ticket + 1)) release()
+            }
+        }
     }
 }
