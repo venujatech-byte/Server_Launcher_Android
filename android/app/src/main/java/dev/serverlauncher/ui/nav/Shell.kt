@@ -51,13 +51,15 @@ class Actions(val go: (Page) -> Unit, val back: () -> Unit, val panel: () -> Uni
               val save: (HostConfig) -> Unit, val delete: (String) -> Unit,
               val unlock: (() -> Unit) -> Unit, val trust: (Inspection,Boolean,Boolean) -> Unit, val preview: Boolean, val identity: (() -> Unit) -> Unit, val connection: Connection?, val covered: Boolean, val recent: List<String>, val record: (String) -> Unit, val integration: Termux?, val servers: List<SavedServer>,
               val saveServer: (UShort, SavedServer?, () -> Unit) -> Unit,
-              val openServer: (Int) -> Unit, val preferences: LauncherPreferences) {
+              val openServer: (Int) -> Unit, val preferences: LauncherPreferences,
+              val lock: () -> Unit, val canRestore: Boolean, val restored: () -> Unit) {
     val shortcuts: List<Shortcut> get() = preferences.shortcuts.mapNotNull { shortcutByName[it] }
     fun project(port: Int) = projectId(workspace,port)
 }
 
 @Composable
 fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start: Page? = null, panel: Boolean = false, initial: Workspaces? = null,
+          lock: () -> Unit = {}, restored: () -> Unit = {},
           preferences: LauncherPreferences = rememberLauncherPreferences(preview = initial == null)) = LauncherTheme(preferences.appearance) {
     val nav = rememberNavController()
     val integration = if (initial != null) rememberTermux() else null
@@ -157,7 +159,8 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
         { operation -> gated(saved?.config?.unlock == true) { commit(operation, R.string.key_error, ActivityKind.Security) {} } }, connection, drawer.isOpen || drawer.targetValue == DrawerValue.Open,
         data?.recent.orEmpty(), { id -> commit({ recordAction(id) }) {} }, integration, data?.servers.orEmpty(),
         { port, server, done -> commit({ saveServer(active,port,server) }, kind = ActivityKind.Project, done = done) },
-        { port -> go(Page.Servers, projectId(active,port)) }, preferences)
+        { port -> go(Page.Servers, projectId(active,port)) }, preferences, lock,
+        !busy && initial != null && active == "phone" && connection == null, restored)
     Scaffold(modifier = Modifier.imePadding(), containerColor = Background, contentWindowInsets = if (start == null) WindowInsets.safeDrawing else WindowInsets(top = 40.dp), bottomBar = {
         val labels = androidx.compose.ui.res.stringArrayResource(R.array.nav)
         Row(Modifier.fillMaxWidth().background(Nav).windowInsetsPadding(if (start == null) WindowInsets.navigationBars else WindowInsets(bottom = 28.dp)).heightIn(min = 64.dp)) {
@@ -214,6 +217,8 @@ private fun Content(page: Page, actions: Actions, host: Host?, linked: Boolean, 
     if (page == Page.Logs) return ActivityLogs(actions, name)
     if (page == Page.LogSettings) return ActivityLogSettings(actions, name)
     if (page == Page.Services) return Services(actions, name)
+    if (page == Page.Security) return Security(actions)
+    if (page == Page.Backups && !actions.preview) return Backups(actions.back, actions.restored, actions.canRestore)
     if (page == Page.Settings) return Settings(actions)
     if (page == Page.Appearance) return AppearanceSettings(actions)
     if (page == Page.Keyboard) return KeyboardShortcuts(actions)

@@ -57,6 +57,23 @@ class LauncherPreferences internal constructor(private val prefs: SharedPreferen
         appearance = next
     }
 
+    var appLock by mutableStateOf(prefs?.getBoolean("protection", false) == true)
+        private set
+    var hidePreviews by mutableStateOf(prefs?.getBoolean("private", true) != false)
+        private set
+    var idleMinutes by mutableIntStateOf(prefs?.getInt("idle", 5)?.takeIf { it in listOf(1, 5, 15) } ?: 5)
+        private set
+
+    internal fun protection(enabled: Boolean, hidden: Boolean, minutes: Int): Boolean {
+        require(minutes in listOf(1, 5, 15))
+        if (prefs == null || !prefs.edit().putBoolean("protection", enabled).putBoolean("private", hidden)
+                .putInt("idle", minutes).commit()) return false
+        appLock = enabled
+        hidePreviews = hidden
+        idleMinutes = minutes
+        return true
+    }
+
     fun updateShortcuts(names: List<String>) {
         shortcuts = validatedShortcuts(names)
         prefs?.edit()?.putString("shortcuts", shortcuts.joinToString(","))?.apply()

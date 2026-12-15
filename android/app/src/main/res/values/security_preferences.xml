@@ -1,0 +1,19 @@
+<resources>
+    <string name="guard_app_lock">App lock</string>
+    <string name="guard_app_detail">Check your device credential when opening or returning to the app. This protects the interface, not a separate vault password.</string>
+    <string name="guard_hide">Hide sensitive previews</string>
+    <string name="guard_hide_detail">Block screen captures and recent-app previews. Always on with app lock.</string>
+    <string name="guard_idle">Lock when inactive</string>
+    <string name="guard_minutes">%1$d min</string>
+    <string name="guard_lock">Lock now</string>
+    <string name="guard_locked">Private workspace</string>
+    <string name="guard_unlock">Unlock</string>
+    <string name="guard_locked_detail">Use your device credential or a strong biometric to open Server Launcher.</string>
+    <string name="guard_warning">Locking closes the app’s active SSH session and clears unsaved changes. Already launched jobs may continue on the host or in Termux.</string>
+    <string name="guard_busy">Opening encrypted storage…</string>
+    <string name="guard_stored">Device encryption</string>
+    <string name="guard_vault">The app vault uses a hardware-backed key in Android Keystore.</string>
+    <string name="guard_manual">Open workspace</string>
+    <string name="guard_reopen">Data changed. Open a fresh workspace to continue.</string>
+    <string name="guard_local">Choose This phone and finish current actions before restoring.</string>
+</resources>

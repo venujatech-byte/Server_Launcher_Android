@@ -7,6 +7,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 
 class MainActivity : FragmentActivity() {
+    internal var lastInteraction = android.os.SystemClock.elapsedRealtime()
+        private set
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        lastInteraction = android.os.SystemClock.elapsedRealtime()
+    }
+
     internal var keyboard: ((Int) -> Boolean)? = null
 
     override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean {
