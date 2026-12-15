@@ -3,32 +3,21 @@ package dev.serverlauncher.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.PersistableBundle
-import android.os.SystemClock
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.serverlauncher.R
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.theme.*
-import kotlinx.coroutines.*
 
 @Composable
 internal fun HttpEditor(draft: HttpDraft, change: (HttpDraft) -> Unit) {
@@ -90,35 +79,5 @@ private fun HttpPart(title: String, text: String) {
         } catch (_: RuntimeException) { "Clipboard unavailable." }
     }
     message?.let { Text(it, style = Small, color = Muted) }
-    HttpText(text)
-}
-
-@Composable
-private fun HttpText(text: String) {
-    // A 64 KiB newline-heavy payload must not be measured as one enormous Text node.
-    val chunks = remember(text) { outputChunks(text) }
-    val scroll = remember(text) { LazyListState() }
-    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp), state = scroll) { outputBlocks(chunks) }
-}
-
-@Composable
-internal fun HttpConfirm(title: String, text: String, action: String, close: () -> Unit, confirm: () -> Unit) {
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val gate = remember(title, text) { ReviewGate(SystemClock.elapsedRealtime()) }
-    val dismiss = { gate.retire(); close() }
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { dismiss() }
-    DisposableEffect(gate) { onDispose { gate.retire() } }
-    LaunchedEffect(gate) { delay(ReviewGate.WINDOW); dismiss() }
-    AlertDialog(onDismissRequest = dismiss,
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-        title = { Text(title) },
-        text = { HttpText(text) },
-        dismissButton = { TextButton(dismiss) { Text("Cancel") } },
-        confirmButton = {
-            TextButton({
-                if (gate.admit(SystemClock.elapsedRealtime(), lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)))
-                    confirm()
-                else dismiss()
-            }) { Text(action) }
-        })
+    ReviewText(text)
 }

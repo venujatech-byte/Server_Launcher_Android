@@ -1,5 +1,6 @@
 package dev.serverlauncher.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -27,7 +28,6 @@ fun Review(a: Actions, server: Server) {
     var choosing by remember { mutableStateOf(false) }
     var directory by remember(server) { mutableStateOf(server.directory) }
     var profile by remember(server) { mutableStateOf(if (a.preview) "Debian" else app?.selectedProfile) }
-    var sent by remember(server) { mutableStateOf(false) }
     if (choosing) ProjectPicker(a, false, { choosing = false }) { directory = it }
     val alias = profile
     val spec = remember(server, directory, alias, app?.profiles) {
@@ -40,25 +40,32 @@ fun Review(a: Actions, server: Server) {
         }
     }
     val context = LocalContext.current
-    val launch: () -> Unit = {
+    var expired by remember(spec) { mutableStateOf(false) }
+    val (launch, retire) = reviewActions(spec, !a.covered, { expired = true }) {
         if (app == null) a.back()
         else if (spec == null) a.go(if (alias == null) Page.Home else Page.Proot)
-        else if (!sent) {
-            sent = app.foreground(spec)
+        else {
+            val sent = a.deviceWorkspace && app.foreground(spec)
             ActivityLog.record(a.workspace, ActivityKind.Project,
                 if (sent) ActivityResultCode.Started else ActivityResultCode.Failed)
-            if (sent) a.back()
+            if (sent) a.back() else expired = true
         }
     }
+    val cancel = { retire(); a.back() }
+    BackHandler(enabled = !expanded && !choosing, onBack = cancel)
     val command = spec?.let { (listOf(it.path) + it.arguments).joinToString(" ") } ?: server.command
     val projectPath = if (alias != null && spec != null)
         spec.arguments.zipWithNext().firstOrNull { it.first == "--work-dir" }?.second else spec?.workdir
     val details = if (app == null) s(R.string.localhost, server.port)
         else s(R.string.port_detail, server.command.substringBefore(' '), server.port)
     val invalid = app != null && spec == null
-    ScreenScaffold(s(R.string.review_command), s(R.string.termux_crumb), a.back,
-        actions = { BottomActions(s(if (invalid) R.string.termux_recheck else R.string.once), launch,
-            s(R.string.cancel_run), a.back, icon = R.drawable.ic_play) }) {
+    ScreenScaffold(s(R.string.review_command), s(R.string.termux_crumb), cancel,
+        actions = {
+            key(spec) {
+                BottomActions(s(if (invalid) R.string.termux_recheck else R.string.once), launch,
+                    s(R.string.cancel_run), cancel, icon = R.drawable.ic_play, enabled = !expired && !a.covered)
+            }
+        }) {
         Card { ListRow(server.icon, s(R.string.preview), s(R.string.saved_server, server.name), large = true) }
         Spacer(Modifier.height(18.dp))
         Rows {
@@ -84,7 +91,8 @@ fun Review(a: Actions, server: Server) {
                 onClick = { if (app != null) choosing = true }) { Glyph(R.drawable.ic_folder, Blue) }
         }
         Spacer(Modifier.height(18.dp))
-        if (invalid) Text(s(R.string.termux_invalid_spec), color = Red, style = Body)
+        if (expired) Text(s(R.string.execution_expired), color = Red, style = Body)
+        else if (invalid) Text(s(R.string.termux_invalid_spec), color = Red, style = Body)
         else MonoBlock(s(R.string.command), listOf("$ " + command, details)) {
             context.getSystemService(android.content.ClipboardManager::class.java)
                 ?.setPrimaryClip(android.content.ClipData.newPlainText(null, command))

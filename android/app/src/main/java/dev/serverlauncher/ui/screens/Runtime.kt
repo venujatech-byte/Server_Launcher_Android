@@ -12,6 +12,7 @@ import dev.serverlauncher.R
 import dev.serverlauncher.data.ActivityKind
 import dev.serverlauncher.data.ActivityLog
 import dev.serverlauncher.data.ActivityResultCode
+import dev.serverlauncher.data.Termux
 import uniffi.server_launcher_core.distroShell
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
@@ -20,6 +21,15 @@ import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
 
+internal suspend fun Termux.checkProfiles(workspace: String) {
+    refreshProfiles()
+    ActivityLog.record(workspace, ActivityKind.Runtime, when {
+        !profilesChecked -> ActivityResultCode.Warning
+        profileError != null -> ActivityResultCode.Failed
+        else -> ActivityResultCode.Success
+    })
+}
+
 @Composable
 fun Runtime(a: Actions, project: String = "–", proot: Boolean = false, content: @Composable ColumnScope.() -> Unit = {}) {
     val pending = a.back
@@ -27,38 +37,27 @@ fun Runtime(a: Actions, project: String = "–", proot: Boolean = false, content
     val recheck = { a.go(Page.Setup) }
     val scope = rememberCoroutineScope()
     var choosing by remember { mutableStateOf(false) }
-    var shellSent by remember { mutableStateOf(false) }
     val selected = app?.selectedProfile
-    val shell = remember(selected) { selected?.let { distroShell(it) } }
+    val shell = remember(selected, proot) { selected?.takeIf { proot }?.let { distroShell(it) } }
     var reviewShell by remember(selected) { mutableStateOf(false) }
     val runShell: () -> Unit = {
         if (app == null) pending()
-        else if (!app.checkingProfiles && shell == null) scope.launch {
-            app.refreshProfiles()
-            ActivityLog.record(a.workspace, ActivityKind.Runtime,
-                if (app.profileError == null) ActivityResultCode.Success else ActivityResultCode.Failed)
+        else if (!app.checkingProfiles && !a.covered) {
+            if (shell == null) scope.launch { app.checkProfiles(a.workspace) }
+            else reviewShell = true
         }
-        else if (!app.checkingProfiles && !shellSent) reviewShell = true
     }
-    if (reviewShell && app != null && shell != null) AlertDialog(
-        onDismissRequest = { reviewShell = false }, containerColor = SurfaceColor,
-        title = { Text(s(R.string.linux_shell), color = Ink) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-            Text((listOf(shell.path) + shell.arguments).joinToString(" "), style = Mono, color = Ink)
-            Spacer(Modifier.height(12.dp))
-            Text(s(R.string.proot_warn), style = Body, color = Muted)
-        } },
-        confirmButton = { TextButton({
+    if (reviewShell && app != null && shell != null) {
+        val preview = (listOf(shell.path) + shell.arguments).joinToString(" ") + "\n\n" + s(R.string.proot_warn)
+        ConfirmOnce(s(R.string.linux_shell), preview, s(R.string.once), { reviewShell = false },
+            enabled = !a.covered && app.linked && !app.checkingProfiles && app.selectedProfile == selected) {
             reviewShell = false
-            if (!shellSent && !app.checkingProfiles && app.selectedProfile == selected) {
-                shellSent = app.foreground(shell)
-                ActivityLog.record(a.workspace, ActivityKind.Runtime,
-                    if (shellSent) ActivityResultCode.Started else ActivityResultCode.Failed)
-                if (shellSent) a.back()
-            }
-        }) { Text(s(R.string.once)) } },
-        dismissButton = { TextButton({ reviewShell = false }) { Text(s(R.string.cancel_run)) } },
-    )
+            val accepted = app.foreground(shell)
+            ActivityLog.record(a.workspace, ActivityKind.Runtime,
+                if (accepted) ActivityResultCode.Started else ActivityResultCode.Failed)
+            if (accepted) a.back()
+        }
+    }
     ScreenScaffold(s(if (proot) R.string.linux_space else R.string.runtime_title),
         s(if (proot) R.string.termux_crumb else R.string.android_crumb), a.back,
         trailing = { IconButton(recheck) { Glyph(R.drawable.ic_settings, description = s(R.string.link_termux)) } },
@@ -109,12 +108,12 @@ fun Runtime(a: Actions, project: String = "–", proot: Boolean = false, content
 fun ProjectPicker(a: Actions, home: Boolean, close: () -> Unit, select: (String) -> Unit) {
     val projects = if (a.deviceWorkspace) a.servers.map { it.cwd } else emptyList()
     val paths = ((if (home) listOf("") else emptyList()) + projects).distinct()
-    androidx.compose.material3.AlertDialog(onDismissRequest = close, containerColor = SurfaceColor,
+    AlertDialog(onDismissRequest = close, containerColor = SurfaceColor,
         title = { Text(s(R.string.workdir),color = Ink) },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) {
             paths.forEach { path ->
-                androidx.compose.material3.TextButton({ select(path); close() }) { Text(path.ifEmpty { "~" },color = Blue) }
+                TextButton({ select(path); close() }) { Text(path.ifEmpty { "~" },color = Blue) }
             }
         } },
-        confirmButton = { androidx.compose.material3.TextButton(close) { Text(s(R.string.cancel_run)) } })
+        confirmButton = { TextButton(close) { Text(s(R.string.cancel_run)) } })
 }

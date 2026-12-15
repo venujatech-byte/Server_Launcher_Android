@@ -7,9 +7,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
-import dev.serverlauncher.data.ActivityKind
-import dev.serverlauncher.data.ActivityLog
-import dev.serverlauncher.data.ActivityResultCode
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
@@ -29,11 +26,7 @@ fun Proot(a: Actions, project: String?) = Runtime(a, proot = true) {
     Spacer(Modifier.height(18.dp))
     if (app != null) {
         SectionHeader(s(R.string.proot_profiles), s(if (app.checkingProfiles) R.string.checking else R.string.refresh)) {
-            if (!app.checkingProfiles) scope.launch {
-            app.refreshProfiles()
-            ActivityLog.record(a.workspace, ActivityKind.Runtime,
-                if (app.profileError == null) ActivityResultCode.Success else ActivityResultCode.Failed)
-        }
+            if (!app.checkingProfiles && !a.covered) scope.launch { app.checkProfiles(a.workspace) }
         }
         Text(s(R.string.proot_check), style = Body, color = Muted)
         app.profileError?.let { Text(it, style = Body, color = Red) }

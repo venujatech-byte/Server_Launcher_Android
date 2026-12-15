@@ -182,14 +182,14 @@ fun HTTP(a: Actions, name: String): Unit = key(a.workspace) {
         }
     }
     pending?.let { plan ->
-        HttpConfirm("Send from this phone?", plan.review, "Send once", { pending = null }) { send(plan) }
+        ConfirmOnce("Send from this phone?", plan.review, "Send once", { pending = null }, !a.covered) { send(plan) }
     }
     confirmation?.let { template ->
         val exists = saved.any { it.name.equals(template.name, true) }
         val title = when { removing -> "Remove this saved route?"; exists -> "Replace saved route?"; else -> "Save this route?" }
-        HttpConfirm(title, template.name + "\n" + template.method + " " + template.address +
+        ConfirmOnce(title, template.name + "\n" + template.method + " " + template.address +
             if (removing) "" else "\n\nCheck the route and name contain no secrets. Nothing will be sent.",
-            if (removing) "Remove" else "Save", { confirmation = null }) {
+            if (removing) "Remove" else "Save", { confirmation = null }, !a.covered) {
             update(template)
         }
     }

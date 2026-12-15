@@ -4,6 +4,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -39,7 +42,7 @@ class HttpRoboTest {
         val preview = "POST https://service.example/\n" + "\n".repeat(65_536)
         owner.get().setContent {
             LauncherTheme {
-                HttpConfirm("Send from this phone?", preview, "Send once", {}) { submitted++ }
+                ConfirmOnce("Send from this phone?", preview, "Send once", {}) { submitted++ }
             }
         }
         val send = ui.onNodeWithText("Send once").assertIsDisplayed().fetchSemanticsNode()
@@ -47,6 +50,27 @@ class HttpRoboTest {
         if (interrupted) owner.pause().resume()
         ui.runOnIdle { send(); send() }
         assertEquals(if (interrupted) 0 else 1, submitted)
+    }
+
+    @Test fun replacedOrDismissedReviewCannotSubmitOrCloseAnotherRequest() {
+        var target by mutableStateOf("first")
+        var dismissed = 0
+        var submitted = 0
+        owner.get().setContent {
+            LauncherTheme {
+                ConfirmOnce("Review", target, "Run once", { dismissed++ }) { submitted++ }
+            }
+        }
+        fun tap(label: String) = ui.onNodeWithText(label).fetchSemanticsNode()
+            .config[SemanticsActions.OnClick].action!!
+        val stale = tap("Run once")
+        ui.runOnIdle { target = "second" }
+        ui.onNodeWithText("second").assertIsDisplayed()
+        val cancel = tap("Cancel")
+        val current = tap("Run once")
+        ui.runOnIdle { stale(); cancel(); current() }
+        assertEquals(0, submitted)
+        assertEquals(1, dismissed)
     }
 
     @Test fun responseDrawsBoundedScrollablePartsInsteadOfOneTallTextNode() {
