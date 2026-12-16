@@ -1,4 +1,5 @@
 mod attachments;
+mod compose_state;
 
 use super::{
     ENGINE, PanelRow, full_id, image_id, literal, plans, reference, row, scalar, template,
@@ -21,6 +22,7 @@ pub enum DockerView {
     ComposeImages,
     ComposeVolumes,
     NetworkAttachments,
+    ComposeProjectContainers,
 }
 use DockerView::*;
 
@@ -44,6 +46,13 @@ fn properties(view: DockerView) -> &'static [&'static str] {
 }
 
 fn query(view: DockerView, target: &str, project: &str) -> Option<String> {
+    if view == ComposeProjectContainers {
+        return if project.is_empty() {
+            compose_state::query(target)
+        } else {
+            None
+        };
+    }
     // The Compose CLI can load includes from the selected file. These queries
     // are for an explicit user-selected, trusted file only, never auto-discovery.
     let config = match view {
@@ -146,9 +155,13 @@ impl Session {
         project: String,
     ) -> Result<Vec<PanelRow>, RemoteError> {
         let command = query(view, &target, &project).ok_or(Failed)?;
-        let output = self.clone().exec(command).await?;
-        let rows = parse(view, &target, &output)?;
-        if view == NetworkAttachments && !self.connected() {
+        let output = self.clone().read_streams(command).await?;
+        let rows = if view == ComposeProjectContainers {
+            compose_state::parse(&output.stdout, &output.stderr)?
+        } else {
+            parse(view, &target, &output.stdout)?
+        };
+        if matches!(view, NetworkAttachments | ComposeProjectContainers) && !self.connected() {
             return Err(RemoteError::Offline);
         }
         Ok(rows)
@@ -176,6 +189,13 @@ mod tests {
         let rows = parse(VolumeInfo, "cache", volume).unwrap();
         assert_eq!(rows.len(), 2);
         assert!(rows.iter().all(|r| !r.subtitle.contains("private")));
+    }
+
+    #[test]
+    fn observed_compose_state_does_not_accept_a_config_path() {
+        assert!(query(ComposeProjectContainers, "demo", "").is_some());
+        assert!(query(ComposeProjectContainers, "demo", "other").is_none());
+        assert!(query(ComposeProjectContainers, "src/app/compose.yaml", "").is_none());
     }
 
     #[test]

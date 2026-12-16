@@ -5,6 +5,11 @@
     <string name="engine_networks">Networks</string>
     <string name="engine_volumes">Volumes</string>
     <string name="engine_compose">Compose projects</string>
+    <string name="engine_compose_selected">Selected Compose project</string>
+    <string name="engine_compose_label_read">Containers with this project label</string>
+    <string name="engine_compose_label_scope">Read-only snapshot from this Docker Engine. Containers from other Compose files that use this project name can appear. This does not verify which file deployed a container.</string>
+    <string name="engine_compose_label_empty">This Docker Engine reports no containers with this project label.</string>
+    <string name="engine_compose_label_unavailable">Project label snapshot unavailable</string>
     <string name="engine_storage">Disk usage</string>
     <string name="engine_container">Container details</string>
     <string name="engine_stats">Resource usage</string>

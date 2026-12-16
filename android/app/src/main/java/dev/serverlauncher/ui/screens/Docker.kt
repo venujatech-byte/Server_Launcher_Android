@@ -32,6 +32,7 @@ internal val EnginePage.title: Int get() = when (this) {
     EnginePage.Networks -> R.string.engine_networks
     EnginePage.Volumes -> R.string.engine_volumes
     EnginePage.Compose -> R.string.engine_compose
+    EnginePage.ComposeProjectContainers -> R.string.engine_compose_selected
     EnginePage.Disk -> R.string.engine_storage
     EnginePage.Container -> R.string.engine_container
     EnginePage.Statistics -> R.string.engine_stats
@@ -71,6 +72,7 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
     fun back() { if (path.size > 1) path.removeAt(path.lastIndex) else a.back() }
     fun visit(next: EngineLocation) { path.add(next) }
     BackHandler(path.size > 1, ::back)
+    if (page == EnginePage.ComposeProjectContainers) return DockerComposeContainers(a,current,::back)
     var recipe by remember { mutableStateOf(false) }
     if (recipe) return Dockerize(a, name) { recipe = false }
     val openRecipe: @Composable () -> Unit = {
@@ -214,7 +216,7 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
 }
 
 @Composable
-private fun EngineRow(page: EnginePage, row: PanelRow, select: (() -> Unit)?) {
+internal fun EngineRow(page: EnginePage, row: PanelRow, select: (() -> Unit)?) {
     val tone = when (row.state) {
         "running" -> Tone.Good
         "exited", "dead" -> Tone.Warn
@@ -226,9 +228,10 @@ private fun EngineRow(page: EnginePage, row: PanelRow, select: (() -> Unit)?) {
                 Text(readableOutput(row.title), Modifier.weight(1f), color = Ink, style = Label)
                 if (select != null) Glyph(R.drawable.ic_chevron_right, Dim)
             }
-            if (row.subtitle.isNotBlank()) Text(readableOutput(row.subtitle), color = Muted, style = Mono)
-            if (row.detail.isNotBlank()) Text(readableOutput(row.detail), color = Dim, style = Body)
-            if (page == EnginePage.NetworkAttachments) SelectionContainer {
+            val labelMatch = page == EnginePage.ComposeProjectContainers
+            if (!labelMatch && row.subtitle.isNotBlank()) Text(readableOutput(row.subtitle), color = Muted, style = Mono)
+            if (!labelMatch && row.detail.isNotBlank()) Text(readableOutput(row.detail), color = Dim, style = Body)
+            if (labelMatch || page == EnginePage.NetworkAttachments) SelectionContainer {
                 Text(readableOutput(row.id),color = Dim,style = Mono)
             }
             if (page == EnginePage.Disk) Text(s(R.string.engine_own, row.state), color = Orange, style = Small)

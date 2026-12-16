@@ -25,8 +25,13 @@ internal enum class EnginePage(val panel: RemotePanel? = null, val view: DockerV
     Services(view = DockerView.COMPOSE_SERVICES),
     Dependencies(view = DockerView.COMPOSE_IMAGES),
     Mounts(view = DockerView.COMPOSE_VOLUMES),
-    NetworkAttachments(view = DockerView.NETWORK_ATTACHMENTS)
+    NetworkAttachments(view = DockerView.NETWORK_ATTACHMENTS),
+    ComposeProjectContainers
 }
+
+internal fun validComposeProjectName(name: String) = name.length in 1..128 &&
+    (name.first() in 'a'..'z' || name.first() in '0'..'9') &&
+    name.all { it in 'a'..'z' || it in '0'..'9' || it == '_' || it == '-' }
 
 internal val engineLists = listOf(EnginePage.Containers, EnginePage.Images, EnginePage.Networks,
     EnginePage.Volumes, EnginePage.Compose, EnginePage.Disk)
@@ -44,7 +49,9 @@ internal data class EngineLocation(
             EnginePage.Images -> EnginePage.Image
             EnginePage.Networks -> EnginePage.Network
             EnginePage.Volumes -> EnginePage.Volume
-            // Compose config paths can contain multiple remote files. Never run one from listing data.
+            // Only a label, never ConfigFiles, a remote path or command.
+            EnginePage.Compose -> return if (row.id == row.title && validComposeProjectName(row.id))
+                EngineLocation(EnginePage.ComposeProjectContainers, row.id, row.id) else null
             else -> return null
         }
         return EngineLocation(next, row.id, row.title, state = row.state)
