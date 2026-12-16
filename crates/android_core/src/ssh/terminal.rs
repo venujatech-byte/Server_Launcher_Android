@@ -311,7 +311,9 @@ async fn read_output(mut reader: ChannelReadHalf, output: &Output) -> End {
         remaining = left;
         for chunk in data.chunks(CHUNK) {
             let text = display.decode(chunk);
-            if !text.is_empty() && !output.push(text) {
+            // A running display may briefly fall behind a normal burst. Pause
+            // the reader, not the independent writer or revocation branch.
+            if !text.is_empty() && !output.push(text).await {
                 return End::Failed;
             }
         }

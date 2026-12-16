@@ -7,6 +7,17 @@ use russh::{
     server::{self, Auth, ChannelOpenHandle},
 };
 
+const BURST_COUNT: usize = 9;
+static BURST: [u8; CHUNK] = {
+    let mut data = [b'x'; CHUNK];
+    let mut newline = 63;
+    while newline < CHUNK {
+        data[newline] = b'\n';
+        newline += 64;
+    }
+    data
+};
+
 #[derive(Debug, PartialEq, Eq)]
 enum Seen {
     Open,
@@ -22,6 +33,7 @@ struct Peer {
     pty: Option<oneshot::Receiver<bool>>,
     shell: Option<oneshot::Receiver<bool>>,
     close_after_banner: bool,
+    burst: bool,
 }
 
 impl Peer {
@@ -82,6 +94,11 @@ impl server::Handler for Peer {
         session.channel_success(channel)?;
         session.data(channel, Bytes::from_static(b"Caf\xc3"))?;
         session.data(channel, Bytes::from_static(b"\xa9\r\n"))?;
+        if self.burst {
+            for _ in 0..BURST_COUNT {
+                session.data(channel, Bytes::from_static(&BURST))?;
+            }
+        }
         if self.close_after_banner {
             session.eof(channel)?;
             session.close(channel)?;
@@ -130,6 +147,10 @@ struct Lab {
 
 impl Lab {
     async fn new(close_after_banner: bool) -> Self {
+        Self::with_burst(close_after_banner, false).await
+    }
+
+    async fn with_burst(close_after_banner: bool, burst: bool) -> Self {
         let mut seed = Zeroizing::new([0; 32]);
         getrandom::fill(&mut *seed).unwrap();
         let key = PrivateKey::new(Ed25519Keypair::from_seed(&seed).into(), "").unwrap();
@@ -143,6 +164,7 @@ impl Lab {
             pty: Some(pty_rx),
             shell: Some(shell_rx),
             close_after_banner,
+            burst,
         };
         let cfg = server::Config {
             keys: vec![key],
@@ -324,4 +346,68 @@ async fn peer_eof_drains_ordinary_output_and_rejects_more_input() {
     })
     .await
     .unwrap();
+}
+
+async fn buffered_burst(lab: &mut Lab) -> Arc<SshTerminal> {
+    let opening = lab.request().await;
+    let terminal = lab.allow(opening).await;
+    // Don't start the consumer until the actual PTY has filled its eight slots.
+    while !terminal.output.full() {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    terminal
+}
+
+#[tokio::test]
+async fn buffered_36_kib_burst_drains_exactly_and_does_not_block_input() {
+    timeout(Duration::from_secs(8), async {
+        let mut lab = Lab::with_burst(false, true).await;
+        let terminal = buffered_burst(&mut lab).await;
+        terminal.clone().press(TerminalKey::Enter).await.unwrap();
+        lab.sees(Seen::Input(vec![b'\r'])).await;
+
+        let length = "Café\n".len() + BURST_COUNT * CHUNK;
+        let mut text = String::new();
+        while text.len() < length {
+            text.push_str(&terminal.clone().next_output().await.unwrap().unwrap());
+        }
+        assert_eq!(text.len(), length);
+        assert!(
+            text.strip_prefix("Café\n")
+                .unwrap()
+                .as_bytes()
+                .as_chunks::<CHUNK>()
+                .0
+                .iter()
+                .all(|chunk| chunk == &BURST)
+        );
+        terminal.disconnect();
+        lab.sees(Seen::Close).await;
+        assert!(lab.connection.connected());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn stalled_display_closes_and_revocation_interrupts_the_wait() {
+    for revoke in [false, true] {
+        timeout(Duration::from_secs(8), async {
+            let mut lab = Lab::with_burst(false, true).await;
+            let terminal = buffered_burst(&mut lab).await;
+            if revoke {
+                lab.route.send_replace(Some("fixture".into()));
+                timeout(Duration::from_millis(1500), lab.sees(Seen::Close))
+                    .await
+                    .unwrap();
+                assert!(matches!(terminal.next_output().await, Err(Offline)));
+            } else {
+                lab.sees(Seen::Close).await;
+                assert!(matches!(terminal.next_output().await, Err(Failed)));
+                assert!(lab.connection.connected());
+            }
+        })
+        .await
+        .unwrap();
+    }
 }

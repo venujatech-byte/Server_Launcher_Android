@@ -1,10 +1,14 @@
 //! Inert TERM=dumb display. Never execute or respond to control strings.
 use super::{Failed, Offline, Result, hidden};
-use std::{collections::VecDeque, sync::Mutex};
-use tokio::sync::Notify;
+use std::{collections::VecDeque, sync::Mutex, time::Duration};
+use tokio::{
+    sync::Notify,
+    time::{Instant, timeout_at},
+};
 
 pub(super) const CHUNK: usize = 4096;
 const QUEUE: usize = 8;
+const DISPLAY_WAIT: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy)]
 pub(super) enum End {
@@ -23,18 +27,43 @@ struct Queue {
 pub(super) struct Output {
     storage: Mutex<Queue>,
     changed: Notify,
+    space: Notify,
 }
 
 impl Output {
-    pub(super) fn push(&self, text: String) -> bool {
-        let mut state = self.storage.lock().unwrap();
-        if state.end.is_some() || state.chunks.len() >= QUEUE || text.len() > CHUNK + 3 {
+    pub(super) async fn push(&self, text: String) -> bool {
+        if text.len() > CHUNK + 3 {
             return false;
         }
-        state.chunks.push_back(text);
-        drop(state);
-        self.changed.notify_one();
-        true
+        // One producer and one consumer. A notification before either future
+        // polls is retained as a permit; the counted queue remains authoritative.
+        let mut deadline = None;
+        loop {
+            let space = self.space.notified();
+            {
+                let mut state = self.storage.lock().unwrap();
+                if state.end.is_some() {
+                    return false;
+                }
+                if state.chunks.len() < QUEUE {
+                    state.chunks.push_back(text);
+                    drop(state);
+                    self.changed.notify_one();
+                    return true;
+                }
+            }
+            // Leave the uncongested path timer-free. A notification never
+            // extends this chunk's original deadline.
+            let deadline = *deadline.get_or_insert_with(|| Instant::now() + DISPLAY_WAIT);
+            if timeout_at(deadline, space).await.is_err() || Instant::now() >= deadline {
+                return false;
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn full(&self) -> bool {
+        self.storage.lock().unwrap().chunks.len() == QUEUE
     }
 
     pub(super) fn finish(&self, end: End) {
@@ -47,11 +76,17 @@ impl Output {
         }
         drop(state);
         self.changed.notify_one();
+        self.space.notify_one();
     }
 
     fn pop(&self) -> Option<Result<Option<String>>> {
         let mut state = self.storage.lock().unwrap();
+        let was_full = state.chunks.len() == QUEUE;
         if let Some(text) = state.chunks.pop_front() {
+            drop(state);
+            if was_full {
+                self.space.notify_one();
+            }
             return Some(Ok(Some(text)));
         }
         state.end.map(|end| match end {
@@ -185,16 +220,51 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn normal_close_drains_but_revocation_wipes_the_bounded_queue() {
+    async fn full_queue_waits_for_one_slot_without_dropping_or_overflowing() {
+        use std::task::Poll;
+
+        let output = Output::default();
+        assert!(!output.push("x".repeat(CHUNK + 4)).await);
+        for n in 0..QUEUE {
+            assert!(output.push(n.to_string()).await);
+        }
+        let extra = output.push("extra".into());
+        tokio::pin!(extra);
+        std::future::poll_fn(|cx| {
+            assert!(extra.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        assert!(output.full());
+        assert_eq!(output.next().await.unwrap().as_deref(), Some("0"));
+        assert!(extra.await);
+        assert!(output.full());
+        for n in 1..QUEUE {
+            assert_eq!(output.next().await.unwrap().unwrap(), n.to_string());
+        }
+        assert_eq!(output.next().await.unwrap().as_deref(), Some("extra"));
+    }
+
+    #[tokio::test]
+    async fn normal_close_drains_but_revocation_wipes_and_unblocks() {
+        use std::task::Poll;
+
         let output = Output::default();
         for _ in 0..QUEUE {
-            assert!(output.push("line".into()));
+            assert!(output.push("line".into()).await);
         }
-        assert!(!output.push("overflow".into()));
+        let extra = output.push("extra".into());
+        tokio::pin!(extra);
+        std::future::poll_fn(|cx| {
+            assert!(extra.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
         output.finish(End::Lost);
+        assert!(!extra.await);
         assert!(matches!(output.next().await, Err(Offline)));
         let output = Output::default();
-        assert!(output.push("last".into()));
+        assert!(output.push("last".into()).await);
         output.finish(End::Normal);
         assert_eq!(output.next().await.unwrap().as_deref(), Some("last"));
         assert_eq!(output.next().await.unwrap(), None);
