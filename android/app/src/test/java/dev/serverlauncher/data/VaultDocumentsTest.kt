@@ -66,6 +66,20 @@ class VaultDocumentsTest {
         assertArrayEquals(bytes, output.toByteArray())
     }
 
+    @Test fun partialProviderWriteIsNeverRetried() {
+        var calls = 0
+        val provider = object : ByteArrayOutputStream() {
+            override fun write(bytes: ByteArray, offset: Int, length: Int) {
+                calls++
+                super.write(bytes, offset, 1)
+                throw IOException("partial provider write")
+            }
+        }
+        assertThrows(IOException::class.java) { writeArchive(provider, ByteArray(20_000)) {} }
+        assertEquals(1, calls)
+        assertEquals(1, provider.size())
+    }
+
     @Test fun passwordBytesAreRetiredOnEveryExit() {
         var observed: ByteArray? = null
         val sample = "temporary 🔐 phrase"

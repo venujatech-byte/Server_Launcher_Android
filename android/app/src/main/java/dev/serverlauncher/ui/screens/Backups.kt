@@ -3,12 +3,9 @@ package dev.serverlauncher.ui.screens
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource as s
@@ -17,9 +14,6 @@ import dev.serverlauncher.R
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.theme.*
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlinx.coroutines.*
 import uniffi.server_launcher_core.ArchiveReview
 import uniffi.server_launcher_core.RestoreStatus
@@ -34,11 +28,11 @@ fun Backups(onBack: () -> Unit, onRestored: () -> Unit, canRestore: Boolean) {
     val allowed by rememberUpdatedState(canRestore)
     val afterRestore by rememberUpdatedState(onRestored)
     var revision by remember { mutableLongStateOf(0) }
-    // The only saved screen state is the SAF choice; no password, approval or native object.
-    var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    var exporting by rememberSaveable { mutableStateOf(false) }
+    // A returned URI belongs only to this open form. Never serialize it into saved state.
+    var selected by remember { mutableStateOf<Uri?>(null) }
+    var exporting by remember { mutableStateOf(false) }
     var identities by remember { mutableStateOf(false) }
-    var history by remember { mutableStateOf(VaultHistory()) }
+    var history by remember { mutableStateOf<VaultHistory?>(null) }
     var review by remember { mutableStateOf<ArchiveReview?>(null) }
     var confirming by remember { mutableStateOf(false) }
     var phrase by remember { mutableStateOf("") }
@@ -84,7 +78,7 @@ fun Backups(onBack: () -> Unit, onRestored: () -> Unit, canRestore: Boolean) {
     }
 
     ProtectVaultScreen { reset(keepDocument = true) }
-    LaunchedEffect(canRestore) { if (!canRestore && !exporting) reset(keepDocument = true) }
+    LaunchedEffect(canRestore) { if (!canRestore && !exporting) reset() }
     LaunchedEffect(review) {
         val pending = review ?: return@LaunchedEffect
         delay(180_000L)
@@ -94,24 +88,20 @@ fun Backups(onBack: () -> Unit, onRestored: () -> Unit, canRestore: Boolean) {
         }
     }
     BackHandler { back() }
-    LaunchedEffect(Unit) {
-        form.run(R.string.archive_schedule_failed) { history = context.vaultHistory() }
+    val (waiting, pick) = rememberBackupPicker(
+        allowed = { save -> !form.busy && selected == null && review == null && (save || allowed) },
+        failed = { form.notice = R.string.archive_picker_failed }
+    ) { uri, save ->
+        reset()
+        exporting = save
+        selected = uri
     }
-
-    val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) {
-        if (it != null) { reset(); exporting = true; selected = it.toString() }
-    }
-    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
-        if (it != null) { reset(); selected = it.toString() }
-    }
-    fun pick(save: Boolean) {
-        if (form.busy || (!save && !allowed)) return
-        try {
-            if (save) {
-                val date = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())
-                create.launch("server-launcher-$date.slbackup")
-            } else open.launch(arrayOf("*/*"))
-        } catch (_: RuntimeException) { form.notice = R.string.archive_picker_failed }
+    // Do not let a startup history query block a pending picker return after unlock.
+    if (!waiting && history == null && selected == null && review == null && !form.busy) {
+        LaunchedEffect(Unit) {
+            history = VaultHistory()
+            form.run(R.string.archive_schedule_failed) { history = context.vaultHistory() }
+        }
     }
 
     fun processDocument() {
@@ -126,13 +116,16 @@ fun Backups(onBack: () -> Unit, onRestored: () -> Unit, canRestore: Boolean) {
                 (!save && !allowed)) return@unlock
             form.run(if (save) R.string.archive_export_failed else R.string.archive_import_failed) {
                 val current = { version == revision && (save || allowed) }
-                val document = Uri.parse(uri)
-                val source = if (save) null else context.readVaultDocument(document, current)
+                val source = if (save) null else context.readVaultDocument(uri, current)
                 if (!current()) return@run
                 withVaultPassword(form.password.text) { bytes ->
                     form.clear()
                     if (source == null) {
-                        context.exportVaultDocument(document, bytes, include, current)
+                        // A provider can accept the write but fail readback. Never reopen that URI
+                        // with truncation on retry, even if the write is cancelled or the app locks.
+                        selected = null
+                        exporting = false
+                        context.exportVaultDocument(uri, bytes, include, current)
                         if (version == revision) {
                             reset()
                             form.notice = R.string.archive_export_success
@@ -187,12 +180,13 @@ fun Backups(onBack: () -> Unit, onRestored: () -> Unit, canRestore: Boolean) {
         }
     }
 
-    val counts = remember(review) { review?.summary() }
+    val counts = if (canRestore) remember(review) { review?.summary() } else null
+    val showDocument = selected != null && (exporting || canRestore)
     val title = when {
-        confirming -> R.string.archive_confirm_title
+        confirming && counts != null -> R.string.archive_confirm_title
         counts != null -> R.string.archive_review_title
-        selected != null && exporting -> R.string.archive_create
-        selected != null -> R.string.archive_restore
+        showDocument && exporting -> R.string.archive_create
+        showDocument -> R.string.archive_restore
         else -> R.string.archive_title
     }
     ScreenScaffold(s(title), s(R.string.archive_crumb), ::back, actions = {
@@ -203,7 +197,7 @@ fun Backups(onBack: () -> Unit, onRestored: () -> Unit, canRestore: Boolean) {
                 { if (confirming) commit() else confirming = true },
                 s(R.string.cancel_run), ::back, danger = confirming
             )
-            selected != null && (exporting || canRestore) -> BottomActions(
+            showDocument -> BottomActions(
                 s(if (exporting) R.string.archive_export_action else R.string.archive_open_action),
                 ::processDocument, s(R.string.cancel_run), ::back
             )
@@ -219,7 +213,7 @@ fun Backups(onBack: () -> Unit, onRestored: () -> Unit, canRestore: Boolean) {
             InfoBanner(Tone.Warn, s(R.string.archive_local_only), s(R.string.archive_local_only_hint))
             Spacer(Modifier.height(14.dp))
         }
-        if (!exporting && (selected != null || counts != null)) {
+        if (!exporting && (showDocument || counts != null)) {
             Stepper(listOf(s(R.string.archive_step_open), s(R.string.archive_step_review),
                 s(R.string.archive_step_restore)), if (confirming) 2 else if (counts != null) 1 else 0)
             Spacer(Modifier.height(12.dp))
@@ -233,7 +227,7 @@ fun Backups(onBack: () -> Unit, onRestored: () -> Unit, canRestore: Boolean) {
                         onValue = { if (!form.busy) phrase = it.take(12) }) }
                 }
             }
-            selected != null -> {
+            showDocument -> {
                 Card {
                     ListRow(R.drawable.ic_file_text, s(R.string.archive_selected), s(R.string.archive_selection_hint))
                     VaultPasswordField(s(R.string.archive_password), form.password, !form.busy)
@@ -248,7 +242,7 @@ fun Backups(onBack: () -> Unit, onRestored: () -> Unit, canRestore: Boolean) {
                 Spacer(Modifier.height(14.dp))
                 InfoBanner(Tone.Info, s(R.string.archive_scope), s(R.string.archive_scope_hint))
             }
-            else -> BackupRows(history, form.busy, canRestore, ::pick, { enabled ->
+            else -> BackupRows(history ?: VaultHistory(), form.busy, canRestore, pick, { enabled ->
                 form.run(R.string.archive_schedule_failed) {
                     context.setVaultCopies(enabled)
                     history = context.vaultHistory()

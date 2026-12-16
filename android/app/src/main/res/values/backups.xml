@@ -19,7 +19,7 @@
     <string name="archive_unverified">Unreadable</string>
     <string name="archive_schedule_failed">A device copy could not be verified. Older copies were not intentionally removed.</string>
     <string name="archive_picker_failed">Android could not open a document picker. Try a different document provider.</string>
-    <string name="archive_export_failed">The document could not be verified. It may be incomplete. Check your password, device unlock and save location.</string>
+    <string name="archive_export_failed">The document could not be verified. It may be incomplete. Choose a new document to try again.</string>
     <string name="archive_import_failed">Could not verify this Android backup. Check the password, device unlock and file (up to 16 MiB). Nothing was replaced.</string>
     <string name="archive_review_failed">The review is no longer valid or the safety copy failed. Verify again before restoring.</string>
     <string name="archive_mismatch">The passwords must match.</string>
@@ -34,7 +34,7 @@
     <string name="archive_identities_in">Import SSH credentials</string>
     <string name="archive_identity_warning">Private keys and passwords • Requires device unlock</string>
     <string name="archive_scope">What is included</string>
-    <string name="archive_scope_hint">Host profiles, projects, shortcuts, commands and scripts. Their text can contain secrets. No trust grants, logs, device settings, host files or running containers.</string>
+    <string name="archive_scope_hint">Host profiles, projects, commands and scripts. Their text can contain secrets. Navigation shortcuts, trust grants, logs, device settings, host files and running containers are not included.</string>
     <string name="archive_export_action">Export &amp; verify</string>
     <string name="archive_open_action">Verify backup</string>
     <string name="archive_review_title">Review restore</string>
