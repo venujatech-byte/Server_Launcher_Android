@@ -1,0 +1,320 @@
+//! A user-opened SSH PTY bound to one verified Session. No implicit commands.
+mod display;
+#[cfg(test)]
+mod lab;
+
+use super::{Failed, Offline, Permission, RemoteError, Session, Trust};
+use crate::{RUNTIME, tasks::hidden};
+use display::{CHUNK, Display, End, Output};
+use russh::{Channel, ChannelMsg, ChannelReadHalf, ChannelWriteHalf, client};
+use std::{
+    sync::{
+        Arc, Weak,
+        atomic::Ordering::{AcqRel, Acquire, Release},
+    },
+    time::Duration,
+};
+use tokio::{
+    sync::{Mutex, mpsc, oneshot, watch},
+    time::{Instant, timeout, timeout_at},
+};
+use zeroize::Zeroizing;
+
+type Result<T> = std::result::Result<T, RemoteError>;
+type Shell = Channel<client::Msg>;
+const OPEN: Duration = Duration::from_secs(10);
+const IDLE: Duration = Duration::from_secs(300);
+const WRITE: Duration = Duration::from_secs(3);
+const CLOSE: Duration = Duration::from_secs(1);
+const INPUT_BYTES: usize = 1024;
+// Charge each data packet so invisible/tiny output cannot monopolize a worker.
+const OUTPUT_RATE: usize = 512 * 1024;
+
+#[derive(Clone, Copy, uniffi::Enum)]
+pub enum TerminalKey {
+    Enter,
+    Erase,
+    Interrupt,
+}
+
+impl TerminalKey {
+    fn byte(self) -> u8 {
+        match self {
+            Self::Enter => b'\r',
+            Self::Erase => 0x7f,
+            Self::Interrupt => 0x03,
+        }
+    }
+}
+
+struct Lease(Arc<Session>);
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        self.0.terminal_open.store(false, Release);
+    }
+}
+
+struct Write {
+    data: Zeroizing<Vec<u8>>,
+    reply: oneshot::Sender<Result<()>>,
+}
+
+#[derive(uniffi::Object)]
+pub struct SshTerminal {
+    owner: Weak<Session>,
+    stop: watch::Sender<bool>,
+    keys: mpsc::Sender<Write>,
+    output: Arc<Output>,
+    reading: Mutex<()>,
+    writing: Mutex<()>,
+}
+
+fn live(owner: &Session, stop: &watch::Receiver<bool>) -> bool {
+    !*stop.borrow() && owner.connected()
+}
+
+async fn revoked(owner: &Session, stop: &mut watch::Receiver<bool>) {
+    if live(owner, stop) {
+        tokio::select! {
+            _ = stop.changed() => {}
+            _ = owner.until_retired() => {}
+        }
+    }
+}
+
+fn ordinary(data: &[u8]) -> bool {
+    (1..=INPUT_BYTES).contains(&data.len())
+        && std::str::from_utf8(data).is_ok_and(|text| !text.contains(hidden))
+}
+
+#[uniffi::export]
+impl Session {
+    pub async fn open_terminal(self: Arc<Self>) -> Result<Arc<SshTerminal>> {
+        if !self.connected() {
+            return Err(Trust);
+        }
+        self.terminal_open
+            .compare_exchange(false, true, AcqRel, Acquire)
+            .map_err(|_| Failed)?;
+        let (stop, retired) = watch::channel(false);
+        let (keys, input) = mpsc::channel(1);
+        let (ready, acknowledged) = oneshot::channel();
+        let terminal = Arc::new(SshTerminal {
+            owner: Arc::downgrade(&self),
+            stop,
+            keys,
+            output: Arc::default(),
+            reading: Mutex::new(()),
+            writing: Mutex::new(()),
+        });
+        // A cancelled UniFFI open drops the sole terminal handle and signals this
+        // actor. Never leave an opening task waiting for a silent peer indefinitely.
+        drop(RUNTIME.spawn(serve(
+            Lease(self.clone()),
+            retired,
+            input,
+            terminal.output.clone(),
+            ready,
+        )));
+        acknowledged.await.map_err(|_| Offline)??;
+        if !live(&self, &terminal.stop.subscribe()) {
+            return Err(Offline);
+        }
+        Ok(terminal)
+    }
+}
+
+#[uniffi::export]
+impl SshTerminal {
+    pub async fn next_output(self: Arc<Self>) -> Result<Option<String>> {
+        let _only = self.reading.try_lock().map_err(|_| Failed)?;
+        let owner = self.owner.upgrade().ok_or(Offline)?;
+        let mut stop = self.stop.subscribe();
+        let result = tokio::select! {
+            biased;
+            _ = revoked(&owner, &mut stop) => Err(Offline),
+            result = self.output.next() => result,
+        };
+        if !live(&owner, &stop) {
+            self.output.finish(End::Lost);
+            return Err(Offline);
+        }
+        result
+    }
+
+    pub async fn send_text(self: Arc<Self>, text: Vec<u8>) -> Result<()> {
+        let text = Zeroizing::new(text);
+        if !ordinary(&text) {
+            return Err(Failed);
+        }
+        self.send(text).await
+    }
+
+    pub async fn press(self: Arc<Self>, key: TerminalKey) -> Result<()> {
+        self.send(Zeroizing::new(vec![key.byte()])).await
+    }
+
+    pub fn disconnect(&self) {
+        self.stop.send_replace(true);
+        self.output.finish(End::Lost);
+    }
+}
+
+impl Drop for SshTerminal {
+    fn drop(&mut self) {
+        self.disconnect();
+    }
+}
+
+impl SshTerminal {
+    async fn send(&self, data: Zeroizing<Vec<u8>>) -> Result<()> {
+        let _only = self.writing.try_lock().map_err(|_| Failed)?;
+        let owner = self.owner.upgrade().ok_or(Offline)?;
+        let stop = self.stop.subscribe();
+        if !live(&owner, &stop) {
+            return Err(Offline);
+        }
+        let (reply, sent) = oneshot::channel();
+        self.keys
+            .try_send(Write { data, reply })
+            .map_err(|_| Offline)?;
+        let result = sent.await.map_err(|_| Offline)?;
+        if !live(&owner, &stop) {
+            return Err(Offline);
+        }
+        result
+    }
+}
+
+async fn ack(shell: &mut Shell) -> Result<()> {
+    loop {
+        match shell.wait().await {
+            Some(ChannelMsg::Success) => return Ok(()),
+            Some(ChannelMsg::Failure) => return Err(Permission),
+            Some(ChannelMsg::WindowAdjusted { .. }) => {}
+            _ => return Err(Failed),
+        }
+    }
+}
+
+async fn handshake(owner: &Session, stop: &watch::Receiver<bool>, shell: &mut Shell) -> Result<()> {
+    if !live(owner, stop) {
+        return Err(Offline);
+    }
+    shell
+        .request_pty(true, "dumb", 80, 24, 0, 0, &[])
+        .await
+        .map_err(|_| Offline)?;
+    ack(shell).await?;
+    if !live(owner, stop) {
+        return Err(Offline);
+    }
+    shell.request_shell(true).await.map_err(|_| Offline)?;
+    ack(shell).await
+}
+
+async fn serve(
+    lease: Lease,
+    mut stop: watch::Receiver<bool>,
+    input: mpsc::Receiver<Write>,
+    output: Arc<Output>,
+    ready: oneshot::Sender<Result<()>>,
+) {
+    let owner = &lease.0;
+    let deadline = Instant::now() + OPEN;
+    let open = tokio::select! {
+        biased;
+        _ = revoked(owner, &mut stop) => Err(Offline),
+        result = timeout_at(deadline, owner.handle.channel_open_session()) => {
+            result.map_err(|_| Offline).and_then(|result| result.map_err(|_| Offline))
+        }
+    };
+    let mut shell = match open {
+        Ok(shell) => shell,
+        Err(error) => {
+            let _ = ready.send(Err(error));
+            return;
+        }
+    };
+    let wire_stop = stop.clone();
+    let accepted = tokio::select! {
+        biased;
+        _ = revoked(owner, &mut stop) => Err(Offline),
+        result = timeout_at(deadline, handshake(owner, &wire_stop, &mut shell)) => result.unwrap_or(Err(Offline)),
+    };
+    let accepted = accepted.and_then(|()| live(owner, &stop).then_some(()).ok_or(Offline));
+    let ok = accepted.is_ok();
+    let adopted = ready.send(accepted).is_ok();
+    let (read, write) = shell.split();
+    let end = if ok && adopted {
+        // No mutex spans I/O. A stalled write cannot delay reading or retirement.
+        tokio::select! {
+            biased;
+            _ = revoked(owner, &mut stop) => End::Lost,
+            end = write_input(owner, &wire_stop, &write, input) => end,
+            end = read_output(read, &output) => end,
+        }
+    } else {
+        End::Lost
+    };
+    output.finish(end);
+    // No signal, parent connection retirement or subprocess cleanup claim.
+    let _ = timeout(CLOSE, async {
+        let _ = write.eof().await;
+        let _ = write.close().await;
+    })
+    .await;
+}
+
+async fn write_input(
+    owner: &Session,
+    stop: &watch::Receiver<bool>,
+    writer: &ChannelWriteHalf<client::Msg>,
+    mut input: mpsc::Receiver<Write>,
+) -> End {
+    while let Ok(Some(Write { data, mut reply })) = timeout(IDLE, input.recv()).await {
+        if !live(owner, stop) || reply.is_closed() {
+            return End::Lost;
+        }
+        let result = tokio::select! {
+            biased;
+            _ = reply.closed() => return End::Lost,
+            result = timeout(WRITE, writer.data(data.as_slice())) => result,
+        };
+        let ok = matches!(result, Ok(Ok(()))) && live(owner, stop);
+        if reply.send(if ok { Ok(()) } else { Err(Offline) }).is_err() || !ok {
+            return End::Lost;
+        }
+    }
+    End::Lost
+}
+
+async fn read_output(mut reader: ChannelReadHalf, output: &Output) -> End {
+    let mut display = Display::default();
+    let mut start = Instant::now();
+    let mut remaining = OUTPUT_RATE;
+    while let Some(message) = reader.wait().await {
+        if start.elapsed() >= Duration::from_secs(1) {
+            start = Instant::now();
+            remaining = OUTPUT_RATE;
+        }
+        let data = match message {
+            ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => data,
+            ChannelMsg::Eof | ChannelMsg::Close => return End::Normal,
+            ChannelMsg::Failure | ChannelMsg::ExitSignal { .. } => return End::Failed,
+            _ => continue,
+        };
+        let Some(left) = remaining.checked_sub(data.len().saturating_add(64)) else {
+            return End::Failed;
+        };
+        remaining = left;
+        for chunk in data.chunks(CHUNK) {
+            let text = display.decode(chunk);
+            if !text.is_empty() && !output.push(text) {
+                return End::Failed;
+            }
+        }
+    }
+    End::Normal
+}

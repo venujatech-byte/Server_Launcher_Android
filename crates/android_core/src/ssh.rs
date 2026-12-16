@@ -169,6 +169,7 @@ pub enum RemoteError {
 use RemoteError::*;
 mod login;
 mod tailscale;
+mod terminal;
 
 pub(crate) struct Verify {
     pin: String,
@@ -219,6 +220,7 @@ pub struct Session {
     pub(crate) workspace: String,
     active: store::RouteLease,
     retired: tokio::sync::watch::Sender<bool>,
+    terminal_open: std::sync::atomic::AtomicBool,
 }
 
 const SUMMARY: &str = r#"grep '^PRETTY_NAME=' /etc/os-release 2>/dev/null

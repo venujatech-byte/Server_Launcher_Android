@@ -1,0 +1,16 @@
+<resources>
+    <string name="terminal_interactive">Interactive SSH terminal</string>
+    <string name="terminal_interactive_hint">Open a reviewed shell on this verified SSH host</string>
+    <string name="terminal_review">Start a basic shell on the shown host. Full-screen programs are not supported. Send text and Enter are separate. This terminal does not read or sync clipboard contents. The server or your keyboard may retain input. Do not enter secrets. Losing focus or five minutes without input ends the session. Closing may not stop jobs on the host.</string>
+    <string name="terminal_open">Open terminal</string>
+    <string name="terminal_opening">Opening terminal…</string>
+    <string name="terminal_close">Close terminal</string>
+    <string name="terminal_ended">The shell closed.</string>
+    <string name="terminal_failed">The protected terminal closed or could not open. No fallback was used.</string>
+    <string name="terminal_text">Text to send</string>
+    <string name="terminal_send">Send text</string>
+    <string name="terminal_invalid">Use one line up to 1024 UTF-8 bytes, without controls.</string>
+    <string name="terminal_enter">Enter</string>
+    <string name="terminal_erase">Erase</string>
+    <string name="terminal_interrupt">Ctrl+C</string>
+</resources>

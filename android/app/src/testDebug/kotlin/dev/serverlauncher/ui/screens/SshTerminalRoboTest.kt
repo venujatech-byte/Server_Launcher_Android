@@ -1,0 +1,228 @@
+package dev.serverlauncher.ui.screens
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.WindowManager.LayoutParams.FLAG_SECURE
+import androidx.activity.compose.setContent
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.fragment.app.FragmentActivity
+import dev.serverlauncher.R
+import dev.serverlauncher.data.Connection
+import dev.serverlauncher.ui.nav.*
+import dev.serverlauncher.ui.theme.LauncherTheme
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowDialog
+import org.robolectric.shadows.ShadowViewRootImpl
+import uniffi.server_launcher_core.*
+
+/** Synthetic UniFFI handles only; no SSH server, documents, or Android credentials. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "en-rUS-w320dp-h480dp-port-mdpi")
+@OptIn(ExperimentalTestApi::class)
+class SshTerminalRoboTest {
+    @get:Rule val ui = createEmptyComposeRule()
+
+    private class Peer : SshTerminal(NoHandle) {
+        val reply = Channel<String>(32)
+        val keys = mutableListOf<TerminalKey>()
+        var holdWrite: CompletableDeferred<Unit>? = null
+        var sent: String? = null
+        var bytes: ByteArray? = null
+        var retired = 0
+        override suspend fun nextOutput(): String? = reply.receiveCatching().getOrNull()
+        override suspend fun press(key: TerminalKey) { keys += key }
+        override suspend fun sendText(text: ByteArray) {
+            sent = text.decodeToString()
+            bytes = text
+            holdWrite?.await()
+        }
+        override fun disconnect() { retired++ }
+    }
+
+    private class Owner(val terminal: Peer = Peer()) : Session(NoHandle) {
+        var opens = 0
+        var live = true
+        var created: suspend () -> SshTerminal = { terminal }
+        override fun connected() = live
+        override fun retire() { live = false }
+        override suspend fun summary() = Summary("Test",0uL,null,null,1uL)
+        override suspend fun openTerminal(): SshTerminal { opens++; return created() }
+    }
+
+    private fun action(text: String) = ui.onNode(hasText(text) and hasClickAction())
+
+    private fun focus(value: Boolean) = ui.runOnIdle {
+        val root = checkNotNull(ShadowDialog.getLatestDialog()?.window?.decorView?.parent)
+        Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(value)
+    }
+
+    @Test fun consoleRequiresFocusedReviewAndSendsTextAndEnterSeparately() {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val peer = Owner()
+        val config = HostConfig("terminal-fixture","Test host","host.invalid",22u,"tester","",true,false,30u,true)
+        val pin = "SHA256:" + "A".repeat(43)
+        val remote = Remote(config.address,22,config.user,"","–","–",true,"",pin)
+        val route = Connection(Host(config.id,config.name,"","",false,remote,config))
+        val a = Actions(go = {},back = {},panel = {},review = {},workspace = config.id,
+            save = {},delete = {},unlock = { error("Unexpected unlock") },trust = { _,_,_ -> },
+            preview = false,identity = {},connection = route,covered = false,recent = emptyList(),
+            record = {},integration = null,servers = emptyList(),saveServer = { _,_,_ -> },openServer = {},
+            preferences = LauncherPreferences(null),lock = {},canRestore = false,restored = {})
+        try {
+            runBlocking { route.load(refresh = true) { _, _ -> peer } }
+            controller.get().setContent { LauncherTheme { Console(a,config.name) } }
+            ui.waitForIdle()
+            assertEquals(0,peer.opens)
+            action("Interactive SSH terminal").assertIsDisplayed().performClick()
+            ui.waitForIdle()
+            assertEquals(0,peer.opens)
+            ui.onNodeWithText(pin.chunked(26).joinToString("\n")).assertIsDisplayed()
+            val window = checkNotNull(ShadowDialog.getLatestDialog()?.window)
+            assertTrue(window.attributes.flags and FLAG_SECURE != 0)
+            focus(true)
+            action("Open terminal").assertIsEnabled().performClick()
+            ui.waitForIdle()
+            assertEquals(1,peer.opens)
+            val text = ui.onNodeWithContentDescription("Text to send")
+            ui.runOnIdle {
+                checkNotNull(controller.get().getSystemService(ClipboardManager::class.java))
+                    .setPrimaryClip(ClipData.newPlainText("Fixture","Not typed"))
+            }
+            text.performClick()
+            ui.runOnIdle {
+                val now = SystemClock.uptimeMillis()
+                for ((key,meta) in listOf(KeyEvent.KEYCODE_V to KeyEvent.META_CTRL_LEFT_ON,
+                    KeyEvent.KEYCODE_V to KeyEvent.META_META_RIGHT_ON,
+                    KeyEvent.KEYCODE_INSERT to KeyEvent.META_SHIFT_LEFT_ON, KeyEvent.KEYCODE_PASTE to 0)) {
+                    // Send real modifier bits; the Compose test injector can deliver an ordinary 'v'.
+                    for (press in listOf(KeyEvent.ACTION_DOWN,KeyEvent.ACTION_UP))
+                        assertTrue(window.decorView.dispatchKeyEvent(KeyEvent(now,now,press,key,0,meta)))
+                }
+            }
+            action("Send text").assertIsNotEnabled()
+            assertNull(peer.terminal.sent)
+            text.performTextInput("Keyboard-provided draft")
+            action("Send text").assertIsEnabled()
+            assertNull(peer.terminal.sent)
+            text.performTextReplacement("print status")
+            action("Send text").assertIsEnabled().performClick()
+            ui.waitForIdle()
+            assertEquals("print status",peer.terminal.sent)
+            assertTrue(checkNotNull(peer.terminal.bytes).all { it == 0.toByte() })
+            assertTrue(peer.terminal.keys.isEmpty())
+            action("Enter").performClick()
+            ui.waitForIdle()
+            assertEquals(listOf(TerminalKey.ENTER),peer.terminal.keys)
+            assertTrue(peer.terminal.reply.trySend("sample output").isSuccess)
+            ui.waitUntil(5_000) {
+                ui.onAllNodesWithText("sample output").fetchSemanticsNodes().isNotEmpty()
+            }
+            focus(false)
+            ui.waitForIdle()
+            assertEquals(1,peer.terminal.retired)
+            assertTrue(peer.terminal.uniffiIsDestroyed)
+            ui.onNodeWithText("sample output").assertDoesNotExist()
+            assertEquals(1,peer.opens)
+        } finally {
+            route.close()
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test fun boundedTailAndPendingWriteAreRetiredWithoutASecondOpen() = runBlocking {
+        val owner = Owner()
+        var allowed = false
+        val run = SshTerminalRun(this,owner) { allowed }
+        try {
+            run.open()
+            assertEquals(TerminalPhase.Review,run.phase)
+            assertEquals(0,owner.opens)
+            allowed = true
+            run.open()
+            run.open()
+            await { run.phase == TerminalPhase.Open }
+            assertEquals(1,owner.opens)
+            repeat(22) { owner.terminal.reply.send("line $it") }
+            await { run.output.lastOrNull()?.index == 21L }
+            assertEquals((7L..21L).toList(),run.output.map { it.index })
+            assertFalse(run.text("too\nlong"))
+            assertFalse(run.text("λ".repeat(513)))
+            owner.terminal.holdWrite = CompletableDeferred()
+            assertTrue(run.text(" note "))
+            await { owner.terminal.bytes != null }
+            assertFalse(run.key(TerminalKey.ENTER))
+            allowed = false
+            run.retire()
+            await { checkNotNull(owner.terminal.bytes).all { it == 0.toByte() } }
+            assertTrue(run.output.isEmpty())
+            assertTrue(owner.terminal.keys.isEmpty())
+            assertEquals(1,owner.terminal.retired)
+            assertEquals(TerminalPhase.Retired,run.phase)
+            assertFalse(run.text("late input"))
+            run.open()
+            assertEquals(1,owner.opens)
+        } finally { run.retire(); owner.close() }
+    }
+
+    @Test fun losingOwnerWhileOpeningClosesTheLateNativeHandle() = runBlocking {
+        val owner = Owner()
+        var pending: Continuation<SshTerminal>? = null
+        owner.created = { suspendCoroutine { pending = it } }
+        val run = SshTerminalRun(this,owner) { true }
+        try {
+            run.open()
+            await { pending != null }
+            assertEquals(TerminalPhase.Opening,run.phase)
+            run.retire()
+            val late = checkNotNull(pending)
+            pending = null
+            late.resume(owner.terminal)
+            await { owner.terminal.uniffiIsDestroyed }
+            assertEquals(1,owner.terminal.retired)
+            assertEquals(TerminalPhase.Retired,run.phase)
+            assertTrue(run.output.isEmpty())
+        } finally {
+            run.retire()
+            pending?.resume(owner.terminal)
+            owner.close()
+        }
+    }
+
+    @Test fun eofKeepsOnlyTheVisibleTailAndCannotSendAgain() = runBlocking {
+        val owner = Owner()
+        val run = SshTerminalRun(this,owner) { true }
+        try {
+            run.open()
+            await { run.phase == TerminalPhase.Open }
+            owner.terminal.reply.send("done")
+            owner.terminal.reply.close()
+            await { run.phase == TerminalPhase.Ended }
+            assertEquals(R.string.terminal_ended,run.notice)
+            assertEquals(listOf("done"),run.output.map { it.text })
+            assertFalse(run.key(TerminalKey.ENTER))
+            assertEquals(1,owner.terminal.retired)
+        } finally { run.retire(); owner.close() }
+        assertTrue(run.output.isEmpty())
+    }
+
+    private suspend fun await(predicate: () -> Boolean) = withTimeout(5_000) {
+        while (!predicate()) delay(1)
+    }
+}

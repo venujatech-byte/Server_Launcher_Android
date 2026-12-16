@@ -138,6 +138,7 @@ fun Console(a: Actions, name: String, initialTab: Int = 0) {
                     ListRow(R.drawable.ic_link, s(R.string.project_ssh_status), s(R.string.connect_first), Tone.Warn,
                         { a.go(Page.Overview) })
                 }
+                else if (tab == 0) SshTerminalRow(a)
                 if (error != 0) WorkspaceNotice(s(R.string.execution_blocked), s(error), true)
             }
             if (tab == 0) {
