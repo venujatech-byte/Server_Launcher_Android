@@ -95,7 +95,8 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
         var follow by remember { mutableStateOf(false) }
         var query by remember { mutableStateOf("") }
         var filtered by remember { mutableStateOf(false) }
-        val status = remoteRead(a, current, refresh, follow) { current.read(it) }
+        val stats = if (page == EnginePage.Statistics) containerStats(a,current,session,refresh,follow) else null
+        val status = stats?.status ?: remoteRead(a,current,refresh,follow) { current.read(it) }
         val rows = status.value.orEmpty()
         val visible = remember(rows, query, filtered) {
             val matching = matchingRows(rows, query, page == EnginePage.Logs && filtered)
@@ -169,8 +170,13 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
                             s(R.string.engine_attachments_scope),onClick = { visit(target) }) }
                     }
                     if (page == EnginePage.Statistics || page == EnginePage.Logs) {
-                        Rows { ToggleRow(R.drawable.ic_refresh_cw, s(R.string.service_follow),
-                            s(R.string.service_follow_hint), follow) { follow = it } }
+                        Rows { ToggleRow(R.drawable.ic_refresh_cw,
+                            s(if (stats == null) R.string.service_follow else R.string.engine_follow_stats),
+                            s(if (stats == null) R.string.service_follow_hint else R.string.engine_follow_stats_hint),follow) {
+                            if (!it) stats?.trend?.clear()
+                            follow = it
+                        } }
+                        if (status.error == 0) stats?.trend?.let { ContainerTrendCard(it) }
                     }
                     if (page == EnginePage.Logs) {
                         Text(s(R.string.engine_log_scope), Modifier.padding(vertical = 8.dp), style = Body, color = Dim)

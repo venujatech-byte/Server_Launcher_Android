@@ -8,6 +8,15 @@
     <string name="engine_storage">Disk usage</string>
     <string name="engine_container">Container details</string>
     <string name="engine_stats">Resource usage</string>
+    <string name="engine_follow_stats">Follow statistics</string>
+    <string name="engine_follow_stats_hint">Show recent readings while this view is active.</string>
+    <string name="engine_recent_usage">Recent usage</string>
+    <string name="engine_trend_wait">Waiting for a followed reading.</string>
+    <string name="engine_trend_missing">No percentage in the latest reading.</string>
+    <string name="engine_trend_cpu">CPU percentage</string>
+    <string name="engine_trend_memory">Memory percentage</string>
+    <string name="engine_trend_values">Latest %1$.2f%% · Low %2$.2f%% · High %3$.2f%% · Readings: %4$d</string>
+    <string name="engine_trend_note">Each point is one reading, not a time interval. CPU can exceed 100% across multiple cores.</string>
     <string name="engine_container_logs">Container logs</string>
     <string name="engine_image">Image details</string>
     <string name="engine_layers">Layers</string>
