@@ -7,6 +7,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -15,6 +17,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource as s
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -128,7 +133,13 @@ fun Setup(a: Actions, previewInstalled: Boolean, onLinked: () -> Unit = { a.go(P
         Spacer(Modifier.height(18.dp))
         failure?.let { message ->
             Spacer(Modifier.height(10.dp))
-            Text(message, style = Body, color = Red)
+            val reveal = remember { BringIntoViewRequester() }
+            Text(message, Modifier.bringIntoViewRequester(reveal).semantics { liveRegion = LiveRegionMode.Polite },
+                style = Body, color = Red)
+            LaunchedEffect(message) {
+                withFrameNanos { } // Let a newly inserted error acquire layout coordinates.
+                reveal.bringIntoView()
+            }
             if (installed && !allowed) TextButton(settings) { Text(s(R.string.termux_settings), color = Blue) }
         }
         if (!installed && app != null) {

@@ -47,6 +47,26 @@ internal class TermuxSetupRoboTest : TermuxFixture() {
         preferences = LauncherPreferences(null), lock = {}, canRestore = false, restored = {}
     )
 
+    @Test @Config(fontScale = 1.5f, qualifiers = "en-rUS-w320dp-h480dp-port-mdpi")
+    fun checkAccessShowsTheFailureFromTheBottomWithoutAnotherGesture() = withHostCore {
+        integration.disconnect()
+        val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        try {
+            owner.get().setContent { LauncherTheme { Setup(actions(), false) } }
+            ui.onNodeWithText("Commands run with Termux", substring = true).performScrollTo().assertIsDisplayed()
+            ui.onNodeWithText("Confirm these choices").assertIsNotDisplayed()
+            ui.onNodeWithText("Check access").assertIsDisplayed().performClick()
+            ui.waitForIdle()
+            assertEquals(1, fake.starts)
+            respond(refusal())
+            ui.mainClock.advanceTimeBy(1_000)
+            ui.waitForIdle()
+            ui.onNodeWithText("Termux blocked external commands", substring = true).assertIsDisplayed()
+            assertFalse(integration.linked)
+            assertEquals(1, fake.starts)
+        } finally { owner.pause().stop().destroy() }
+    }
+
     private fun whole(node: SemanticsNodeInteraction, minLines: Int = 2) {
         val layouts = mutableListOf<TextLayoutResult>()
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
