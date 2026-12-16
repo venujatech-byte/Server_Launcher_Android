@@ -33,6 +33,9 @@ def check_archive(bundle):
         names = set(archive.namelist())
         require(len(names) == len(members) and len(names) < 50_000
                 and sum(item.file_size for item in members) < 768 << 20, "Unsafe archive limits")
+        # Only the base manifest is reviewed. Never sign an extra feature module on that basis.
+        require(not any(n.endswith("/manifest/AndroidManifest.xml") and n != "base/manifest/AndroidManifest.xml"
+                        for n in names), "Unreviewed module manifest")
         for item in members:
             name = item.filename
             require(not name.startswith("/") and ".." not in name.split("/") and "\\" not in name

@@ -2,9 +2,8 @@
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 NAME = ANDROID + "name"
 REQUIRED = {"android.permission.INTERNET", "com.termux.permission.RUN_COMMAND"}
-BROAD = {"android.permission." + item for item in (
-    "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "MANAGE_EXTERNAL_STORAGE", "QUERY_ALL_PACKAGES"
-)}
+# AndroidX contributes biometric support and the app's private receiver permission.
+BIOMETRIC = {"android.permission.USE_BIOMETRIC", "android.permission.USE_FINGERPRINT"}
 
 
 def check_private_components(root, app):
@@ -35,10 +34,12 @@ def check_private_components(root, app):
 
 
 def check_surface(root):
+    allowed = REQUIRED | BIOMETRIC | {root.get("package", "") + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"}
     permissions = {node.get(NAME) for node in root if node.tag.startswith("uses-permission")}
-    if (not REQUIRED <= permissions or permissions & BROAD
-            or any((name or "").startswith("android.permission.FOREGROUND_SERVICE") for name in permissions)):
-        raise SystemExit("Missing network/Termux permission or unexpected broad or foreground access")
+    permanent = {node.get(NAME) for node in root.findall("uses-permission")
+                 if node.get(ANDROID + "maxSdkVersion") is None}
+    if not REQUIRED <= permanent or not permissions <= allowed:
+        raise SystemExit("Missing network/Termux permission or unexpected permission in the merged manifest")
     app = root.find("application")
     if app is None or app.get(ANDROID + "enabled", "true") != "true":
         raise SystemExit("Missing or disabled application")

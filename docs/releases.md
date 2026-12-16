@@ -56,7 +56,10 @@ keystore, SSH private key and local configuration filenames. This catches
 accidental packaging, not renamed secrets. Keep credentials outside the source tree.
 A fresh protected job accepts the unsigned bundle as data, checks the app ID,
 version, release manifest and both native ABIs, verifies the pinned bundletool
-digest, signs the AAB and generates APKs from that same AAB. Each APK must
+digest, signs the AAB and generates APKs from that same AAB. Only the base
+module is supported. The merged permission list is limited to network and
+Termux command access, biometric authentication and the app's private
+AndroidX receiver permission. Review any change to that list before signing. Each APK must
 pass the certificate and [16 KiB ZIP alignment](https://developer.android.com/tools/zipalign)
 checks. ZIP alignment does not prove a native library runs on a device with
 16 KiB pages. The publisher

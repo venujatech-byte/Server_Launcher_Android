@@ -58,6 +58,24 @@ class PackageTest(unittest.TestCase):
             with self.subTest(xml=bad), self.assertRaises(SystemExit):
                 package.check_manifest(bad, "0.0.1")
 
+    def test_permission_boundary_includes_merged_dependencies(self):
+        def add(name, tag="uses-permission"):
+            return MANIFEST.replace("<queries>", f'<{tag} android:name="{name}"/><queries>')
+
+        for name in ("android.permission.USE_BIOMETRIC", "android.permission.USE_FINGERPRINT",
+                     "dev.serverlauncher.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"):
+            package.check_manifest(add(name), "0.0.1")
+        for name in ("android.permission.RECORD_AUDIO", "android.permission.CAMERA",
+                     "android.permission.READ_MEDIA_IMAGES", "android.permission.READ_CONTACTS",
+                     "android.permission.ACCESS_FINE_LOCATION", "some.other.app.REQUEST"):
+            for tag in ("uses-permission", "uses-permission-sdk-23"):
+                with self.subTest(name=name, tag=tag), self.assertRaisesRegex(SystemExit, "permission"):
+                    package.check_manifest(add(name, tag), "0.0.1")
+        limited = MANIFEST.replace('android:name="com.termux.permission.RUN_COMMAND"',
+                                   'android:maxSdkVersion="29" android:name="com.termux.permission.RUN_COMMAND"')
+        with self.assertRaisesRegex(SystemExit, "permission"):
+            package.check_manifest(limited, "0.0.1")
+
     def test_termux_visibility_and_private_callback_survive_packaging(self):
         short = MANIFEST.replace("dev.serverlauncher.data.CommandResult", ".data.CommandResult")
         package.check_manifest(short, "0.0.1")
@@ -99,7 +117,7 @@ class PackageTest(unittest.TestCase):
             link = ZipInfo("link")
             link.external_attr = (stat.S_IFLNK | 0o777) << 16
             for extra in (None, "../outside", "/absolute", "META-INF/SIGN.RSA", link,
-                          "base/assets/upload.JKS", "base/assets/key.keystore", "base/assets/file.p12",
+                          "feature/manifest/AndroidManifest.xml", "base/assets/upload.JKS", "base/assets/key.keystore", "base/assets/file.p12",
                           "base/root/store.pfx", "base/assets/.env", "base/root/app/local.properties",
                           "base/assets/keystore.properties", "base/assets/private/id_ed25519"):
                 with ZipFile(path, "w") as archive:
