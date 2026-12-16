@@ -1,5 +1,6 @@
 //! Read-only panels execute only native, closed-set queries on an active SSH
 //! workspace. A phone or PRoot runtime is never treated as a Docker host.
+mod cpu_execution;
 mod docker;
 mod machine;
 mod process_io;

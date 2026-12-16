@@ -1,0 +1,11 @@
+<resources>
+    <string name="logical_cpu_title">Logical CPU usage</string>
+    <string name="logical_cpu_open_hint">Measure one short sample on this Linux host.</string>
+    <string name="logical_cpu_hint">Measures time spent executing on each logical CPU over about one second. Idle time, I/O wait and time taken by the hypervisor are not execution time. This is not a clock reading, live total or continuous update.</string>
+    <string name="logical_cpu_sample">Sample logical CPU usage</string>
+    <string name="logical_cpu_failed">Could not sample logical CPU usage on this host.</string>
+    <string name="logical_cpu_row">Logical CPU %1$d</string>
+    <string name="logical_cpu_unavailable">Unavailable</string>
+    <string name="logical_cpu_percent">%1$.1f%%</string>
+    <string name="logical_cpu_small" formatted="false">Less than 0.1%</string>
+</resources>

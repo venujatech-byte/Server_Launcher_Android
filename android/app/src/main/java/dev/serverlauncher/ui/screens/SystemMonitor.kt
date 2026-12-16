@@ -163,6 +163,11 @@ private fun MonitorPanel(
 ) {
     val state = observe(local, session, page, process?.id)
     var expanded by remember { mutableStateOf<PanelRow?>(null) }
+    var logicalCpu by remember { mutableStateOf(false) }
+    if (logicalCpu) {
+        LogicalCpuUsage(a, target) { logicalCpu = false }
+        return
+    }
     val selected = expanded
     if (selected != null) {
         MonitorReading(target, selected) { expanded = null }
@@ -206,6 +211,15 @@ private fun MonitorPanel(
                 item { SectionHeader(s(R.string.monitor_highlights, target)) }
                 item { MonitorGrid(local, open) }
                 if (local) item { Text(s(R.string.monitor_phone_hint), style = Body, color = Muted) }
+            }
+            if (!local && page == MonitorPage.Cpu && a.verifiedSession != null) item {
+                Rows {
+                    ListRow(R.drawable.ic_activity, s(R.string.logical_cpu_title),
+                        s(R.string.logical_cpu_open_hint), Tone.Info, {
+                            state.request(run = false)
+                            logicalCpu = true
+                        })
+                }
             }
             if (page.canPoll()) item {
                 MonitorRefresh(state.seconds) { state.request(it, run = it != 0) }
