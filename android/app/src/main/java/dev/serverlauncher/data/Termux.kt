@@ -214,7 +214,9 @@ class Termux internal constructor(private val context: Context, private val visi
             // Discovery is not consent to use the only (or a replacement) guest.
             selectedProfile = selectedProfile?.takeIf { it in profiles }
             profilesChecked = true
-            if (names == null) profileError = result.message ?: context.getString(R.string.proot_list_failed)
+            if (names == null) profileError = if (result.fileMissing)
+                context.getString(R.string.proot_list_missing)
+            else result.message ?: context.getString(R.string.proot_list_failed)
         } finally { checkingProfiles = false }
     }
 

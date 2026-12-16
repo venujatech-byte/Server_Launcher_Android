@@ -16,6 +16,6 @@
     <string name="tail_invalid">The login request was not recognized. No link was opened.</string>
     <string name="tail_expired">This SSH check expired. Start a fresh connection.</string>
     <string name="tail_no_browser">Could not open the login page. Enable a browser for HTTPS links and start a new check.</string>
-    <string name="tail_denied">Tailscale SSH did not authorize this account. Check the remote username and your tailnet SSH policy.</string>
+    <string name="tail_denied">Tailscale SSH sign-in did not complete. Check that both devices are connected to the tailnet, then verify the remote username and SSH access policy.</string>
     <string name="tail_unreachable">Could not reach Tailscale SSH. Check that the phone and server are on the same tailnet, the saved address is the Tailscale IP or MagicDNS name, and the server has Tailscale SSH enabled.</string>
 </resources>

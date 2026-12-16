@@ -1,6 +1,6 @@
 <resources>
     <string name="connecting">Connecting to SSH…</string>
-    <string name="auth_rejected">SSH authentication failed. Check the account and identity.</string>
+    <string name="auth_rejected">SSH sign-in did not complete. Check that the host is reachable, then verify the SSH username and password or key.</string>
     <string name="missing_identity">Add an SSH key or select Password in SSH settings.</string>
     <string name="ssh_password_required">Open the host overview and enter your SSH password to reconnect.</string>
     <string name="trust_needed">Review the host key before connecting.</string>

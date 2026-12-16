@@ -3,6 +3,7 @@ package dev.serverlauncher.data
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Bundle
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.setContent
 import androidx.activity.result.ActivityResultRegistry
@@ -53,6 +54,10 @@ internal class TermuxSetupRoboTest : TermuxFixture() {
         assertTrue(text.size.width > 0 && text.lineCount >= minLines)
         assertFalse(text.hasVisualOverflow)
         assertFalse(text.isLineEllipsized(text.lineCount - 1))
+    }
+
+    private fun missingFile() = data("").apply {
+        putInt("err", 150); remove("exitCode"); putString("errmsg", "Private file path")
     }
 
     @Test fun denialInterruptedAndLateChecksNeedFreshConsent() = withHostCore {
@@ -122,9 +127,7 @@ internal class TermuxSetupRoboTest : TermuxFixture() {
             ui.onNodeWithText("Termux blocked external commands", substring = true).performScrollTo().assertIsDisplayed()
             ui.onNodeWithText("RunCommandService", substring = true).assertDoesNotExist()
             probe(2)
-            respond(data("").apply {
-                putInt("err", 150); remove("exitCode"); putString("errmsg", "Private file path")
-            })
+            respond(missingFile())
             ui.onNodeWithText("may still need first-time setup", substring = true).performScrollTo().assertIsDisplayed()
             ui.onNodeWithText("\"\$PREFIX/bin/echo\" launcher-ok", substring = true).assertExists()
             ui.onNodeWithText("Private file path", substring = true).assertDoesNotExist()
@@ -154,23 +157,29 @@ internal class TermuxSetupRoboTest : TermuxFixture() {
         val common = "a".repeat(249)
         val first = common + "0"
         val second = common + "1"
-        fun refresh(output: String, code: Int = 0) {
+        fun refresh(reply: Bundle) {
             ui.onAllNodesWithText("Refresh").onLast().performClick()
             ui.waitForIdle()
             val sent = fake.sent.last()
             assertEquals(TERMUX_BIN + "proot-distro", sent.getStringExtra("com.termux.RUN_COMMAND_PATH"))
             assertArrayEquals(arrayOf("list", "--quiet"), sent.getStringArrayExtra("com.termux.RUN_COMMAND_ARGUMENTS"))
-            respond(data(output, code))
+            respond(reply)
             ui.waitForIdle()
         }
         try {
             owner.get().setContent { LauncherTheme { Proot(actions(), null) } }
-            refresh("ubuntu\n", 1)
+            refresh(missingFile())
+            val missing = ui.onNodeWithText("missing file before listing guests", substring = true)
+            missing.assertExists()
+            ui.onNodeWithText("Private file path", substring = true).assertDoesNotExist()
+            assertTrue(integration.linked)
+            refresh(data("ubuntu\n", 150)) // Process exit 150 is not a pre-start error.
+            missing.assertDoesNotExist()
             assertTrue(integration.profiles.isEmpty())
             ui.onNodeWithText("Could not read a complete list", substring = true).assertExists()
-            refresh("")
+            refresh(data(""))
             ui.onNodeWithText("Back up your guest", substring = true).assertExists()
-            refresh((listOf(first, second) + blocked).joinToString("\n"))
+            refresh(data((listOf(first, second) + blocked).joinToString("\n")))
             assertEquals(listOf(first, second), integration.profiles)
             ui.onAllNodesWithText("Name too long to launch safely", substring = true).assertCountEquals(2)
             for (name in blocked) {
@@ -192,7 +201,7 @@ internal class TermuxSetupRoboTest : TermuxFixture() {
                 hasAnyAncestor(isDialog()), useUnmergedTree = true))
             ui.onNodeWithText("Cancel").performClick()
             ui.waitForIdle()
-            assertEquals("Only the three requested list checks", 3, fake.starts)
+            assertEquals("Only the four requested list checks", 4, fake.starts)
         } finally { owner.pause().stop().destroy() }
     }
 }
