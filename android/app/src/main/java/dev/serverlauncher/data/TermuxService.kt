@@ -22,8 +22,11 @@ class CommandResult : BroadcastReceiver() {
         TermuxCallbacks.deliver(intent.action ?: return) {
             val result = intent.getBundleExtra("result") ?: return@deliver invalidResult()
             @Suppress("DEPRECATION") // Reject missing or mis-typed keys rather than defaulting to success.
+            val exit = result.get("exitCode") as? Int
+            if (exit == null && result.containsKey("exitCode")) return@deliver invalidResult()
+            @Suppress("DEPRECATION")
             decodeTermuxResult(
-                result.get("err") as? Int, result.get("exitCode") as? Int,
+                result.get("err") as? Int, exit,
                 result.getString("stdout"), result.getString("stderr"),
                 result.getString("stdout_original_length"), result.getString("stderr_original_length"),
                 result.getString("errmsg"),

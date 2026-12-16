@@ -25,6 +25,7 @@ class Termux internal constructor(private val context: Context, private val visi
     private val launch get() = context.packageManager.getLaunchIntentForPackage(TERMUX_PACKAGE)
     private var binding: String? = null
     private var revision = 0L
+    private var approval = 0L
     private var verifying = false
     private var retired = false
     var directory by mutableStateOf("")
@@ -129,6 +130,7 @@ class Termux internal constructor(private val context: Context, private val visi
             return TermuxResult(message = status)
         }
         val generation = revision
+        val approved = approval
         val id = UUID.randomUUID().toString()
         val callback = context.termuxReceipt(id) ?: return TermuxResult(message = context.getString(R.string.termux_failed))
         val response = TermuxCallbacks.register(id)
@@ -147,7 +149,13 @@ class Termux internal constructor(private val context: Context, private val visi
             if (generation == revision) refresh()
             if (generation != revision || !allowed || !probe && !linked)
                 TermuxResult(message = "Termux access changed. The process may still be running in Termux.")
-            else result ?: TermuxResult(message = if (probe) context.getString(R.string.termux_probe_timeout)
+            else if (!probe && result?.policyDenied == true && approval == approved) {
+                // Never revoke a newer verification, reset profiles or cancel unrelated commands.
+                prefs.edit().remove("linkedInstall").apply()
+                linked = false
+                linkError = result.message
+                result
+            } else result ?: TermuxResult(message = if (probe) context.getString(R.string.termux_probe_timeout)
                 else "No result in time. The process may still be running in Termux.")
         } finally {
             TermuxCallbacks.withdraw(id)
@@ -171,6 +179,7 @@ class Termux internal constructor(private val context: Context, private val visi
             if (generation != revision || !visible() || !current()) return@withContext false
             if (result.verifiesLink() && allowed && binding != null) {
                 prefs.edit().putString("linkedInstall", binding).remove("linked").apply()
+                approval++
                 linked = true
             } else {
                 disconnect()
@@ -193,6 +202,10 @@ class Termux internal constructor(private val context: Context, private val visi
         try {
             val result = dispatch(listDistros().request(), 15_000L)
             if (generation != revision) return@withContext
+            if (result.policyDenied) {
+                profileError = result.message
+                return@withContext
+            }
             val names = result.installedProfiles()
             profiles = names.orEmpty()
             // Discovery is not consent to use the only (or a replacement) guest.

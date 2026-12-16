@@ -100,6 +100,7 @@ class TermuxResult internal constructor(
     val exitCode: Int? = null,
     val truncated: Boolean = false,
     val message: String? = null,
+    internal val policyDenied: Boolean = false,
 ) {
     val successful get() = message == null && exitCode == 0
 }
@@ -113,8 +114,17 @@ internal fun decodeTermuxResult(
 ): TermuxResult {
     if (err == null) return invalidResult()
     // Never render or retain a plugin stack trace, its paths or the command itself.
-    if (err != -1 && internalError?.contains("allow-external-apps", ignoreCase = true) == true)
-        return TermuxResult(message = "Termux blocked external commands. Check allow-external-apps=true and run termux-reload-settings in Termux.")
+    if (err != -1 && internalError?.contains("allow-external-apps", ignoreCase = true) == true) {
+        // RunCommandService v0.118.3: ERRNO_FAILED before execution, not a process result.
+        // A generic error mentioning the setting may suggest a check but must not revoke access.
+        val denied = err == 2 && exitCode == null && stdout == "" && stderr == "" &&
+            stdoutLength == "0" && stderrLength == "0" && internalError.lineSequence().any {
+                it.contains("RunCommandService") && it.contains("`allow-external-apps`") &&
+                    it.contains("`true`") && it.contains("`~/.termux/termux.properties`")
+            }
+        return TermuxResult(message = "Termux blocked external commands. Check allow-external-apps=true and run termux-reload-settings in Termux.",
+            policyDenied = denied)
+    }
     if (err != -1) return TermuxResult(message = "Termux error $err. Check external app access, packages and directory.")
     if (exitCode == null || stdout == null) return invalidResult()
     val out = stdout.takeLast(MAX_BYTES)

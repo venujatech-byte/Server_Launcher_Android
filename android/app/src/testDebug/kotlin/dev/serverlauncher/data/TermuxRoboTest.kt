@@ -209,6 +209,50 @@ class TermuxRoboTest {
         assertFalse(error.message.orEmpty().contains("PRIVATE"))
     }
 
+    private val policy = "RunCommandService requires `allow-external-apps` property to be set to `true` in `~/.termux/termux.properties` file."
+    private fun refusal() = data("").apply {
+        putInt("err", 2); remove("exitCode"); putString("errmsg", "Error 2\nError: $policy")
+    }
+
+    @Test fun confirmedPolicyDenialRetiresOnlyTheActiveLinkWithoutRetry() = runBlocking {
+        val prefs = fake.getSharedPreferences("integration", 0)
+        prefs.edit().putString("unrelated", "kept").commit()
+        integration.directory = "projects"
+        val request = run(TermuxRequest("echo"))
+        deliver(refusal())
+        assertTrue(request.await().policyDenied)
+        integration.refresh()
+        assertTrue(integration.allowed)
+        assertFalse(integration.linked)
+        assertFalse(prefs.contains("linkedInstall"))
+        assertEquals("kept", prefs.getString("unrelated", null))
+        assertEquals("projects", integration.directory)
+        assertFalse(integration.executeReviewed(TermuxRequest("echo")).successful)
+        assertEquals(1, fake.starts)
+    }
+
+    @Test fun staleMalformedAndProcessRepliesCannotRevokeConsent() = runBlocking {
+        for (bundle in listOf(
+            data("", 1).apply { putString("stderr", policy); putString("stderr_original_length", policy.length.toString()) },
+            refusal().apply { putString("errmsg", "A path mentioned allow-external-apps") },
+            refusal().apply { putInt("err", 1) },
+            refusal().apply { putString("exitCode", "0") },
+            refusal().apply { putInt("exitCode", 1) },
+            refusal().apply { remove("stdout_original_length") },
+        )) {
+            val request = run(TermuxRequest("echo"))
+            deliver(bundle)
+            assertFalse(request.await().policyDenied)
+            integration.refresh()
+            assertTrue(integration.linked)
+        }
+        val late = run(TermuxRequest("echo"))
+        late.cancelAndJoin()
+        deliver(refusal())
+        integration.refresh()
+        assertTrue(integration.linked)
+    }
+
     @Test fun permissionAndPackageIdentityFence() {
         fake.granted = false; integration.refresh()
         assertFalse(integration.allowed); assertFalse(integration.linked)
@@ -274,6 +318,20 @@ class TermuxRoboTest {
             fake.sent.last().getStringArrayExtra(RUN + "_ARGUMENTS")!!.toList())
         assertFalse(fake.sent.last().getBooleanExtra(RUN + "_BACKGROUND", true))
         verifyGuestFolder()
+        val pending = run(TermuxRequest("echo"))
+        val old = fake.sent.lastIndex
+        val recheck = async(start = CoroutineStart.UNDISPATCHED) { integration.verify() }
+        deliver(data("launcher-ok\n"))
+        assertTrue(recheck.await())
+        deliver(refusal(), old)
+        assertTrue(pending.await().policyDenied)
+        assertTrue(integration.linked)
+        val denied = async(start = CoroutineStart.UNDISPATCHED) { integration.refreshProfiles() }
+        deliver(refusal())
+        denied.await()
+        assertFalse(integration.linked)
+        assertEquals(listOf("ubuntu"), integration.profiles)
+        assertEquals("ubuntu", integration.selectedProfile)
         integration.disconnect()
         val hidden = async(start = CoroutineStart.UNDISPATCHED) { integration.verify() }
         visible = false
