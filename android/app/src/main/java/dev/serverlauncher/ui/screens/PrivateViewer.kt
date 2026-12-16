@@ -15,7 +15,8 @@ import dev.serverlauncher.ui.theme.*
 @Composable
 internal fun PrivateViewer(a: Actions, protocol: ViewerProtocol, address: String, service: String, png: FramePicker?) {
     if (a.preview || a.deviceWorkspace) return
-    val host = a.connection?.host ?: return
+    val route = a.connection ?: return
+    val host = route.host
     val config = host.config?.copy() ?: return // UniFFI records are mutable; compare against the reviewed snapshot.
     if (host.id != a.workspace) return
     val session = a.verifiedSession
@@ -40,8 +41,10 @@ internal fun PrivateViewer(a: Actions, protocol: ViewerProtocol, address: String
             val latest by rememberUpdatedState(a)
             val latestChoice by rememberUpdatedState(choice)
             val selected = choice?.document
-            val current = { !latest.covered && latest.verifiedSession === session &&
-                latest.connection?.host?.config == config && latest.connection?.host?.info?.fingerprint == sshPin }
+            // Compare the exact verified snapshot instead of reparsing the address and pin on every frame.
+            val current = { !latest.covered && !latest.preview && latest.workspace == host.id &&
+                latest.connection === route && host.config == config && host.info?.fingerprint == sshPin &&
+                route.liveSession === session }
             TextButton({
                 if (active == null && current() && latestChoice?.busy != true &&
                     latestChoice?.document === selected &&
