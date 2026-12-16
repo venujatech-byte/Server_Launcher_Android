@@ -6,6 +6,7 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -15,6 +16,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -50,6 +53,8 @@ fun Setup(a: Actions, previewInstalled: Boolean, initialFailure: String? = null,
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val covered by rememberUpdatedState(a.covered)
+    val steps = remember { BringIntoViewRequester() }
+    val stepsFocus = remember { FocusRequester() }
     var probe by remember { mutableStateOf<Job?>(null) }
     val busy = probe != null
     val leave = { probe?.cancel(); a.back() }
@@ -161,13 +166,23 @@ fun Setup(a: Actions, previewInstalled: Boolean, initialFailure: String? = null,
                 ListRow(R.drawable.ic_key, s(R.string.grant), s(R.string.only_app), onClick = if (busy) null else grant) {
                     if (allowed) Glyph(R.drawable.ic_check, Green) else Text(s(R.string.allow), style = Small, color = Blue)
                 }
-                ListRow(R.drawable.ic_sliders_horizontal, s(R.string.external_enable), s(R.string.review_setting),
-                    onClick = if (busy) null else firstStep) { Text(s(R.string.open), style = Small, color = Blue) }
+                ListRow(R.drawable.ic_sliders_horizontal, s(R.string.termux_show_setup_steps), s(R.string.review_setting),
+                    onClick = if (app == null || busy || covered) null else ({
+                        scope.launch {
+                            steps.bringIntoView()
+                            if (!covered && app.installed && lifecycle.currentState == Lifecycle.State.RESUMED)
+                                stepsFocus.requestFocus()
+                        }
+                        Unit
+                    })) { Glyph(R.drawable.ic_chevron_down, Blue) }
             }
             if (app != null) {
                 Spacer(Modifier.height(12.dp))
-                Text(s(R.string.setting_help), style = Body, color = Muted)
-                SettingLine(s(R.string.termux_primary_editor))
+                Column(Modifier.bringIntoViewRequester(steps)) {
+                    Text(s(R.string.setting_help), Modifier.focusRequester(stepsFocus).focusable(),
+                        style = Body, color = Muted)
+                    SettingLine(s(R.string.termux_primary_editor))
+                }
                 SettingLine(s(R.string.termux_alternate_editor))
                 Text(s(R.string.termux_edit_setting), style = Body, color = Muted)
                 SettingLine(s(R.string.termux_setting_value))

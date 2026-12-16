@@ -9,8 +9,8 @@
     <string name="install_termux">Install Termux</string>
     <string name="grant">Grant command access</string>
     <string name="only_app">In Android settings for Server Launcher.</string>
-    <string name="external_enable">Enable external apps</string>
-    <string name="review_setting">This Termux setting affects all authorized apps.</string>
+    <string name="termux_show_setup_steps">Show setup steps</string>
+    <string name="review_setting">Enable external apps in Termux. This setting affects all authorized apps.</string>
     <string name="open">Open</string>
     <string name="trusted_apps">Only connect apps you trust</string>
     <string name="trusted_detail">Commands run with Termux’s access. Disconnect forgets the link. To revoke access, also remove the Android command permission.</string>

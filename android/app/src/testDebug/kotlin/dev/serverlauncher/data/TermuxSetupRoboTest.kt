@@ -90,14 +90,17 @@ internal class TermuxSetupRoboTest : TermuxFixture() {
         } finally { owner.pause().stop().destroy() }
     }
 
-    @Test fun aReviewedGuestOpensTermuxOnlyAfterExplicitActivityTap() = withHostCore {
-        val launcher = ComponentName(TERMUX_PACKAGE, "com.termux.app.TermuxActivity")
+    private fun launchableTermux(): ComponentName = ComponentName(TERMUX_PACKAGE, "com.termux.app.TermuxActivity").also {
         shadowOf(fake.packageManager).apply {
-            addActivityIfNotPresent(launcher)
-            addIntentFilterForActivity(launcher, IntentFilter(Intent.ACTION_MAIN).apply {
+            addActivityIfNotPresent(it)
+            addIntentFilterForActivity(it, IntentFilter(Intent.ACTION_MAIN).apply {
                 addCategory(Intent.CATEGORY_LAUNCHER)
             })
         }
+    }
+
+    @Test fun aReviewedGuestOpensTermuxOnlyAfterExplicitActivityTap() = withHostCore {
+        val launcher = launchableTermux()
         val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         try {
             owner.get().setContent { LauncherTheme { Proot(actions(), null) } }
@@ -132,8 +135,9 @@ internal class TermuxSetupRoboTest : TermuxFixture() {
     }
 
     @Test @Config(fontScale = 1.5f, qualifiers = "en-rUS-w320dp-h480dp-port-mdpi")
-    fun checkAccessShowsTheFailureFromTheBottomWithoutAnotherGesture() = withHostCore {
+    fun checkAccessShowsTheFailureAndSetupStepsStayInServerLauncher() = withHostCore {
         integration.disconnect()
+        val launcher = launchableTermux()
         val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         try {
             owner.get().setContent { LauncherTheme { Setup(actions(), false) } }
@@ -147,6 +151,16 @@ internal class TermuxSetupRoboTest : TermuxFixture() {
             ui.waitForIdle()
             ui.onNodeWithText("Termux blocked external commands", substring = true).assertIsDisplayed()
             assertFalse(integration.linked)
+            val show = ui.onNode(hasText("Show setup steps") and hasClickAction())
+            show.performScrollTo().assertIsDisplayed().performClick()
+            ui.waitForIdle()
+            ui.onNodeWithText("In Termux, edit one file.", substring = true).assertIsDisplayed().assertIsFocused()
+            ui.onNodeWithText("nano ~/.termux/termux.properties", useUnmergedTree = true).assertIsDisplayed()
+            assertTrue(fake.activityStarts.isEmpty())
+            assertEquals(1, fake.starts)
+            ui.onNode(hasText("Open Termux 0.118.3") and hasClickAction()).performScrollTo().performClick()
+            ui.waitForIdle()
+            assertEquals(listOf(launcher), fake.activityStarts)
             assertEquals(1, fake.starts)
         } finally { owner.pause().stop().destroy() }
     }
