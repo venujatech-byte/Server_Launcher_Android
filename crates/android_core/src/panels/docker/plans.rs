@@ -9,6 +9,7 @@ use crate::{
 };
 use std::sync::Arc;
 
+mod rename;
 mod resources;
 use resources::ContainerOptions;
 

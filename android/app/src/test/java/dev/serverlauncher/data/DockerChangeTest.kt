@@ -39,6 +39,18 @@ class DockerChangeTest {
         assertTrue(input.ready)
     }
 
+    @Test fun renameIsScopedToOneExactReviewedContainer() {
+        val target = EngineLocation(EnginePage.Container, "a".repeat(64), "test", state = "running")
+        val form = EngineInput(EngineChange.Rename, target, first = "not used", second = "front-end.2")
+        assertTrue(form.ready)
+        assertEquals(target.id, form.target)
+        for (bad in listOf("", "-flag", "test", "multiple names", "part/other", "a".repeat(129)))
+            assertFalse(form.copy(second = bad).ready)
+        for (wrong in listOf(target.copy(id = "a".repeat(12)), target.copy(state = "dead"),
+            target.copy(label = ""), target.copy(page = EnginePage.Image)))
+            assertFalse(form.copy(location = wrong).ready)
+    }
+
     @Test fun requirePathAndProjectBeforeReadingCompose() {
         val input = EngineInput(EngineChange.Inspect, EngineLocation(EnginePage.Compose))
         assertFalse(input.ready)

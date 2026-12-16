@@ -16,6 +16,7 @@ internal enum class EngineChange(
     Restart(R.string.engine_restart, DockerAction.RESTART),
     Pause(R.string.engine_pause, DockerAction.PAUSE),
     Resume(R.string.engine_resume, DockerAction.UNPAUSE),
+    Rename(R.string.engine_rename, second = R.string.engine_new_name, note = R.string.engine_rename_note),
     Pull(R.string.engine_pull, DockerAction.PULL, first = R.string.engine_image_name),
     NewNetwork(R.string.engine_create_network, plan = DockerPlan.CREATE_NETWORK, first = R.string.engine_name),
     NewVolume(R.string.engine_create_volume, plan = DockerPlan.CREATE_VOLUME, first = R.string.engine_name),
@@ -59,13 +60,17 @@ internal fun EnginePage.changes(): List<EngineChange> = run {
         EnginePage.Compose -> listOf(EngineChange.Inspect, EngineChange.Up, EngineChange.RestartProject,
             EngineChange.ProjectLogs, EngineChange.Down)
         EnginePage.Container -> listOf(EngineChange.Start, EngineChange.Stop, EngineChange.Restart, EngineChange.Pause,
-            EngineChange.Resume, EngineChange.Shell, EngineChange.RemoveContainer)
+            EngineChange.Resume, EngineChange.Rename, EngineChange.Shell, EngineChange.RemoveContainer)
         EnginePage.Image -> listOf(EngineChange.Tag, EngineChange.Save, EngineChange.RemoveImage)
         EnginePage.Network -> listOf(EngineChange.RemoveNetwork)
         EnginePage.Volume -> listOf(EngineChange.RemoveVolume)
         else -> emptyList()
     }
 }
+
+private val containerName = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
+private val containerId = Regex("[a-f0-9]{64}")
+private val renameStates = setOf("running", "paused", "created", "exited")
 
 internal data class EngineInput(
     val operation: EngineChange, val location: EngineLocation,
@@ -74,12 +79,16 @@ internal data class EngineInput(
 ) {
     private val creating get() = operation == EngineChange.NewContainer
     val target get() = if (operation.first == null) location.id else first
-    val ready get() = operation in location.page.changes() && target.isNotBlank() &&
+    private val validRename get() = operation != EngineChange.Rename || target.matches(containerId) &&
+        location.state in renameStates && location.label.matches(containerName) &&
+        second.matches(containerName) && second != location.label
+    val ready get() = operation in location.page.changes() && target.isNotBlank() && validRename &&
         (operation.second == null || second.isNotBlank()) &&
         if (creating) resources.valid else ports.isEmpty() && resources == ContainerLimits()
 
     fun prepare(session: Session): ReviewedTask? {
         if (!ready) return null
+        if (operation == EngineChange.Rename) return session.prepareDockerRename(target, location.label, location.state, second)
         operation.action?.let { return session.prepareDocker(it, target) }
         return operation.plan?.let { session.prepareDockerPlan(it, target, second, if (creating) resources.options(ports) else null) }
     }

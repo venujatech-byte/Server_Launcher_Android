@@ -6,6 +6,9 @@
     <string name="engine_restart">Restart container</string>
     <string name="engine_pause">Pause container</string>
     <string name="engine_resume">Resume container</string>
+    <string name="engine_rename">Rename container</string>
+    <string name="engine_new_name">New container name</string>
+    <string name="engine_rename_note">Use 1–128 letters, digits, periods, underscores or hyphens, starting with a letter or digit. Scripts and services using the old name may need an update. If the name or state changed, return to Containers and refresh before reviewing again.</string>
     <string name="engine_pull">Pull image</string>
     <string name="engine_create_network">Create bridge network</string>
     <string name="engine_create_volume">Create volume</string>

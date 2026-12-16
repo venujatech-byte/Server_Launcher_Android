@@ -34,7 +34,8 @@ internal data class EngineLocation(
     val page: EnginePage = EnginePage.Overview,
     val id: String = "",
     val label: String = "",
-    val project: String = ""
+    val project: String = "",
+    val state: String = ""
 ) {
     fun child(row: PanelRow): EngineLocation? {
         val next = when (page) {
@@ -45,7 +46,7 @@ internal data class EngineLocation(
             // Compose config paths can contain multiple remote files. Never run one from listing data.
             else -> return null
         }
-        return EngineLocation(next, row.id, row.title)
+        return EngineLocation(next, row.id, row.title, state = row.state)
     }
 
     suspend fun read(session: Session): List<PanelRow> {
