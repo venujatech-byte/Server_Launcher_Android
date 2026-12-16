@@ -34,29 +34,37 @@ internal fun basicOutput(input: InputStream): String {
 class IsolatedShellService : Service() {
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val child = AtomicReference<java.lang.Process?>()
-    private var used = false
+    private var bound = false
     private var deadline: Job? = null
-    private val receiver = Messenger(Handler(Looper.getMainLooper()) { request ->
-        if (!used && isolated() && request.sendingUid == applicationInfo.uid) {
-            val line = request.data.getString(SHELL_COMMAND).orEmpty()
-            val recipient = request.replyTo
-            if (recipient != null && validShellLine(line)) {
-                used = true
-                work.launch { execute(line, recipient) }
-            }
-        }
-        true
-    })
 
     private fun isolated() = Build.VERSION.SDK_INT >= 28 && Process.isIsolated() &&
         Process.myUid() != applicationInfo.uid
 
-    override fun onBind(intent: Intent): IBinder? = if (isolated()) receiver.binder else null
+    override fun onBind(intent: Intent): IBinder? {
+        if (!isolated() || bound) return null
+        val mode = when (intent.action) {
+            null -> SHELL_LEGACY
+            SHELL_CONSOLE_ACTION -> if (Build.VERSION.SDK_INT >= 29) SHELL_CONSOLE else return null
+            else -> return null
+        }
+        bound = true
+        val admission = ShellAdmission(mode)
+        return Messenger(Handler(Looper.getMainLooper()) { request ->
+            val recipient = request.replyTo
+            if (recipient != null && isolated() && request.sendingUid == applicationInfo.uid) {
+                val line = request.data.getString(SHELL_COMMAND).orEmpty()
+                admission.claim(request.what, line)?.let { plan ->
+                    work.launch { execute(plan, recipient, mode) }
+                }
+            }
+            true
+        }).binder
+    }
 
-    private suspend fun execute(line: String, recipient: Messenger) {
+    private suspend fun execute(plan: ShellInvocation, recipient: Messenger, mode: Int) {
         try {
             currentCoroutineContext().ensureActive()
-            val process = ProcessBuilder("/system/bin/sh", "-s")
+            val process = ProcessBuilder(plan.argv)
                 .directory(File("/")).redirectErrorStream(true).apply {
                     environment().clear()
                     environment()["PATH"] = "/system/bin"
@@ -67,12 +75,14 @@ class IsolatedShellService : Service() {
             deadline = work.launch {
                 delay(6_000)
                 if (child.compareAndSet(process, null)) {
-                    failed(recipient)
+                    failed(recipient, mode)
                     process.destroyForcibly()
                 }
             }
             currentCoroutineContext().ensureActive()
-            process.outputStream.bufferedWriter().use { it.write(line); it.newLine() }
+            val input = plan.input
+            if (input == null) process.outputStream.close()
+            else process.outputStream.bufferedWriter().use { it.write(input); it.newLine() }
             val output = process.inputStream.use(::basicOutput)
             if (process.isAlive && !process.waitFor(500, java.util.concurrent.TimeUnit.MILLISECONDS)) {
                 process.destroyForcibly()
@@ -80,23 +90,25 @@ class IsolatedShellService : Service() {
             currentCoroutineContext().ensureActive()
             if (!child.compareAndSet(process, null)) return
             recipient.send(Message.obtain().apply {
+                what = mode
                 arg1 = if (process.isAlive) -1 else process.exitValue()
                 data = Bundle().apply { putString(SHELL_TEXT, output) }
             })
         } catch (_: RemoteException) {
             // The caller closed before the result arrived.
         } catch (_: IOException) {
-            failed(recipient)
+            failed(recipient, mode)
         } catch (_: SecurityException) {
-            failed(recipient)
+            failed(recipient, mode)
         } finally {
             deadline?.cancel()
             child.getAndSet(null)?.destroyForcibly()
         }
     }
 
-    private fun failed(recipient: Messenger) {
-        try { recipient.send(Message.obtain()) } catch (_: RemoteException) { /* Caller retired. */ }
+    private fun failed(recipient: Messenger, mode: Int) {
+        try { recipient.send(Message.obtain().apply { what = mode }) }
+        catch (_: RemoteException) { /* Caller retired. */ }
     }
 
     private fun close() {
