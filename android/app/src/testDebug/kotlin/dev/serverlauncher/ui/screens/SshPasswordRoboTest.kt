@@ -7,9 +7,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import dev.serverlauncher.R
@@ -83,6 +85,28 @@ class SshPasswordRoboTest {
 
     @Test fun compactAddThroughTrustToPassword() = addAndVerify(password = true)
     @Test fun compactAddThroughTrustToExplicitTailscaleReview() = addAndVerify(password = false)
+
+    @Test @Config(fontScale = 1.5f, qualifiers = "en-rUS-w320dp-h480dp-port-mdpi")
+    fun compactTrustCanScrollToTheLastFingerprintLine() {
+        val address = List(4) { "a".repeat(60) }.joinToString(".") + ".invalid"
+        val key = HostKey(pin, "ssh-ed25519", null, 7uL)
+        val a = actions(null)
+        owner.get().setContent { LauncherTheme {
+            Trust(a, "Fixture", address, 22, "demo", pin, key)
+        } }
+        press("Trust & save")
+        ui.onNodeWithText("I verified the fingerprint").assertIsDisplayed()
+        val layouts = mutableListOf<TextLayoutResult>()
+        val body = ui.onNodeWithText(pin, substring = true, useUnmergedTree = true)
+        body.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
+        val text = layouts.single()
+        assertFalse(text.hasVisualOverflow)
+        body.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, text.size.height.toFloat()) }
+        ui.waitForIdle()
+        val scroll = body.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        assertTrue(scroll.maxValue() > 0f)
+        assertEquals(scroll.maxValue(), scroll.value(), 1f)
+    }
 
     private fun addAndVerify(password: Boolean) {
         var draft: HostConfig? = null

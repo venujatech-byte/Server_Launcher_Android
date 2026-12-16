@@ -2,6 +2,8 @@ package dev.serverlauncher.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,7 +34,7 @@ fun Trust(a: Actions, name: String, address: String, port: Int, user: String, fi
         properties = androidx.compose.ui.window.DialogProperties(securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn),
         title = { Text(s(if (changed) R.string.replace_key else R.string.verify_host)) },
         text = { Text((if (changed) s(R.string.replace_warning,name) else s(R.string.compare)) +
-            "\n\n" + endpointLabel(address,port) + "\n" + fingerprint) },
+            "\n\n" + endpointLabel(address,port) + "\n" + fingerprint, Modifier.verticalScroll(rememberScrollState())) },
         dismissButton = { TextButton({ confirm = false }) { Text(s(R.string.cancel_run)) } },
         confirmButton = { TextButton({ confirm = false; accept(changed) }) {
             Text(s(if (changed) R.string.replace_key else R.string.fingerprint_compared), color = if (changed) Red else Blue)
