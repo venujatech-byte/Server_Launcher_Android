@@ -11,7 +11,9 @@ class TailscaleTicketTest {
         for (valid in listOf(token, "1".repeat(10), "f".repeat(64))) {
             val check = TailscaleTicket { 1 }
             assertTrue(check.offer(valid))
-            val link = URI.create(checkNotNull(check.takeLogin()))
+            var target: String? = null
+            assertTrue(check.openLogin { target = it })
+            val link = URI.create(checkNotNull(target))
             assertEquals("https",link.scheme)
             assertEquals("login.tailscale.com",link.rawAuthority)
             assertEquals("/a/" + valid,link.rawPath)
@@ -19,7 +21,7 @@ class TailscaleTicketTest {
             assertNull(link.userInfo)
             assertNull(link.query)
             assertNull(link.fragment)
-            assertNull(check.takeLogin())
+            assertFalse(check.openLogin { error("Unexpected browser launch") })
             assertFalse(check.offer(token))
         }
     }
@@ -32,7 +34,7 @@ class TailscaleTicketTest {
             token + "\n", token + "\u0000", token + "\u202e", token + "１")) {
             val check = TailscaleTicket { 9 }
             assertFalse(check.offer(bad))
-            assertNull(check.takeLogin())
+            assertFalse(check.openLogin { error("Unexpected browser launch") })
             assertFalse(check.permitStop(false))
         }
     }
@@ -41,14 +43,43 @@ class TailscaleTicketTest {
         val check = TailscaleTicket { 0 }
         assertTrue(check.offer(token))
         assertFalse(check.permitStop(false))
-        assertNotNull(check.takeLogin())
+        assertTrue(check.openLogin {})
         assertTrue(check.permitStop(false))
         assertFalse(check.permitStop(false))
         val denied = TailscaleTicket { 0 }
         assertTrue(denied.offer(token))
-        assertNotNull(denied.takeLogin())
+        assertTrue(denied.openLogin {})
         assertFalse(denied.permitStop(true))
         assertFalse(denied.permitStop(false))
+    }
+
+    @Test fun androidFailureDoesNotConsumeOrParkTheSameValidTicket() {
+        val check = TailscaleTicket { 12 }
+        assertTrue(check.offer(token))
+        assertThrows(SecurityException::class.java) {
+            check.openLogin {
+                assertFalse(check.openLogin { error("Reentrant browser launch") })
+                throw SecurityException()
+            }
+        }
+        assertFalse(check.permitStop(false))
+        assertTrue(check.openLogin { assertEquals("https://login.tailscale.com/a/" + token,it) })
+        assertFalse(check.openLogin { error("Already dispatched") })
+        assertTrue(check.permitStop(false))
+    }
+
+    @Test fun failedLaunchRestoresOnlyAnUnexpiredTicket() {
+        var at = 1L
+        val check = TailscaleTicket { at }
+        assertTrue(check.offer(token))
+        assertThrows(IllegalStateException::class.java) {
+            check.openLogin {
+                at += TAILSCALE_WAIT_MS
+                throw IllegalStateException()
+            }
+        }
+        assertFalse(check.openLogin { error("Expired ticket restored") })
+        assertFalse(check.permitStop(false))
     }
 
     @Test fun deadlinesCancellationAndMultiWindowCannotRearm() {
@@ -56,11 +87,11 @@ class TailscaleTicketTest {
         val pending = TailscaleTicket { at }
         assertTrue(pending.offer(token))
         at += TAILSCALE_WAIT_MS
-        assertNull(pending.takeLogin())
+        assertFalse(pending.openLogin { error("Expired ticket launched") })
         assertFalse(pending.permitStop(false))
         val check = TailscaleTicket { at }
         assertTrue(check.offer(token))
-        assertNotNull(check.takeLogin())
+        assertTrue(check.openLogin {})
         check.resumed()
         assertFalse(check.permitStop(false))
         check.clear()
@@ -69,7 +100,7 @@ class TailscaleTicketTest {
         val retired = TailscaleTicket { at }
         assertTrue(retired.offer(token))
         retired.clear()
-        assertNull(retired.takeLogin())
+        assertFalse(retired.openLogin { error("Retired ticket launched") })
         val rollback = TailscaleTicket { at }
         at--
         assertFalse(rollback.offer(token))

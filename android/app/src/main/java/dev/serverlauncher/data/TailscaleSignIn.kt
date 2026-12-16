@@ -21,6 +21,9 @@ internal class TailscaleSignIn(
         private set
     var error by mutableIntStateOf(0)
         private set
+    var browserUnavailable by mutableStateOf(false)
+        private set
+    private var browserAttempted = false
     private var ticket: TailscaleTicket? = null
     private var running: Job? = null
     private val accepted = CompletableDeferred<Unit>()
@@ -43,13 +46,24 @@ internal class TailscaleSignIn(
         }
     }
 
-    fun launchBrowser(launch: (String) -> Unit) {
-        if (step != TailscaleStep.Verify || !ready()) return
-        val url = ticket?.takeLogin() ?: return stop(R.string.tail_expired)
-        step = TailscaleStep.Browser
-        openedBrowser = true
-        try { launch(url) }
-        catch (_: RuntimeException) { stop(R.string.tail_no_browser) }
+    fun launchBrowser(automatic: Boolean, launch: (String) -> Unit) {
+        if (step != TailscaleStep.Verify || !ready() || running?.isActive != true) return
+        if (automatic && (browserAttempted || relock())) return
+        browserAttempted = true
+        val check = ticket ?: return stop(R.string.tail_expired)
+        try {
+            if (!check.openLogin(launch)) return stop(R.string.tail_expired)
+        } catch (_: RuntimeException) {
+            if (!retired && sameOwner()) {
+                if (check.current) browserUnavailable = true else stop(R.string.tail_expired)
+            }
+            return
+        }
+        if (!retired && sameOwner()) {
+            browserUnavailable = false
+            step = TailscaleStep.Browser
+            openedBrowser = true
+        }
     }
 
     fun requestUnlock(unlock: (() -> Unit) -> Unit, authorized: () -> Unit) {

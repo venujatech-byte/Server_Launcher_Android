@@ -1,5 +1,7 @@
 package dev.serverlauncher.ui.screens
 
+import android.content.ActivityNotFoundException
+import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Looper
 import android.os.SystemClock
@@ -12,6 +14,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalContext
 import dev.serverlauncher.R
 import dev.serverlauncher.data.Connection
 import dev.serverlauncher.data.Challenge
@@ -43,7 +46,7 @@ class TailscaleRoboTest {
     @get:Rule val ui = createEmptyComposeRule()
     private lateinit var activity: ActivityController<FragmentActivity>
     private lateinit var route: Connection
-    private val prefs = LauncherPreferences(null)
+    private var prefs = LauncherPreferences(null)
     private val cfg = HostConfig("fixture","Demo","host.test",22u,"demo","",true,false,30u,false)
     private val info = Remote(cfg.address,22,cfg.user,"","","",false,"","SHA256:" + "A".repeat(43))
     private val pending = CompletableDeferred<Unit>()
@@ -53,6 +56,8 @@ class TailscaleRoboTest {
         override val lifecycle = LifecycleRegistry(this)
     }
     private var covered by mutableStateOf(false)
+    private var picker by mutableStateOf(false)
+    private var nextPage: Page? = null
     private var calls = 0
     private var summaries = 0
     private var retired = false
@@ -69,27 +74,36 @@ class TailscaleRoboTest {
     @After fun close() { activity.pause().stop().destroy() }
 
     private fun show(target: Remote = info, check: String? = "0123456789ab",
-                     protected: Boolean = false, password: Boolean = false) {
+                     protected: Boolean = false, password: Boolean = false,
+                     beforeCheck: CompletableDeferred<Unit>? = null,
+                     startBrowser: ((Intent) -> Unit)? = null) {
         val profile = cfg.copy(port = target.port.toUShort(),unlock = protected,passwordAuth = password)
         if (protected) destination.lifecycle.currentState = Lifecycle.State.RESUMED
         val host = Host(profile.id,profile.name,"Linux","",false,target,profile)
+        val context = if (startBrowser == null) activity.get() else object : ContextWrapper(activity.get()) {
+            override fun startActivity(intent: Intent) = startBrowser(intent)
+        }
         activity.get().setContent { LauncherTheme {
             route = checkNotNull(rememberConnection(host))
-            val a = Actions(go = {},back = {},panel = {},review = {},workspace = profile.id,
+            val a = Actions(go = { nextPage = it },back = {},panel = {},review = {},workspace = profile.id,
                 save = {},delete = {},unlock = device.request,trust = { _,_,_ -> },
                 preview = false,identity = { error("Unexpected import") },connection = route,covered = covered,
                 recent = emptyList(),record = {},integration = null,servers = emptyList(),
                 saveServer = { _,_,_ -> },openServer = {},preferences = prefs,lock = {},canRestore = false,restored = {})
             val page = if (protected) destination else LocalLifecycleOwner.current
-            CompositionLocalProvider(LocalLifecycleOwner provides page,LocalAccess provides device) {
-                Overview(a,host,target) { config, pin, login ->
+            CompositionLocalProvider(LocalLifecycleOwner provides page,LocalAccess provides device,
+                LocalContext provides context) {
+                val connect: suspend (HostConfig,String,TailscaleCheck) -> Session = { config, pin, login ->
                     assertEquals(profile,config)
                     assertEquals(info.fingerprint,pin)
                     calls++
-                    if (check != null) login.requireLogin(check)
+                    beforeCheck?.await()
+                    (if (picker) "0123456789ab" else check)?.let(login::requireLogin)
+                    if (picker) kotlinx.coroutines.awaitCancellation()
                     pending.await()
                     peer
                 }
+                if (picker) FrameReconnect(a,tailscale = connect) else Overview(a,host,target,connect)
             }
         } }
         ui.waitForIdle()
@@ -97,16 +111,29 @@ class TailscaleRoboTest {
     }
 
     private fun press(label: String) {
-        ui.onNode(hasClickAction() and hasText(label)).performClick()
+        val button = ui.onNode(hasClickAction() and hasText(label))
+        if (!button.isDisplayed()) button.performScrollTo()
+        button.assertIsDisplayed().assertIsEnabled().performClick()
         ui.waitForIdle()
     }
 
-    private fun start() {
+    private fun start(called: Int = 0) {
         press("Use Tailscale SSH")
-        assertEquals(0,calls)
+        assertEquals(called,calls)
+        viewerWindowFocus(true)
         press("Connect with Tailscale")
-        assertEquals(1,calls)
-        assertNull(shadowOf(activity.get()).nextStartedActivity)
+        assertEquals(called + 1,calls)
+    }
+
+    private fun noBrowser() { assertNull(shadowOf(activity.get()).nextStartedActivity) }
+
+    private fun browserOpened() {
+        val intent = checkNotNull(shadowOf(activity.get()).nextStartedActivity)
+        assertEquals(Intent.ACTION_VIEW,intent.action)
+        assertTrue(intent.hasCategory(Intent.CATEGORY_BROWSABLE))
+        assertEquals("https://login.tailscale.com/a/0123456789ab",intent.dataString)
+        assertNull(intent.extras)
+        noBrowser()
     }
 
     private fun returned() {
@@ -134,7 +161,10 @@ class TailscaleRoboTest {
         assertEquals(0,calls)
         approveBeforePageResume()
         assertEquals(1,calls)
+        noBrowser()
+        viewerWindowFocus(true)
         press("Open Tailscale login") // Simulate split screen: no stop for the browser.
+        browserOpened()
         pending.complete(Unit)
         press("Continue")
         assertTrue(challenge.holdForPrompt())
@@ -175,19 +205,23 @@ class TailscaleRoboTest {
         assertFalse(route.busy)
         assertNull(route.session)
         assertEquals(1,calls)
-        assertNull(shadowOf(activity.get()).nextStartedActivity)
+        noBrowser()
+        press("Try again")
+        ui.onNodeWithText("Connect with Tailscale").assertIsDisplayed()
+        assertEquals(1,calls) // Retry opens a fresh review, never another request by itself.
+        press("Cancel")
+        noBrowser()
     }
 
-    @Test fun pinnedHostWithoutKeyOrPasswordOnlyLaunchesAfterTapAndLoadsAfterConfirmation() {
+    @Test fun checkedOverviewLaunchesOneBrowserAndLoadsOnlyAfterConfirmation() {
         show()
         start()
         ui.onNodeWithText("0123456789ab",substring = true).assertDoesNotExist()
-        press("Open Tailscale login")
-        val intent = checkNotNull(shadowOf(activity.get()).nextStartedActivity)
-        assertEquals(Intent.ACTION_VIEW,intent.action)
-        assertTrue(intent.hasCategory(Intent.CATEGORY_BROWSABLE))
-        assertEquals("https://login.tailscale.com/a/0123456789ab",intent.dataString)
-        assertNull(intent.extras)
+        browserOpened()
+        viewerWindowFocus(false)
+        viewerWindowFocus(true)
+        ui.waitForIdle()
+        noBrowser()
         activity.pause().stop()
         pending.complete(Unit)
         shadowOf(Looper.getMainLooper()).idle()
@@ -211,7 +245,7 @@ class TailscaleRoboTest {
     @Test fun expiredBrowserAttemptStopsOnReturnBeforeTheTimeoutRuns() {
         show()
         start()
-        press("Open Tailscale login")
+        browserOpened()
         activity.pause().stop()
         assertTrue(route.busy)
         val uptime = SystemClock.uptimeMillis()
@@ -224,9 +258,9 @@ class TailscaleRoboTest {
         assertNull(route.session)
         assertEquals(0,summaries)
         ui.onNodeWithText(activity.get().getString(R.string.tail_expired)).assertIsDisplayed()
-        press("Back")
-        press("Use Tailscale SSH")
+        press("Try again")
         assertEquals(1,calls)
+        viewerWindowFocus(true)
         press("Connect with Tailscale")
         assertEquals(2,calls)
         press("Cancel")
@@ -244,10 +278,17 @@ class TailscaleRoboTest {
     }
 
     @Test fun lockOnExitDoesNotParkEvenAnExplicitBrowserRequest() {
-        prefs.vaultPassword = true
+        val settings = activity.get().getSharedPreferences("tailscale-lock-fixture",0)
+        assertTrue(settings.edit().putBoolean("protection",true).commit())
+        prefs = LauncherPreferences(settings)
         show()
-        start()
+        press("Use Tailscale SSH")
+        ui.onNodeWithText(activity.get().getString(R.string.tail_lock)).performScrollTo().assertIsDisplayed()
+        viewerWindowFocus(true)
+        press("Connect with Tailscale")
+        noBrowser()
         press("Open Tailscale login")
+        browserOpened()
         activity.pause().stop()
         pending.complete(Unit)
         returned()
@@ -260,7 +301,7 @@ class TailscaleRoboTest {
     @Test fun coveredRouteDiscardsAnApprovedButUnconfirmedSession() {
         show()
         start()
-        press("Open Tailscale login")
+        browserOpened()
         pending.complete(Unit)
         ui.onNodeWithText("Continue").assertExists()
         ui.runOnIdle { covered = true }
@@ -277,6 +318,7 @@ class TailscaleRoboTest {
         ui.onNodeWithText(activity.get().getString(R.string.tail_invalid)).assertIsDisplayed()
         ui.onNodeWithText("Open Tailscale login").assertDoesNotExist()
         assertNull(route.session)
+        noBrowser()
     }
 
     @Test fun acceptedPolicyDoesNotInventAnExtraCheck() {
@@ -287,6 +329,91 @@ class TailscaleRoboTest {
         assertSame(peer,route.session)
         assertEquals(1,summaries)
         assertNull(shadowOf(activity.get()).nextStartedActivity)
+    }
+
+    @Test fun plainSshActionDoesNotRequestTailscaleOrOpenABrowser() {
+        show()
+        press("Set up SSH key")
+        assertEquals(Page.Ssh,nextPage)
+        assertEquals(0,calls)
+        noBrowser()
+    }
+
+    @Test fun challengeCannotDispatchBehindTheActualDialogWindow() {
+        val gate = CompletableDeferred<Unit>()
+        show(beforeCheck = gate)
+        start()
+        viewerWindowFocus(false)
+        gate.complete(Unit)
+        ui.onNodeWithText("Open Tailscale login").assertIsNotEnabled()
+        noBrowser()
+        viewerWindowFocus(true)
+        ui.waitForIdle()
+        browserOpened()
+        press("Cancel")
+        assertFalse(route.busy)
+        assertNull(route.session)
+        assertEquals(1,calls)
+    }
+
+    @Test fun staleUnfocusedChallengeDoesNotOpenAfterRouteIsCovered() {
+        val gate = CompletableDeferred<Unit>()
+        show(beforeCheck = gate)
+        start()
+        viewerWindowFocus(false)
+        gate.complete(Unit)
+        ui.onNodeWithText("Open Tailscale login").assertIsNotEnabled()
+        ui.runOnIdle { covered = true }
+        ui.waitForIdle()
+        assertFalse(route.busy)
+        assertNull(route.session)
+        noBrowser()
+    }
+
+    @Test fun failedAutoLaunchKeepsOneManualOpportunityOnTheSameAttempt() {
+        var launches = 0
+        show(startBrowser = { intent ->
+            launches++
+            if (launches == 1) throw ActivityNotFoundException()
+            activity.get().startActivity(intent)
+        })
+        start()
+        assertEquals(1,launches)
+        ui.onNodeWithText(activity.get().getString(R.string.tail_no_browser)).performScrollTo().assertIsDisplayed()
+        noBrowser()
+        viewerWindowFocus(false)
+        viewerWindowFocus(true)
+        ui.waitForIdle()
+        assertEquals(1,launches)
+        assertTrue(route.busy)
+        assertEquals(1,calls)
+        press("Open Tailscale login")
+        browserOpened()
+        assertEquals(2,launches)
+        assertEquals(1,calls)
+        ui.onNodeWithText("Open Tailscale login").assertDoesNotExist()
+        press("Cancel")
+        assertFalse(route.busy)
+        assertNull(route.session)
+    }
+
+    @Test fun pickerReconnectRemainsExplicitlyManualWithoutAppLock() {
+        show(check = null)
+        start()
+        pending.complete(Unit)
+        ui.waitForIdle()
+        assertSame(peer,route.session)
+        activity.pause().stop()
+        returned()
+        assertNull(route.session)
+        ui.runOnIdle { picker = true }
+        start(called = 1)
+        noBrowser()
+        press("Open Tailscale login")
+        browserOpened()
+        press("Cancel")
+        assertEquals(2,calls)
+        assertNull(route.session)
     }
 
     @Test fun missingPinBlocksTailscale() {

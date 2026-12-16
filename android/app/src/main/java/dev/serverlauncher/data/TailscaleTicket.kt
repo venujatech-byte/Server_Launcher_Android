@@ -21,13 +21,18 @@ internal class TailscaleTicket(private val now: () -> Long) {
         return true
     }
 
-    /** Construct the complete destination locally. No banner URI, query, port or fragment crosses. */
-    fun takeLogin(): String? {
-        val value = token ?: return null
+    /** Construct the fixed destination locally. Only a successful launch consumes the ticket. */
+    fun openLogin(open: (String) -> Unit): Boolean {
+        val value = token ?: return false
         token = null
-        if (!current) return null
-        externalStop = true
-        return "https://login.tailscale.com/a/" + value
+        if (!current) return false
+        try { open("https://login.tailscale.com/a/" + value) }
+        catch (e: RuntimeException) {
+            if (current) token = value
+            throw e
+        }
+        externalStop = current
+        return true
     }
 
     fun permitStop(locked: Boolean): Boolean {

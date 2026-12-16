@@ -88,7 +88,8 @@ fun Overview(a: Actions, host: Host, info: Remote,
                 Spacer(Modifier.height(12.dp))
             }
             if (!verify && !checking && host.config == connection.host.config &&
-                info.fingerprint == connection.host.info?.fingerprint) TailscaleSsh(a,connection,tailscale)
+                info.fingerprint == connection.host.info?.fingerprint)
+                TailscaleSsh(a,connection,tailscale,autoBrowser = true)
         }
         if (!a.preview && !pinned) InfoBanner(Tone.Warn, s(R.string.unchecked), s(R.string.trust_needed))
         Card {

@@ -207,16 +207,17 @@ class SshPasswordRoboTest {
             field.assertTextEquals("")
             ui.onNodeWithText("Connect once").assertIsNotEnabled()
         } else checkTailscaleRefusals(active) { refusal = it }
-        assertEquals(if (password) 0 else 1, launches)
+        assertEquals(if (password) 0 else 2, launches)
         assertEquals(if (password) 0 else 4, attempts)
     }
 
     private fun checkTailscaleRefusals(active: Connection, next: (RemoteException?) -> Unit) {
         ui.onNodeWithText("Set up SSH key").assertIsDisplayed()
-        fun start(error: RemoteException? = null) {
+        fun start(error: RemoteException? = null, focused: Boolean = true) {
             next(error)
             press("Use Tailscale SSH")
             field.assertDoesNotExist()
+            viewerWindowFocus(focused)
             press("Connect with Tailscale")
         }
         fun dismiss(message: Int) {
@@ -225,11 +226,14 @@ class SshPasswordRoboTest {
             assertFalse(active.busy)
             assertNull(active.session)
         }
-        start()
+        start(focused = false)
         press("Cancel")
         start()
+        val failed = ui.onNode(hasText(owner.get().getString(R.string.tail_no_browser)) and hasAnyAncestor(isDialog()))
+        failed.performScrollTo().assertIsDisplayed()
         press("Open Tailscale login")
-        dismiss(R.string.tail_no_browser)
+        failed.performScrollTo().assertIsDisplayed()
+        press("Cancel")
         start(RemoteException.Offline())
         dismiss(R.string.tail_unreachable)
         start(RemoteException.Trust())

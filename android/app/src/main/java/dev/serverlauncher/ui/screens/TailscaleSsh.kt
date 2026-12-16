@@ -14,14 +14,18 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import dev.serverlauncher.R
 import dev.serverlauncher.data.*
+import dev.serverlauncher.ui.kit.Card
+import dev.serverlauncher.ui.kit.ListRow
 import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.theme.*
 import kotlinx.coroutines.launch
@@ -31,6 +35,7 @@ import uniffi.server_launcher_core.*
 internal fun TailscaleSsh(
     a: Actions, owner: Connection,
     open: suspend (HostConfig,String,TailscaleCheck) -> Session,
+    autoBrowser: Boolean = false,
 ) {
     val host = owner.host
     val config = host.config?.copy() ?: return
@@ -44,11 +49,15 @@ internal fun TailscaleSsh(
     val device = LocalAccess.current
     val scope = rememberCoroutineScope()
     var modal by remember(owner,config,pin) { mutableStateOf<TailscaleSignIn?>(null) }
-    if (!owner.busy && a.verifiedSession == null) TextButton({
-        if (modal == null && current()) modal = TailscaleSignIn(scope,::current,
-            { lifecycle.currentState == Lifecycle.State.RESUMED },{ latest.preferences.requiresLock },
-            { config.unlock && device?.challenge?.current == true },open)
-    }) { Text(s(R.string.tail_use)) }
+    fun review() = TailscaleSignIn(scope,::current,
+        { lifecycle.currentState == Lifecycle.State.RESUMED },{ latest.preferences.requiresLock },
+        { config.unlock && device?.challenge?.current == true },open)
+    if (!owner.busy && a.verifiedSession == null) {
+        val begin = { if (modal == null && current()) modal = review() }
+        if (autoBrowser) Card {
+            ListRow(R.drawable.ic_shield,s(R.string.tail_use),s(R.string.tail_overview),onClick = begin)
+        } else TextButton(begin) { Text(s(R.string.tail_use)) }
+    }
 
     val check = modal ?: return
     val unlock = rememberHostUnlock(a)
@@ -62,12 +71,20 @@ internal fun TailscaleSsh(
     val stage = check.step
     val confirm = when (stage) {
         TailscaleStep.Review -> R.string.tail_connect
-        TailscaleStep.Verify -> R.string.tail_open
         TailscaleStep.Continue -> R.string.tail_continue
+        TailscaleStep.Failed -> R.string.tail_retry
         else -> null
     }
     fun confirmStep() {
-        if (stage != check.step || !check.ready()) return
+        if (modal !== check || stage != check.step) return
+        if (stage == TailscaleStep.Failed) {
+            if (!owner.busy && current() && lifecycle.currentState == Lifecycle.State.RESUMED) {
+                check.stop()
+                modal = review()
+            }
+            return
+        }
+        if (!check.ready()) return
         when (stage) {
             TailscaleStep.Review -> gated {
                 scope.launch {
@@ -75,10 +92,6 @@ internal fun TailscaleSsh(
                     try { owner.signInTailscale(check) }
                     finally { if (modal === check && check.error == 0) modal = null }
                 }
-            }
-            TailscaleStep.Verify -> check.launchBrowser { url ->
-                context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url))
-                    .addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS))
             }
             TailscaleStep.Continue -> gated(check::approve)
             else -> Unit
@@ -100,13 +113,40 @@ internal fun TailscaleSsh(
                     TailscaleStep.Failed -> check.error
                 }
                 Text(s(message),color = if (stage == TailscaleStep.Failed) Red else Ink,style = Body)
-                if (stage == TailscaleStep.Verify && a.preferences.requiresLock)
-                    Text(s(R.string.tail_lock),color = Orange,style = Body)
+                if (stage == TailscaleStep.Review || stage == TailscaleStep.Verify) {
+                    if (a.preferences.requiresLock) Text(s(R.string.tail_lock),color = Orange,style = Body)
+                    else if (stage == TailscaleStep.Review && autoBrowser)
+                        Text(s(R.string.tail_auto_browser),color = Muted,style = Body)
+                    if (stage == TailscaleStep.Verify && check.browserUnavailable)
+                        Text(s(R.string.tail_no_browser),color = Orange,style = Body)
+                }
                 if (stage == TailscaleStep.Review || stage == TailscaleStep.Failed)
                     TextButton({ close(); openTailscaleApp(context) }) { Text(s(R.string.tail_app)) }
             }
         },
-        confirmButton = { if (confirm != null) TextButton(::confirmStep) { Text(s(confirm)) } },
+        confirmButton = {
+            if (stage == TailscaleStep.Verify) {
+                // This must be the dialog's window, not the covered Activity underneath it.
+                val window = LocalWindowInfo.current
+                fun browser(automatic: Boolean) {
+                    if (modal !== check || !window.isWindowFocused) return
+                    check.launchBrowser(automatic) { url ->
+                        context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url))
+                            .addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS))
+                    }
+                }
+                if (autoBrowser && !a.preferences.requiresLock) {
+                    val resumed = lifecycle.currentStateAsState().value == Lifecycle.State.RESUMED
+                    val focused = window.isWindowFocused
+                    LaunchedEffect(check,window,resumed,focused) {
+                        if (resumed && focused) browser(true)
+                    }
+                }
+                TextButton({ browser(false) },enabled = window.isWindowFocused) { Text(s(R.string.tail_open)) }
+            } else if (confirm != null) {
+                TextButton(::confirmStep,enabled = stage != TailscaleStep.Failed || !owner.busy) { Text(s(confirm)) }
+            }
+        },
         dismissButton = { TextButton(::close) { Text(s(if (check.error == 0) R.string.cancel_run else R.string.back)) } })
 }
 
