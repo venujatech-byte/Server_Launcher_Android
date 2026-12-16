@@ -73,7 +73,16 @@ internal class TailscaleSignIn(
             ownPrompt && step == TailscaleStep.Continue && check.current && devicePrompt()
     }
 
-    fun resumed() { ticket?.resumed(); promptStop = false; openedBrowser = false }
+    fun resumed() {
+        val check = ticket
+        check?.resumed()
+        promptStop = false
+        openedBrowser = false
+        // The elapsed deadline can pass during sleep before the coroutine timer runs.
+        if (!retired && error == 0 && running?.isActive == true && check?.current == false && sameOwner()) {
+            stop(R.string.tail_expired)
+        }
+    }
 
     fun approve() {
         if (step != TailscaleStep.Continue || !ready()) return

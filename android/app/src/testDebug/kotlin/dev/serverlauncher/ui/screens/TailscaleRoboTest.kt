@@ -17,6 +17,7 @@ import dev.serverlauncher.data.Connection
 import dev.serverlauncher.data.Challenge
 import dev.serverlauncher.data.DeviceAccess
 import dev.serverlauncher.data.LocalAccess
+import dev.serverlauncher.data.TAILSCALE_WAIT_MS
 import dev.serverlauncher.data.rememberConnection
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.LauncherTheme
@@ -30,6 +31,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 import uniffi.server_launcher_core.*
 
 /** Real Overview and lifecycle, synthetic pinned SSH peer. No server, browser, VPN or credential. */
@@ -203,6 +206,30 @@ class TailscaleRoboTest {
         assertTrue(peer.uniffiIsDestroyed)
         assertNull(route.session)
         returned()
+    }
+
+    @Test fun expiredBrowserAttemptStopsOnReturnBeforeTheTimeoutRuns() {
+        show()
+        start()
+        press("Open Tailscale login")
+        activity.pause().stop()
+        assertTrue(route.busy)
+        val uptime = SystemClock.uptimeMillis()
+        // Advance the ticket clock, not Android's uptime-based delayed callbacks.
+        ShadowSystemClock.simulateDeepSleep(Duration.ofMillis(TAILSCALE_WAIT_MS))
+        assertEquals(uptime,SystemClock.uptimeMillis())
+
+        returned()
+        assertFalse(route.busy)
+        assertNull(route.session)
+        assertEquals(0,summaries)
+        ui.onNodeWithText(activity.get().getString(R.string.tail_expired)).assertIsDisplayed()
+        press("Back")
+        press("Use Tailscale SSH")
+        assertEquals(1,calls)
+        press("Connect with Tailscale")
+        assertEquals(2,calls)
+        press("Cancel")
     }
 
     @Test fun explicitAppSetupDoesNotConnectOrAuthorize() {
