@@ -69,7 +69,7 @@ The first run requires dependency access. Without the opt-in flag, ordinary debu
 
 ## Debug UI preview
 
-Normal launch opens the encrypted workspace list. Use `adb shell am start -n dev.serverlauncher.debug/dev.serverlauncher.MainActivity --ez preview true` for sample data. Swipe right from the content area for Workspaces. Open the Atlas card for the SSH screens. Tap a server to review its sample command. In normal mode, Add host, Save host, workspace selection and confirmed deletion use the encrypted Rust vault. Preview mode keeps sample data isolated from the vault. The release source set supplies no sample hosts.
+After the vault opens, a fresh launch shows your chosen start page (Home by default). Use `adb shell am start -n dev.serverlauncher.debug/dev.serverlauncher.MainActivity --ez preview true` for sample data. On Home, tap the server badge or swipe right across the content to open Workspaces. Open the Atlas card for the SSH screens. Tap a server to review its sample command. In normal mode, Add host, Save host, workspace selection and confirmed deletion use the encrypted Rust vault. Preview mode keeps sample data isolated from the vault. The release source set supplies no sample hosts.
 
 ## Reference comparison
 

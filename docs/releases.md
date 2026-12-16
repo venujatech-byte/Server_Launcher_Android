@@ -32,9 +32,15 @@
    Add `ANDROID_CERT_SHA256` as an environment **variable**: the 64 hex digits
    from the second command (or the SHA-256 certificate fingerprint with colons).
    Never paste keys or passwords into an issue, workflow, commit or chat.
-4. Put both workflows and the release scripts on the default branch. Branches
-   must include `.github/workflows/android-push.yml` and the Gradle version
-   properties. Merge these changes into older branches before pushing them.
+4. Keep both workflows and `scripts/release/` on the protected default
+   branch. Signing and publishing use only that branch's scripts.
+   Merge the current default branch into older source branches before pushing.
+   Each source branch needs `.github/workflows/android-push.yml`, the Gradle
+   properties `releaseVersionCode` and `releaseVersionName`, and up-to-date
+   `android/tools/` and `scripts/release/`. Before uploading the unsigned AAB,
+   the build runs `android/tools/vault-smoke.sh release` (`VaultSmoke.kt` and
+   `ProtectionSmoke.kt`) and `check_archive` from `scripts/release/package.py`
+   at the pushed commit. This job receives no signing credentials.
 
 ## What ships
 
