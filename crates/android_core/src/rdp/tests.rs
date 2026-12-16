@@ -207,8 +207,12 @@ fn viewer(interactive: bool) -> (Arc<DesktopViewer>, DuplexStream, oneshot::Send
 
 // Fast-Path single uncompressed 2x2 TS_BITMAP_DATA. Source is bottom-up BGRX.
 fn bitmap() -> Vec<u8> {
+    bitmap_at(2, 1)
+}
+
+pub(super) fn bitmap_at(x: u16, y: u16) -> Vec<u8> {
     let mut bytes = vec![0, 43, 1, 38, 0];
-    for n in [1u16, 1, 2, 1, 3, 2, 2, 2, 32, 0, 16] {
+    for n in [1, 1, x, y, x + 1, y + 1, 2, 2, 32, 0, 16] {
         bytes.extend(n.to_le_bytes());
     }
     bytes.extend([1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0, 10, 11, 12, 0]);

@@ -1,5 +1,5 @@
 //! Decode only on demand into one capped, opaque BGRA framebuffer. No
-//! unbounded display queue: coalesce already buffered PDUs into one region.
+//! unbounded display queue: coalesce only already buffered damage.
 use super::{Failed, Offline, Permission, Result, Size, bounds::Bounds, input};
 use crate::desktop::{DesktopRect, Requests, deliver};
 use ironrdp::{
@@ -14,6 +14,9 @@ use ironrdp::{
     session::{ActiveStage, ActiveStageBuilder, ActiveStageOutput as Output, image::DecodedImage},
 };
 use ironrdp_tokio::{FramedWrite, TokioFramed, split_tokio_framed};
+#[cfg(test)]
+mod tests;
+
 use std::time::Duration;
 use tokio::{
     io::{AsyncRead, AsyncWrite},
@@ -98,13 +101,13 @@ async fn update<R: AsyncRead + Send + Sync + Unpin, W: AsyncWrite + Send + Sync 
     clipboard: bool,
     image_channel: Option<u16>,
 ) -> Result<Vec<DesktopRect>> {
-    let mut damage: Option<Area> = None;
+    let mut damage = Damage::Empty;
     let deadline = Instant::now() + Duration::from_secs(1);
     if clipboard {
         flush_clipboard(stage, writer).await?;
     }
     for _ in 0..32 {
-        if damage.is_some()
+        if !matches!(damage, Damage::Empty)
             && !find_size(reader.peek())
                 .map_err(|_| Failed)?
                 .is_some_and(|pdu| pdu.length <= reader.peek().len())
@@ -143,10 +146,7 @@ async fn update<R: AsyncRead + Send + Sync + Unpin, W: AsyncWrite + Send + Sync 
                     {
                         return Err(Failed);
                     }
-                    damage = Some(match damage {
-                        Some(previous) => previous.union(&area),
-                        None => area,
-                    });
+                    damage = damage.with(area);
                 }
                 Output::ResponseFrame(bytes) => {
                     // The frame can contain approved clipboard or virtual-file bytes.
@@ -174,7 +174,7 @@ async fn update<R: AsyncRead + Send + Sync + Unpin, W: AsyncWrite + Send + Sync 
         }
     }
     bounds.check_time()?;
-    Ok(damage.map(|area| pixels(image, area)).into_iter().collect())
+    Ok(damage.pack(image))
 }
 
 async fn flush_clipboard<W: AsyncWrite + Send + Sync + Unpin>(
@@ -190,6 +190,49 @@ async fn flush_clipboard<W: AsyncWrite + Send + Sync + Unpin>(
             .map_err(|_| Offline)?;
     }
     Ok(())
+}
+
+// Every area is validated before it reaches this selector. Two disjoint
+// areas together cannot exceed the screen's existing pixel bound.
+#[cfg_attr(test, derive(Clone))]
+enum Damage {
+    Empty,
+    Single(Area),
+    Sparse(Area, Area),
+    Union(Area),
+}
+
+impl Damage {
+    fn with(self, next: Area) -> Self {
+        match self {
+            Self::Empty => Self::Single(next),
+            Self::Single(first) => {
+                let cover = first.union(&next);
+                if first.intersect(&next).is_none()
+                    && area_pixels(&cover) >= 2 * (area_pixels(&first) + area_pixels(&next))
+                {
+                    Self::Sparse(first, next)
+                } else {
+                    Self::Union(cover)
+                }
+            }
+            // Three or more reports always use the original union.
+            Self::Sparse(first, second) => Self::Union(first.union(&second).union(&next)),
+            Self::Union(cover) => Self::Union(cover.union(&next)),
+        }
+    }
+
+    fn pack(self, image: &DecodedImage) -> Vec<DesktopRect> {
+        match self {
+            Self::Empty => Vec::new(),
+            Self::Single(area) | Self::Union(area) => vec![pixels(image, area)],
+            Self::Sparse(first, second) => vec![pixels(image, first), pixels(image, second)],
+        }
+    }
+}
+
+fn area_pixels(area: &Area) -> usize {
+    usize::from(area.width()) * usize::from(area.height())
 }
 
 fn pixels(image: &DecodedImage, area: Area) -> DesktopRect {
