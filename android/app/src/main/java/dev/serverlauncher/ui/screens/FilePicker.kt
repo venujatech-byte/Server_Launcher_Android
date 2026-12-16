@@ -15,6 +15,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavController
 import dev.serverlauncher.R
 import dev.serverlauncher.data.LocalAccess
 import dev.serverlauncher.data.PhoneTrail
@@ -23,6 +26,8 @@ import dev.serverlauncher.ui.nav.Actions
 internal class ScopedPicker(val cancelLogin: (() -> Unit)?, private val launch: (FileChoice) -> Unit) {
     operator fun invoke(choice: FileChoice) = launch(choice)
 }
+
+internal val LocalPickerNavigation = staticCompositionLocalOf<NavController?> { null }
 
 @Composable
 internal fun rememberFilePicker(a: Actions, state: FileWorkspace): ScopedPicker {
@@ -85,6 +90,8 @@ internal fun rememberScopedPicker(
 ): ScopedPicker {
     val activity = LocalActivity.current as ComponentActivity
     val access = LocalAccess.current
+    val navigation = LocalPickerNavigation.current
+    val entry = LocalLifecycleOwner.current as? NavBackStackEntry
     val gate = remember(activity) { ViewModelProvider(activity)[SftpHandoff::class.java] }
     // Only the opaque random ID enters Compose's saved state, never a URI or remote path.
     var token by rememberSaveable(a.workspace) { mutableStateOf<String?>(null) }
@@ -107,6 +114,14 @@ internal fun rememberScopedPicker(
     var cancelLogin: (() -> Unit)? = null
     if (id != null) key(id) {
         val pending = gate.current?.takeIf { it.id == id }
+        if (pending != null && navigation != null && entry != null) DisposableEffect(navigation,entry,id) {
+            // Retirement is tied to navigation, not disposal during an unlock or rotation.
+            val listener = NavController.OnDestinationChangedListener { controller, _, _ ->
+                if (controller.currentBackStackEntry !== entry) gate.clear(id)
+            }
+            navigation.addOnDestinationChangedListener(listener)
+            onDispose { navigation.removeOnDestinationChangedListener(listener) }
+        }
         val launch = rememberDocumentLaunch(gate,id,pending?.source)
         val manual = pending != null && scope.needsLogin(pending.source)
         val reconnect = manual || scope.unlock == true &&

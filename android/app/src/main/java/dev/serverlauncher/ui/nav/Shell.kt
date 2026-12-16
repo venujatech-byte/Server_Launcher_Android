@@ -199,7 +199,11 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
             NavHost(nav, startRoute) {
                 composable<Route> { e ->
                     val route = e.toRoute<Route>()
-                    key(active) { Destination(route, actions, host, isLinked, hosts.size, samples) }
+                    key(active) {
+                        CompositionLocalProvider(LocalPickerNavigation provides nav) {
+                            Destination(route, actions, host, isLinked, hosts.size, samples)
+                        }
+                    }
                 }
             }
         }

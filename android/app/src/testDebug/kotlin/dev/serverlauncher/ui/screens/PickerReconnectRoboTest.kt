@@ -8,13 +8,17 @@ import android.content.pm.ProviderInfo
 import android.net.Uri
 import android.os.Looper
 import android.provider.DocumentsContract
+import android.view.KeyEvent
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.setContent
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -26,6 +30,10 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import dev.serverlauncher.MainActivity
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.LauncherTheme
@@ -54,8 +62,14 @@ class PickerReconnectRoboTest {
     @Test fun tailscaleBrowserOnlyParksTheUnconsumedPngTicket() = scenario(false,png = true)
     @Test fun appLockDiscardsBothTicketAndChallenge() = scenario(false,locked = true)
 
-    @Test fun protectedSavedPickerRestoresAfterAppLockButAsksOnlyOnceForTheHost() {
-        val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+    @Test fun protectedSavedPickerRestoresAfterAppLockButAsksOnlyOnceForTheHost() =
+        protectedSavedPicker(departure = false)
+
+    @Test fun savedPickerCannotReturnFromSettingsAfterGenuineBackNavigation() =
+        protectedSavedPicker(departure = true)
+
+    private fun protectedSavedPicker(departure: Boolean) {
+        val owner = Robolectric.buildActivity(MainActivity::class.java).create()
         val activity = owner.get()
         val unlocked = mutableStateOf(true)
         var prompts = 0
@@ -73,40 +87,75 @@ class PickerReconnectRoboTest {
             activity.setContent {
                 val holder = rememberSaveableStateHolder()
                 if (unlocked.value) holder.SaveableStateProvider("workspace") {
-                    CompositionLocalProvider(LocalActivityResultRegistryOwner provides caller) {
-                        val a = remember {
-                            Actions(go = {},back = {},panel = {},review = {},workspace = "id",save = {},delete = {},
-                                unlock = { prompts++ },trust = { _,_,_ -> },preview = false,identity = {},
-                                connection = Connection(profile),covered = false,recent = emptyList(),record = {},
-                                integration = null,servers = emptyList(),saveServer = { _,_,_ -> },openServer = {},
-                                preferences = LauncherPreferences(null).apply { vaultPassword = true },
-                                lock = {},canRestore = false,restored = {})
+                    val nav = rememberNavController()
+                    DisposableEffect(nav) {
+                        activity.keyboard = { code ->
+                            (keyPages[code] == Page.Settings).also { if (it) nav.navigate("settings") }
                         }
-                        val scope = rememberCoroutineScope()
-                        val state = remember { FileWorkspace(a,scope,activity.contentResolver) }
-                        val picker = rememberFilePicker(a,state)
+                        onDispose { activity.keyboard = null }
+                    }
+                    CompositionLocalProvider(LocalActivityResultRegistryOwner provides caller,
+                        LocalPickerNavigation provides nav) {
                         LauncherTheme {
-                            if (picker.cancelLogin != null) FrameReconnect(a)
-                            else androidx.compose.material3.TextButton({ picker(FileChoice.Upload("/srv/demo")) }) {
-                                androidx.compose.material3.Text("Pick")
+                            NavHost(nav,"files",enterTransition = { EnterTransition.None },
+                                exitTransition = { ExitTransition.None }) {
+                                composable("files") {
+                                    val a = remember {
+                                        Actions(go = {},back = {},panel = {},review = {},workspace = "id",save = {},delete = {},
+                                            unlock = { prompts++ },trust = { _,_,_ -> },preview = false,identity = {},
+                                            connection = Connection(profile),covered = false,recent = emptyList(),record = {},
+                                            integration = null,servers = emptyList(),saveServer = { _,_,_ -> },openServer = {},
+                                            preferences = LauncherPreferences(null).apply { vaultPassword = !departure },
+                                            lock = {},canRestore = false,restored = {})
+                                    }
+                                    val scope = rememberCoroutineScope()
+                                    val state = remember { FileWorkspace(a,scope,activity.contentResolver) }
+                                    val picker = rememberFilePicker(a,state)
+                                    if (picker.cancelLogin != null) FrameReconnect(a)
+                                    else androidx.compose.material3.TextButton({ picker(FileChoice.Upload("/srv/demo")) }) {
+                                        androidx.compose.material3.Text("Pick")
+                                    }
+                                }
+                                composable("settings") { androidx.compose.material3.Text("Fixture settings") }
                             }
                         }
                     }
                 }
             }
+            owner.start().resume().visible()
             ui.onNodeWithText("Pick").performClick()
-            ui.runOnIdle { unlocked.value = false }
+            if (!departure) ui.runOnIdle { unlocked.value = false }
             ui.waitForIdle()
             owner.pause().stop()
             val result = Intent().setData(Uri.parse("content://selected.test/document/1"))
             assertTrue(registry.dispatchResult(code,Activity.RESULT_OK,result))
             owner.restart().start().resume().visible()
-            ui.runOnIdle { unlocked.value = true }
+            if (!departure) ui.runOnIdle { unlocked.value = true }
             ui.waitForIdle()
             assertEquals(0,prompts)
             assertNotNull(gate.current?.result)
             ui.onNodeWithText("Enter SSH password").assertDoesNotExist()
             ui.onNodeWithText("Use Tailscale SSH").assertDoesNotExist()
+            if (departure) {
+                val previous = checkNotNull(gate.current).id
+                ui.runOnIdle {
+                    assertTrue(activity.onKeyShortcut(KeyEvent.KEYCODE_COMMA, KeyEvent(0L,0L,
+                        KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_COMMA,0,KeyEvent.META_CTRL_ON)))
+                }
+                ui.onNodeWithText("Fixture settings").assertIsDisplayed()
+                val leftBehind = gate.current
+                ui.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
+                ui.waitForIdle()
+                assertNull(gate.current)
+                assertNull(leftBehind)
+                ui.onNodeWithText("Reconnect to verified SSH").assertDoesNotExist()
+                ui.onNodeWithText("Pick").assertIsDisplayed().performClick()
+                ui.waitForIdle()
+                assertNotEquals(previous,checkNotNull(gate.current).id)
+                assertNull(gate.current?.result)
+                assertEquals(0,prompts)
+                return
+            }
             ui.onNodeWithText("Reconnect to verified SSH").performClick()
             ui.waitForIdle()
             assertEquals(1,prompts) // Withhold approval: no native login or metadata access.
@@ -114,11 +163,12 @@ class PickerReconnectRoboTest {
         } finally { owner.pause().stop().destroy() }
     }
 
-    @Test fun differentPinIdentityPrincipalOrLoginCannotAdoptTheSelection() {
+    @Test fun differentWorkspacePinIdentityPrincipalOrLoginCannotAdoptTheSelection() {
         val route = FileScope("id","id","host.test",22u,"demo",pin,true,true,false,
             null,false,SshReauth.Tailscale)
         val gate = SftpHandoff()
-        for (other in listOf(route.copy(pin = "SHA256:"+"B".repeat(43)),route.copy(user = "other"),
+        for (other in listOf(route.copy(workspace = "other",id = "other"),
+            route.copy(pin = "SHA256:"+"B".repeat(43)),route.copy(user = "other"),
             route.copy(login = SshReauth.PasswordOnce),route.copy(hasPassword = true),
             route.copy(accountFingerprint = "SHA256:"+"C".repeat(43)))) {
             val id = gate.begin(route,FileChoice.FramePng)

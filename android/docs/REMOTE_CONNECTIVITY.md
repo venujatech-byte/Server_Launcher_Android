@@ -26,7 +26,7 @@ The check expires after three minutes. Returning from a browser alone never gran
 
 ### Returning from the Android picker
 
-Only a random picker ticket ID enters this helper’s saved state. The activity retains the selected source metadata and returned Android document handles in memory for up to five minutes. A different SSH account, host fingerprint, key fingerprint, authentication mode or workspace cannot consume the ticket. Cancellation, another lock before completion, timeout or process death requires a new selection. No URI grant is persisted.
+Only a random picker ticket ID enters this helper’s saved state. The activity retains the selected source metadata and returned Android document handles in memory for up to five minutes. A different SSH account, host fingerprint, key fingerprint, authentication mode or workspace cannot consume the ticket. Leaving the screen inside Server Launcher also discards the request, even if you return with Back. Cancellation, another lock before completion, timeout or process death requires a new selection. No URI grant is persisted.
 
 When prompted after a picker, use the same verified account and sign-in method: **Enter SSH password** for a one-time password, **Use Tailscale SSH** for a Tailscale session, or **Reconnect to verified SSH** for a saved identity. You do not need to store a new credential. One-time and Tailscale selections are discarded when the app locks or the connection owner changes.
 
