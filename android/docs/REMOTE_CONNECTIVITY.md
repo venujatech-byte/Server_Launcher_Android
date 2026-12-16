@@ -58,7 +58,7 @@ No recursive delete, ownership change or automatic retry is exposed. Some system
 
 **Play remote sound** is optional for each RDP connection, including view-only. It needs server support for the sound channel and 16-bit PCM, mono or stereo, at 44.1 or 48 kHz. Playback starts only after a visible frame and an audio focus grant. **Mute**, leaving the viewer, losing focus or removing an output device stops playback. Reconnect and opt in again to resume. Audio is never written to a file; no microphone is requested. Late or excess samples can be dropped to keep sound responsive.
 
-The private client requests a fixed, 32-bit lossless bitmap display. It has no dynamic resizing, advanced graphics pipeline, KDC/web sign-in, auto-reconnect or writable drive mapping. The optional text clipboard requires the RDP clipboard channel and server policy support. External viewer options do not change this. Zoom, on-screen keys and disconnect follow the same rules as VNC below. Servers that require incompatible authentication or graphics features are not supported. Do not weaken server security for compatibility.
+The private client requests a fixed, 32-bit lossless bitmap display. It has no dynamic resizing, advanced graphics pipeline, KDC/web sign-in, auto-reconnect or writable drive mapping. The optional text clipboard and remote image preview require the RDP clipboard channel and server policy support. External viewer options do not change this. Zoom, on-screen keys and disconnect follow the same rules as VNC below. Servers that require incompatible authentication or graphics features are not supported. Do not weaken server security for compatibility.
 
 ### Share one read-only file with the RDP server
 
@@ -93,7 +93,13 @@ RDP input requires server support for Fast-Path input. Without the optional Unic
 
 A preview expires in 30 seconds. Each transfer accepts 1–4,096 characters on a single line without controls or hidden direction marks. [Classic VNC](https://www.rfc-editor.org/rfc/rfc6143#section-7.5.6) is limited to Latin-1. Unrepresentable characters are rejected, not substituted. No image or file formats are offered.
 
-### Save one private viewer frame
+### Preview one remote RDP clipboard image
+
+During the built-in RDP connection review, after verifying the certificate, turn on **Allow input** and separately enable **Allow remote image preview**. This does not enable text clipboard. Copy an image on the remote desktop, then choose **Remote image → Request image preview**. The same authenticated RDP connection requests the supported format once. A preview is visible only in the protected viewer for at most 30 seconds and is discarded on close or loss of focus, connection or workspace. Nothing is copied to the phone clipboard, saved, shared or sent back. An incomplete request may end the viewer rather than retry.
+
+The remote server controls what it returns. Both the RDP clipboard channel and a compatible remote clipboard are required: uncompressed 24- or 32-bit CF_DIB, up to 2,048 pixels per side, 1,000,000 pixels total and a 4 MiB channel message. PNG, DIBv5, file clipboard and VNC images are not supported by this preview. The opt-in is not offered in a PNG export or RDP shared-file review.
+
+## Save one private viewer frame
 
 1. **Before connecting**, select **Prepare a PNG export → Choose PNG** and create a new local PNG with the [system document picker](https://developer.android.com/training/data-storage/shared/documents-files#create-file). The picker can end SSH and lock the app. Unlock normally and sign back in with the same method if prompted. The picker can leave an empty document even if you cancel.
 2. Start a private RDP or VNC review for this account within five minutes. Selecting a destination does not connect, capture or save anything by itself. The app does not save the document grant, and it does not open the picker while viewing: leaving the app ends that session.

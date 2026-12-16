@@ -123,6 +123,7 @@ impl Session {
         clipboard: bool,
         audio: bool,
         shared_file: Option<Vec<u8>>,
+        image_preview: bool,
     ) -> Result<Arc<DesktopViewer>> {
         let mut login = Login::new(
             expected_sha256,
@@ -133,13 +134,16 @@ impl Session {
             security,
             shared_file,
         )?;
-        if clipboard && !interactive {
+        if (clipboard || image_preview) && !interactive
+            || image_preview && login.shared_file.is_some()
+        {
             return Err(Permission);
         }
         if !self.connected() {
             return Err(Offline);
         }
-        let clipboard = clipboard.then(|| Clipboard::new(false));
+        let clipboard =
+            (clipboard || image_preview).then(|| Clipboard::rdp(clipboard, image_preview));
         login.clipboard = clipboard.clone();
         let audio = audio.then(Playback::new);
         login.audio = audio.clone();
@@ -166,6 +170,7 @@ impl Session {
                 {
                     output.stop();
                 }
+                let image_channel = clipboard::image_channel_id(&result.static_channels);
                 let stage = screen::stage(result);
                 route.run(
                     size,
@@ -173,7 +178,9 @@ impl Session {
                     clipboard,
                     audio,
                     async move { lease.until_retired().await },
-                    move |requests| screen::serve(framed, stage, size, io_channel, requests),
+                    move |requests| {
+                        screen::serve(framed, stage, size, io_channel, image_channel, requests)
+                    },
                 )
             };
             tokio::select! {

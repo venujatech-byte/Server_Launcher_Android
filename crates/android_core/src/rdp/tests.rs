@@ -199,7 +199,7 @@ fn viewer(interactive: bool) -> (Arc<DesktopViewer>, DuplexStream, oneshot::Send
             async move {
                 let _ = done.await;
             },
-            move |requests| screen::serve(framed, stage, size, 1003, requests),
+            move |requests| screen::serve(framed, stage, size, 1003, None, requests),
         )
         .unwrap();
     (viewer, peer, retire)

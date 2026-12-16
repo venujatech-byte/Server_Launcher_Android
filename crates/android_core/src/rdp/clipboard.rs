@@ -1,7 +1,7 @@
-//! Text-only CLIPRDR. The ActiveStage owner serializes every operation;
-//! there is no OS clipboard observer, file transfer, or implicit paste.
+//! Foreground CLIPRDR; one typed request is owned by the ActiveStage.
+//! No OS observer, implicit paste, image offer, or file transfer.
 use super::{Failed, Result};
-use crate::desktop::clipboard::{Clipboard, MAX_CHARS, Receipt, Transfer};
+use crate::desktop::clipboard::{Clipboard, ImageReceipt, MAX_CHARS, Receipt, Transfer};
 use ironrdp::{
     cliprdr::{
         CliprdrClient,
@@ -14,6 +14,7 @@ use ironrdp::{
     },
     connector::ClientConnector,
     session::ActiveStage,
+    svc::StaticChannelSet,
 };
 use std::{
     fmt,
@@ -22,9 +23,12 @@ use std::{
 };
 use tokio::sync::oneshot;
 use zeroize::Zeroizing;
+mod image;
+mod image_channel;
 #[cfg(test)]
 mod tests;
 
+const DIB: ClipboardFormatId = ClipboardFormatId(8);
 const TEXT: ClipboardFormatId = ClipboardFormatId::CF_UNICODETEXT;
 const OFFER_LIFETIME: Duration = Duration::from_secs(30);
 
@@ -32,15 +36,33 @@ pub(super) fn attach(connector: &mut ClientConnector, mailbox: Arc<Clipboard>) {
     connector
         .static_channels
         .set_max_message_size(super::SVC_LIMIT);
-    connector.attach_static_channel(CliprdrClient::new(Box::new(Backend {
+    let images = mailbox.images;
+    let client = CliprdrClient::new(Box::new(Backend {
         mailbox,
         initialize: false,
         has_remote_text: false,
+        has_remote_image: false,
         receiving: None,
         offer: None,
         accepting: None,
         reply: None,
-    })));
+    }));
+    if images {
+        connector.attach_static_channel(image_channel::Channel::new(client));
+    } else {
+        connector.attach_static_channel(client);
+    }
+}
+
+pub(super) fn image_channel_id(channels: &StaticChannelSet) -> Option<u16> {
+    channels.get_channel_id_by_type::<image_channel::Channel>()
+}
+
+pub(super) fn inspect_image_chunk(stage: &mut ActiveStage, bytes: &[u8]) -> Result<()> {
+    stage
+        .get_svc_processor_mut::<image_channel::Channel>()
+        .ok_or(Failed)?
+        .inspect(bytes)
 }
 
 struct Offer {
@@ -50,6 +72,7 @@ struct Offer {
 
 enum ReceiptState {
     Active(Receipt),
+    Image(ImageReceipt),
     // FormatDataResponse has no request ID. A late response must be drained
     // before another receive can be authorized for a different clipboard.
     Drain,
@@ -59,6 +82,7 @@ struct Backend {
     mailbox: Arc<Clipboard>,
     initialize: bool,
     has_remote_text: bool,
+    has_remote_image: bool,
     receiving: Option<ReceiptState>,
     offer: Option<Offer>,
     accepting: Option<oneshot::Sender<bool>>,
@@ -120,18 +144,24 @@ impl CliprdrBackend for Backend {
             Some(Transfer::Offer(_, tx)) => {
                 let _ = tx.send(false);
             }
+            Some(Transfer::PreviewImage(tx)) => {
+                let _ = tx.send(None);
+            }
             None => {}
         }
         self.offer = None;
-        let mut text = formats.iter().filter(|f| f.id == TEXT);
-        self.has_remote_text =
-            text.next().is_some_and(|f| f.name.is_none()) && text.next().is_none();
-        if let Some(ReceiptState::Active(tx)) = self
-            .receiving
-            .take_if(|r| matches!(r, ReceiptState::Active(_)))
-        {
-            self.receiving = Some(ReceiptState::Drain);
-            let _ = tx.send(None);
+        self.has_remote_text = advertised(formats, TEXT);
+        self.has_remote_image = self.mailbox.images && advertised(formats, DIB);
+        match self.receiving.take() {
+            Some(ReceiptState::Active(tx)) => {
+                self.receiving = Some(ReceiptState::Drain);
+                let _ = tx.send(None);
+            }
+            Some(ReceiptState::Image(tx)) => {
+                self.receiving = Some(ReceiptState::Drain);
+                let _ = tx.send(None);
+            }
+            other => self.receiving = other,
         }
     }
 
@@ -157,10 +187,18 @@ impl CliprdrBackend for Backend {
     }
 
     fn on_format_data_response(&mut self, response: FormatDataResponse<'_>) {
-        if let Some(ReceiptState::Active(tx)) = self.receiving.take()
-            && !tx.is_closed()
-        {
-            let _ = tx.send(decode(response));
+        match self.receiving.take() {
+            Some(ReceiptState::Active(tx)) if !tx.is_closed() => {
+                let _ = tx.send(decode(response));
+            }
+            Some(ReceiptState::Image(tx)) if !tx.is_closed() => {
+                let _ = tx.send(
+                    (!response.is_error())
+                        .then(|| image::decode(response.data()))
+                        .flatten(),
+                );
+            }
+            _ => {}
         }
     }
 
@@ -171,8 +209,24 @@ impl CliprdrBackend for Backend {
     fn on_unlock(&mut self, _: LockDataId) {}
 }
 
+fn advertised(formats: &[ClipboardFormat], format: ClipboardFormatId) -> bool {
+    let mut matches = formats.iter().filter(|f| f.id == format);
+    matches.next().is_some_and(|f| f.name.is_none()) && matches.next().is_none()
+}
+
 pub(super) fn next(stage: &mut ActiveStage) -> Result<Option<Zeroizing<Vec<u8>>>> {
-    let Some(channel) = stage.get_svc_processor_mut::<CliprdrClient>() else {
+    // The legacy text processor is unchanged when images were not approved.
+    let images = stage
+        .get_svc_processor::<image_channel::Channel>()
+        .is_some();
+    let channel = if images {
+        &mut stage
+            .get_svc_processor_mut::<image_channel::Channel>()
+            .ok_or(Failed)?
+            .client
+    } else if let Some(client) = stage.get_svc_processor_mut::<CliprdrClient>() {
+        client
+    } else {
         return Ok(None);
     };
     let ready = channel.is_ready();
@@ -197,6 +251,7 @@ pub(super) fn next(stage: &mut ActiveStage) -> Result<Option<Zeroizing<Vec<u8>>>
                     return Ok(None);
                 }
                 state.has_remote_text = false;
+                state.has_remote_image = false;
                 state.offer = Some(Offer {
                     text,
                     expires: Instant::now() + OFFER_LIFETIME,
@@ -212,12 +267,24 @@ pub(super) fn next(stage: &mut ActiveStage) -> Result<Option<Zeroizing<Vec<u8>>>
                 state.receiving = Some(ReceiptState::Active(tx));
                 channel.initiate_paste(TEXT)
             }
+            Some(Transfer::PreviewImage(tx)) => {
+                if tx.is_closed() || !state.has_remote_image || state.receiving.is_some() {
+                    let _ = tx.send(None);
+                    return Ok(None);
+                }
+                state.receiving = Some(ReceiptState::Image(tx));
+                channel.initiate_paste(DIB)
+            }
             None => return Ok(None),
         }
     }
     .map_err(|_| Failed)?;
-    let bytes = stage
-        .process_svc_processor_messages(messages)
-        .map_err(|_| Failed)?;
+    let bytes = if images {
+        let messages: Vec<_> = messages.into();
+        stage.process_svc_processor_messages::<image_channel::Channel>(messages.into())
+    } else {
+        stage.process_svc_processor_messages(messages)
+    }
+    .map_err(|_| Failed)?;
     Ok(Some(Zeroizing::new(bytes)))
 }

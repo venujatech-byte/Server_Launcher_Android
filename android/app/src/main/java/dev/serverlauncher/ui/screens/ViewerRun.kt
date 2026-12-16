@@ -38,6 +38,8 @@ internal class ViewerRun(
         private set
     var clipboardApproved by mutableStateOf(false)
         private set
+    var imagePreviewApproved by mutableStateOf(false)
+        private set
     var sound by mutableStateOf<ViewerSound?>(null)
         private set
     var typingAvailable by mutableStateOf(false)
@@ -52,6 +54,7 @@ internal class ViewerRun(
     private var closed = false
     @Volatile private var viewer: DesktopViewer? = null
     private var attached: ViewerClipboard? = null
+    private var imagePreview: ViewerImagePreview? = null
     private var reader: Job? = null
     private var input: Job? = null
     private var openingSecret: ByteArray? = null
@@ -78,6 +81,20 @@ internal class ViewerRun(
         if (interrupted && !closed) { failure = R.string.vnc_offline; close() }
     }
 
+    fun images(display: ViewerFrame, focused: () -> Boolean): ViewerImagePreview? {
+        val device = viewer ?: return null
+        if (imagePreview != null || !imagePreviewApproved || !interactive || frame !== display) return null
+        return ViewerImagePreview(scope,device) { focused() && owns(display) }.also { imagePreview = it }
+    }
+
+    fun detachImages(images: ViewerImagePreview?) {
+        if (images == null || imagePreview !== images) return
+        imagePreview = null
+        val interrupted = images.busy
+        images.close()
+        if (interrupted && !closed) { failure = R.string.vnc_offline; close() }
+    }
+
     fun startVnc(password: ByteArray, control: Boolean, clipboard: Boolean = false) {
         if (document != null || port.toInt() !in 5900..5999 ||
             password.size !in 1..8 || password.any { it.toInt() !in 32..126 }) {
@@ -88,14 +105,16 @@ internal class ViewerRun(
     }
 
     fun startRdp(pin: ByteArray, user: String, password: ByteArray, size: RdpSize, control: Boolean,
-                 security: RdpSecurity, clipboard: Boolean = false, audio: Boolean = false) {
+                 security: RdpSecurity, clipboard: Boolean = false, audio: Boolean = false,
+                 imagePreview: Boolean = false) {
         if (closed || started || pendingFileLogin != null || !scope.isActive ||
             port.toInt() != 3389 || pin.size != 32 || pin.all { it == 0.toByte() } ||
-            !validRdpAccount(user) || password.size !in 1..512 || clipboard && !control) {
+            !validRdpAccount(user) || password.size !in 1..512 || (clipboard || imagePreview) && !control ||
+            imagePreview && (destination != null || document != null)) {
             password.fill(0)
             return
         }
-        val login = RdpAttempt(pin,user,password,size,control,security,clipboard,audio)
+        val login = RdpAttempt(pin,user,password,size,control,security,clipboard,audio,imagePreview)
         if (document == null) openRdp(login,null)
         else if (current() && document.available(ssh,SystemClock.elapsedRealtime())) pendingFileLogin = login
         else {
@@ -118,15 +137,15 @@ internal class ViewerRun(
     }
 
     private fun openRdp(login: RdpAttempt, file: ByteArray?) = with(login) {
-        start(password,login.input,ViewerProtocol.RDP,clipboard,audio,file) {
-            ssh.openRdp(pin,user,password,size.width,size.height,login.input,security,clipboard,audio,file)
+        start(password,login.input,ViewerProtocol.RDP,clipboard,audio,file,images) {
+            ssh.openRdp(pin,user,password,size.width,size.height,login.input,security,clipboard,audio,file,images)
         }
     }
 
     private fun start(password: ByteArray, control: Boolean, protocol: ViewerProtocol,
                       clipboard: Boolean, audio: Boolean = false, file: ByteArray? = null,
-                      open: suspend () -> DesktopViewer) {
-        if (closed || started || !scope.isActive || clipboard && !control) {
+                      images: Boolean = false, open: suspend () -> DesktopViewer) {
+        if (closed || started || !scope.isActive || (clipboard || images) && !control) {
             password.fill(0)
             file?.fill(0)
             return
@@ -141,6 +160,7 @@ internal class ViewerRun(
         started = true
         interactive = control
         clipboardApproved = clipboard
+        imagePreviewApproved = images
         if (audio) sound = ViewerSound(scope)
         reader = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
@@ -240,8 +260,11 @@ internal class ViewerRun(
         sound = null
         attached?.close()
         attached = null
+        imagePreview?.close()
+        imagePreview = null
         typingAvailable = false
         clipboardApproved = false
+        imagePreviewApproved = false
         input?.cancel()
         frame?.clear()
         frame = null

@@ -8,6 +8,7 @@ use ironrdp::{
     pdu::{
         find_size,
         geometry::{InclusiveRectangle as Area, Rectangle},
+        mcs::decode_send_data_indication,
         rdp::session_info::LogonErrorNotificationType as Logon,
     },
     session::{ActiveStage, ActiveStageBuilder, ActiveStageOutput as Output, image::DecodedImage},
@@ -39,6 +40,7 @@ pub(super) async fn serve<S: AsyncRead + AsyncWrite + Send + Sync + Unpin>(
     mut stage: ActiveStage,
     Size(width, height): Size,
     io_channel: u16,
+    image_channel: Option<u16>,
     Requests {
         mut frames,
         mut events,
@@ -58,6 +60,7 @@ pub(super) async fn serve<S: AsyncRead + AsyncWrite + Send + Sync + Unpin>(
                 &mut image,
                 &mut bounds,
                 clipboard.is_some(),
+                image_channel,
             );
             if !deliver(reply, 15, poll).await {
                 break;
@@ -93,6 +96,7 @@ async fn update<R: AsyncRead + Send + Sync + Unpin, W: AsyncWrite + Send + Sync 
     image: &mut DecodedImage,
     bounds: &mut Bounds,
     clipboard: bool,
+    image_channel: Option<u16>,
 ) -> Result<Vec<DesktopRect>> {
     let mut damage: Option<Area> = None;
     let deadline = Instant::now() + Duration::from_secs(1);
@@ -116,6 +120,13 @@ async fn update<R: AsyncRead + Send + Sync + Unpin, W: AsyncWrite + Send + Sync 
         }
         .map_err(|_| Offline)?;
         bounds.inspect(action, &packet)?;
+        if action == ironrdp::pdu::Action::X224
+            && let Some(channel) = image_channel
+            && let Ok(ctx) = decode_send_data_indication(&packet)
+            && ctx.channel_id == channel
+        {
+            super::clipboard::inspect_image_chunk(stage, ctx.user_data)?;
+        }
         let outputs = stage
             .process(image, action, &packet, reader.last_read_at())
             .map_err(|_| Failed)?;

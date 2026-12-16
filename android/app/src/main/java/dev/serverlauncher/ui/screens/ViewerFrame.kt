@@ -37,14 +37,7 @@ internal class ViewerFrame(val width: Int, val height: Int) {
         for (rect in rects) {
             val w = rect.width.toInt()
             val h = rect.height.toInt()
-            val pixels = ByteBuffer.wrap(rect.bgra).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer()
-            var y = 0
-            while (y < h) {
-                val rows = minOf(h - y,stripe.size / w)
-                pixels.get(stripe,0,w * rows)
-                bitmap.setPixels(stripe,0,w,rect.x.toInt(),rect.y.toInt() + y,w,rows)
-                y += rows
-            }
+            paintViewerBgra(bitmap,rect.bgra,rect.x.toInt(),rect.y.toInt(),w,h,stripe)
         }
         revision++
     }
@@ -53,5 +46,21 @@ internal class ViewerFrame(val width: Int, val height: Int) {
         stripe.fill(0)
         bitmap.eraseColor(Color.BLACK)
         revision = 0
+    }
+}
+
+// Ownership and dimensions are checked by each caller. A stripe avoids a second full pixel buffer.
+internal inline fun paintViewerBgra(
+    bitmap: Bitmap, bytes: ByteArray, x: Int, y: Int, width: Int, height: Int, stripe: IntArray,
+    check: () -> Unit = {},
+) {
+    val pixels = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer()
+    var row = 0
+    while (row < height) {
+        check()
+        val rows = minOf(height - row,stripe.size / width)
+        pixels.get(stripe,0,width * rows)
+        bitmap.setPixels(stripe,0,width,x,y + row,width,rows)
+        row += rows
     }
 }

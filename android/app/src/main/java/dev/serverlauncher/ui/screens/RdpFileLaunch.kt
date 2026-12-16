@@ -17,6 +17,7 @@ import uniffi.server_launcher_core.RdpSecurity
 internal class RdpAttempt(
     pin: ByteArray, val user: String, val password: ByteArray, val size: RdpSize,
     val input: Boolean, val security: RdpSecurity, val clipboard: Boolean, val audio: Boolean,
+    val images: Boolean,
 ) {
     val pin = pin.copyOf()
 }

@@ -1,3 +1,5 @@
+mod images;
+
 use super::*;
 use crate::{
     desktop::{Controls, DesktopViewer, Route, Size},
@@ -17,11 +19,14 @@ use tokio::io::{self, AsyncReadExt, AsyncWriteExt, DuplexStream};
 
 // In-memory MCS packets exercise the negotiated static channel and frame owner.
 fn fixture() -> (Arc<DesktopViewer>, DuplexStream) {
+    fixture_with(Clipboard::new(false))
+}
+
+fn fixture_with(mailbox: Arc<Clipboard>) -> (Arc<DesktopViewer>, DuplexStream) {
     let mut connector = ClientConnector::new(
         options::config(Size(800, 600), RdpSecurity::Nla, false),
         ([127, 0, 0, 1], 0).into(),
     );
-    let mailbox = Clipboard::new(false);
     assert!(
         connector
             .static_channels
@@ -29,9 +34,16 @@ fn fixture() -> (Arc<DesktopViewer>, DuplexStream) {
             .is_none()
     );
     attach(&mut connector, mailbox.clone());
+    let channel_type = if mailbox.images {
+        std::any::TypeId::of::<image_channel::Channel>()
+    } else {
+        std::any::TypeId::of::<CliprdrClient>()
+    };
     connector
         .static_channels
-        .attach_channel_id(std::any::TypeId::of::<CliprdrClient>(), 1004);
+        .attach_channel_id(channel_type, 1004);
+    let images = image_channel_id(&connector.static_channels);
+    assert_eq!(images, mailbox.images.then_some(1004));
     let stage = ActiveStageBuilder {
         static_channels: connector.static_channels,
         user_channel_id: 1001,
@@ -54,7 +66,7 @@ fn fixture() -> (Arc<DesktopViewer>, DuplexStream) {
             Some(mailbox),
             None,
             std::future::pending(),
-            move |requests| screen::serve(framed, stage, size, 1003, requests),
+            move |requests| screen::serve(framed, stage, size, 1003, images, requests),
         )
         .unwrap();
     (viewer, peer)

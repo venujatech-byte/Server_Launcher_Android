@@ -35,11 +35,16 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
     var zoom by remember { mutableIntStateOf(1) }
     var typing by remember(run,frame) { mutableStateOf(false) }
     val clip = rememberViewerClipboard(run,frame)
+    val images = rememberViewerImages(run,frame)
+    if (images != null && (images.reviewing || images.bitmap != null)) {
+        ViewerImageReview(images,account,run.port)
+        return
+    }
     if (clip?.showing == true) {
         ViewerClipboardPanel(clip,account,run.port)
         return
     }
-    val transferring = clip?.busy == true
+    val transferring = clip?.busy == true || images?.busy == true
     if (typing) {
         ViewerTextPrompt(run,account) { typing = false }
         return
@@ -79,12 +84,15 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
         }
     }
     if (run.interactive) {
-        val notice = clip?.message ?: 0
+        val notice = images?.message?.takeIf { it != 0 } ?: clip?.message ?: 0
         Text(s(if (notice == 0) R.string.vnc_input_hint else notice),style = Body,
             color = if (notice == 0) Muted else Ink)
         Row(Modifier.horizontalScroll(rememberScrollState())) {
-            if (clip != null) TextButton(clip::open,enabled = !run.inputBusy && !transferring) {
+            if (clip != null) TextButton({ images?.discard(); clip.open() },enabled = !run.inputBusy && !transferring) {
                 Text(s(R.string.clip_button))
+            }
+            if (images != null) TextButton({ clip?.discard(); images.openReview() },enabled = !run.inputBusy && !transferring) {
+                Text(s(R.string.rdp_image_button))
             }
             if (run.typingAvailable) TextButton({ typing = true },enabled = !run.inputBusy && !transferring) {
                 Text(s(R.string.viewer_type))

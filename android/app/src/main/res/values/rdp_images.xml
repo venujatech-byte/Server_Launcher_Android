@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rdp_image_opt_in">Allow remote image preview</string>
+    <string name="rdp_image_scope">Preview one copied remote image here only. No phone clipboard access, saving or sending images.</string>
+    <string name="rdp_image_button">Remote image</string>
+    <string name="rdp_image_review">Copy an image on the remote desktop first. This requests the currently offered compatible image from this RDP server once.</string>
+    <string name="rdp_image_request">Request image preview</string>
+    <string name="rdp_image_preview">Private remote image preview</string>
+    <string name="rdp_image_preview_size">Image preview: %1$d × %2$d</string>
+    <string name="rdp_image_privacy">Visible only in this window for up to 30 seconds. Closing, switching away or losing the connection clears it.</string>
+    <string name="rdp_image_close">Close image preview</string>
+    <string name="rdp_image_unavailable">Image preview is unavailable for this RDP connection.</string>
+    <string name="rdp_image_receiving">Requesting one remote image…</string>
+    <string name="rdp_image_empty">No supported image received. Copy a compatible image remotely first.</string>
+    <string name="rdp_image_expired">Image preview cleared.</string>
+    <string name="rdp_image_failed">Image preview could not be completed.</string>
+</resources>

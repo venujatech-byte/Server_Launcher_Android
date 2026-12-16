@@ -80,6 +80,7 @@ private fun RdpLogin(
     val secret = remember { TextFieldState() }
     var size by remember { mutableStateOf(RdpSize.Standard) }
     var control by remember { mutableStateOf(false) }
+    var images by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     var audio by remember { mutableStateOf(false) }
     var invalid by remember { mutableStateOf(false) }
@@ -94,8 +95,16 @@ private fun RdpLogin(
     Rows {
         VaultPasswordField(s(R.string.rdp_principal),user,true)
         VaultPasswordField(s(R.string.rdp_password),secret,true)
-        ViewerInput(control) { control = it; if (!it) sharing = false }
-        if (control) ClipboardOptIn(sharing) { sharing = it }
+        ViewerInput(control) {
+            control = it
+            if (!it) { sharing = false; images = false }
+        }
+        if (control) {
+            ClipboardOptIn(sharing) { sharing = it }
+            if (run.destination == null && run.document == null) {
+                ToggleRow(R.drawable.ic_monitor,s(R.string.rdp_image_opt_in),s(R.string.rdp_image_scope),images) { images = it }
+            }
+        }
         ToggleRow(R.drawable.ic_smartphone, s(R.string.rdp_audio), s(R.string.rdp_audio_hint), audio) { audio = it }
     }
     Text(s(R.string.rdp_account_hint),style = Body,color = if (!valid && user.text.isNotEmpty()) Orange else Muted)
@@ -115,7 +124,7 @@ private fun RdpLogin(
             invalid = bytes == null
             if (bytes != null) {
                 user.forgetSecret()
-                run.startRdp(pin,principal,bytes,size,control,security,sharing,audio)
+                run.startRdp(pin,principal,bytes,size,control,security,sharing,audio,images)
                 if (run.started) record(ActivityResultCode.Started)
             }
         }
