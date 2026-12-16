@@ -2,6 +2,15 @@
 
 **This phone** is the non-root Android workspace. Termux is optional. An SSH workspace refers to a separate host; if its connection is missing, an action for that host must not silently switch to this phone.
 
+## Android command console
+
+Open **This phone → Runtime → Android command console** on Android 10 or later. No Termux link, SSH connection or root access is needed. The console requires Android to run a new private isolated service for each command. A device can still deny it; the app reports unavailable or timed out without trying another execution route.
+
+- Enter one of the exact read-only commands: `id`, `pwd`, `uname`, `uname -a` or `uptime`. Tap **Review**, confirm **Run on this phone?**, then tap **Run once**. **Cancel** returns to the editor without running it. The app calls a fixed Android system utility with fixed arguments, not a shell. Extra arguments, pipes and scripts are not accepted.
+- Check **Last output**. The console captures up to 16 KiB and waits up to eight seconds. **Clear output** removes the current result; **Close** or leaving the foreground clears the draft and result. **Stop waiting** requests cleanup, not proof that the process has stopped. There is no saved history, running shell, PTY, package installation, storage browsing or background mode through this console.
+
+**Optional phone check:** In a build with this console, review `id` and cancel once, then review and run it. If Android permits execution, look for an ID and an exit status (values vary by device). Check **Clear output**, then close and reopen to verify the editor and output are empty. Enter `id -u` to verify that **Review** is unavailable. These are handset checks, not a claim of compatibility.
+
 ## Android shell (built-in preview)
 
 Choose **This phone → Android shell** on Android 9 or later. Try `id`, check the line in **Review**, then tap **Run once**. This opens a new, private Android isolated process for one noninteractive command using the system shell. The launcher refuses to start a shell if it cannot verify isolation. No root access, SSH connection or separate app is needed. A device's execution policy can still prevent the shell from starting.
