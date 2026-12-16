@@ -16,7 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
-import dev.serverlauncher.ScreenshotReportActivity
+import dev.serverlauncher.openScreenshotReport
 import dev.serverlauncher.data.TermuxBinding
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
@@ -115,7 +115,7 @@ fun Diagnostics(a: Actions) {
             Rows {
                 ListRow(R.drawable.ic_file_text,s(R.string.screenshot_report_open),
                     s(R.string.screenshot_report_open_detail),onClick = {
-                        context.show(Intent(context,ScreenshotReportActivity::class.java))
+                        context.openScreenshotReport()
                     })
             }
             Spacer(Modifier.height(16.dp))

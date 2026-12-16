@@ -37,6 +37,7 @@ class ScreenshotReportRoboTest {
             ui.onNodeWithText(activity.getString(R.string.screenshot_report_title)).assertIsDisplayed()
             ui.onNodeWithText(activity.appVersion()).assertIsDisplayed()
             ui.onNodeWithText(ignored,substring = true).assertDoesNotExist()
+            ui.onNodeWithText(activity.getString(R.string.screenshot_report_startup)).assertDoesNotExist()
             assertEquals(0,activity.window.attributes.flags and FLAG_SECURE)
         } finally {
             report.pause().stop()

@@ -3,15 +3,18 @@ package dev.serverlauncher
 import android.content.Intent
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import dev.serverlauncher.data.VaultLease
 import dev.serverlauncher.data.VaultOwners
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -19,6 +22,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** Real launcher and real JVM load refusal, without changing native loading or vault state. */
@@ -71,7 +75,19 @@ class LauncherUnavailableRoboTest {
             }
             val refused = owners.state.value
             assertBlocked(owner.get(), refused)
+            ui.onNode(hasText(app.getString(R.string.screenshot_report_open)) and hasClickAction())
+                .assertIsDisplayed().performClick()
+            val intent = checkNotNull(shadowOf(owner.get()).nextStartedActivity)
+            assertEquals(ScreenshotReportActivity::class.java.name, intent.component?.className)
+            assertNull(intent.extras)
+            assertNull(intent.data)
             owner.pause().stop()
+            Robolectric.buildActivity(ScreenshotReportActivity::class.java, intent).use { report ->
+                report.setup()
+                ui.onNodeWithText(app.getString(R.string.screenshot_report_startup)).assertIsDisplayed()
+                assertEquals(0, report.get().window.attributes.flags and FLAG_SECURE)
+                assertTrue(owner.get().window.attributes.flags and FLAG_SECURE != 0)
+            }
             assertEquals(refused, owners.state.value)
             owner.restart().start().resume().visible()
             assertBlocked(owner.get(), refused)

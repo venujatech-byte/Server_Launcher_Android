@@ -43,7 +43,9 @@ The [capability matrix](docs/CAPABILITIES.md) maps the 177 design references to 
 
 Open **More → Settings → Diagnostics → Open screenshot-safe report**. The separate window shows the same app version and Android release/SDK rows as Diagnostics, without workspace or connection status, commands, paths or logs. You can take a normal Android screenshot there. Opening the report does not change capture protection elsewhere. Close it with **Close report** or Back; leaving the app closes the report. If App Lock is on, returning can require unlocking as usual.
 
-Android 13 and later suppress task-switcher snapshots for both windows. On older Android versions the report may appear in the task switcher, but it contains only those version rows. This does not make other live screens capturable or help with a crash that prevents the app from opening.
+If the launcher catches a required-component failure, its blocked startup screen can open the same report with a fixed error category. Workspace access stays blocked for the current app process. No vault reset, export, or alternative unlock is performed.
+
+Android 13 and later suppress task-switcher snapshots for both windows. On older Android versions the report may appear in the task switcher, but it contains only public version rows and, for startup failure, a fixed error category. This does not make other live screens capturable or help with a crash that prevents the app from opening.
 
 ## Offline verification
 

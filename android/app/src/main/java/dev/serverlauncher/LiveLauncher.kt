@@ -156,6 +156,8 @@ fun LiveLauncher() {
                 Text(stringResource(R.string.app_name), style = Title)
                 if (lease.phase == VaultOwners.Phase.Unavailable) {
                     Text(stringResource(R.string.startup_component_unavailable), color = Red, style = Body)
+                    BottomActions(stringResource(R.string.screenshot_report_open),
+                        { activity.openScreenshotReport(startupUnavailable = true) }, icon = R.drawable.ic_file_text)
                 } else if (ticket != 0L || lease.phase == VaultOwners.Phase.Closing) {
                     Text(stringResource(R.string.guard_busy), color = Muted, style = Body)
                 } else if (lease.phase == VaultOwners.Phase.Open) {
