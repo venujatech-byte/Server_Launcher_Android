@@ -38,7 +38,7 @@ class DockerLiveStepsRoboTest {
         fun snapshot(label: String) = EngineJob(EngineChange.Build, 1L, ExecutionOutput(label, ""))
         val current = mutableStateOf(snapshot("first"))
         fun rows(label: String) = (1..16).map { number ->
-            DockerStep("step$number", if (number == 12) "$label step" else "Fixture $number",
+            DockerStep("step$number", if (number == 12) "$label step" else "[$label] Fixture $number",
                 "Dockerfile", "#$number", "Done", "", if (number == 12) "$label detail" else "")
         }
         val delays = listOf("superseded", "before overview", "before raw", "raw latest", "before cover",
@@ -67,8 +67,8 @@ class DockerLiveStepsRoboTest {
             ui.runOnIdle { current.value = snapshot(label) }
             ui.waitForIdle()
         }
-        fun waitForParse(label: String) {
-            val expected = snapshot(label).combined() to false
+        fun waitForParse(label: String, finished: Boolean = false) {
+            val expected = snapshot(label).combined() to finished
             try {
                 ui.waitUntil(8_000) {
                     // The real parser is dispatched from a Compose effect. Drive
@@ -78,15 +78,31 @@ class DockerLiveStepsRoboTest {
                     calls.contains(expected)
                 }
             } catch (failure: ComposeTimeoutException) {
-                throw AssertionError("Expected live parser call $expected; observed ${calls.toList()}", failure)
+                throw AssertionError("Expected parser call $expected; observed ${calls.toList()}", failure)
             }
         }
         fun releaseLate(label: String) {
             delays.getValue(label).complete(rows("retired"))
             ui.waitUntil(8_000) { completed.contains(label) }
         }
+        fun scrollToPublished(label: String, text: String) {
+            // A parsed callback has not necessarily been committed to Compose.
+            // Any visible row for this revision, even a filler, proves admission
+            // without assuming the requested LazyColumn row is already composed.
+            val marker = hasText("[$label] Fixture ", substring = true) or
+                hasText("#12 $label step") or hasText("$label detail")
+            try {
+                ui.waitUntil(8_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    ui.onAllNodes(marker).fetchSemanticsNodes().isNotEmpty()
+                }
+            } catch (failure: ComposeTimeoutException) {
+                throw AssertionError("Compose never published rows for $label; parser calls: ${calls.toList()}", failure)
+            }
+            list.performScrollToNode(hasText(text))
+        }
         fun openStep(label: String) {
-            list.performScrollToNode(hasText("#12 $label step"))
+            scrollToPublished(label, "#12 $label step")
             tap("#12 $label step")
             list.performScrollToNode(hasText("$label detail"))
             see("$label detail")
@@ -122,7 +138,7 @@ class DockerLiveStepsRoboTest {
             ui.onNodeWithText(updating).assertDoesNotExist()
             change("after overview")
             releaseLate("before overview")
-            list.performScrollToNode(hasText("after overview detail"))
+            scrollToPublished("after overview", "after overview detail")
             see("after overview detail")
 
             change("before raw")
@@ -139,7 +155,7 @@ class DockerLiveStepsRoboTest {
             see(pending)
             ui.onNodeWithText(updating).assertDoesNotExist()
             delays.getValue("raw latest").complete(rows("back from raw"))
-            list.performScrollToNode(hasText("back from raw detail"))
+            scrollToPublished("back from raw", "back from raw detail")
             see("back from raw detail")
 
             change("before cover")
@@ -151,14 +167,15 @@ class DockerLiveStepsRoboTest {
             ui.onNodeWithText(updating).assertDoesNotExist()
             change("resumed")
             releaseLate("before cover")
-            list.performScrollToNode(hasText("resumed detail"))
+            scrollToPublished("resumed", "resumed detail")
             see("resumed detail")
 
             change("before final")
             waitForParse("before final")
             see(updating)
             ui.runOnIdle { live.value = false }
-            list.performScrollToNode(hasText("#12 final step"))
+            waitForParse("before final", finished = true)
+            scrollToPublished("final", "#12 final step")
             see("#12 final step")
             releaseLate("before final")
             ui.onNodeWithText(updating).assertDoesNotExist()
