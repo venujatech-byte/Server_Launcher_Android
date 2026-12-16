@@ -168,6 +168,23 @@ class LauncherUiRoboTest {
         expect("Services")
     }
 
+    @Test @Config(qualifiers = "en-rUS-w320dp-h480dp-port-mdpi")
+    fun desktopThemeChoicesStayReachableWithoutRenumberingSavedAppearance() {
+        val prefs = LauncherPreferences(null).apply { appearance(Appearance(theme = 1,accent = 1,size = 2)) }
+        host.setContent { Shell(emptyList(),linked = false,start = Page.Appearance,preferences = prefs) }
+        ui.onNodeWithText("Light").performScrollTo().assertIsSelected()
+        ui.onNodeWithText("Nord").performScrollTo().assertIsDisplayed().performClick()
+        ui.onNodeWithText("Theme accent").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Jade").performScrollTo().assertIsSelected()
+        check(prefs.appearance == Appearance(theme = 7,accent = 1,size = 2))
+        ui.onNodeWithText("Catppuccin Latte").performScrollTo().assertIsDisplayed().performClick()
+        ui.onNodeWithText("Catppuccin Latte").performScrollTo().assertIsSelected()
+        check(prefs.appearance == Appearance(theme = 5,accent = 1,size = 2))
+        press("Reset defaults")
+        ui.onNodeWithText("Midnight").performScrollTo().assertIsSelected()
+        check(prefs.appearance == Appearance())
+    }
+
     @Test @Config(qualifiers = "en-rUS-w940dp-h500dp-land-mdpi")
     fun landscapeShowsBothColumnsAndClosesTheDrawer() {
         host.setContent { Fixtures() }

@@ -81,7 +81,9 @@ fun AppearanceSettings(a: Actions) {
         SegmentedTabs(stringArrayResource(R.array.opt_themes).toList(), choice.theme) { apply(choice.copy(theme = it)) }
         SectionHeader(s(R.string.opt_accent))
         val accents = stringArrayResource(R.array.opt_accents).toList()
-        SegmentedTabs(if (Build.VERSION.SDK_INT >= 31) accents else accents.take(3), choice.accent) {
+        val available = if (Build.VERSION.SDK_INT >= 31) accents else accents.take(3)
+        val labels = if (choice.theme > FOLLOW_ANDROID_THEME) listOf(s(R.string.opt_theme_accent)) + available.drop(1) else available
+        SegmentedTabs(labels,choice.accent) {
             apply(choice.copy(accent = it))
         }
         SectionHeader(s(R.string.opt_size))

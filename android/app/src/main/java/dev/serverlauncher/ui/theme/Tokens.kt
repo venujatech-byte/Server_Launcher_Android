@@ -11,44 +11,53 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
 import androidx.core.view.WindowCompat
 import dev.serverlauncher.ui.nav.Appearance
+import dev.serverlauncher.ui.nav.FOLLOW_ANDROID_THEME
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.sp
 import dev.serverlauncher.R
 
-private data class Palette(val mode: Int, val action: Color, val link: Color)
+private data class Palette(val mode: Int, val action: Color, val link: Color,
+                           val desktop: DesktopPalette? = null, val onAction: Color = Color.White)
 private val LocalPalette = staticCompositionLocalOf { Palette(0, Color(0xFF205EC5), Color(0xFF75B4FF)) }
+
+private fun Int.rgb() = Color(this or 0xFF000000.toInt())
 
 @Composable
 @ReadOnlyComposable
-private fun shade(midnight: Long, light: Long, mocha: Long = midnight) = Color(when (LocalPalette.current.mode) {
-    1 -> light
-    2 -> mocha
-    else -> midnight
-})
+private inline fun shade(pick: (DesktopPalette) -> Int, midnight: Long, light: Long, mocha: Long = midnight): Color {
+    val palette = LocalPalette.current
+    return palette.desktop?.let { pick(it).rgb() } ?: Color(when (palette.mode) {
+        1 -> light
+        2 -> mocha
+        else -> midnight
+    })
+}
 
-val Background @Composable get() = shade(0xFF0D1017, 0xFFF1F4FA, 0xFF181825)
-val SurfaceColor @Composable get() = shade(0xFF181D29, 0xFFFFFFFF, 0xFF252536)
-val Nav @Composable get() = shade(0xFF141924, 0xFFFAFBFF, 0xFF1E1E2E)
+val Background @Composable get() = shade(DesktopPalette::background,0xFF0D1017,0xFFF1F4FA,0xFF181825)
+val SurfaceColor @Composable get() = shade(DesktopPalette::surface,0xFF181D29,0xFFFFFFFF,0xFF252536)
+val Nav @Composable get() = shade(DesktopPalette::nav,0xFF141924,0xFFFAFBFF,0xFF1E1E2E)
 val Selected @Composable get() = Blue.copy(alpha = 0.18f)
-val Secondary @Composable get() = shade(0xFF202737, 0xFFE1E8F3, 0xFF323248)
-val DividerColor @Composable get() = shade(0xFF283143, 0xFFD4DCEB, 0xFF45475A)
-val Inset @Composable get() = shade(0xFF090D14, 0xFFE8EEF8, 0xFF11111B)
+val Secondary @Composable get() = shade(DesktopPalette::secondary,0xFF202737,0xFFE1E8F3,0xFF323248)
+val DividerColor @Composable get() = shade(DesktopPalette::divider,0xFF283143,0xFFD4DCEB,0xFF45475A)
+val Inset @Composable get() = shade(DesktopPalette::inset,0xFF090D14,0xFFE8EEF8,0xFF11111B)
 val Segment @Composable get() = Blue.copy(alpha = 0.19f)
-val Neutral @Composable get() = shade(0xFF272E3F, 0xFFDFE6F1, 0xFF36364A)
+val Neutral @Composable get() = shade(DesktopPalette::neutral,0xFF272E3F,0xFFDFE6F1,0xFF36364A)
 val Primary @Composable get() = LocalPalette.current.action
-val Accent @Composable get() = Primary
-val Ink @Composable get() = shade(0xFFF4F6FC, 0xFF151B2B, 0xFFF5F1FF)
-val Muted @Composable get() = shade(0xFFBEC9DC, 0xFF46566D, 0xFFCDD6F4)
-val Dim @Composable get() = shade(0xFF9CAAC2, 0xFF4B5C75, 0xFFB4B8D3)
+val OnPrimary @Composable get() = LocalPalette.current.onAction
+// Follow the legible link tone for carets and focus indicators in desktop presets.
+val Accent @Composable get() = if (LocalPalette.current.desktop == null) Primary else Blue
+val Ink @Composable get() = shade(DesktopPalette::ink,0xFFF4F6FC,0xFF151B2B,0xFFF5F1FF)
+val Muted @Composable get() = shade(DesktopPalette::muted,0xFFBEC9DC,0xFF46566D,0xFFCDD6F4)
+val Dim @Composable get() = shade(DesktopPalette::dim,0xFF9CAAC2,0xFF4B5C75,0xFFB4B8D3)
 val Idle @Composable get() = Muted
-val Green @Composable get() = shade(0xFF53E0B2, 0xFF076246, 0xFFA6E3A1)
+val Green @Composable get() = shade(DesktopPalette::green,0xFF53E0B2,0xFF076246,0xFFA6E3A1)
 val Blue @Composable get() = LocalPalette.current.link
-val Purple @Composable get() = shade(0xFFB7A1FF, 0xFF5832A1, 0xFFCBA6F7)
-val Cyan @Composable get() = shade(0xFF67D9E8, 0xFF005968, 0xFF89DCEB)
-val Orange @Composable get() = shade(0xFFF7BC66, 0xFF804000, 0xFFF9E2AF)
-val Red @Composable get() = shade(0xFFFF8E91, 0xFF9D1730, 0xFFF38BA8)
+val Purple @Composable get() = shade(DesktopPalette::purple,0xFFB7A1FF,0xFF5832A1,0xFFCBA6F7)
+val Cyan @Composable get() = shade(DesktopPalette::cyan,0xFF67D9E8,0xFF005968,0xFF89DCEB)
+val Orange @Composable get() = shade(DesktopPalette::orange,0xFFF7BC66,0xFF804000,0xFFF9E2AF)
+val Red @Composable get() = shade(DesktopPalette::red,0xFFFF8E91,0xFF9D1730,0xFFF38BA8)
 
 enum class Tone {
     Info, Good, Warn, Danger, Violet, Aqua, Quiet;
@@ -80,23 +89,28 @@ val Mono = Body.copy(fontFamily = FontFamily.Monospace)
 
 @Composable
 fun LauncherTheme(options: Appearance = Appearance(), content: @Composable () -> Unit) {
-    val mode = if (options.theme != 3) options.theme else if (isSystemInDarkTheme()) 0 else 1
-    val light = mode == 1
+    val mode = if (options.theme != FOLLOW_ANDROID_THEME) options.theme else if (isSystemInDarkTheme()) 0 else 1
+    val desktop = desktopPalette(mode)
+    val light = desktop?.light ?: (mode == 1)
     val context = LocalContext.current
-    val device = Build.VERSION.SDK_INT >= 31 && options.accent == 3
+    val device = if (Build.VERSION.SDK_INT >= 31 && options.accent == 3) dynamicLightColorScheme(context) else null
+    val preset = desktop?.takeIf { options.accent !in 1..2 && device == null }
     val action = when {
-        device && Build.VERSION.SDK_INT >= 31 -> dynamicLightColorScheme(context).primary
+        device != null -> device.primary
         options.accent == 1 -> Color(0xFF086A55)
         options.accent == 2 -> Color(0xFF6E43BB)
+        preset != null -> preset.primary.rgb()
         else -> Color(0xFF205EC5)
     }
     val link = when {
+        preset != null -> preset.link.rgb()
         light -> action
-        device && Build.VERSION.SDK_INT >= 31 -> dynamicDarkColorScheme(context).primary
+        device != null && Build.VERSION.SDK_INT >= 31 -> dynamicDarkColorScheme(context).primary
         options.accent == 1 -> Color(0xFF6CDAB6)
         options.accent == 2 -> Color(0xFFCFABFF)
         else -> Color(0xFF75B4FF)
     }
+    val onAction = preset?.onPrimary?.rgb() ?: if (desktop != null && device != null) device.onPrimary else Color.White
     val window = LocalActivity.current?.window
     val view = LocalView.current
     SideEffect {
@@ -106,7 +120,7 @@ fun LauncherTheme(options: Appearance = Appearance(), content: @Composable () ->
         }
     }
     val density = LocalDensity.current
-    CompositionLocalProvider(LocalPalette provides Palette(mode, action, link),
+    CompositionLocalProvider(LocalPalette provides Palette(mode, action, link, desktop, onAction),
         LocalDensity provides Density(density.density, density.fontScale * (1f + options.size / 10f))) {
         val colors = if (light) lightColorScheme() else darkColorScheme()
         MaterialTheme(colors.copy(background = Background, surface = SurfaceColor, primary = Blue,

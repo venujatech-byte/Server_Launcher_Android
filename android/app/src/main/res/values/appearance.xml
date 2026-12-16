@@ -2,6 +2,7 @@
     <string name="opt_find">Find a setting</string>
     <string name="opt_theme">Base theme</string>
     <string name="opt_accent">Accent colour</string>
+    <string name="opt_theme_accent">Theme accent</string>
     <string name="opt_size">Text size</string>
     <string name="opt_size_detail">Relative to your Android font size</string>
     <string name="opt_reset">Reset defaults</string>
@@ -25,6 +26,7 @@
     <string name="opt_help">Help &amp; information</string>
     <string-array name="opt_themes">
         <item>Midnight</item><item>Light</item><item>Mocha</item><item>Follow Android</item>
+        <item>Nocturnal Command</item><item>Catppuccin Latte</item><item>Dracula</item><item>Nord</item><item>Tokyo Night</item>
     </string-array>
     <string-array name="opt_accents">
         <item>System blue</item><item>Jade</item><item>Violet</item><item>Device accent</item>

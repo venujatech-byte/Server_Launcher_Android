@@ -56,10 +56,10 @@ fun Stepper(labels: List<String>, current: Int) {
                         i <= current -> Accent
                         else -> DividerColor
                     }))
-                    Box(Modifier.size(26.dp).background(if (i <= current) Accent else Neutral, CircleShape),
+                    Box(Modifier.size(26.dp).background(if (i <= current) Primary else Neutral, CircleShape),
                         Alignment.Center) {
-                        if (i < current) Glyph(R.drawable.ic_check, Color.White, 16)
-                        else Text((i+1).toString(), style = Small, color = if (i == current) Color.White else Idle)
+                        if (i < current) Glyph(R.drawable.ic_check, OnPrimary, 16)
+                        else Text((i+1).toString(), style = Small, color = if (i == current) OnPrimary else Idle)
                     }
                     Spacer(Modifier.weight(1f).height(2.dp).background(when {
                         i == labels.lastIndex -> Background
