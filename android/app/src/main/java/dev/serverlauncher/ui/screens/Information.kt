@@ -87,7 +87,7 @@ fun Diagnostics(a: Actions) {
         !integration.linked -> R.string.opt_no_runtime
         else -> R.string.opt_runtime_yes
     })
-    val ssh = s(if (a.connection?.session != null && a.connection.stats != null) R.string.opt_connected else R.string.opt_disconnected)
+    val ssh = s(if (a.verifiedSession != null) R.string.opt_connected else R.string.opt_disconnected)
     val rows = listOf(
         s(R.string.opt_version) to remember(context) { context.version() },
         s(R.string.opt_device) to s(R.string.opt_platform, Build.VERSION.RELEASE, Build.VERSION.SDK_INT),

@@ -19,6 +19,7 @@ import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
 import dev.serverlauncher.ui.kit.*
+import dev.serverlauncher.ui.screens.verifiedSession
 import dev.serverlauncher.ui.theme.*
 
 private data class Probe(val at: Long, val key: HostKey?)
@@ -111,6 +112,21 @@ fun Workspaces(open: Boolean, hosts: List<Host>, active: String?, linked: Boolea
             }
         }
     }
+}
+
+/** A live SFTP-only session can be authenticated without supporting shell metrics. */
+@Composable
+internal fun Actions.displayHost(saved: Host?): Host? {
+    if (saved == null || connection?.host != saved || verifiedSession == null) return saved
+    val stats = connection.stats
+    val uptime = stats?.seconds?.toLong()?.let {
+        if (it >= 86400) s(R.string.uptime_days, it / 86400, it / 3600 % 24)
+        else s(R.string.uptime_hours, it / 3600, it / 60 % 60)
+    }
+    return saved.copy(online = true, os = stats?.os ?: saved.os,
+        detail = stats?.let { s(R.string.latency_ms,it.latencyMs.toLong()) } ?: "–",
+        info = saved.info?.copy(uptime = uptime ?: "–", services = stats?.services?.toString() ?: "–",
+            verified = true))
 }
 
 @Composable

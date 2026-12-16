@@ -80,15 +80,6 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
     }
     val saved = hosts.find { it.id == active }
     val connection = rememberConnection(saved)
-    val stats = connection?.stats
-    val uptime = stats?.seconds?.toLong()?.let {
-        if (it >= 86400) s(R.string.uptime_days, it / 86400, it / 3600 % 24)
-        else s(R.string.uptime_hours, it / 3600, it / 60 % 60)
-    }
-    val host = if (saved == null || stats == null) saved else saved.copy(
-        online = true, os = stats.os ?: saved.os, detail = s(R.string.latency_ms, stats.latencyMs.toLong()),
-        info = saved.info?.copy(uptime = uptime ?: "–", services = stats.services?.toString() ?: "–",
-            verified = saved.config?.strict == true))
     val close = { scope.launch { drawer.close() }; Unit }
     fun tabFor(page: Page) = when (page) {
             Page.More, Page.Termux, Page.Android, Page.Proot, Page.Setup, Page.Settings,
@@ -165,6 +156,7 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
         { port, server, done -> commit({ saveServer(active,port,server) }, kind = ActivityKind.Project, done = done) },
         { port -> go(Page.Servers, projectId(active,port)) }, preferences, lock,
         !busy && initial != null && active == "phone" && connection == null, restored)
+    val host = actions.displayHost(saved)
     Scaffold(modifier = Modifier.imePadding(), containerColor = Background, contentWindowInsets = if (start == null) WindowInsets.safeDrawing else WindowInsets(top = 40.dp), bottomBar = {
         val labels = androidx.compose.ui.res.stringArrayResource(R.array.nav)
         Row(Modifier.fillMaxWidth().background(Nav).windowInsetsPadding(if (start == null) WindowInsets.navigationBars else WindowInsets(bottom = 28.dp)).heightIn(min = 64.dp)) {

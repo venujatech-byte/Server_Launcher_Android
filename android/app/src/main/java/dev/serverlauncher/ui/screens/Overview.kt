@@ -47,7 +47,7 @@ fun Overview(a: Actions, host: Host, info: Remote,
     val configured = if (password) host.identity?.hasPassword == true else host.identity?.publicKey != null
     val pinned = hasVerifiedRoute(host.config?.strict == true, info.address, info.fingerprint)
     val verify = !pinned || connection?.error == R.string.trust_needed
-    val connected = connection?.session?.connected() == true
+    val connected = a.verifiedSession != null
     val checking = check.message == R.string.testing
     val prompt = rememberSshPassword(a, password && !verify && !connected && !checking &&
         host.config == connection?.host?.config && info.fingerprint == connection?.host?.info?.fingerprint,

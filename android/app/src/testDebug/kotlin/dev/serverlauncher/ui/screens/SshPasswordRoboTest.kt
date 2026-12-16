@@ -23,6 +23,7 @@ import dev.serverlauncher.data.Connection
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.LauncherTheme
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -273,6 +274,35 @@ class SshPasswordRoboTest {
         assertNull(route.session)
         press("Prompt")
         field.assertTextEquals("")
+    }
+
+    @Test fun verifiedSessionWithoutOverviewShowsOnlineUntilRetired() {
+        val route = Connection(host)
+        val peer = object : Session(NoHandle) {
+            override fun connected() = true
+            override fun retire() = Unit
+            override suspend fun summary(): Summary = throw RemoteException.Failed()
+        }
+        val a = actions(route)
+        try {
+            runBlocking { route.load(refresh = true, unlocked = true) { _, _ -> peer } }
+            assertNull(route.stats)
+            owner.get().setContent { LauncherTheme {
+                val current = requireNotNull(a.displayHost(host))
+                if (current.online) {
+                    assertTrue(current.info?.verified == true)
+                    assertEquals("–", current.detail)
+                    assertEquals("–", current.info?.uptime)
+                }
+                HostStatus(current)
+                Diagnostics(a)
+            } }
+            ui.onNodeWithText("Online").assertExists()
+            ui.onNodeWithText("Connected").assertExists()
+            ui.runOnIdle { route.close() }
+            ui.onNodeWithText("Not checked").assertExists()
+            ui.onNodeWithText("Disconnected").assertExists()
+        } finally { route.close() }
     }
 
     @Test fun missingPinRequiresVerificationInsteadOfSignIn() {
