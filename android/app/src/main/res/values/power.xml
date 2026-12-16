@@ -12,7 +12,7 @@
     <string name="reboot_remote">Reboot the remote machine</string>
     <string name="turn_off">Turn off the host</string>
     <string name="sessions">Active sessions</string>
-    <string name="running_servers">Running servers</string>
+    <string name="running_servers">Projects with listening ports</string>
     <string name="jobs">Docker jobs</string>
     <string name="in_progress">%1$d in progress</string>
     <string name="none">None</string>
