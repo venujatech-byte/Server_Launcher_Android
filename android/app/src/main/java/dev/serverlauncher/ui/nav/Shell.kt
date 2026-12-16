@@ -39,7 +39,7 @@ data class Host(val id: String, val name: String, val os: String, val detail: St
 private fun projectId(workspace: String, port: Int) = "run_${workspace}_$port"
 
 internal fun showHostAfterSave(from: Page, host: HostConfig?) =
-    host?.passwordAuth == true || from == Page.Add && host?.port?.toInt() == 22
+    host?.passwordAuth == true || host?.port?.toInt() == 22 && (from == Page.Add || from == Page.Overview)
 
 class Actions(val go: (Page) -> Unit, val back: () -> Unit, val panel: () -> Unit, val review: (Int) -> Unit, val workspace: String,
               val save: (HostConfig) -> Unit, val delete: (String) -> Unit,
