@@ -21,6 +21,9 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import dev.serverlauncher.R
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
@@ -28,6 +31,7 @@ import dev.serverlauncher.ui.theme.*
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withContext
 import uniffi.server_launcher_core.DockerStep
 import uniffi.server_launcher_core.dockerBuildSteps
@@ -71,7 +75,11 @@ internal fun DockerJobHistory(name: String, jobs: List<EngineJob>, open: (Engine
 }
 
 @Composable
-internal fun DockerJobDetails(name: String, job: EngineJob, live: Boolean = false, back: () -> Unit) {
+internal fun DockerJobDetails(
+    name: String, job: EngineJob, live: Boolean = false,
+    parseSteps: suspend (String, Boolean) -> List<DockerStep> = { text, finished -> dockerBuildSteps(text, finished) },
+    back: () -> Unit,
+) {
     BackHandler { back() }
     SecureWindow()
     var tab by remember(job.finished) { mutableIntStateOf(0) }
@@ -81,12 +89,22 @@ internal fun DockerJobDetails(name: String, job: EngineJob, live: Boolean = fals
     val context = LocalContext.current
     val output = remember(job) { job.combined() }
     val save = rememberTextExport("text/plain", "docker-${job.finished}.log")
-    val steps by produceState<List<DockerStep>?>(null, job) {
-        value = if (build && output.isNotBlank()) withContext(Dispatchers.Default) {
-            dockerBuildSteps(output, !live)
-        } else emptyList()
-    }
-    val counts = remember(steps) { steps?.let(::summarizeSteps) }
+    // Raw owns only captured text. Give each visible parse a fresh holder, so
+    // a canceled native parse cannot replace another snapshot or show old counts.
+    val steps = if (build && (tab == 0 || !raw) && output.isNotBlank()) {
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        key(job, live, lifecycle, parseSteps) {
+            produceState<List<DockerStep>?>(null) {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    try {
+                        value = withContext(Dispatchers.Default) { parseSteps(output, !live) }
+                        awaitCancellation()
+                    } finally { value = null }
+                }
+            }.value
+        }
+    } else emptyList()
+    val counts = if (build && tab == 0) remember(steps) { steps?.let(::summarizeSteps) } else null
     val expanded = remember(job.finished) { mutableStateMapOf<String, Boolean>() }
     val snapshot = copy
     if (snapshot != null) AlertDialog(onDismissRequest = { copy = null },
