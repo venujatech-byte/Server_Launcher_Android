@@ -38,6 +38,7 @@ fun Phone(a: Actions, linked: Boolean, runtime: Boolean) {
         Spacer(Modifier.height(18.dp))
         SectionHeader(s(R.string.runtime))
         Rows {
+            if (a.workspace == "phone" && !a.preview && !a.covered) BasicShellRow()
             ListRow(R.drawable.ic_terminal, s(R.string.termux), s(R.string.optional), Tone.Good,
                 { a.go(if (linked) Page.Termux else Page.Setup) }) {
                 if (linked) StatusChip(s(R.string.linked), Tone.Good) else Glyph(R.drawable.ic_chevron_right)

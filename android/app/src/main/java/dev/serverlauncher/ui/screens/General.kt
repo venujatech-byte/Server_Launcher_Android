@@ -7,6 +7,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
@@ -26,12 +27,16 @@ import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
 
 @Composable
-fun General(a: Actions, host: Host?, startSsh: Boolean) {
+fun General(a: Actions, host: Host?, startSsh: Boolean, check: Check = rememberCheck(host?.id)) {
     val info = host?.info
     var tab by rememberSaveable(host?.id) { mutableIntStateOf(if (startSsh) 1 else 0) }
     var config by remember(host?.id) { mutableStateOf(host?.config ?: HostConfig(
         "",host?.name.orEmpty(),info?.address.orEmpty(),info?.port?.toUShort() ?: 22u,
         info?.user.orEmpty(),info?.directory.orEmpty(),true,host != null,30u,false)) }
+    // Tailscale is a one-time path, never a stored identity or an automatic login.
+    var method by remember(host?.id) { mutableStateOf(if (config.passwordAuth) SshLogin.Password else SshLogin.Key) }
+    val tailscale = method == SshLogin.Tailscale
+    val focus = LocalFocusManager.current
     var deleting by remember { mutableStateOf(false) }
     if (deleting && host != null) androidx.compose.material3.AlertDialog(
         onDismissRequest = { deleting = false },
@@ -47,15 +52,17 @@ fun General(a: Actions, host: Host?, startSsh: Boolean) {
     var port by remember { mutableStateOf(info?.port?.toString() ?: "22") }
     var user by remember { mutableStateOf(info?.user.orEmpty()) }
     var directory by remember { mutableStateOf(info?.directory.orEmpty()) }
-    val valid = name.isNotBlank() && validRemoteAddress(address) &&
-        port.toIntOrNull() in 1..65535 && user.isNotBlank() && user.none(Char::isWhitespace) && directory.none(Char::isISOControl)
-    val check = rememberCheck(host?.id)
+    val number = port.toIntOrNull()
+    val wrongPort = tailscale && number != 22
+    val valid = name.isNotBlank() && validRemoteAddress(address) && !wrongPort &&
+        number in 1..65535 && user.isNotBlank() && user.none(Char::isWhitespace) && directory.none(Char::isISOControl)
     if (check.review != null) return check.Result(a)
-    fun draft() = config.copy(name = name.trim(), address = address, port = port.toUShort(), user = user, directory = directory, strict = true)
+    fun draft() = config.copy(name = name.trim(), address = address, port = port.toUShort(), user = user,
+        directory = directory, strict = true, passwordAuth = method == SshLogin.Password)
     val hasCredential = host?.identity?.let { it.hasPassword || it.publicKey != null } == true
     val targetChanged = config.address != address || config.port != port.toUShortOrNull() || config.user != user
     val moved = hasCredential && targetChanged
-    val verifyPassword = config.passwordAuth && !a.preview &&
+    val verifyFirst = tailscale || method == SshLogin.Password && !a.preview &&
         (targetChanged || !hasVerifiedRoute(config.strict, address, info?.fingerprint))
     var tried by remember { mutableStateOf(false) }
     val session = a.verifiedSession
@@ -78,13 +85,14 @@ fun General(a: Actions, host: Host?, startSsh: Boolean) {
             },
             confirmButton = { TextButton({ browse = false }) { Text(s(R.string.cancel_run)) } })
     }
-    fun save() {
-        if (!valid) tried = true
-        else if (moved || !config.strict) check.test(draft()) else a.save(draft())
-    }
-    fun verify() {
-        if (!valid) tried = true
-        else if (!a.preview) check.test(draft()) else if (info != null) a.go(Page.Trust) else pending()
+    fun submit(verify: Boolean) {
+        focus.clearFocus()
+        when {
+            !valid -> tried = true
+            verify && a.preview -> if (info != null) a.go(Page.Trust) else pending()
+            verify || tailscale || moved || !config.strict -> check.test(draft())
+            else -> a.save(draft())
+        }
     }
     ScreenScaffold(s(if (host == null) R.string.add_host else R.string.edit_remote),
         host?.let { s(R.string.workspace_ssh,it.name) } ?: s(R.string.ssh),a.back,
@@ -93,10 +101,16 @@ fun General(a: Actions, host: Host?, startSsh: Boolean) {
         } },
         actions = { if (tab < 2) {
             val idle = check.message != R.string.testing
-            if (verifyPassword) BottomActions(s(R.string.verify_host), ::verify,
-                if (!moved && config.strict) s(R.string.save_host) else null, ::save, icon = R.drawable.ic_shield,
-                enabled = idle, secondaryEnabled = idle)
-            else BottomActions(s(R.string.save_host), ::save, s(R.string.check_key), ::verify,
+            // Keep errors visible when the keyboard leaves only the last field in view.
+            when {
+                wrongPort -> Text(s(R.string.tail_port),style = Body,color = Red)
+                tried && !valid -> Text(s(R.string.invalid),style = Body,color = Red)
+                else -> check.Message()
+            }
+            if (verifyFirst) BottomActions(s(R.string.verify_host), { submit(true) },
+                if (!tailscale && !moved && config.strict) s(R.string.save_host) else null, { submit(false) },
+                icon = R.drawable.ic_shield, enabled = idle && !wrongPort, secondaryEnabled = idle)
+            else BottomActions(s(R.string.save_host), { submit(false) }, s(R.string.check_key), { submit(true) },
                 icon = R.drawable.ic_check, secondaryIcon = R.drawable.ic_activity, enabled = idle, secondaryEnabled = idle)
         } }) {
         SegmentedTabs(listOf(s(R.string.general),s(R.string.ssh),s(R.string.rdp),s(R.string.vnc)),tab) { tab = it }
@@ -106,13 +120,11 @@ fun General(a: Actions, host: Host?, startSsh: Boolean) {
             return@ScreenScaffold
         }
         Spacer(Modifier.height(18.dp))
-        check.Message()
         if (moved) Text(s(R.string.recheck_identity),style = Body,color = Muted)
         else if (!config.strict) Text(s(R.string.trust_needed),style = Body,color = Muted)
-        if (tried && !valid) Text(s(R.string.invalid),style = Body,color = Red)
-        if (tab == 1) Ssh(a,host.takeUnless { targetChanged },config) { config = it } else {
-            SshMethod(config) { config = it }
-            Spacer(Modifier.height(14.dp))
+        SshMethod(method, host == null && !a.preview, number) { method = it }
+        Spacer(Modifier.height(14.dp))
+        if (tab == 1) Ssh(a,host.takeUnless { targetChanged },config,method) { config = it } else {
             Card {
                 Spacer(Modifier.height(1.dp))
                 FieldRow(s(R.string.display_name),name,onValue = { name = it })

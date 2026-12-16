@@ -25,6 +25,8 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import uniffi.server_launcher_core.HostConfig
+import uniffi.server_launcher_core.HostKey
+import uniffi.server_launcher_core.Inspection
 import uniffi.server_launcher_core.NoHandle
 import uniffi.server_launcher_core.RemoteException
 import uniffi.server_launcher_core.Session
@@ -47,10 +49,11 @@ class SshPasswordRoboTest {
     @Before fun setup() { owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible() }
     @After fun close() { owner.pause().stop().destroy() }
 
-    private fun actions(connection: Connection?) = Actions(
+    private fun actions(connection: Connection?, saveTrust: (Inspection,Boolean,Boolean) -> Unit =
+        { _, _, _ -> error("Unexpected trust") }) = Actions(
         go = {}, back = {}, panel = {}, review = {}, workspace = config.id,
         save = { error("Unexpected save") }, delete = {}, unlock = { unlock = it },
-        trust = { _, _, _ -> error("Unexpected trust") }, preview = false,
+        trust = saveTrust, preview = false,
         identity = { error("Unexpected import") }, connection = connection, covered = false,
         recent = emptyList(), record = {}, integration = null, servers = emptyList(),
         saveServer = { _, _, _ -> error("Unexpected save") }, openServer = {},
@@ -76,6 +79,72 @@ class SshPasswordRoboTest {
         ui.onNodeWithText("Verify host").assertIsDisplayed()
         ui.onNodeWithText("Import a single-line password file").assertDoesNotExist()
         field.assertDoesNotExist()
+    }
+
+    @Test fun compactAddThroughTrustToPassword() = addAndVerify(password = true)
+    @Test fun compactAddThroughTrustToExplicitTailscaleReview() = addAndVerify(password = false)
+
+    private fun addAndVerify(password: Boolean) {
+        var draft: HostConfig? = null
+        var route by mutableStateOf<Connection?>(null)
+        var keyboard by mutableStateOf(false)
+        val inspection = object : Inspection(NoHandle) {
+            override fun keyInfo() = HostKey(pin, "ssh-ed25519", null, 7uL)
+        }
+        val add = actions(null) { key, replace, unlock ->
+            assertSame(inspection, key)
+            assertFalse(replace || unlock)
+            val profile = checkNotNull(draft).copy(id = config.id)
+            assertTrue(showHostAfterSave(Page.Add, profile))
+            route = Connection(host.copy(config = profile))
+        }
+        owner.get().setContent { LauncherTheme {
+            // 320 × 480, reserving 96 dp for system/navigation bars and 200 dp for the IME.
+            Box(Modifier.size(320.dp, if (keyboard) 184.dp else 384.dp)) {
+                val active = route
+                if (active == null) {
+                    val scope = rememberCoroutineScope()
+                    val test = remember { Check(scope) { draft = it; inspection } }
+                    General(add, null, false, test)
+                } else Overview(actions(active), active.host, info) { _, _, _ -> error("Unexpected login") }
+            }
+        } }
+        fun enter(label: String, text: String) {
+            ui.onNode(hasContentDescription(label) and hasSetTextAction())
+                .performScrollTo().performTextReplacement(text)
+        }
+        press(if (password) "Password" else "Tailscale")
+        ui.runOnIdle { keyboard = true }
+        enter("Display name", config.name)
+        enter("Host", config.address)
+        if (!password) {
+            enter("Port", "2200")
+            ui.onNodeWithText("Tailscale SSH needs port 22.").assertIsDisplayed()
+            ui.onNodeWithText("Verify host").assertIsNotEnabled()
+            ui.onNodeWithText("Save host").assertDoesNotExist()
+            enter("Port", "22")
+        }
+        enter("User", config.user)
+        field.assertDoesNotExist()
+        ui.onNodeWithText("Verify host").assertIsDisplayed().assertIsEnabled().performClick()
+        ui.runOnIdle { keyboard = false }
+        assertEquals(config.copy(id = "", unlock = false, passwordAuth = password), draft)
+        assertNull(route)
+        press("Trust & save")
+        ui.onNodeWithText(pin, substring = true).assertIsDisplayed()
+        assertNull(route)
+        press("I verified the fingerprint")
+        assertNull(route?.host?.identity)
+        assertNull(route?.session)
+        if (password) {
+            press("Enter SSH password")
+            field.assertTextEquals("")
+        } else {
+            ui.onNodeWithText("Set up SSH key").assertIsDisplayed()
+            press("Use Tailscale SSH")
+            ui.onNodeWithText("Connect with Tailscale").assertIsDisplayed()
+            field.assertDoesNotExist()
+        }
     }
 
     @Test fun oneTimePasswordCreatesAUsableSessionWithoutSavingTheIdentity() {

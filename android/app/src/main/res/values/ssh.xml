@@ -1,5 +1,8 @@
 <resources>
-    <string name="authentication">Authentication</string>
+    <string name="authentication">Set up SSH key</string>
+    <string name="tail_method">Tailscale</string>
+    <string name="tail_add">Use the Tailscale IP or MagicDNS name and the remote username. Verify the host, then choose Use Tailscale SSH. No key or password is saved.</string>
+    <string name="tail_port">Tailscale SSH needs port 22.</string>
     <string name="method">Method</string>
     <string name="password">Password</string>
     <string name="ssh_key">SSH key</string>

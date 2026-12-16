@@ -9,12 +9,12 @@ Match the numbered [Android reference screens](https://github.com/venujatech-byt
 | Reference | Open | Available and not available |
 | --- | --- | --- |
 | 001–005 | Home, Workspaces, Quick launch, More | Switch targets and search saved projects or command names in the selected workspace. Opening a match starts review, not execution. |
-| 006–009 | [Local tools](LOCAL_TOOLS.md) | Link Termux, choose an installed PRoot guest and check the exact target. No unattended installation, Android root or bundled Linux distribution. |
-| 010–014 | SSH host, Security, Power | Add or edit a host, verify its fingerprint and manage a login identity. Review restart or shutdown on that host. A socket count cannot establish project ownership or all pending jobs. Check work before disconnecting. |
+| 006–009 | [Local tools](LOCAL_TOOLS.md) | Run a short command in a fresh isolated Android shell (9+, device policy permitting), or link Termux and choose an installed PRoot guest. No unattended installation, Android root or bundled Linux distribution. |
+| 010–014 | SSH host, Security, Power | Verify the SSH host key, then use a one-time typed password, saved identity or explicit [Tailscale SSH](REMOTE_CONNECTIVITY.md#tailscale-ssh) check on port 22. Review restart or shutdown on that host. A socket count cannot establish project ownership or all pending jobs. Check work before disconnecting. |
 | 015–016 | Ports | Inspect the SSH host’s TCP/UDP listeners. A match with a saved TCP port is not proof of health or external reachability. |
 | 017–025 | [Servers](PROJECTS.md) | Manage launch plans, folders, groups and links. Review a supported Node, npm or Python start. Managed remote services support lifecycle actions, status and journal. Groups are for browsing, not bulk execution. No startup hooks or arbitrary environment injection. |
 | 026–028 | HTTP, Servers → Private HTTP preview | Phone-originated HTTPS or explicit loopback HTTP. A separate reviewed host preview returns one limited, inert text response from an active managed project. It is not an embedded browser, a public link or a tunnel. |
-| 029–035 | Console, Commands, Scripts | Review one command or script and see bounded results. Interactive local shells live in Termux. No persistent in-app SSH terminal or reattachment after disconnect. |
+| 029–035 | Console, Commands, Scripts | Review one command or script and see bounded results. The built-in phone shell is one-shot; interactive local sessions still use Termux. No persistent in-app SSH terminal or reattachment after disconnect. |
 | 036–042 | Services | See loaded and installed system/user services, status, paths, dependencies and recent journal. Create a user service or review an allowed action. No automatic sudo, raw system unit editor or timer administration. |
 | 043–046 | Apps | Linux packages on the selected supported runtime. Review changes and complete interactive local steps in Termux. No persistent job queue or Android APK installer. |
 | 047–052 | System monitor → Processes | SSH process snapshots, descriptor numbers, memory totals and I/O. No raw memory contents, memory map dump, process arguments or kill control. |

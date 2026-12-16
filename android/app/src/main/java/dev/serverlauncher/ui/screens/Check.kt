@@ -10,14 +10,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import uniffi.server_launcher_core.*
 
-class Check(private val scope: CoroutineScope) {
+class Check(private val scope: CoroutineScope, private val inspect: suspend (HostConfig) -> Inspection? = ::inspectHost) {
     var message by mutableIntStateOf(0)
     var review by mutableStateOf<Pair<HostConfig,Inspection>?>(null)
     fun test(host: HostConfig) {
         if (message == R.string.testing) return
         message = R.string.testing
         scope.launch {
-            val result = try { inspectHost(host) } catch (_: VaultException) { null }
+            val result = try { inspect(host) } catch (_: VaultException) { null }
             message = if (result == null) R.string.test_failed else 0
             review = result?.let { host to it }
         }

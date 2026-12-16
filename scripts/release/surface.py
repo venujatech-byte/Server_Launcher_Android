@@ -23,11 +23,14 @@ def check_private_components(root, app):
         raise SystemExit("Missing enabled private Termux result receiver")
 
     services = matching("service", ".data.IsolatedShellService")
-    if len(services) > 1 or any(not private(s) or s.get(ANDROID + "isolatedProcess") != "true"
-                                or s.get(ANDROID + "process") != ":basic_shell"
-                                or s.get(ANDROID + "permission") is not None
-                                or s.get(ANDROID + "allowSharedIsolatedProcess", "false") != "false"
-                                or s.get(ANDROID + "externalService", "false") != "false" for s in services):
+    if len(services) != 1:
+        raise SystemExit("Expected exactly one Basic shell service")
+    service = services[0]
+    if (not private(service) or service.get(ANDROID + "isolatedProcess") != "true"
+            or service.get(ANDROID + "process") != ":basic_shell"
+            or service.get(ANDROID + "permission") is not None
+            or service.get(ANDROID + "allowSharedIsolatedProcess", "false") != "false"
+            or service.get(ANDROID + "externalService", "false") != "false"):
         raise SystemExit("Basic shell must run in a dedicated private isolated process")
 
 

@@ -8,13 +8,17 @@ from zipfile import ZipFile, ZipInfo
 
 import package
 
-MANIFEST = """<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+SHELL = ('<service android:name=".data.IsolatedShellService" android:exported="false" '
+         'android:isolatedProcess="true" android:process=":basic_shell"/>')
+
+MANIFEST = f"""<manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.serverlauncher" android:versionCode="1" android:versionName="0.0.1">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="com.termux.permission.RUN_COMMAND"/>
     <queries><package android:name="com.termux"/></queries>
     <application android:allowBackup="false" android:usesCleartextTraffic="false">
         <receiver android:name="dev.serverlauncher.data.CommandResult" android:exported="false"/>
+        {SHELL}
         <activity android:name="dev.serverlauncher.MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
@@ -59,18 +63,21 @@ class PackageTest(unittest.TestCase):
         package.check_manifest(short, "0.0.1")
         for bad in (short.replace('name="com.termux"', 'name="com.other"'),
                     short.replace("CommandResult", "OtherResult"),
-                    short.replace('exported="false"', 'exported="true"'),
-                    short.replace('android:exported="false"', ''),
+                    short.replace('exported="false"', 'exported="true"', 1),
+                    short.replace('android:exported="false"', '', 1),
                     short.replace('<receiver ', '<receiver android:enabled="false" ')):
             with self.subTest(xml=bad), self.assertRaises(SystemExit):
                 package.check_manifest(bad, "0.0.1")
 
-    def test_optional_basic_shell_must_be_private_and_isolated(self):
-        shell = ('<service android:name=".data.IsolatedShellService" android:exported="false" '
-                 'android:isolatedProcess="true" android:process=":basic_shell"/>')
+    def test_basic_shell_must_survive_packaging(self):
+        for bad in ("", SHELL.replace("IsolatedShellService", "OtherService")):
+            with self.subTest(service=bad), self.assertRaisesRegex(SystemExit, "exactly one"):
+                package.check_manifest(MANIFEST.replace(SHELL, bad), "0.0.1")
+
+    def test_basic_shell_must_be_private_and_isolated(self):
         for name in (".data.IsolatedShellService", "dev.serverlauncher.data.IsolatedShellService"):
-            service = shell.replace(".data.IsolatedShellService", name)
-            package.check_manifest(MANIFEST.replace('</application>', service + '</application>'), "0.0.1")
+            service = SHELL.replace(".data.IsolatedShellService", name)
+            package.check_manifest(MANIFEST.replace(SHELL, service), "0.0.1")
             for bad in (service * 2, service.replace('exported="false"', 'exported="true"'),
                         service.replace('android:exported="false"', ''), service.replace(':basic_shell', ':main'),
                         service.replace('<service ', '<service android:enabled="false" '),
@@ -80,7 +87,7 @@ class PackageTest(unittest.TestCase):
                         service.replace('<service ', '<service android:allowSharedIsolatedProcess="true" '),
                         service.replace('<service ', '<service android:externalService="true" ')):
                 with self.subTest(service=bad), self.assertRaises(SystemExit):
-                    package.check_manifest(MANIFEST.replace('</application>', bad + '</application>'), "0.0.1")
+                    package.check_manifest(MANIFEST.replace(SHELL, bad), "0.0.1")
         for name in ("QUERY_ALL_PACKAGES", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_DATA_SYNC"):
             permission = f'<uses-permission android:name="android.permission.{name}"/>'
             with self.subTest(permission=name), self.assertRaises(SystemExit):

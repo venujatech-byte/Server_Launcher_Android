@@ -17,32 +17,35 @@ import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
 
+internal enum class SshLogin { Key, Password, Tailscale }
+
 @Composable
-internal fun SshMethod(config: HostConfig, update: (HostConfig) -> Unit) {
+internal fun SshMethod(method: SshLogin, adding: Boolean, port: Int?, select: (SshLogin) -> Unit) {
     SectionHeader(s(R.string.ssh_authentication))
-    SegmentedTabs(listOf(s(R.string.ssh_key), s(R.string.password)), if (config.passwordAuth) 1 else 0) {
-        update(config.copy(passwordAuth = it == 1))
+    val options = listOfNotNull(s(R.string.ssh_key), s(R.string.password),
+        if (adding && (port == 22 || method == SshLogin.Tailscale)) s(R.string.tail_method) else null)
+    SegmentedTabs(options, method.ordinal) { select(SshLogin.entries[it]) }
+    val hint = when {
+        method == SshLogin.Tailscale -> R.string.tail_add
+        method == SshLogin.Password -> R.string.ssh_password_hint
+        !adding && port == 22 -> R.string.tail_hint
+        else -> return
     }
-    if (config.passwordAuth) Text(s(R.string.ssh_password_hint), Modifier.padding(top = 10.dp),
-        style = Body, color = Muted)
-    if (config.port.toInt() == 22) Text(s(R.string.tail_hint), Modifier.padding(top = 8.dp),
-        style = Body, color = Muted)
+    Text(s(hint), Modifier.padding(top = 10.dp), style = Body, color = Muted)
 }
 
 @Composable
-fun Ssh(a: Actions, host: Host?, config: HostConfig, update: (HostConfig) -> Unit) {
-    val password = config.passwordAuth
+internal fun Ssh(a: Actions, host: Host?, config: HostConfig, method: SshLogin, update: (HostConfig) -> Unit) {
+    val password = method == SshLogin.Password
     val intervals = listOf(0,15,30,60,120)
     val index = intervals.indexOf(config.keepalive.toInt())
-    SshMethod(config, update)
-    Spacer(Modifier.height(14.dp))
     Rows {
         val saved = host?.takeIf {
             val target = it.config
             a.preview || it.id == a.workspace && target == a.connection?.host?.config &&
                 target?.strict == true && target.unlock == config.unlock && target.passwordAuth == password
         }
-        if (!password || saved != null) IdentityField(a,saved,password)
+        if (method != SshLogin.Tailscale && (!password || saved != null)) IdentityField(a,saved,password)
         FieldRow(s(R.string.keepalive),if (index == 0) s(R.string.off) else s(R.string.seconds,intervals[index]),
             last = true,onClick = { update(config.copy(keepalive = intervals[(index + 1) % intervals.size].toUShort())) }) { Glyph(R.drawable.ic_chevron_down,Blue) }
     }

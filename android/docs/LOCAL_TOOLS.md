@@ -2,12 +2,20 @@
 
 **This phone** is the non-root Android workspace. Termux is optional. An SSH workspace refers to a separate host; if its connection is missing, an action for that host must not silently switch to this phone.
 
+## Android shell (built-in preview)
+
+Choose **This phone → Android shell** on Android 9 or later. Try `id`, check the line in **Review**, then tap **Run once**. This opens a new, private Android isolated process for one noninteractive command using the system shell. The launcher refuses to start a shell if it cannot verify isolation. No root access, SSH connection or separate app is needed. A device's execution policy can still prevent the shell from starting.
+
+- Use short foreground commands only. Do not type passwords, start background jobs or expect working directories or variables to carry over. The input and combined output stay out of history. Only the first 16 KiB of output are displayed.
+- The service limits its direct shell to six seconds. **Stop waiting** closes the view and requests cleanup; it is not proof that every descendant process has exited. Leaving the foreground also cancels the request.
+- This is not a Termux distribution, a login terminal or a persistent PTY. Use the linked Termux app for package installation, interactive programs and PRoot. The launcher never silently retries an isolated command through Termux, SSH or its own UID.
+
 ## Link Termux
 
 1. Use the **primary Android user** for both apps. Install and open a trusted [Termux build](https://github.com/termux/termux-app#installation) using the standard `com.termux` package and paths. Complete its first start. The [RUN_COMMAND protocol](https://github.com/termux/termux-app/wiki/RUN_COMMAND-Intent) requires 0.109 or later for results and standard input. Use a current compatible build.
 2. In **Link Termux**, grant Server Launcher permission to run commands. If Android did not prompt, check **Server Launcher → Permissions → Additional permissions → Run commands in Termux environment**. Storage and display-over-other-apps permissions are not needed for the background check.
 3. In Termux, run `nano ~/.termux/termux.properties`. Add or uncomment the line `allow-external-apps=true`, save with Ctrl+O, Enter and Ctrl+X, then run `termux-reload-settings`. This is a Termux-wide option, not an allowlist for one caller. Grant command permission only to apps you trust.
-4. Return to Server Launcher and stay on **Link Termux** after tapping **Check access**. The probe runs `echo launcher-ok`. Linking requires a complete matching reply and a successful exit. Recheck after updating or reinstalling Termux.
+4. Return to Server Launcher and stay on **Link Termux** after tapping **Check access**. To check the same executable, run `"$PREFIX/bin/echo" launcher-ok` in Termux. It should print `launcher-ok`. Plain `echo` may use a shell built-in instead. Linking requires a complete matching reply and a successful exit. Recheck after updating or reinstalling Termux.
 
 If Termux is installed but **RUN_COMMAND unavailable**, check that the build exposes the [external service and permission](https://github.com/termux/termux-app/blob/v0.118.3/app/src/main/AndroidManifest.xml). Never uninstall to troubleshoot without backing up Termux files first. If the check times out, open Termux to finish initial setup and check for an error notification. Neither that timeout nor a refused service start triggers an automatic retry.
 

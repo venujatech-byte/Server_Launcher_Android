@@ -21,9 +21,9 @@ Before pushing, read the [release setup](../docs/releases.md). The branch reques
 
 Open the Home badge or swipe right for Workspaces. Select **This phone**, **Termux** or a saved host. A verified host with saved credentials can reconnect when selected. The optional reachability check uses no login credentials. Check the visible target and command before confirming a change.
 
-- **This phone:** device status, system document pickers, selected media and phone-originated HTTP requests. Calls and messages open the system app; the launcher does not send them for you.
+- **This phone:** an [isolated Android shell](docs/LOCAL_TOOLS.md#android-shell-built-in-preview) on supported Android 9+ devices, device status, system document pickers, selected media and phone-originated HTTP requests. Calls and messages open the system app; the launcher does not send them for you.
 - **Termux or PRoot:** follow [local setup](docs/LOCAL_TOOLS.md). Termux must be installed, allowed by Android and explicitly linked. Choose an installed guest for PRoot. A guest's root account is not Android root.
-- **SSH:** add a host, compare the presented fingerprint through an independent channel, then open the saved host's SSH settings. Import an authorized identity or generate a key and register the public half with your account. Recheck changed keys rather than accepting them automatically. [Connections, transfer and viewer controls](docs/REMOTE_CONNECTIVITY.md) describe the boundaries.
+- **SSH:** add a host, compare the presented fingerprint through an independent channel, then open the host overview. Use **Enter SSH password** for one connection or **Use Tailscale SSH** for an authorized tailnet host on port 22. To save an identity instead, open SSH settings and import an authorized identity or generate a key and register its public half. Recheck changed keys rather than accepting them automatically. [Connections, transfer and viewer controls](docs/REMOTE_CONNECTIVITY.md) describe the boundaries.
 
 ## Use the tools
 
@@ -32,7 +32,7 @@ The [capability matrix](docs/CAPABILITIES.md) maps the 177 design references to 
 | Screen | What to do |
 | --- | --- |
 | Home and Servers | Save a project, home-relative folder, TCP port and supported npm, Node or Python launch. Review the selected runtime. A listening port does not prove which process owns it. |
-| Console | Review commands, scripts and their target. A local command needs Termux; a remote command needs the matching verified SSH session. Closing the result view is not proof an external process stopped. |
+| Console | Review commands, scripts and their target. A local Console command needs Termux (the separate built-in Android shell does not); a remote command needs the matching verified SSH session. Closing the result view is not proof an external process stopped. |
 | Docker | Use the selected remote Linux Docker Engine for containers, images, volumes, networks, Compose, build jobs and disk usage. Dockerize previews Vite/npm files; review the build context and ignore rules before building. |
 | More | Open Files, Desktop, services, Apps, system monitoring, activity logs, devices, HTTP and settings. Built-in RDP and VNC use the verified SSH session. RDP requires an independent certificate pin, with NLA by default or explicit xrdp TLS-only mode. Host tools use the account's existing permissions. Packages are Linux packages, not silent Android APK installs. |
 | Activity logs | Filter and export bounded per-workspace event metadata. Command output stays in its own tool, not in the activity history. Opt in to encrypted retention if needed. |
