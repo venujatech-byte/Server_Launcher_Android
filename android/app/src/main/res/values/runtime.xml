@@ -3,6 +3,8 @@
     <string name="termux_crumb">This phone&#160; /&#160; Termux</string>
     <string name="linux_shell">Open Linux shell</string>
     <string name="open_termux">Open Termux</string>
+    <string name="termux_request_sent">Request sent to Termux</string>
+    <string name="termux_open_for_output">Open Termux to use the session, see its output or stop it. The request does not confirm the command started.</string>
     <string name="disconnect">Disconnect</string>
     <string name="separate">Separate Android application</string>
     <string name="ready">Ready</string>

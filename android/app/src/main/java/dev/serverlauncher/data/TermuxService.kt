@@ -72,7 +72,7 @@ internal fun Context.termuxBinding(): TermuxBinding {
     }
 }
 
-internal fun TermuxRequest.termuxIntent(callback: PendingIntent?): Intent {
+internal fun TermuxRequest.termuxIntent(callback: PendingIntent?, userOpensTerminal: Boolean = false): Intent {
     val intent = Intent(RUN).setComponent(service)
         .putExtra(RUN + "_PATH", path)
         .putExtra(RUN + "_ARGUMENTS", argv.toTypedArray())
@@ -80,7 +80,8 @@ internal fun TermuxRequest.termuxIntent(callback: PendingIntent?): Intent {
         .putExtra(RUN + "_BACKGROUND", !interactive)
     stdin?.let { intent.putExtra(RUN + "_STDIN", it) }
     if (callback != null) intent.putExtra(RUN + "_PENDING_INTENT", callback)
-    if (interactive) intent.putExtra(RUN + "_SESSION_ACTION", "0")
+    // Termux session action 2 selects the terminal without a background Activity launch.
+    if (interactive) intent.putExtra(RUN + "_SESSION_ACTION", if (userOpensTerminal) "2" else "0")
     return intent
 }
 

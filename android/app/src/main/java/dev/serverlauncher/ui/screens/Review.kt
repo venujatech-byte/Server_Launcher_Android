@@ -44,6 +44,7 @@ fun Review(a: Actions, server: Server) {
     }
     val context = LocalContext.current
     var expired by remember(spec) { mutableStateOf(false) }
+    var sentToTermux by remember(a.workspace, app, spec) { mutableStateOf(false) }
     val (launch, retire) = reviewActions(spec, !a.covered, { expired = true }) {
         if (app == null) a.back()
         else if (spec == null) a.go(if (alias == null) Page.Home else Page.Proot)
@@ -51,11 +52,14 @@ fun Review(a: Actions, server: Server) {
             val sent = a.deviceWorkspace && app.foreground(spec)
             ActivityLog.record(a.workspace, ActivityKind.Project,
                 if (sent) ActivityResultCode.Started else ActivityResultCode.Failed)
-            if (sent) a.back() else expired = true
+            sentToTermux = sent
+            expired = true // A submitted review is never reusable.
         }
     }
+    if (sentToTermux && app != null)
+        TermuxHandoff(app, !a.covered && app.linked) { sentToTermux = false }
     val cancel = { retire(); a.back() }
-    BackHandler(enabled = !expanded && !choosing, onBack = cancel)
+    BackHandler(enabled = !expanded && !choosing && !sentToTermux, onBack = cancel)
     val command = spec?.let { reviewedLine(it.path, it.arguments) } ?: server.command
     val projectPath = if (alias != null && spec != null) "/root/$directory" else spec?.workdir
     val details = if (app == null) s(R.string.localhost, server.port)

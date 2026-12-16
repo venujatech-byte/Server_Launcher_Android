@@ -25,6 +25,8 @@ internal class CapturingTermuxContext(app: Context) : ContextWrapper(app) {
     var denyForeground = false
     var starts = 0
     val sent = mutableListOf<Intent>()
+    val activityStarts = mutableListOf<ComponentName>()
+    override fun startActivity(intent: Intent) { activityStarts += requireNotNull(intent.component) }
     override fun checkSelfPermission(permission: String): Int {
         check(permission == PERMISSION)
         return if (granted) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED
@@ -389,6 +391,8 @@ internal class TermuxRoboTest : TermuxFixture() {
             call.getStringArrayExtra(RUN + "_ARGUMENTS")!!.toList())
         assertFalse(call.hasExtra(RUN + "_PENDING_INTENT"))
         assertFalse(call.getBooleanExtra(RUN + "_BACKGROUND", true))
+        assertEquals("2", call.getStringExtra(RUN + "_SESSION_ACTION"))
+        assertTrue(fake.activityStarts.isEmpty())
     }
 
     @Test fun changingPackagesOrRevokingPermissionRetiresResults() = runBlocking {

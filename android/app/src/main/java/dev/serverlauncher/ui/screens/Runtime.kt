@@ -47,6 +47,7 @@ fun Runtime(a: Actions, project: String = "–", proot: Boolean = false,
     }
     val needsRefresh = app?.profiles?.isEmpty() == true
     var reviewShell by remember(a.workspace, app, shell) { mutableStateOf(false) }
+    var sentToTermux by remember(a.workspace, app, shell) { mutableStateOf(false) }
     val runShell: () -> Unit = {
         if (app == null) pending()
         else if (!app.checkingProfiles && !a.covered) {
@@ -62,9 +63,11 @@ fun Runtime(a: Actions, project: String = "–", proot: Boolean = false,
             val accepted = app.foreground(shell)
             ActivityLog.record(a.workspace, ActivityKind.Runtime,
                 if (accepted) ActivityResultCode.Started else ActivityResultCode.Failed)
-            if (accepted) a.back()
+            sentToTermux = accepted
         }
     }
+    if (sentToTermux && app != null)
+        TermuxHandoff(app, !a.covered && app.linked) { sentToTermux = false }
     ScreenScaffold(s(if (proot) R.string.linux_space else R.string.runtime_title),
         s(if (proot) R.string.termux_crumb else R.string.android_crumb), a.back,
         trailing = { IconButton(recheck) { Glyph(R.drawable.ic_settings, description = s(R.string.link_termux)) } },

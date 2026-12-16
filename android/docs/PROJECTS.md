@@ -22,7 +22,7 @@ Use **Actions → Project settings** to group projects or add HTTPS links. Group
 
 ## Run and stop
 
-- **Local:** review the Termux or PRoot target. View and stop interactive sessions in Termux.
+- **Local:** review the Termux or PRoot target, then choose **Open Termux**. View and stop interactive sessions there; a launch request does not confirm a start.
 - **SSH:** starting requires a running systemd user manager. A temporary service belongs to the saved project ID. Re-save older plans if prompted. Restart settings and stop timeouts apply on the next reviewed start. Stop the service before deleting its plan.
 - **Status:** a listener is not proof of ownership or health. Stop and restart check the project service marker, not a port.
 

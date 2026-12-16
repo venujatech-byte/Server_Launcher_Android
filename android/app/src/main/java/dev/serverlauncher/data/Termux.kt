@@ -107,8 +107,8 @@ class Termux internal constructor(private val context: Context, private val visi
 
     private fun failed() = Toast.makeText(context, R.string.termux_failed, Toast.LENGTH_LONG).show()
 
-    private fun send(request: TermuxRequest, callback: PendingIntent?): Boolean = try {
-        val intent = request.termuxIntent(callback)
+    private fun send(request: TermuxRequest, callback: PendingIntent?, userOpensTerminal: Boolean = false): Boolean = try {
+        val intent = request.termuxIntent(callback, userOpensTerminal)
         // RunCommandService promotes itself in onCreate/onStartCommand on API 26+.
         // Request it once while resumed. An OS denial must not trigger a second dispatch.
         !retired && visible() && allowed && context.startForegroundService(intent) == intent.component
@@ -232,7 +232,8 @@ class Termux internal constructor(private val context: Context, private val visi
         val validProfile = request.path != TERMUX_BIN + "proot-distro" ||
             (!checkingProfiles && request.argv.firstOrNull() == "login" &&
                 request.argv.getOrNull(1)?.let { it == selectedProfile && it in profiles } == true)
-        val accepted = visible() && linked && validProfile && request.validationError == null && send(request, null)
+        val accepted = visible() && linked && validProfile && request.validationError == null &&
+            send(request, null, userOpensTerminal = true)
         if (!accepted) failed()
         return accepted
     }

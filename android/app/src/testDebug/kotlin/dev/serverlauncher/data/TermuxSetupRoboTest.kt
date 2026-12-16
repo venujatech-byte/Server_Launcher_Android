@@ -1,7 +1,9 @@
 package dev.serverlauncher.data
 
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.compose.LocalActivityResultRegistryOwner
@@ -33,6 +35,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -84,6 +87,47 @@ internal class TermuxSetupRoboTest : TermuxFixture() {
             assertNull(integration.profileError)
             ui.onNodeWithText(reason, substring = true).assertDoesNotExist()
             assertEquals(2, fake.starts)
+        } finally { owner.pause().stop().destroy() }
+    }
+
+    @Test fun aReviewedGuestOpensTermuxOnlyAfterExplicitActivityTap() = withHostCore {
+        val launcher = ComponentName(TERMUX_PACKAGE, "com.termux.app.TermuxActivity")
+        shadowOf(fake.packageManager).apply {
+            addActivityIfNotPresent(launcher)
+            addIntentFilterForActivity(launcher, IntentFilter(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+            })
+        }
+        val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        try {
+            owner.get().setContent { LauncherTheme { Proot(actions(), null) } }
+            ui.onAllNodesWithText("Refresh").onLast().performClick()
+            ui.waitForIdle()
+            assertEquals(1, fake.starts)
+            respond(data("ubuntu\n"))
+            ui.onNodeWithText("ubuntu").performScrollTo().performClick()
+            ui.onNodeWithText("Open Linux shell").performClick()
+            ui.onNodeWithText("Run once").performClick()
+            ui.waitForIdle()
+            assertEquals(2, fake.starts)
+            assertEquals("2", fake.sent.last().getStringExtra("com.termux.RUN_COMMAND_SESSION_ACTION"))
+            assertTrue(fake.activityStarts.isEmpty())
+            ui.onNodeWithText("Request sent to Termux").assertIsDisplayed()
+            ui.onNodeWithText("Open Termux").performClick()
+            ui.waitForIdle()
+            assertEquals(listOf(launcher), fake.activityStarts)
+            assertEquals(2, fake.starts)
+            ui.onNodeWithText("Request sent to Termux").assertDoesNotExist()
+
+            ui.onNodeWithText("Open Linux shell").performClick()
+            ui.onNodeWithText("Run once").performClick()
+            ui.onNodeWithText("Request sent to Termux").assertIsDisplayed()
+            owner.pause()
+            owner.resume()
+            ui.waitForIdle()
+            ui.onNodeWithText("Request sent to Termux").assertDoesNotExist()
+            assertEquals(listOf(launcher), fake.activityStarts)
+            assertEquals(3, fake.starts)
         } finally { owner.pause().stop().destroy() }
     }
 
