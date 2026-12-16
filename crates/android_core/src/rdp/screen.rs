@@ -131,18 +131,24 @@ async fn update<R: AsyncRead + Send + Sync + Unpin, W: AsyncWrite + Send + Sync 
         }
         .map_err(|_| Offline)?;
         let offer_verified = bounds.inspect(action, &packet)?;
-        if action == ironrdp::pdu::Action::X224
+        let sample = if action == ironrdp::pdu::Action::X224
             && let Some(channel) = image_channel
             && let Ok(ctx) = decode_send_data_indication(&packet)
             && ctx.channel_id == channel
         {
-            super::clipboard::inspect_image_chunk(stage, ctx.user_data)?;
-        }
+            super::clipboard::inspect_image_chunk(stage, ctx.user_data)?
+        } else {
+            None
+        };
         let outputs = stage
             .process(image, action, &packet, reader.last_read_at())
             .map_err(|_| Failed)?;
         if stage.take_bitmap_recovery_request() {
             return Err(Failed);
+        }
+        // The pinned static-channel parser has accepted this complete fragment.
+        if let Some(sample) = sample {
+            sample.publish();
         }
         if let Some((clipboard, proof)) = clipboard.zip(offer_verified) {
             // Bind the bounded named proof to the same logon accepted by

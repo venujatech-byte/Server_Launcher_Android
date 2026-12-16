@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -49,4 +50,16 @@ internal fun ViewerImageReview(images: ViewerImagePreview, account: String, port
             TextButton(images::discard) { Text(s(R.string.rdp_image_close)) }
         }
     }
+}
+
+/** Numeric wire-response progress belongs to the preview, not the Android clipboard. */
+@Composable
+internal fun ViewerImageReceiving(images: ViewerImagePreview) {
+    val count = images.progress
+    val label = if (count == null) s(images.message)
+        else s(R.string.rdp_image_response_bytes,count.received,count.total)
+    Text(label,style = Body,color = Ink) // No live region for changing counts.
+    val bar = Modifier.fillMaxWidth()
+    if (count == null) LinearProgressIndicator(bar,color = Blue)
+    else LinearProgressIndicator(progress = { count.received.toFloat() / count.total },modifier = bar,color = Blue)
 }

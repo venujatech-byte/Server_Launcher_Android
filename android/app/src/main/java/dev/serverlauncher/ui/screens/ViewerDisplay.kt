@@ -85,7 +85,8 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
     }
     if (run.interactive) {
         val notice = images?.message?.takeIf { it != 0 } ?: clip?.message ?: 0
-        Text(s(if (notice == 0) R.string.vnc_input_hint else notice),style = Body,
+        if (images?.busy == true && images.message != 0) ViewerImageReceiving(images)
+        else Text(s(if (notice == 0) R.string.vnc_input_hint else notice),style = Body,
             color = if (notice == 0) Muted else Ink)
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             if (clip != null) TextButton({ images?.discard(); clip.open() },enabled = !run.inputBusy && !transferring) {

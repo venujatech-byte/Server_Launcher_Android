@@ -8,12 +8,28 @@ use std::{
     },
     time::Duration,
 };
-use tokio::{sync::oneshot, time::timeout};
+use tokio::{
+    sync::{oneshot, watch},
+    time::timeout,
+};
 use zeroize::Zeroizing;
 
 pub(crate) const MAX_CHARS: usize = 4096;
 pub(crate) type Receipt = oneshot::Sender<Option<Zeroizing<Vec<u8>>>>;
-pub(crate) type ImageReceipt = oneshot::Sender<Option<IncomingImage>>;
+pub(crate) type ImageProgress = watch::Sender<(u32, u32)>;
+
+pub(crate) struct ImageReceipt {
+    pub(crate) reply: oneshot::Sender<Option<IncomingImage>>,
+    pub(crate) progress: Option<Arc<ImageProgress>>,
+}
+
+impl ImageReceipt {
+    pub(crate) fn send(self, value: Option<IncomingImage>) {
+        // Revoke undelivered progress before making the terminal result ready.
+        drop(self.progress);
+        let _ = self.reply.send(value);
+    }
+}
 
 pub(crate) struct IncomingImage {
     pub width: u16,
@@ -26,6 +42,12 @@ pub struct ClipboardImage {
     pub width: u16,
     pub height: u16,
     pub bgra: Vec<u8>,
+}
+
+/// While one approved RDP image preview is in flight. No terminal or decode signal.
+#[uniffi::export(callback_interface)]
+pub trait ClipboardImageProgress: Send + Sync {
+    fn on_bytes(&self, received: u32, total: u32);
 }
 
 pub(crate) enum Transfer {
@@ -227,10 +249,37 @@ impl DesktopViewer {
             .unwrap_or(false))
     }
 
-    pub async fn receive_clipboard_image(self: Arc<Self>) -> Result<Option<ClipboardImage>> {
-        let reply = self
-            .transfer(Action::Preview, Transfer::PreviewImage)
-            .await?;
+    #[uniffi::method(default(observer = None))]
+    pub async fn receive_clipboard_image(
+        self: Arc<Self>,
+        observer: Option<Box<dyn ClipboardImageProgress>>,
+    ) -> Result<Option<ClipboardImage>> {
+        let (progress, updates) = observer.as_ref().map_or((None, None), |_| {
+            let (tx, rx) = watch::channel((0, 0));
+            (Some(Arc::new(tx)), Some(rx))
+        });
+        let fetch = self.transfer(Action::Preview, move |reply| {
+            Transfer::PreviewImage(ImageReceipt { reply, progress })
+        });
+        let reply = if let (Some(observer), Some(mut updates)) = (observer, updates) {
+            tokio::pin!(fetch);
+            loop {
+                tokio::select! {
+                    biased;
+                    result = &mut fetch => break result,
+                    change = updates.changed() => {
+                        if change.is_err() || updates.has_changed().is_err() || !self.image_preview_available() {
+                            break fetch.await;
+                        }
+                        let (received, total) = *updates.borrow_and_update();
+                        // Outside the display actor and without holding a watch lock.
+                        observer.on_bytes(received, total);
+                    }
+                }
+            }
+        } else {
+            fetch.await
+        }?;
         Ok(reply.flatten().map(|mut image| ClipboardImage {
             width: image.width,
             height: image.height,

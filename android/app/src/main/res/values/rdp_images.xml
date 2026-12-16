@@ -11,6 +11,8 @@
     <string name="rdp_image_close">Close image preview</string>
     <string name="rdp_image_unavailable">Image preview is unavailable for this RDP connection.</string>
     <string name="rdp_image_receiving">Requesting one remote image…</string>
+    <string name="rdp_image_response_bytes">Receiving image response: %1$d of %2$d bytes</string>
+    <string name="rdp_image_preparing">Preparing image preview…</string>
     <string name="rdp_image_empty">No supported image received. Copy a compatible image remotely first.</string>
     <string name="rdp_image_expired">Image preview cleared.</string>
     <string name="rdp_image_failed">Image preview could not be completed.</string>

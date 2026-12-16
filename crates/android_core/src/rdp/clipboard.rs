@@ -63,7 +63,10 @@ pub(super) fn image_channel_id(channels: &StaticChannelSet) -> Option<u16> {
     channels.get_channel_id_by_type::<image_channel::Channel>()
 }
 
-pub(super) fn inspect_image_chunk(stage: &mut ActiveStage, bytes: &[u8]) -> Result<()> {
+pub(super) fn inspect_image_chunk(
+    stage: &mut ActiveStage,
+    bytes: &[u8],
+) -> Result<Option<image_channel::ProgressSample>> {
     stage
         .get_svc_processor_mut::<image_channel::Channel>()
         .ok_or(Failed)?
@@ -186,9 +189,7 @@ impl CliprdrBackend for Backend {
             Some(Transfer::Offer(_, tx) | Transfer::OfferImage(_, tx)) => {
                 let _ = tx.send(false);
             }
-            Some(Transfer::PreviewImage(tx)) => {
-                let _ = tx.send(None);
-            }
+            Some(Transfer::PreviewImage(tx)) => tx.send(None),
             None => {}
         }
         self.offer = None;
@@ -206,7 +207,7 @@ impl CliprdrBackend for Backend {
             }
             Some(ReceiptState::Image(tx)) => {
                 self.receiving = Some(ReceiptState::Drain);
-                let _ = tx.send(None);
+                tx.send(None);
             }
             other => self.receiving = other,
         }
@@ -257,8 +258,8 @@ impl CliprdrBackend for Backend {
             Some(ReceiptState::Active(tx)) if !tx.is_closed() => {
                 let _ = tx.send(decode(response));
             }
-            Some(ReceiptState::Image(tx)) if !tx.is_closed() => {
-                let _ = tx.send(
+            Some(ReceiptState::Image(tx)) if !tx.reply.is_closed() => {
+                tx.send(
                     (!response.is_error())
                         .then(|| image::decode(response.data()))
                         .flatten(),
@@ -371,8 +372,8 @@ pub(super) fn next(stage: &mut ActiveStage) -> Result<Option<Zeroizing<Vec<u8>>>
                 channel.initiate_paste(TEXT)
             }
             Some(Transfer::PreviewImage(tx)) => {
-                if tx.is_closed() || !state.has_remote_image || state.receiving.is_some() {
-                    let _ = tx.send(None);
+                if tx.reply.is_closed() || !state.has_remote_image || state.receiving.is_some() {
+                    tx.send(None);
                     return Ok(None);
                 }
                 state.receiving = Some(ReceiptState::Image(tx));

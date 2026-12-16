@@ -97,6 +97,8 @@ A preview expires in 30 seconds. Each transfer accepts 1–4,096 characters on a
 
 During the built-in RDP connection review, after verifying the certificate, turn on **Allow input** and separately enable **Allow remote image preview**. This does not enable text clipboard. Copy an image on the remote desktop, then choose **Remote image → Request image preview**. The same authenticated RDP connection requests the supported format once. A preview is visible only in the protected viewer for at most 30 seconds and is discarded on close or loss of focus, connection or workspace. Nothing is copied to the phone clipboard, saved, shared or sent back. An incomplete request may end the viewer rather than retry.
 
+The viewer initially waits without a size. When it can validate the reported response length, it shows how many response-body bytes have reached the current preview request. The server supplies the expected length. The count clears before the app prepares the image; it is not a clipboard, decode or paste confirmation.
+
 The remote server controls what it returns. Both the RDP clipboard channel and a compatible remote clipboard are required: uncompressed 24- or 32-bit CF_DIB, up to 2,048 pixels per side, 1,000,000 pixels total and a 4 MiB channel message. PNG, DIBv5, file clipboard and VNC images are not supported by this preview. The opt-in is not offered in a PNG export or RDP shared-file review.
 
 ### Offer one phone PNG on a supported NLA connection

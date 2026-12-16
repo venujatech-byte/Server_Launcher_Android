@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.fragment.app.FragmentActivity
+import dev.serverlauncher.R
 import dev.serverlauncher.ui.theme.LauncherTheme
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -39,7 +40,8 @@ class ViewerImagePreviewRoboTest {
     private class Peer : DesktopViewer(NoHandle) {
         var live = true
         var requests = 0
-        val reply = CompletableDeferred<ClipboardImage?>()
+        var reply = CompletableDeferred<ClipboardImage?>()
+        var progress: ClipboardImageProgress? = null
         private var first = true
         override fun width(): UShort = 8u
         override fun height(): UShort = 8u
@@ -52,8 +54,9 @@ class ViewerImagePreviewRoboTest {
             first = false
             return listOf(DesktopRect(0u,0u,1u,1u,byteArrayOf(1,2,3,-1)))
         }
-        override suspend fun receiveClipboardImage(): ClipboardImage? {
+        override suspend fun receiveClipboardImage(observer: ClipboardImageProgress?): ClipboardImage? {
             requests++
+            progress = observer
             return withContext(NonCancellable) { reply.await() }
         }
     }
@@ -79,7 +82,10 @@ class ViewerImagePreviewRoboTest {
     @Test fun defaultIsOffAndDisablingInputClearsTheChoice() = scenario(false)
     @Test fun separateReviewPreviewsOnlyAndFocusLossEndsTheViewer() = scenario(true)
 
-    private fun scenario(approve: Boolean) {
+    @Test fun focusLossDuringImageResponseDropsSubsequentProgressAndPixels() =
+        scenario(true,closeWhileReceiving = true)
+
+    private fun scenario(approve: Boolean, closeWhileReceiving: Boolean = false) {
         val activity = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val peer = Peer()
@@ -133,11 +139,47 @@ class ViewerImagePreviewRoboTest {
             assertEquals(0,peer.requests)
             press("Request image preview")
             assertEquals(1,peer.requests)
+            val reporter = checkNotNull(peer.progress)
+            val waiting = "Requesting one remote image…"
+            val receiving = "Receiving image response: 640 of 1280 bytes"
+            ui.onNodeWithText(waiting).assertIsDisplayed()
+            ui.runOnIdle {
+                reporter.onBytes(0u,1280u)
+                reporter.onBytes(1u,0u)
+                reporter.onBytes(1280u,1280u)
+                reporter.onBytes(1u,4_194_297u)
+                reporter.onBytes(1u,UInt.MAX_VALUE)
+            }
+            ui.onNodeWithText(waiting).assertIsDisplayed()
+            ui.runOnIdle {
+                reporter.onBytes(384u,1280u)
+                reporter.onBytes(640u,1280u)
+                reporter.onBytes(639u,1280u) // Regressive; must not displace the accepted sample.
+                reporter.onBytes(768u,2048u)
+            }
+            ui.waitForIdle()
+            ui.onNodeWithText(receiving).assertIsDisplayed()
+            ui.onNodeWithText(waiting).assertDoesNotExist()
             val received = image()
+            if (closeWhileReceiving) {
+                viewerWindowFocus(false)
+                ui.waitForIdle()
+                assertFalse(open)
+                assertFalse(peer.connected())
+                ui.runOnIdle { reporter.onBytes(1000u,1280u) }
+                peer.reply.complete(received)
+                ui.waitUntil(10_000) { main.idle(); received.bgra.all { it == 0.toByte() } }
+                ui.onNodeWithText("Receiving image response:",substring = true).assertDoesNotExist()
+                ui.onNodeWithContentDescription("Private remote image preview").assertDoesNotExist()
+                assertEquals(1,peer.requests)
+                return
+            }
             peer.reply.complete(received)
             ui.waitUntil(10_000) { main.idle(); received.bgra.all { it == 0.toByte() } }
             ui.waitForIdle()
             ui.onNodeWithContentDescription("Private remote image preview").assertExists()
+            ui.onNodeWithText("Receiving image response:",substring = true).assertDoesNotExist()
+            ui.onNodeWithText("Preparing image preview…").assertDoesNotExist()
             ui.onNodeWithText("Image preview: 2 × 1").assertExists()
             ui.onNodeWithText("Copy to phone").assertDoesNotExist()
             ui.onNodeWithText("Save",substring = true).assertDoesNotExist()
@@ -186,6 +228,48 @@ class ViewerImagePreviewRoboTest {
         }
     }
 
+    @Test fun aNewRequestedResponseNeverAdoptsAnOldOrDisownedProgressCallback() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val peer = Peer()
+        var owns = true
+        val preview = ViewerImagePreview(scope,peer,worker = Dispatchers.Unconfined) { owns }
+        try {
+            preview.openReview()
+            preview.request()
+            val first = checkNotNull(peer.progress)
+            first.onBytes(100u,1000u)
+            main.idle()
+            assertEquals(ImageResponseBytes(100,1000),preview.progress)
+            peer.reply.complete(null)
+            main.idle()
+            assertNull(preview.progress)
+            assertEquals(R.string.rdp_image_empty,preview.message)
+
+            peer.reply = CompletableDeferred()
+            preview.openReview()
+            preview.request()
+            val second = checkNotNull(peer.progress)
+            assertNotSame(first,second)
+            first.onBytes(999u,1000u)
+            second.onBytes(200u,4_194_296u)
+            main.idle()
+            assertEquals(ImageResponseBytes(200,4_194_296),preview.progress)
+            owns = false
+            second.onBytes(300u,4_194_296u)
+            main.idle()
+            assertNull(preview.progress)
+            owns = true
+            second.onBytes(400u,4_194_296u)
+            main.idle()
+            assertNull(preview.progress)
+            assertEquals(2,peer.requests)
+        } finally {
+            preview.close()
+            peer.reply.complete(null)
+            scope.cancel()
+        }
+    }
+
     @Test fun cancelAfterWorkerCompletesBeforeMainAdoptsErasesTheUnpublishedBitmap() {
         val executor = Executors.newSingleThreadExecutor()
         val dispatcher = executor.asCoroutineDispatcher()
@@ -206,10 +290,15 @@ class ViewerImagePreviewRoboTest {
             executor.execute { release.await() }
             preview.openReview()
             preview.request()
+            checkNotNull(peer.progress).onBytes(40u,80u)
+            main.idle()
+            assertEquals(ImageResponseBytes(40,80),preview.progress)
             val image = image()
             peer.reply.complete(image)
             main.idle() // Worker has been dispatched, but cannot run yet.
             assertTrue(preview.busy)
+            assertNull(preview.progress)
+            assertEquals(R.string.rdp_image_preparing,preview.message)
             assertNull(created.get())
             release.countDown()
             // A FIFO barrier proves this worker has finished and has posted its

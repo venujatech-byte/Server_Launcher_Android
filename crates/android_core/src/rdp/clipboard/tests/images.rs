@@ -7,6 +7,8 @@ use ironrdp::{
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 
+mod progress;
+
 const CHUNK: usize = 1600;
 
 fn fragment(total: usize, flags: u32, body: &[u8]) -> Vec<u8> {
@@ -22,15 +24,19 @@ async fn send_fragmented(peer: &mut DuplexStream, pdu: Pdu<'_>) {
     let count = chunks.len();
     for (index, data) in chunks.enumerate() {
         let flags = 0x10 | u32::from(index == 0) | (u32::from(index + 1 == count) << 1);
-        let user_data = fragment(bytes.len(), flags, data);
-        let data = encode_vec(&X224(SendDataIndication {
-            initiator_id: 1001,
-            channel_id: 1004,
-            user_data: user_data.into(),
-        }))
-        .unwrap();
-        peer.write_all(&data).await.unwrap();
+        send_part(peer, bytes.len(), flags, data).await;
     }
+}
+
+async fn send_part(peer: &mut DuplexStream, total: usize, flags: u32, data: &[u8]) {
+    let user_data = fragment(total, flags, data);
+    let wire = encode_vec(&X224(SendDataIndication {
+        initiator_id: 1001,
+        channel_id: 1004,
+        user_data: user_data.into(),
+    }))
+    .unwrap();
+    peer.write_all(&wire).await.unwrap();
 }
 
 fn swatch(width: u16, height: u16) -> Vec<u8> {
@@ -89,7 +95,7 @@ async fn fetch(viewer: &Arc<DesktopViewer>, peer: &mut DuplexStream, width: u16,
     let receive_image = async {
         let item = viewer
             .clone()
-            .receive_clipboard_image()
+            .receive_clipboard_image(None)
             .await
             .unwrap()
             .unwrap();
@@ -116,7 +122,7 @@ async fn fetch(viewer: &Arc<DesktopViewer>, peer: &mut DuplexStream, width: u16,
         assert!(matches!(parse::<Pdu>(&receive(peer).await).unwrap(),
             Pdu::FormatDataRequest(req) if req.format == DIB));
         assert!(matches!(
-            viewer.clone().receive_clipboard_image().await,
+            viewer.clone().receive_clipboard_image(None).await,
             Err(Failed)
         ));
         let dib = swatch(width, height);
@@ -155,7 +161,7 @@ async fn approved_rdp_owner_requests_and_reassembles_two_bounded_images() {
         let duplicate = [ClipboardFormat::new(DIB), ClipboardFormat::new(DIB)];
         advertise(&viewer, &mut peer, &duplicate).await;
         let (none, frame) = tokio::join!(biased;
-            viewer.clone().receive_clipboard_image(), viewer.clone().next_frame());
+            viewer.clone().receive_clipboard_image(None), viewer.clone().next_frame());
         assert!(none.unwrap().is_none() && frame.unwrap().is_empty());
         advertise(&viewer, &mut peer, &[ClipboardFormat::new(DIB)]).await;
         fetch(&viewer, &mut peer, 96, 96).await;
@@ -228,7 +234,10 @@ fn exact_image_admission_does_not_expand_text_audio_drive_or_unsolicited_message
         .client
         .downcast_backend_mut::<Backend>()
         .unwrap()
-        .receiving = Some(ReceiptState::Image(tx));
+        .receiving = Some(ReceiptState::Image(ImageReceipt {
+        reply: tx,
+        progress: None,
+    }));
     let mut unrelated = header;
     unrelated[0] = 2;
     assert!(guard.inspect(&fragment(declared, 1, &unrelated)).is_err());
@@ -269,14 +278,20 @@ fn changed_offer_and_abandoned_receipts_cannot_decode_previous_image() {
         .on_format_data_response(response.clone());
     let (tx, mut rx) = oneshot::channel();
     let state = guard.client.downcast_backend_mut::<Backend>().unwrap();
-    state.receiving = Some(ReceiptState::Image(tx));
+    state.receiving = Some(ReceiptState::Image(ImageReceipt {
+        reply: tx,
+        progress: None,
+    }));
     state.on_remote_copy(&[ClipboardFormat::new(DIB)]);
     assert!(state.has_remote_image && rx.try_recv().unwrap().is_none());
     assert!(matches!(state.receiving, Some(ReceiptState::Drain)));
     state.on_format_data_response(response.clone());
     assert!(state.receiving.is_none());
     let (tx, rx) = oneshot::channel();
-    state.receiving = Some(ReceiptState::Image(tx));
+    state.receiving = Some(ReceiptState::Image(ImageReceipt {
+        reply: tx,
+        progress: None,
+    }));
     drop(rx);
     state.on_format_data_response(response);
     assert!(state.receiving.is_none());
