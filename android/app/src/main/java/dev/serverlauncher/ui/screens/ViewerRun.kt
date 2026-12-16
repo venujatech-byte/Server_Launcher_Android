@@ -246,8 +246,13 @@ internal class ViewerRun(
         }
     }
 
-    fun click(x: UShort, y: UShort, button: UByte) = send { this.click(x,y,button) }
-    fun key(symbol: UInt) = send { press(symbol) }
+    fun click(x: UShort, y: UShort, button: UByte) { send { this.click(x,y,button) } }
+    fun key(symbol: UInt) { send { press(symbol) } }
+
+    fun scroll(display: ViewerFrame, x: UShort, y: UShort, up: Boolean): Job? {
+        if (frame !== display || x.toInt() >= display.width || y.toInt() >= display.height) return null
+        return send { this.click(x,y,if (up) 4u else 5u) }
+    }
 
     fun text(value: CharSequence) {
         if (!typingAvailable || !validViewerText(value)) return
@@ -255,16 +260,16 @@ internal class ViewerRun(
         send(bytes) { typeText(bytes) }
     }
 
-    private fun send(bytes: ByteArray? = null, event: suspend DesktopViewer.() -> Unit) {
+    private fun send(bytes: ByteArray? = null, event: suspend DesktopViewer.() -> Unit): Job? {
         val device = viewer
         val display = frame
         if (device == null || display == null || !interactive || inputBusy || !scope.isActive || !owns(display)) {
             bytes?.fill(0)
-            return
+            return null
         }
         // Claim synchronously; there is no queue behind a slow keystroke or text send.
         inputBusy = true
-        input = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        return scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 device.event()
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -274,7 +279,7 @@ internal class ViewerRun(
                 bytes?.fill(0)
                 inputBusy = false
             }
-        }
+        }.also { input = it }
     }
 
     fun close() {

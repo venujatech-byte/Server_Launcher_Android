@@ -17,6 +17,11 @@
     <string name="vnc_zoom">Zoom %1$d×</string>
     <string name="vnc_display">Remote VNC screen</string>
     <string name="vnc_input_hint">Tap to click, press and hold for right-click. Swipe the key row for more keys.</string>
+    <string name="viewer_scroll_target">Set scroll target</string>
+    <string name="viewer_scroll_cancel">Cancel scroll target</string>
+    <string name="viewer_scroll_hint">Tap the remote screen to set where scrolling applies. This does not click.</string>
+    <string name="viewer_scroll_up">Scroll up</string>
+    <string name="viewer_scroll_down">Scroll down</string>
     <string name="vnc_readonly_hint">Input and clipboard sharing are off. Drag to pan when zoomed.</string>
     <string name="vnc_rejected">VNC rejected this password. Check the service before trying again.</string>
     <string name="vnc_auth_required">This service does not offer the required VNC authentication. No unauthenticated fallback is used.</string>

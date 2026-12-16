@@ -1,5 +1,6 @@
 package dev.serverlauncher.ui.screens
 
+import android.view.ViewTreeObserver
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -11,12 +12,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.serverlauncher.R
 import dev.serverlauncher.ui.theme.*
 import kotlin.math.roundToInt
@@ -49,12 +56,35 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
         ViewerTextPrompt(run,account) { typing = false }
         return
     }
+    val view = LocalView.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val window = LocalWindowInfo.current
+    val horizontal = key(zoom) { rememberScrollState() }
+    val vertical = key(zoom) { rememberScrollState() }
+    val scroll = remember(run,frame,view,lifecycle,zoom) { ViewerScroll(frame) }
+    val blocked by rememberUpdatedState(transferring)
+    fun wheelAllowed() = run.interactive && !blocked && !run.inputBusy && view.hasWindowFocus() &&
+        lifecycle.currentState == Lifecycle.State.RESUMED && run.owns(frame)
+    if (run.interactive) {
+        DisposableEffect(scroll,view) {
+            val observer = view.viewTreeObserver
+            val listener = ViewTreeObserver.OnWindowFocusChangeListener { focused -> if (!focused) scroll.clear() }
+            observer.addOnWindowFocusChangeListener(listener)
+            onDispose {
+                scroll.clear()
+                if (observer.isAlive) observer.removeOnWindowFocusChangeListener(listener)
+            }
+        }
+        if (scroll.hasTarget) LaunchedEffect(scroll,horizontal,vertical) {
+            snapshotFlow { horizontal.value to vertical.value }.collect { (x,y) -> scroll.originChanged(x,y) }
+        }
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         val mode = s(if (run.interactive) R.string.vnc_control else R.string.vnc_view_only)
         Text(s(R.string.vnc_resolution,mode,frame.width,frame.height),
             Modifier.weight(1f),style = Small,color = if (run.interactive) Orange else Green)
         if (review != null) TextButton(review,enabled = !transferring) { Text(s(R.string.png_review)) }
-        TextButton({ zoom = if (zoom == 4) 1 else zoom * 2 }) {
+        TextButton({ scroll.clear(); zoom = if (zoom == 4) 1 else zoom * 2 }) {
             Text(if (zoom == 4) s(R.string.vnc_fit) else s(R.string.vnc_zoom,zoom * 2))
         }
     }
@@ -65,16 +95,24 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
         val w = (frame.width * scale).roundToInt().coerceAtLeast(1)
         val h = (frame.height * scale).roundToInt().coerceAtLeast(1)
         key(zoom) {
-            Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState()),
+            Box(Modifier.fillMaxSize().horizontalScroll(horizontal).verticalScroll(vertical),
                 contentAlignment = Alignment.Center) {
-                val pointer = if (!run.interactive) Modifier else Modifier.pointerInput(run,frame) {
-                    fun at(point: Offset, button: UByte) {
-                        val x = viewerAxis(point.x,size.width,frame.width) ?: return
-                        val y = viewerAxis(point.y,size.height,frame.height) ?: return
-                        run.click(x,y,button)
+                val choosing = scroll.choosing
+                val pointer = if (!run.interactive) Modifier else Modifier
+                    .onGloballyPositioned { scroll.layout(it.size,it.positionInWindow()) }
+                    .pointerInput(run,frame,scroll,choosing) {
+                        fun at(point: Offset, button: UByte) {
+                            val x = viewerAxis(point.x,size.width,frame.width) ?: return
+                            val y = viewerAxis(point.y,size.height,frame.height) ?: return
+                            // A gesture admitted for targeting cannot become a click
+                            // if its mode was invalidated between down and up.
+                            if (choosing || scroll.choosing) {
+                                if (choosing && button.toInt() == 1 && wheelAllowed())
+                                    scroll.place(x,y,size,horizontal.value,vertical.value)
+                            } else run.click(x,y,button)
+                        }
+                        detectTapGestures(onTap = { at(it,1u) },onLongPress = { at(it,3u) })
                     }
-                    detectTapGestures(onTap = { at(it,1u) },onLongPress = { at(it,3u) })
-                }
                 Canvas(Modifier.size(with(density) { w.toDp() },with(density) { h.toDp() })
                     .semantics { contentDescription = label }.then(pointer)) {
                     if (frame.revision != 0) drawImage(frame.image,
@@ -82,6 +120,8 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
                 }
             }
         }
+        if (scroll.choosing) Text(s(R.string.viewer_scroll_hint),Modifier.align(Alignment.TopCenter)
+            .padding(6.dp).background(Background).padding(6.dp),style = Small,color = Ink)
     }
     if (run.interactive) {
         val notice = images?.message?.takeIf { it != 0 } ?: clip?.message ?: 0
@@ -89,6 +129,17 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
         else Text(s(if (notice == 0) R.string.vnc_input_hint else notice),style = Body,
             color = if (notice == 0) Muted else Ink)
         Row(Modifier.horizontalScroll(rememberScrollState())) {
+            val eligible = window.isWindowFocused && !transferring && !run.inputBusy
+            TextButton({ if (wheelAllowed()) scroll.choose() },enabled = eligible) {
+                Text(s(if (scroll.choosing) R.string.viewer_scroll_cancel else R.string.viewer_scroll_target))
+            }
+            val aimed = eligible && scroll.hasTarget && scroll.ready(horizontal.value,vertical.value)
+            TextButton({ if (wheelAllowed()) scroll.send(run,horizontal.value,vertical.value,true) },enabled = aimed) {
+                Text(s(R.string.viewer_scroll_up))
+            }
+            TextButton({ if (wheelAllowed()) scroll.send(run,horizontal.value,vertical.value,false) },enabled = aimed) {
+                Text(s(R.string.viewer_scroll_down))
+            }
             if (clip != null) TextButton({ images?.discard(); clip.open() },enabled = !run.inputBusy && !transferring) {
                 Text(s(R.string.clip_button))
             }

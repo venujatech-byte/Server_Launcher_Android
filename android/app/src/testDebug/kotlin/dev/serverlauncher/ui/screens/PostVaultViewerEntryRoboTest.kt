@@ -5,6 +5,8 @@ import android.net.Uri
 import android.os.Looper
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -14,6 +16,7 @@ import dev.serverlauncher.data.Connection
 import dev.serverlauncher.ui.nav.LauncherPreferences
 import dev.serverlauncher.ui.nav.Shell
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -41,8 +44,17 @@ import uniffi.server_launcher_core.*
 class PostVaultViewerEntryRoboTest {
     @get:Rule val ui = createEmptyComposeRule()
 
-    private class Peer : DesktopViewer(NoHandle) {
+    private data class Pointer(val x: UShort, val y: UShort, val button: UByte)
+
+    private class Peer(private val interactive: Boolean) : DesktopViewer(NoHandle) {
         var retired = false
+        val pointers = mutableListOf<Pointer>()
+        var blocked: CompletableDeferred<Unit>? = null
+        override fun typingAvailable() = interactive
+        override suspend fun click(x: UShort, y: UShort, button: UByte) {
+            pointers += Pointer(x,y,button)
+            blocked?.await()
+        }
         private var first = true
         override fun width(): UShort = 640u
         override fun height(): UShort = 480u
@@ -55,8 +67,8 @@ class PostVaultViewerEntryRoboTest {
         }
     }
 
-    private class Owner : Session(NoHandle) {
-        val peer = Peer()
+    private class Owner(private val allowInput: Boolean) : Session(NoHandle) {
+        val peer = Peer(allowInput)
         var calls = 0
         var rdp = false
         private var retired = false
@@ -71,7 +83,7 @@ class PostVaultViewerEntryRoboTest {
         override suspend fun openVnc(
             port: UShort, password: ByteArray, interactive: Boolean, clipboard: Boolean,
         ): DesktopViewer {
-            check(port.toInt() == 5900 && !interactive && !clipboard && password.size == 4)
+            check(port.toInt() == 5900 && interactive == allowInput && !clipboard && password.size == 4)
             calls++
             return peer
         }
@@ -84,7 +96,7 @@ class PostVaultViewerEntryRoboTest {
             check(imageMode == RdpImageMode.OFF)
             check(expectedSha256.contentEquals(ByteArray(32) { 0x12 }) && user == "demo" && password.size == 4)
             check(width.toInt() == 1024 && height.toInt() == 768 && security == RdpSecurity.NLA)
-            check(!interactive && !clipboard && !audio && sharedFile == null)
+            check(interactive == allowInput && !clipboard && !audio && sharedFile == null)
             rdp = true
             calls++
             return peer
@@ -94,7 +106,10 @@ class PostVaultViewerEntryRoboTest {
     @Test fun overviewOpensBuiltInRdpWithoutExternalViewer() = exercise(rdp = true)
     @Test fun overviewOpensBuiltInVncWithoutExternalViewer() = exercise(rdp = false)
 
-    private fun exercise(rdp: Boolean) {
+    @Test fun ordinaryBuiltInRdpScrollIsDeliberateAndBounded() = exercise(rdp = true, input = true)
+    @Test fun ordinaryBuiltInVncScrollIsDeliberateAndBounded() = exercise(rdp = false, input = true)
+
+    private fun exercise(rdp: Boolean, input: Boolean = false) {
         val key = "uniffi.component.server_launcher_core.libraryOverride"
         val path = System.getenv("LAUNCHER_HOST_CORE")
         assumeTrue("Optional host library for the Shell's activity journal", !path.isNullOrBlank())
@@ -109,7 +124,7 @@ class PostVaultViewerEntryRoboTest {
         val workspaces = Workspaces(hosts = listOf(cfg),active = cfg.id,recent = emptyList(),
             servers = emptyList(),identities = emptyMap(),pins = mapOf(cfg.id to pin))
         var route: Connection? = null
-        val transport = Owner()
+        val transport = Owner(input)
         val auth = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         fun settle() {
             shadowOf(Looper.getMainLooper()).idle()
@@ -162,13 +177,20 @@ class PostVaultViewerEntryRoboTest {
                 credentials[0].performTextInput("demo")
             }
             credentials[if (rdp) 1 else 0].performTextInput("test")
-            press(R.string.vnc_start_view)
+            if (input) press(R.string.vnc_control)
+            press(if (input) R.string.vnc_start_control else R.string.vnc_start_view)
             val display = activity.getString(if (rdp) R.string.rdp_display else R.string.vnc_display)
             ui.waitUntil(5_000) { ui.onAllNodesWithContentDescription(display).fetchSemanticsNodes().isNotEmpty() }
             ui.onNodeWithContentDescription(display).assertIsDisplayed()
             assertEquals(1,transport.calls)
             assertEquals(rdp,transport.rdp)
             assertNull(shadowOf(activity).nextStartedActivity)
+            if (input) wheel(display,transport.peer,activity,::settle)
+            else {
+                for (id in listOf(R.string.viewer_scroll_target,R.string.viewer_scroll_up,R.string.viewer_scroll_down))
+                    ui.onNodeWithText(activity.getString(id)).assertDoesNotExist()
+                assertTrue(transport.peer.pointers.isEmpty())
+            }
             action(activity.getString(R.string.vnc_disconnect)).performClick()
             settle()
             assertTrue(transport.peer.retired)
@@ -178,5 +200,72 @@ class PostVaultViewerEntryRoboTest {
             try { owner.pause().stop().destroy() }
             finally { previous?.let { System.setProperty(key,it) } ?: System.clearProperty(key) }
         }
+    }
+
+    private fun wheel(display: String, peer: Peer, activity: FragmentActivity, settle: () -> Unit) {
+        val canvas = ui.onNodeWithContentDescription(display)
+        fun control(id: Int) = ui.onNode(hasText(activity.getString(id)) and hasClickAction())
+        val up = control(R.string.viewer_scroll_up)
+        val down = control(R.string.viewer_scroll_down)
+        fun target() {
+            control(R.string.viewer_scroll_target).performScrollTo().performClick()
+            canvas.performTouchInput { click(center) }
+            settle()
+        }
+        up.assertIsNotEnabled()
+        down.assertIsNotEnabled()
+        target()
+        assertTrue(peer.pointers.isEmpty()) // Choosing a point did not click.
+
+        val latch = CompletableDeferred<Unit>()
+        ui.runOnIdle { peer.blocked = latch }
+        up.performScrollTo().performClick()
+        settle()
+        down.assertIsNotEnabled()
+        assertEquals(listOf(4),peer.pointers.map { it.button.toInt() })
+        ui.runOnIdle { peer.blocked = null; latch.complete(Unit) }
+        settle()
+        down.performScrollTo().performClick()
+        settle()
+        assertEquals(listOf(4,5),peer.pointers.map { it.button.toInt() })
+        assertTrue(peer.pointers.all { it.x.toInt() in 318..321 && it.y.toInt() in 238..241 })
+
+        // A different pane on the same viewer may not inherit a wheel activation.
+        control(R.string.viewer_type).performScrollTo().performClick()
+        settle()
+        up.assertDoesNotExist()
+        control(R.string.viewer_text_cancel).performScrollTo().performClick()
+        settle()
+        up.assertIsNotEnabled()
+        target()
+
+        // Call the real dialog ViewRoot focus change; even a captured pre-loss tap is stale.
+        val stale = up.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        viewerWindowFocus(false)
+        viewerWindowFocus(true)
+        settle()
+        ui.runOnIdle { stale() }
+        up.assertIsNotEnabled()
+        assertEquals(2,peer.pointers.size)
+
+        // Losing focus partway through a target gesture must not turn its up into a click.
+        control(R.string.viewer_scroll_target).performScrollTo().performClick()
+        canvas.performTouchInput { down(center) }
+        viewerWindowFocus(false)
+        viewerWindowFocus(true)
+        canvas.performTouchInput { up() }
+        settle()
+        up.assertIsNotEnabled()
+        assertEquals(2,peer.pointers.size)
+
+        target()
+        ui.onNode(hasText(activity.getString(R.string.vnc_zoom,2)) and hasClickAction()).performClick()
+        settle()
+        up.assertIsNotEnabled()
+        target()
+        canvas.performTouchInput { swipe(center,Offset(center.x * 0.4f,center.y),300) }
+        settle()
+        up.assertIsNotEnabled()
+        assertEquals(2,peer.pointers.size)
     }
 }
