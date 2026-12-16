@@ -1,0 +1,189 @@
+package dev.serverlauncher.ui.screens
+
+import android.os.Looper
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.fragment.app.FragmentActivity
+import dev.serverlauncher.data.Connection
+import dev.serverlauncher.data.VaultLease
+import dev.serverlauncher.ui.nav.Actions
+import dev.serverlauncher.ui.nav.Host
+import dev.serverlauncher.ui.nav.LauncherPreferences
+import dev.serverlauncher.ui.theme.LauncherTheme
+import java.io.Closeable
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowViewRootImpl
+import uniffi.server_launcher_core.*
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "en-rUS-w390dp-h800dp-port-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ServiceLinksRoboTest {
+    @get:Rule val ui = createEmptyComposeRule()
+
+    private class Peer : Session(NoHandle) {
+        val status = mutableListOf<Boolean>()
+        private var pending: Continuation<String>? = null
+        override fun connected() = !uniffiIsDestroyed
+        override fun retire() = Unit
+        override suspend fun summary() = Summary("Fixture", 0uL, null, null, 1uL)
+        override suspend fun units(user: Boolean) =
+            listOf(ServiceRow("app.service", "loaded", "active", "running", "Fixture service"))
+        override suspend fun unitDetails(user: Boolean, name: String, view: UnitView): String = when {
+            name == "app.service" && view == UnitView.DEPENDENCIES ->
+                "Id=app.service\nLoadState=loaded\nRequires=backend.service network.target worker@.service\n"
+            name == "app.service" && view == UnitView.STATUS ->
+                "Id=app.service\nLoadState=loaded\nActiveState=active\nSubState=running\n"
+            name == "backend.service" && view == UnitView.STATUS -> {
+                status += user
+                // Return a deliberately non-cooperative reply after cancellation.
+                suspendCoroutine { check(pending == null); pending = it }
+            }
+            else -> error("Unexpected unit read: $name $view")
+        }
+
+        override fun prepareUnit(user: Boolean, name: String, action: UnitAction): ReviewedTask? =
+            error("No mutation may be prepared by inspecting links")
+
+        fun finish(name: String = "backend.service", substate: String = "running") {
+            val reply = checkNotNull(pending)
+            pending = null
+            reply.resume("Id=$name\nLoadState=loaded\nActiveState=active\nSubState=$substate\n")
+        }
+
+        fun discard() { if (pending != null) finish() }
+    }
+
+    private inner class Scene : Closeable {
+        private val host = HostConfig("service-links", "Fixture host", "service.invalid", 22u, "tester", "",
+            true, false, 30u, true)
+        private val info = Remote(host.address, 22, host.user, "", "", "", true, "", "SHA256:" + "A".repeat(43))
+        private fun route(peer: Peer) = Connection(Host(host.id, host.name, "", "", false, info, host)).also {
+            runBlocking { it.load(refresh = true) { _, _ -> peer } }
+        }
+        val ticket = VaultLease.owners.claim(VaultLease.owners.state.value).also { check(it != 0L) }
+        val first = Peer()
+        val second = Peer()
+        val original = route(first)
+        val replacement = route(second)
+        fun actions(connection: Connection, covered: Boolean = false) = Actions(go = {}, back = {},
+            panel = {}, review = { error("No action review") }, workspace = host.id, save = {}, delete = {},
+            unlock = { error("Unexpected unlock") }, trust = { _, _, _ -> error("Unexpected trust") },
+            preview = false, identity = {}, connection = connection, covered = covered, recent = emptyList(),
+            record = {}, integration = null, servers = emptyList(), saveServer = { _, _, _ -> },
+            openServer = {}, preferences = LauncherPreferences(null), lock = {}, canRestore = false, restored = {})
+        val current = mutableStateOf(actions(original))
+        private val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        private val activity = controller.get()
+        private val list get() = ui.onNode(hasScrollToIndexAction())
+
+        init {
+            activity.setContent { LauncherTheme { Services(current.value, host.name) } }
+            focus(true)
+        }
+
+        fun focus(focused: Boolean) {
+            val root = checkNotNull(activity.window.decorView.parent)
+            Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(focused)
+            shadowOf(Looper.getMainLooper()).idle()
+            ui.waitForIdle()
+        }
+
+        fun press(label: String) {
+            list.performScrollToNode(hasText(label) and hasClickAction())
+            ui.onNode(hasText(label) and hasClickAction()).assertIsDisplayed().performClick()
+            ui.waitForIdle()
+        }
+
+        fun open(user: Boolean) {
+            if (user) press("User")
+            press("app.service")
+            press("Links")
+        }
+
+        fun inert(label: String) {
+            list.performScrollToNode(hasText(label))
+            ui.onNodeWithText(label).assertIsDisplayed().assertHasNoClickAction()
+            assertTrue(ui.onAllNodesWithText("Reference only").fetchSemanticsNodes().isNotEmpty())
+        }
+
+        fun back() {
+            ui.onNodeWithContentDescription("Back").performClick()
+            ui.waitForIdle()
+        }
+
+        override fun close() {
+            controller.pause().stop().destroy()
+            first.discard()
+            second.discard()
+            original.close()
+            replacement.close()
+            val owner = VaultLease.owners
+            if (owner.current(ticket)) check(owner.beginClose(ticket))
+            check(owner.closed(ticket))
+        }
+    }
+
+    @Test fun canonicalDirectServiceIsReadOnlyOnceInEachScope() = Scene().use { scene ->
+        scene.open(user = false)
+        assertTrue(scene.first.status.isEmpty())
+        scene.inert("network.target")
+        scene.inert("worker@.service")
+        scene.press("backend.service")
+        assertEquals(listOf(false), scene.first.status)
+        ui.runOnIdle { scene.first.finish() }
+        ui.onNode(hasText("Substate") and hasText("running")).assertIsDisplayed()
+        ui.onNodeWithText("Restart service").assertDoesNotExist()
+        scene.back()
+        scene.open(user = true)
+        assertEquals(listOf(false), scene.first.status)
+        scene.press("backend.service")
+        assertEquals(listOf(false, true), scene.first.status)
+        ui.runOnIdle { scene.first.finish(name = "canonical-other.service") }
+        ui.onNodeWithText("Linked service status unavailable.", substring = true).assertIsDisplayed()
+        ui.onNodeWithText("Substate").assertDoesNotExist()
+    }
+
+    @Test fun focusCoverOwnerAndVaultLossDropLateResultsWithoutRetry() = Scene().use { scene ->
+        scene.open(user = false)
+        scene.press("backend.service")
+        scene.focus(false)
+        scene.focus(true)
+        ui.runOnIdle { scene.first.finish(substate = "late-focus") }
+        ui.onNodeWithText("late-focus").assertDoesNotExist()
+        scene.press("backend.service")
+        ui.runOnIdle { scene.current.value = scene.actions(scene.original, covered = true) }
+        ui.onNodeWithText("Substate").assertDoesNotExist()
+        ui.runOnIdle { scene.first.finish(substate = "late-cover") }
+        ui.runOnIdle { scene.current.value = scene.actions(scene.original) }
+        ui.onNodeWithText("late-cover").assertDoesNotExist()
+        scene.press("backend.service")
+        ui.runOnIdle { scene.current.value = scene.actions(scene.replacement) }
+        ui.runOnIdle { scene.first.finish(substate = "old-peer") }
+        ui.onNodeWithText("old-peer").assertDoesNotExist()
+        assertTrue(scene.second.status.isEmpty())
+        scene.press("backend.service")
+        ui.runOnIdle {
+            check(VaultLease.owners.beginClose(scene.ticket))
+            scene.second.finish(substate = "locked-result")
+        }
+        ui.onNodeWithText("locked-result").assertDoesNotExist()
+        assertEquals(listOf(false, false, false), scene.first.status)
+        assertEquals(listOf(false), scene.second.status)
+    }
+}

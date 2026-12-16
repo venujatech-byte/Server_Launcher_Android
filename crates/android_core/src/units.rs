@@ -111,7 +111,7 @@ fn details(user: bool, name: &str, view: UnitView) -> Option<String> {
             format!("{ctl} show --property=FragmentPath,SourcePath,DropInPaths -- {unit}")
         }
         UnitView::Dependencies => format!(
-            "{ctl} show --property=Requires,Wants,RequiredBy,WantedBy,Before,After,Conflicts,PartOf,BindsTo -- {unit}"
+            "{ctl} show --property=Id,LoadState,Requires,Wants,RequiredBy,WantedBy,Before,After,Conflicts,PartOf,BindsTo -- {unit}"
         ),
         UnitView::Journal => {
             let scope = if user { "--user --user-unit" } else { "--unit" };

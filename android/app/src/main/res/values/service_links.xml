@@ -1,0 +1,10 @@
+<resources>
+    <string name="service_link_read_hint">Direct relationships only. Tap a supported service to read its current status without changing it.</string>
+    <string name="service_link_check">Read current status</string>
+    <string name="service_link_inert">Reference only</string>
+    <string name="service_link_active">Active state</string>
+    <string name="service_link_substate">Substate</string>
+    <string name="service_link_status_unavailable">Linked service status unavailable. It may have changed, disappeared, or be inaccessible.</string>
+    <string name="service_link_snapshot_unavailable">Direct relationships could not be read or exceeded 128 entries.</string>
+    <string name="service_link_snapshot_inexact">This source is not loaded under the exact selected name. Related links are reference only.</string>
+</resources>

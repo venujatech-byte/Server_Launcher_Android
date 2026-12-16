@@ -31,10 +31,12 @@ internal fun UnitDetail(a: Actions, target: String, user: Boolean, unit: String,
         WorkReview(a, target, request) { output = it; review = null }
         return
     }
-    BackHandler { back() }
+    var leaving by remember { mutableStateOf(false) }
+    fun close() { leaving = true; back() }
+    BackHandler(onBack = ::close)
     val view = UnitView.entries[tab]
     val scope = s(if (user) R.string.service_user else R.string.service_system)
-    ScreenScaffold(unit, "$target · $scope", back, scroll = false, trailing = {
+    ScreenScaffold(unit, "$target · $scope", ::close, scroll = false, trailing = {
         IconButton({ refresh++ }) { Glyph(R.drawable.ic_refresh_cw, description = s(R.string.refresh)) }
     }) {
         val labels = listOf(s(R.string.service_status), s(R.string.service_files),
@@ -45,6 +47,11 @@ internal fun UnitDetail(a: Actions, target: String, user: Boolean, unit: String,
         }
         if (view == UnitView.JOURNAL) {
             ServiceJournal(a, user, unit, refresh, selector)
+        } else if (view == UnitView.DEPENDENCIES) {
+            val revision = refresh
+            UnitLinks(a, user, unit, revision, {
+                !leaving && tab == UnitView.DEPENDENCIES.ordinal && refresh == revision
+            }, selector)
         } else {
             val state = remoteRead(a, Triple(user, unit, view), refresh) { it.unitDetails(user, unit, view) }
             val fields = remember(state.value) { serviceFields(state.value.orEmpty()) }
@@ -64,15 +71,7 @@ internal fun UnitDetail(a: Actions, target: String, user: Boolean, unit: String,
                             if (fields.isNotEmpty()) KeyValueCard(*fields.toList().toTypedArray())
                             else Text(s(R.string.service_no_paths), style = Body, color = Muted)
                         }
-                        UnitView.DEPENDENCIES -> {
-                            item { WorkspaceNotice(s(R.string.service_links), s(R.string.service_links_hint)) }
-                            fields.forEach { (label, value) ->
-                                item { SectionHeader(label) }
-                                outputBlocks(outputChunks(value.replace(' ', '\n')))
-                            }
-                            if (fields.isEmpty()) item { Text(s(R.string.service_no_links), style = Body, color = Muted) }
-                        }
-                        UnitView.JOURNAL -> Unit
+                        UnitView.DEPENDENCIES, UnitView.JOURNAL -> Unit
                     }
                 }
             }
