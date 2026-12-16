@@ -10,39 +10,77 @@ import dev.serverlauncher.data.MAX_VIEWER_PIXELS
 import dev.serverlauncher.data.validFrameSize
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import uniffi.server_launcher_core.DesktopPoint
 import uniffi.server_launcher_core.DesktopRect
 
 /** One mutable display. Only the UI thread changes it; the draw phase observes revision. */
-internal class ViewerFrame(val width: Int, val height: Int) {
+internal class ViewerFrame(val width: Int, val height: Int, private val copyAllowed: Boolean = false) {
     init {
         require(validFrameSize(width,height))
     }
     private val bitmap = Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLACK) }
     val image = bitmap.asImageBitmap()
     private val stripe = IntArray(minOf(65_536,width * height))
+    private var seeded = false
     var revision by mutableIntStateOf(0)
         private set
 
     fun paint(rects: List<DesktopRect>) {
         require(rects.size in 1..1024)
         var remaining = MAX_VIEWER_PIXELS
-        // Reject an invalid frame before touching any visible pixels.
+        var fullRaw = false
+        // Reject an invalid frame before touching visible pixels. A copy needs
+        // the complete surface from an earlier, already-painted update.
         for (rect in rects) {
+            val x = rect.x.toInt()
+            val y = rect.y.toInt()
             val w = rect.width.toInt()
             val h = rect.height.toInt()
-            require(w in 1..width - rect.x.toInt() && h in 1..height - rect.y.toInt())
-            require(w * h <= remaining && rect.bgra.size == w * h * 4)
-            remaining -= w * h
+            require(w in 1..width - x && h in 1..height - y)
+            val pixels = w * h
+            require(pixels <= remaining)
+            remaining -= pixels
+            val source = rect.copyFrom
+            if (source == null) {
+                require(rect.bgra.size == pixels * 4)
+                if (copyAllowed && rects.size == 1 && x == 0 && y == 0 && w == width && h == height) fullRaw = true
+            } else {
+                require(copyAllowed && seeded && rect.bgra.isEmpty() &&
+                    w <= width - source.x.toInt() && h <= height - source.y.toInt())
+            }
         }
         for (rect in rects) {
+            val x = rect.x.toInt()
+            val y = rect.y.toInt()
             val w = rect.width.toInt()
             val h = rect.height.toInt()
-            paintViewerBgra(bitmap,rect.bgra,rect.x.toInt(),rect.y.toInt(),w,h,stripe)
+            val source = rect.copyFrom
+            if (source == null) paintViewerBgra(bitmap,rect.bgra,x,y,w,h,stripe)
+            else copyRect(source,x,y,w,h)
         }
+        if (fullRaw) seeded = true
         revision++
     }
 
+    private fun copyRect(source: DesktopPoint, x: Int, y: Int, w: Int, h: Int) {
+        val sx = source.x.toInt()
+        val sy = source.y.toInt()
+        if (sx == x && sy == y) return
+        // Read the whole stripe before writing. When moving down, walk from
+        // the bottom so a destination never overwrites the next source stripe.
+        val rowsPerStripe = stripe.size / w
+        var left = h
+        while (left > 0) {
+            val rows = minOf(left,rowsPerStripe)
+            val row = if (y > sy) left - rows else h - left
+            bitmap.getPixels(stripe,0,w,sx,sy + row,w,rows)
+            bitmap.setPixels(stripe,0,w,x,y + row,w,rows)
+            left -= rows
+        }
+    }
+
     fun clear() {
+        seeded = false
         stripe.fill(0)
         bitmap.eraseColor(Color.BLACK)
         revision = 0

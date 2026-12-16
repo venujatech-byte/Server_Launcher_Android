@@ -1,7 +1,7 @@
 //! RFB 3.8 subset for the authenticated SSH channel. The challenge exchange
 //! follows materaudit/shared/remote_desktop/vnc/protocol.rs. Classic VNC is
 //! not secure by itself; this module has no socket or unencrypted fallback.
-use super::{DesktopRect, Failed, Input, Offline, Permission, Result, Size, Trust};
+use super::{DesktopPoint, DesktopRect, Failed, Input, Offline, Permission, Result, Size, Trust};
 use des::{
     Des,
     cipher::{BlockCipherEncrypt, KeyInit},
@@ -19,6 +19,8 @@ const MAX_RECTS: u16 = 1024;
 const FORMAT: [u8; 28] = [
     0, 0, 0, 0, 32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0, 2, 0, 0, 1, 0, 0, 0, 0,
 ];
+// RFC 6143 section 7.5.2: preference list CopyRect (1), with Raw (0) retained.
+pub(super) const COPY_ENCODINGS: [u8; 12] = [2, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0];
 
 impl Size {
     pub(super) fn request(self, incremental: bool) -> [u8; 10] {
@@ -101,11 +103,19 @@ pub(super) async fn handshake(
     Ok(size)
 }
 
+fn fits(size: Size, x: u16, y: u16, width: u16, height: u16) -> bool {
+    width != 0
+        && height != 0
+        && width <= size.0.saturating_sub(x)
+        && height <= size.1.saturating_sub(y)
+}
+
 // None means the existing request is still outstanding. The one-byte idle
 // wait can time out safely; any error after consuming a message is terminal.
 pub(super) async fn update(
     reader: &mut (impl AsyncRead + Unpin),
     size: Size,
+    copy_rect: bool,
     clipboard: Option<&super::clipboard::Clipboard>,
 ) -> Result<Option<Vec<DesktopRect>>> {
     match timeout(Duration::from_secs(1), reader.read_u8()).await {
@@ -131,27 +141,39 @@ pub(super) async fn update(
         let width = reader.read_u16().await.map_err(|_| Offline)?;
         let height = reader.read_u16().await.map_err(|_| Offline)?;
         let encoding = reader.read_u32().await.map_err(|_| Offline)?;
-        if encoding != 0
-            || width == 0
-            || height == 0
-            || x.checked_add(width).ok_or(Failed)? > size.0
-            || y.checked_add(height).ok_or(Failed)? > size.1
-        {
+        if !fits(size, x, y, width, height) {
             return Err(Failed);
         }
         let pixels = usize::from(width) * usize::from(height);
         budget = budget.checked_sub(pixels).ok_or(Failed)?;
-        let mut bgra = vec![0; pixels * 4];
-        reader.read_exact(&mut bgra).await.map_err(|_| Offline)?;
-        for alpha in bgra[3..].iter_mut().step_by(4) {
-            *alpha = 255;
-        }
+        let (bgra, copy_from) = match encoding {
+            0 => {
+                let mut bgra = vec![0; pixels * 4];
+                reader.read_exact(&mut bgra).await.map_err(|_| Offline)?;
+                for alpha in bgra[3..].iter_mut().step_by(4) {
+                    *alpha = 255;
+                }
+                (bgra, None)
+            }
+            1 if copy_rect => {
+                let x = reader.read_u16().await.map_err(|_| Offline)?;
+                let y = reader.read_u16().await.map_err(|_| Offline)?;
+                if !fits(size, x, y, width, height) {
+                    return Err(Failed);
+                }
+                (Vec::new(), Some(DesktopPoint { x, y }))
+            }
+            _ => return Err(Failed),
+        };
+        // Preserve wire order. RFC 6143 §7.7.2 recommends independent
+        // sources; if a prior rect changes the source, use current pixels.
         rectangles.push(DesktopRect {
             x,
             y,
             width,
             height,
             bgra,
+            copy_from,
         });
     }
     Ok(Some(rectangles))

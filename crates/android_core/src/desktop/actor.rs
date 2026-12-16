@@ -22,6 +22,13 @@ pub(crate) async fn deliver<T>(
     reply.send(result).is_ok() && ok
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CopyRect {
+    AwaitingRaw,
+    Ready,
+    Advertised,
+}
+
 pub(super) async fn serve(
     stream: impl AsyncRead + AsyncWrite + Unpin,
     size: Size,
@@ -37,6 +44,7 @@ pub(super) async fn serve(
     let updates = async {
         let mut pending = false;
         let mut incremental = false;
+        let mut copy_rect = CopyRect::AwaitingRaw;
         while let Some(reply) = frames.recv().await {
             let poll = async {
                 // Share the active viewer pump; a dormant screen never
@@ -48,17 +56,37 @@ pub(super) async fn serve(
                     cut_text::offer(&mut *writer.lock().await, text, ack).await?;
                 }
                 if !pending {
-                    let request = size.request(incremental);
+                    let mut writer = writer.lock().await;
+                    if incremental && copy_rect == CopyRect::Ready {
+                        writer
+                            .write_all(&protocol::COPY_ENCODINGS)
+                            .await
+                            .map_err(|_| Offline)?;
+                        copy_rect = CopyRect::Advertised;
+                    }
                     writer
-                        .lock()
-                        .await
-                        .write_all(&request)
+                        .write_all(&size.request(incremental))
                         .await
                         .map_err(|_| Offline)?;
                     incremental = true;
                 }
-                let frame = protocol::update(&mut reader, size, clipboard.as_deref()).await?;
+                let frame = protocol::update(
+                    &mut reader,
+                    size,
+                    copy_rect == CopyRect::Advertised,
+                    clipboard.as_deref(),
+                )
+                .await?;
                 pending = frame.is_none();
+                if copy_rect == CopyRect::AwaitingRaw
+                    && let Some([rect]) = frame.as_deref()
+                    && rect.copy_from.is_none()
+                    && (rect.x, rect.y, rect.width, rect.height) == (0, 0, size.0, size.1)
+                {
+                    // The UI paints each delivered frame before its next pull.
+                    // A failed or canceled delivery ends this actor instead.
+                    copy_rect = CopyRect::Ready;
+                }
                 Ok(frame.unwrap_or_default())
             };
             if !deliver(reply, 15, poll).await {

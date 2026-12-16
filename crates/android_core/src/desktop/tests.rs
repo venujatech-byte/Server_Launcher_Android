@@ -181,7 +181,7 @@ async fn bad_encodings_bounds_and_oversized_cumulative_updates_fail_closed() {
         let mut raw = FRAME.to_vec();
         raw[i] = val;
         assert!(matches!(
-            protocol::update(&mut &raw[..], Size(16, 8), None).await,
+            protocol::update(&mut &raw[..], Size(16, 8), false, None).await,
             Err(Failed)
         ));
     }
@@ -189,12 +189,12 @@ async fn bad_encodings_bounds_and_oversized_cumulative_updates_fail_closed() {
     huge.resize(16 + 2048 * 1152 * 4, 0);
     huge.extend_from_slice(&FRAME[4..]);
     assert!(matches!(
-        protocol::update(&mut &huge[..], Size(2048, 1152), None).await,
+        protocol::update(&mut &huge[..], Size(2048, 1152), false, None).await,
         Err(Failed)
     ));
     let mut cut = &[3, 0, 0, 0, 0, 1, 0, 1][..];
     assert!(matches!(
-        protocol::update(&mut cut, Size(16, 8), None).await,
+        protocol::update(&mut cut, Size(16, 8), false, None).await,
         Err(Failed)
     ));
 }
@@ -305,4 +305,5 @@ async fn text_is_one_explicit_write_of_paired_keysyms_or_nothing() {
     }
 }
 
+mod copy_rect;
 mod sharing;

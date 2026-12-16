@@ -273,5 +273,6 @@ fn pixels(image: &DecodedImage, area: Area) -> DesktopRect {
         width,
         height,
         bgra,
+        copy_from: None,
     }
 }

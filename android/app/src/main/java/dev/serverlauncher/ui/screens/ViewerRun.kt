@@ -209,7 +209,8 @@ internal class ViewerRun(
                 if (closed || !current() || !device.connected()) throw RemoteException.Offline()
                 sound?.attach(device)
                 typingAvailable = control && device.typingAvailable()
-                val display = ViewerFrame(device.width().toInt(),device.height().toInt())
+                val display = ViewerFrame(device.width().toInt(),device.height().toInt(),
+                    copyAllowed = protocol == ViewerProtocol.VNC)
                 frame = display
                 receive(device,display)
             } catch (cancelled: CancellationException) {

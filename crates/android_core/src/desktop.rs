@@ -37,6 +37,15 @@ pub struct DesktopRect {
     pub width: u16,
     pub height: u16,
     pub bgra: Vec<u8>,
+    /// VNC CopyRect source in the current framebuffer; BGRA is empty for copies.
+    #[uniffi(default = None)]
+    pub copy_from: Option<DesktopPoint>,
+}
+
+#[derive(uniffi::Record)]
+pub struct DesktopPoint {
+    pub x: u16,
+    pub y: u16,
 }
 
 #[derive(Clone, Copy)]
