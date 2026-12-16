@@ -22,6 +22,10 @@ internal suspend fun readRemoteMonitor(session: Session, page: MonitorPage, pid:
     val target = page.target(pid)
     val rows = page.panel?.let { session.panel(it, target) }
         ?: session.monitor(requireNotNull(page.source), target)
+    if (page == MonitorPage.WholeDisks) {
+        check(session.connected())
+        return wholeDiskSnapshot(rows)
+    }
     if (page == MonitorPage.Ram) {
         check(session.connected())
         val (chart, details) = rows.partition { it.id == "ram" }

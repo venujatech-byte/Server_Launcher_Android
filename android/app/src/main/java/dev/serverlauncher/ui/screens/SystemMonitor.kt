@@ -58,7 +58,7 @@ fun SystemMonitor(a: Actions, name: String) {
         fun back() {
             when {
                 page.processDetail -> { page = origin; process = null }
-                page == MonitorPage.Disk -> page = MonitorPage.Storage
+                page == MonitorPage.Disk || page == MonitorPage.WholeDisks -> page = MonitorPage.Storage
                 page != MonitorPage.Sensors -> page = MonitorPage.Sensors
                 else -> a.back()
             }
@@ -139,6 +139,8 @@ private fun observe(local: Boolean, session: Session?, page: MonitorPage, pid: S
                 state.updated = ""
                 state.error = when {
                     page.processDetail -> R.string.monitor_process_error
+                    page == MonitorPage.WholeDisks && error is RemoteException.Failed ->
+                        R.string.monitor_whole_disks_unavailable
                     error is RemoteException -> error.messageId()
                     else -> R.string.monitor_error_hint
                 }
@@ -206,12 +208,20 @@ private fun MonitorPanel(
                 MonitorRefresh(state.seconds) { state.request(it, run = it != 0) }
             }
             if (page == MonitorPage.Storage && !local) item {
-                Rows { ListRow(R.drawable.ic_database, s(R.string.monitor_disk_io), s(R.string.monitor_host_disk),
-                    Tone.Aqua, { open(MonitorPage.Disk) }) }
+                Rows {
+                    ListRow(R.drawable.ic_database, s(R.string.monitor_whole_disks),
+                        s(R.string.monitor_whole_disks_hint), Tone.Good, { open(MonitorPage.WholeDisks) })
+                    ListRow(R.drawable.ic_database, s(R.string.monitor_disk_io), s(R.string.monitor_host_disk),
+                        Tone.Aqua, { open(MonitorPage.Disk) })
+                }
             }
             monitorNote(page, local)?.let { note -> item { Text(s(note), color = Muted, style = Body) } }
+            if (state.snapshot?.wholeDisksIncomplete == true) item {
+                InfoBanner(Tone.Info, s(R.string.monitor_whole_disks), s(R.string.monitor_whole_disks_partial))
+            }
             if (state.snapshot != null && rows.isEmpty() && readings.isEmpty()) item {
-                InfoBanner(Tone.Quiet, s(R.string.monitor_empty), s(R.string.monitor_no_data), R.drawable.ic_info)
+                val detail = if (page == MonitorPage.WholeDisks) R.string.monitor_whole_disks_empty else R.string.monitor_no_data
+                InfoBanner(Tone.Quiet, s(R.string.monitor_empty), s(detail), R.drawable.ic_info)
             }
             if (rows.isNotEmpty()) {
                 if (page.processList || page == MonitorPage.Journal) item {

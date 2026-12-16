@@ -11,6 +11,7 @@ use crate::ssh::RemoteError::{self, Failed};
 use serde_json::Value;
 
 mod cpu;
+mod disks;
 
 pub(super) const THERMAL: &str = r#"for file in /sys/class/thermal/thermal_zone*/temp /sys/class/hwmon/hwmon*/temp*_input; do
     [ -r "$file" ] || continue
@@ -69,6 +70,7 @@ pub(super) fn query(panel: RemotePanel, target: &str) -> Option<String> {
         Temperatures => return Some(format!("{THERMAL}\n{FANS}")),
         Storage => "LC_ALL=C df -P -k",
         Cpu => return Some(cpu::query()),
+        WholeDisks => return Some(disks::query()),
         Battery => POWER,
         Journal => "journalctl --no-pager --quiet --lines=300 --output=json --output-fields=MESSAGE,PRIORITY,_SYSTEMD_UNIT,SYSLOG_IDENTIFIER",
         _ => return None,
@@ -315,6 +317,9 @@ pub(super) fn parse(panel: RemotePanel, text: &str) -> Result<Vec<PanelRow>, Rem
     }
     if panel == Cpu {
         return cpu::parse(text);
+    }
+    if panel == WholeDisks {
+        return disks::parse(text);
     }
     let limit = if panel == Journal {
         300

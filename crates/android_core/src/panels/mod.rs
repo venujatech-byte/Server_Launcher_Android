@@ -30,6 +30,7 @@ pub enum RemotePanel {
     Cpu,
     Battery,
     Journal,
+    WholeDisks,
 }
 
 #[derive(Debug, uniffi::Record)]

@@ -4,6 +4,11 @@
     <string name="monitor_gpu">Graphics</string>
     <string name="monitor_storage">Storage</string>
     <string name="monitor_disk_io">Block I/O</string>
+    <string name="monitor_whole_disks">Reported whole disks</string>
+    <string name="monitor_whole_disks_hint">Device capacities, which may be virtual. This is separate from mounted usage.</string>
+    <string name="monitor_whole_disks_partial">Some devices could not be read or the 64-device limit was reached.</string>
+    <string name="monitor_whole_disks_empty">The host reported no disks from the supported device types.</string>
+    <string name="monitor_whole_disks_unavailable">The host did not provide readable whole-disk metadata.</string>
     <string name="monitor_wifi">Wi-Fi</string>
     <string name="monitor_data">Data usage</string>
     <string name="monitor_power">Power</string>

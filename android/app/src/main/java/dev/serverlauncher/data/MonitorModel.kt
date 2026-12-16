@@ -32,7 +32,8 @@ internal enum class MonitorPage(
     Process(R.string.monitor_process, RemotePanel.PROCESS_DETAIL),
     Descriptors(R.string.monitor_files, source = MonitorSource.DESCRIPTORS),
     Maps(R.string.monitor_maps, source = MonitorSource.PROCESS_MEMORY),
-    Io(R.string.monitor_io, source = MonitorSource.PROCESS_IO);
+    Io(R.string.monitor_io, source = MonitorSource.PROCESS_IO),
+    WholeDisks(R.string.monitor_whole_disks, RemotePanel.WHOLE_DISKS);
 
     val processList get() = this == Top || this == Processes
     val processDetail get() = this in processPages
@@ -49,8 +50,9 @@ internal const val MAX_MONITOR_SAMPLES = 60
 internal val monitorIntervals = listOf(0, 5, 10, 30)
 
 // Process details are a snapshot, not a subscription to a potentially reused PID.
-// The journal likewise remains still while a person is searching or reading it.
-internal fun MonitorPage.canPoll() = !processDetail && this != MonitorPage.Journal
+// The journal and whole-disk list likewise stay still while being inspected.
+internal fun MonitorPage.canPoll() =
+    !processDetail && this != MonitorPage.Journal && this != MonitorPage.WholeDisks
 
 internal fun MonitorPage.target(pid: String?): String {
     if (!processDetail) return ""
@@ -61,7 +63,14 @@ internal fun MonitorPage.target(pid: String?): String {
 internal data class MonitorSnapshot(
     val rows: List<PanelRow>,
     val highlights: List<PanelRow> = emptyList(),
+    val wholeDisksIncomplete: Boolean = false,
 )
+
+internal fun wholeDiskSnapshot(rows: List<PanelRow>): MonitorSnapshot {
+    // The fixed Rust inventory reader adds this out-of-band row only for partial results.
+    val (status, disks) = rows.partition { it.id == "whole-disks:partial" }
+    return MonitorSnapshot(disks, wholeDisksIncomplete = status.isNotEmpty())
+}
 
 internal fun monitorPercent(taken: Long, total: Long): Int? =
     if (total > 0 && taken in 0..total) (taken.toDouble() * 100 / total).toInt() else null

@@ -18,7 +18,7 @@ Match the numbered [Android reference screens](https://github.com/venujatech-byt
 | 036–042 | Services | See loaded and installed system/user services, status, paths, dependencies and recent journal. **Check manager** reads the selected manager’s readiness; it does not grant access or start a service. Create a user service or review an allowed action. No automatic sudo, raw system unit editor or timer administration. |
 | 043–046 | Apps | Linux packages on the selected supported runtime. Review changes and complete interactive local steps in Termux. No persistent job queue or Android APK installer. |
 | 047–052 | System monitor → Processes | SSH process snapshots, descriptor numbers, memory totals and I/O. No raw memory contents, memory map dump, process arguments or kill control. |
-| 053–061 | System monitor | On SSH, inspect available CPU, memory, graphics, storage, wireless, network, power, Bluetooth and thermal readings. Phone mode is limited to Android-reported CPU, memory, storage, network, power and temperature. Missing data is not a zero reading. |
+| 053–061 | System monitor | On SSH, inspect available CPU, memory, graphics, storage, wireless, network, power, Bluetooth and thermal readings. CPU can show reported logical-CPU clocks. **Reported whole disks** is a separate, manually opened Linux kernel inventory, not mounted-space totals or proof the devices are physical. Phone mode is limited to Android-reported CPU, memory, storage, network, power and temperature. Missing data is not a zero reading. |
 
 ## Docker on a verified Linux host
 
@@ -27,11 +27,11 @@ The existing account must already be authorized for the host’s Docker Engine. 
 | Reference | Open | Available and not available |
 | --- | --- | --- |
 | 062–064 | Docker → Overview | Inspect an existing engine on the host’s standard Unix socket. **Check Docker prerequisites** separately checks the account’s CLI and conventional socket visibility without opening a socket or running Docker. It cannot confirm the daemon is running. No unattended daemon setup or alternate network endpoint. |
-| 065–073 | Containers | Inspect state, logs and stats. Review lifecycle actions, a rename of the exact container, removal, a noninteractive shell script or creation with typed limits, restart policy and loopback-only TCP ports. No arbitrary host mounts or privileged flags. |
+| 065–073 | Containers | Inspect state, logs and stats. **Follow** displays recent reported CPU/RAM trends only while looking at that container; it does not add polling or save a history. Review lifecycle actions, a rename of the exact container, removal, a noninteractive shell script or creation with typed limits, restart policy and loopback-only TCP ports. No arbitrary host mounts or privileged flags. |
 | 074–083 | Images | View image details and history. Review pull, tag, push, removal and host-side tar load/save. Registry authentication must already work on the host; no in-app registry password manager. |
 | 084–092 | Build, Dockerize | Review a trusted project directory and tagged build. Dockerize previews supported Vite/npm files, not every framework. Check the Dockerfile, sources and ignore rules before building. |
 | 093–097 | Compose | Review an explicit project and file, inspect services, fetch recent logs or apply supported actions. Up neither builds nor pulls. No arbitrary YAML editor. |
-| 098–103 | Volumes, Networks | Inspect, create or review removal of one resource. No generic driver/option string or forced removal. |
+| 098–103 | Volumes, Networks | Inspect, create or review removal of one resource. A local network can show current daemon-reported attachments without assuming container state or reachability. No generic driver/option string or forced removal. |
 | 104–107 | Jobs | Follow a reviewed job, view reported build steps and expand their captured sublogs. Raw, Copy and Save use bounded captured output. Up to eight results stay in the SSH session with a shared size limit. Leaving or timing out is not proof the remote job stopped. |
 | 108–109 | Disk usage | Inspect reported use and reclaimable figures. Remove an explicitly selected resource through its own review; no broad prune. |
 

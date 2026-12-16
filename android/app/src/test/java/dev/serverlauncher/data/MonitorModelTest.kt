@@ -85,6 +85,9 @@ class MonitorModelTest {
             }
         }
         assertFalse(MonitorPage.Journal.canPoll())
+        assertFalse(MonitorPage.WholeDisks.canPoll())
+        assertFalse(MonitorPage.WholeDisks in MonitorPage.phonePages)
+        assertFalse(MonitorPage.WholeDisks in MonitorPage.hostPages)
         assertTrue(MonitorPage.phonePages.none {
             it.processDetail || it.processList || it == MonitorPage.Journal
         })
@@ -154,5 +157,14 @@ class MonitorModelTest {
         assertEquals(original, pieces.joinToString(""))
         assertTrue(pieces.all { it.length <= 1025 && !it.last().isHighSurrogate() })
         assertTrue(outputChunks("").isEmpty())
+    }
+
+    @Test fun partialWholeDiskStatusNeverBecomesACapacityOrReadingRow() {
+        val device = PanelRow("vda", "vda", "1.0 MiB", "Virtual disk", "")
+        val status = PanelRow("whole-disks:partial", "", "", "", "")
+        assertEquals(listOf(device), wholeDiskSnapshot(listOf(device, status)).rows)
+        assertTrue(wholeDiskSnapshot(listOf(device, status)).wholeDisksIncomplete)
+        assertFalse(wholeDiskSnapshot(emptyList()).wholeDisksIncomplete)
+        assertTrue(wholeDiskSnapshot(emptyList()).rows.isEmpty())
     }
 }
