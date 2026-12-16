@@ -49,7 +49,7 @@ private fun BasicShellDialog(close: () -> Unit) {
         title = { Text("Android shell") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Isolated shell · 6 s, 16 KiB. Do not enter secrets. Child processes may continue after you stop waiting.", style = Body)
+                Text("Isolated shell · 16 KiB output. A stop is requested after 6 s, but the shell or its children may keep running. Do not enter secrets.", style = Body)
                 BasicTextField(line, { if (it.length <= 1024) line = it }, enabled = !running,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = "Android command" },
                     textStyle = Mono.copy(color = Ink), cursorBrush = SolidColor(Accent),

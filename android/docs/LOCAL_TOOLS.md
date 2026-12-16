@@ -7,7 +7,7 @@
 Choose **This phone → Android shell** on Android 9 or later. Try `id`, check the line in **Review**, then tap **Run once**. This opens a new, private Android isolated process for one noninteractive command using the system shell. The launcher refuses to start a shell if it cannot verify isolation. No root access, SSH connection or separate app is needed. A device's execution policy can still prevent the shell from starting.
 
 - Use short foreground commands only. Do not type passwords, start background jobs or expect working directories or variables to carry over. The input and combined output stay out of history. Only the first 16 KiB of output are displayed.
-- The service limits its direct shell to six seconds. **Stop waiting** closes the view and requests cleanup; it is not proof that every descendant process has exited. Leaving the foreground also cancels the request.
+- The service requests termination six seconds after starting the direct shell. The launcher waits up to eight seconds, including binding. **Stop waiting** and leaving the foreground request cleanup; neither confirms the shell or its descendants have exited.
 - This is not a Termux distribution, a login terminal or a persistent PTY. Use the linked Termux app for package installation, interactive programs and PRoot. The launcher never silently retries an isolated command through Termux, SSH or its own UID.
 
 ## Link Termux
