@@ -67,7 +67,7 @@ impl RdpsndClientHandler for Sink {
             return;
         }
         self.0
-            .push(format.n_samples_per_sec, format.n_channels, &data);
+            .push(format.n_samples_per_sec, format.n_channels, data);
     }
 
     fn playback_latency(&self) -> Duration {
