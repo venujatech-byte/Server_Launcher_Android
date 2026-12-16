@@ -1,9 +1,9 @@
-//! One caller-approved press or tap per Fast-Path input message. The
+//! One caller-approved action per write, possibly several PDUs. The
 //! shared DesktopViewer enforces view-only and coordinate checks first.
 use super::{Failed, Result};
 use crate::desktop::Input;
 use ironrdp::{
-    core::encode_vec,
+    core::{Encode, encode_vec},
     pdu::input::{
         fast_path::{FastPathInput, FastPathInputEvent as Event, KeyboardFlags as Key},
         mouse::{MousePdu, PointerFlags as Mouse},
@@ -12,6 +12,7 @@ use ironrdp::{
 
 pub(super) fn encode(input: Input) -> Result<Vec<u8>> {
     let events = match input {
+        Input::Text(chars) => return unicode(&chars),
         Input::Click { x, y, button } => {
             let mouse = |flags, units| {
                 Event::MouseEvent(MousePdu {
@@ -62,4 +63,28 @@ pub(super) fn encode(input: Input) -> Result<Vec<u8>> {
         }
     };
     encode_vec(&FastPathInput::new(events).map_err(|_| Failed)?).map_err(|_| Failed)
+}
+
+// Follow the desktop client's UTF-16 make/break order. Never split a
+// surrogate pair across PDUs. Encode the complete line before any I/O.
+fn unicode(chars: &[char]) -> Result<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(12 * chars.len() + 12);
+    for chunk in chars.chunks(FastPathInput::MAX_EVENTS / 4) {
+        let mut events = Vec::with_capacity(4 * chunk.len());
+        for ch in chunk {
+            let mut buffer = [0; 2];
+            let units = ch.encode_utf16(&mut buffer);
+            for &unit in units.iter() {
+                events.push(Event::UnicodeKeyboardEvent(Key::empty(), unit));
+            }
+            for &unit in units.iter().rev() {
+                events.push(Event::UnicodeKeyboardEvent(Key::RELEASE, unit));
+            }
+        }
+        let pdu = FastPathInput::new(events).map_err(|_| Failed)?;
+        let offset = bytes.len();
+        bytes.resize(offset + pdu.size(), 0);
+        ironrdp::core::encode(&pdu, &mut bytes[offset..]).map_err(|_| Failed)?;
+    }
+    Ok(bytes)
 }

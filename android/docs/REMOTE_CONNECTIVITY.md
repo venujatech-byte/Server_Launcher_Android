@@ -50,6 +50,10 @@ The private client requests a fixed, 32-bit lossless bitmap display. It has no d
 
 The private viewer accepts a fixed screen up to 4,096 pixels on each axis and at most 2,359,296 pixels in total. Each update is limited to 1,024 rectangles and the same aggregate pixel bound. Android reuses one display bitmap and a stripe buffer of at most 256 KiB, updating only received rectangles. Polling is capped at 25 updates per second, not a guaranteed frame rate. Unsupported authentication, protocol responses, image sizes and interrupted sessions fail closed. The SSH host controls which process owns the loopback service; an SSH pin does not verify a separate VNC server identity.
 
+### Type ordinary text in a private session
+
+RDP input requires server support for Fast-Path input. Without the optional Unicode capability, clicks and named keys still work but **Type text** is unavailable. With **Allow input** on, focus the correct field in the remote desktop first. Select **Type text** in the viewer controls, check the destination and draft, then choose **Send** once. The visible draft accepts one line of up to 128 Unicode characters. Controls and hidden direction marks are rejected. This is not a password channel. The remote app and keyboard may handle characters differently. There is no automatic Enter, retry, paste or background key listener. The viewer rejects concurrent input while a send is pending. Discarding, leaving the screen or pausing clears the draft; text already sent cannot be recalled.
+
 ### Save one private viewer frame
 
 1. **Before connecting**, select **Prepare a PNG export → Choose PNG** and create a new local PNG with the [system document picker](https://developer.android.com/training/data-storage/shared/documents-files#create-file). The picker can end SSH and lock the app. Unlock normally and, if shown, use **Reconnect to verified SSH**. The picker can leave an empty document even if you cancel.

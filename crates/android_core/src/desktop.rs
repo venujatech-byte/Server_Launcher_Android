@@ -18,7 +18,7 @@ use crate::{
 use std::{sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
-    sync::{mpsc, oneshot, watch},
+    sync::{Mutex, mpsc, oneshot, watch},
     time::timeout,
 };
 use zeroize::Zeroizing;
@@ -51,9 +51,17 @@ impl Size {
 
 pub(crate) type Live = Arc<dyn Fn() -> bool + Send + Sync>;
 pub(crate) type Reply<T> = oneshot::Sender<Result<T>>;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Controls {
+    ViewOnly,
+    Keys,
+    Text,
+}
+
 pub(crate) enum Input {
     Click { x: u16, y: u16, button: u8 },
     Press(u32),
+    Text(Zeroizing<Vec<char>>),
 }
 pub(crate) type Event = (Input, Reply<()>);
 pub(crate) struct Requests {
@@ -68,10 +76,10 @@ pub(crate) struct Route {
 #[derive(uniffi::Object)]
 pub struct DesktopViewer {
     size: Size,
-    interactive: bool,
+    controls: Controls,
     route: Route,
     frames: mpsc::Sender<Reply<Vec<DesktopRect>>>,
-    events: mpsc::Sender<Event>,
+    events: Mutex<mpsc::Sender<Event>>,
 }
 
 fn permitted(port: u16, password: &[u8]) -> bool {
@@ -134,7 +142,12 @@ async fn start(
     let route = Route::new(live);
     let mut guarded = route.guard(stream);
     let size = protocol::handshake(&mut guarded, password).await?;
-    route.run(size, interactive, retired, move |requests| {
+    let controls = if interactive {
+        Controls::Text
+    } else {
+        Controls::ViewOnly
+    };
+    route.run(size, controls, retired, move |requests| {
         actor::serve(guarded, size, requests)
     })
 }
@@ -155,7 +168,7 @@ impl Route {
     pub(crate) fn run<F>(
         self,
         size: Size,
-        interactive: bool,
+        controls: Controls,
         retired: impl Future<Output = ()> + Send + 'static,
         serve: impl FnOnce(Requests) -> F + Send + 'static,
     ) -> Result<Arc<DesktopViewer>>
@@ -167,7 +180,7 @@ impl Route {
         }
         let mut shutdown = self.stop.subscribe();
         let (frames, frame_rx) = mpsc::channel(1);
-        let (events, event_rx) = mpsc::channel(4);
+        let (events, event_rx) = mpsc::channel(1);
         RUNTIME.spawn(async move {
             let requests = Requests {
                 frames: frame_rx,
@@ -182,10 +195,10 @@ impl Route {
         });
         Ok(Arc::new(DesktopViewer {
             size,
-            interactive,
+            controls,
             route: self,
             frames,
-            events,
+            events: Mutex::new(events),
         }))
     }
 }
@@ -202,6 +215,19 @@ impl Drop for Pending<'_> {
 }
 
 impl DesktopViewer {
+    // Do not enqueue a second input behind an unconfirmed write. A dropped
+    // exchange retires the viewer rather than replaying a partial line.
+    async fn send_input(&self, event: Input) -> Result<()> {
+        if self.controls == Controls::ViewOnly
+            || (matches!(event, Input::Text(_) | Input::Press(32..=126))
+                && self.controls != Controls::Text)
+        {
+            return Err(Permission);
+        }
+        let events = self.events.try_lock().map_err(|_| Failed)?;
+        self.exchange(&events, |reply| (event, reply)).await
+    }
+
     async fn exchange<T, C>(
         &self,
         sender: &mpsc::Sender<C>,
@@ -233,6 +259,9 @@ impl DesktopViewer {
     pub fn connected(&self) -> bool {
         !*self.route.stop.borrow() && !self.frames.is_closed() && (self.route.live)()
     }
+    pub fn typing_available(&self) -> bool {
+        self.controls == Controls::Text && self.connected()
+    }
     pub fn disconnect(&self) {
         self.route.stop.send_replace(true);
     }
@@ -242,25 +271,33 @@ impl DesktopViewer {
 
     // Emit only paired events. No held modifiers, hooks, clipboard or recording.
     pub async fn click(self: Arc<Self>, x: u16, y: u16, button: u8) -> Result<()> {
-        if !self.interactive {
-            return Err(Permission);
-        }
         if x >= self.width() || y >= self.height() || !matches!(button, 1 | 3 | 4 | 5) {
             return Err(Failed);
         }
-        self.exchange(&self.events, |reply| (Input::Click { x, y, button }, reply))
-            .await
+        self.send_input(Input::Click { x, y, button }).await
     }
 
     pub async fn press(self: Arc<Self>, keysym: u32) -> Result<()> {
-        if !self.interactive {
-            return Err(Permission);
-        }
         if !matches!(keysym, 32..=126 | 0xff08 | 0xff09 | 0xff0d | 0xff1b | 0xff51..=0xff54 | 0xffff)
         {
             return Err(Failed);
         }
-        self.exchange(&self.events, |reply| (Input::Press(keysym), reply))
-            .await
+        self.send_input(Input::Press(keysym)).await
+    }
+
+    // Explicit one-shot text, never a paste or a submit. Validate every
+    // scalar before making any part of the line available to the writer.
+    pub async fn type_text(self: Arc<Self>, text: Vec<u8>) -> Result<()> {
+        let text = Zeroizing::new(text);
+        if !(1..=512).contains(&text.len()) {
+            return Err(Failed);
+        }
+        let line = std::str::from_utf8(&text).map_err(|_| Failed)?;
+        if line.chars().count() > 128 || line.contains(crate::tasks::hidden) {
+            return Err(Failed);
+        }
+        let chars = Zeroizing::new(line.chars().collect());
+        drop(text);
+        self.send_input(Input::Text(chars)).await
     }
 }

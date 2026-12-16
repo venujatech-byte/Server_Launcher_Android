@@ -9,7 +9,7 @@
     <string name="vnc_password">VNC password · not saved</string>
     <string name="vnc_password_hint">Use a separate VNC password with 1–8 printable ASCII characters. Longer values are rejected, never shortened.</string>
     <string name="vnc_control">Allow input</string>
-    <string name="vnc_control_hint">Send clicks and selected keys. Leave off for view only. Clipboard sharing stays off.</string>
+    <string name="vnc_control_hint">Send clicks, selected keys and ordinary text. Leave off for view only. Clipboard sharing stays off.</string>
     <string name="vnc_start_view">Connect view only</string>
     <string name="vnc_start_control">Connect with input</string>
     <string name="vnc_disconnect">Disconnect</string>

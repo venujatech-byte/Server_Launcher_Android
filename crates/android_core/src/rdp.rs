@@ -11,12 +11,13 @@ mod screen;
 mod tests;
 
 use crate::{
-    desktop::{DesktopViewer, Route, Size},
+    desktop::{Controls, DesktopViewer, Route, Size},
     ssh::{
         RemoteError::{self, Failed, Offline, Permission, Trust},
         Session, scoped,
     },
 };
+use ironrdp::pdu::rdp::capability_sets::InputFlags;
 use std::{sync::Arc, time::Duration};
 use tokio::time::timeout;
 use zeroize::Zeroizing;
@@ -72,6 +73,22 @@ impl Login {
     }
 }
 
+// This transport emits Fast-Path input only. Unicode is independently
+// negotiated; a server without it can still accept taps and special keys.
+fn controls(flags: InputFlags, interactive: bool) -> Result<Controls> {
+    if !interactive {
+        return Ok(Controls::ViewOnly);
+    }
+    if !flags.intersects(InputFlags::FASTPATH_INPUT | InputFlags::FASTPATH_INPUT_2) {
+        return Err(Failed);
+    }
+    Ok(if flags.contains(InputFlags::UNICODE) {
+        Controls::Text
+    } else {
+        Controls::Keys
+    })
+}
+
 #[uniffi::export]
 impl Session {
     // Keep the ephemeral password out of Kotlin data classes and their toString().
@@ -106,11 +123,12 @@ impl Session {
                 let (framed, result) =
                     handshake::connect(route.guard(channel.into_stream()), login).await?;
                 let size = Size::checked(result.desktop_size.width, result.desktop_size.height)?;
+                let controls = controls(result.input_flags, interactive)?;
                 let io_channel = result.io_channel_id;
                 let stage = screen::stage(result);
                 route.run(
                     size,
-                    interactive,
+                    controls,
                     async move { lease.until_retired().await },
                     move |requests| screen::serve(framed, stage, size, io_channel, requests),
                 )

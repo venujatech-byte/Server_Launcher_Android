@@ -27,7 +27,7 @@ import kotlinx.coroutines.*
 internal fun ColumnScope.ViewerContent(run: ViewerRun, frame: ViewerFrame, label: String, account: String) {
     val file = run.destination
     if (file == null) {
-        ViewerDisplay(run,frame,label)
+        ViewerDisplay(run,frame,label,account)
         return
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -36,7 +36,7 @@ internal fun ColumnScope.ViewerContent(run: ViewerRun, frame: ViewerFrame, label
     var frozen by remember(run) { mutableStateOf<Bitmap?>(null) }
     var consumed by remember(run) { mutableStateOf(false) }
     var notice by remember(run) { mutableIntStateOf(0) }
-    fun ready() = lifecycle.currentState == Lifecycle.State.RESUMED && scope.isActive && run.canCapture(frame)
+    fun ready() = lifecycle.currentState == Lifecycle.State.RESUMED && scope.isActive && run.owns(frame)
     val image = frozen
     if (image == null) {
         if (notice != 0) Text(s(notice),style = Body,color = if (notice == R.string.png_done) Green else Orange)
@@ -47,7 +47,7 @@ internal fun ColumnScope.ViewerContent(run: ViewerRun, frame: ViewerFrame, label
                 catch (_: OutOfMemoryError) { null }
             notice = if (frozen == null) R.string.png_unavailable else 0
         }
-        ViewerDisplay(run,frame,label,if (consumed) null else ::review)
+        ViewerDisplay(run,frame,label,account,if (consumed) null else ::review)
         return
     }
 

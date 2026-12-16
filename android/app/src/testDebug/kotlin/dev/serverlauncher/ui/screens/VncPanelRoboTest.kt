@@ -41,6 +41,7 @@ class VncPanelRoboTest {
         val idle = CompletableDeferred<Unit>()
         val patch = byteArrayOf(1,2,3,-1)
         private var first = true
+        override fun typingAvailable() = true
         override fun width(): UShort = 640u
         override fun height(): UShort = 480u
         override fun connected() = retired == 0

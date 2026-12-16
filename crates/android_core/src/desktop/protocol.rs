@@ -157,15 +157,29 @@ pub(super) async fn update(
 
 impl Input {
     pub(super) fn rfb(self) -> Vec<u8> {
+        let key = |keysym: u32| {
+            let [a, b, c, d] = keysym.to_be_bytes();
+            [4, 1, 0, 0, a, b, c, d, 4, 0, 0, 0, a, b, c, d]
+        };
         match self {
             Self::Click { x, y, button } => {
                 let [a, b] = x.to_be_bytes();
                 let [c, d] = y.to_be_bytes();
                 vec![5, 1 << (button - 1), a, b, c, d, 5, 0, a, b, c, d]
             }
-            Self::Press(keysym) => {
-                let [a, b, c, d] = keysym.to_be_bytes();
-                vec![4, 1, 0, 0, a, b, c, d, 4, 0, 0, 0, a, b, c, d]
+            Self::Press(keysym) => key(keysym).to_vec(),
+            Self::Text(chars) => {
+                let mut bytes = Vec::with_capacity(16 * chars.len());
+                for &ch in chars.iter() {
+                    // X11 Latin-1 or a Unicode keysym, not a special key.
+                    let code = u32::from(ch);
+                    bytes.extend(key(if code <= 0xff {
+                        code
+                    } else {
+                        0x0100_0000 | code
+                    }));
+                }
+                bytes
             }
         }
     }

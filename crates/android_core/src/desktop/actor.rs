@@ -63,7 +63,7 @@ pub(super) async fn serve(
                 writer
                     .lock()
                     .await
-                    .write_all(&event.rfb())
+                    .write_all(&zeroize::Zeroizing::new(event.rfb()))
                     .await
                     .map_err(|_| Offline)
             };

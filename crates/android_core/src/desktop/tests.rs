@@ -148,6 +148,10 @@ async fn idle_bell_and_cut_text_do_not_resend_or_enable_input() {
         Err(Permission)
     ));
     assert!(matches!(viewer.clone().press(65).await, Err(Permission)));
+    assert!(matches!(
+        viewer.clone().type_text(b"a".to_vec()).await,
+        Err(Permission)
+    ));
     assert!(viewer.clone().next_frame().await.unwrap().is_empty()); // Idle before the message.
     peer.write_all(&[2, 3, 0, 0, 0, 0, 0, 0, 2, 65, 66])
         .await
@@ -249,4 +253,45 @@ async fn partial_message_times_out_and_prevents_any_further_requests() {
     assert!(matches!(result, Err(Offline)));
     assert!(!viewer.connected());
     assert!(viewer.clone().click(1, 1, 1).await.is_err());
+}
+
+#[tokio::test]
+async fn text_is_one_explicit_write_of_paired_keysyms_or_nothing() {
+    let (viewer, mut peer, _retire) = fixture(true).await;
+    for invalid in [
+        vec![],
+        vec![0xff],
+        vec![b'a'; 129],
+        "é".repeat(257).into_bytes(),
+        b"a\n".to_vec(),
+        b"b\r".to_vec(),
+        b"c\t".to_vec(),
+        "d\u{202e}".as_bytes().to_vec(),
+        "e\u{2028}".as_bytes().to_vec(),
+    ] {
+        assert!(viewer.clone().type_text(invalid).await.is_err());
+    }
+    {
+        let _pending = viewer.events.try_lock().unwrap();
+        assert!(viewer.clone().type_text(b"a".to_vec()).await.is_err());
+    }
+    viewer
+        .clone()
+        .type_text(" é界😀".as_bytes().to_vec())
+        .await
+        .unwrap();
+    viewer.disconnect();
+    assert!(viewer.clone().type_text(b"x".to_vec()).await.is_err());
+    let mut sent = Vec::new();
+    peer.read_to_end(&mut sent).await.unwrap();
+    assert_eq!(sent.len(), 4 * 16);
+    for (pair, key) in sent
+        .as_chunks::<16>()
+        .0
+        .iter()
+        .zip([32_u32, 0xe9, 0x0100_754c, 0x0101_f600])
+    {
+        let [a, b, c, d] = key.to_be_bytes();
+        assert_eq!(pair, &[4, 1, 0, 0, a, b, c, d, 4, 0, 0, 0, a, b, c, d]);
+    }
 }

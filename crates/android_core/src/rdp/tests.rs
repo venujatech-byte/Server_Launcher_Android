@@ -172,7 +172,7 @@ fn viewer(interactive: bool) -> (Arc<DesktopViewer>, DuplexStream, oneshot::Send
     let viewer = route
         .run(
             size,
-            interactive,
+            controls(InputFlags::all(), interactive).unwrap(),
             async move {
                 let _ = done.await;
             },
@@ -224,6 +224,10 @@ async fn view_only_idle_partial_and_retirement_never_send_input() {
         Err(Permission)
     ));
     assert!(matches!(viewer.clone().press(65).await, Err(Permission)));
+    assert!(matches!(
+        viewer.clone().type_text(b"a".to_vec()).await,
+        Err(Permission)
+    ));
     assert!(viewer.clone().next_frame().await.unwrap().is_empty());
     peer.write_all(&bitmap()[..6]).await.unwrap();
     let (result, ()) = tokio::join!(viewer.clone().next_frame(), async {
@@ -296,4 +300,49 @@ async fn split_fast_path_header_reaches_the_same_decoder() {
         [7, 8, 9, 255, 10, 11, 12, 255, 1, 2, 3, 255, 4, 5, 6, 255]
     );
     viewer.disconnect();
+}
+
+#[tokio::test]
+async fn typed_text_is_unicode_only_even_across_fast_path_message_boundaries() {
+    use ironrdp::core::{ReadCursor, decode_cursor};
+    let (viewer, mut peer, _retire) = viewer(true);
+    assert!(viewer.clone().type_text(b"no\n".to_vec()).await.is_err());
+    let text = format!("A界{}", "😀".repeat(126));
+    viewer.clone().type_text(text.into_bytes()).await.unwrap();
+    viewer.disconnect();
+    let mut bytes = Vec::new();
+    peer.read_to_end(&mut bytes).await.unwrap();
+
+    let mut cursor = ReadCursor::new(&bytes);
+    let mut observed = Vec::new();
+    while !cursor.is_empty() {
+        let input = decode_cursor::<FastPathInput>(&mut cursor).unwrap();
+        observed.extend_from_slice(input.input_events());
+    }
+    let down = |unit| Event::UnicodeKeyboardEvent(Key::empty(), unit);
+    let up = |unit| Event::UnicodeKeyboardEvent(Key::RELEASE, unit);
+    assert_eq!(
+        &observed[..4],
+        &[down(65), up(65), down(0x754c), up(0x754c)]
+    );
+    assert_eq!(observed.len(), 4 + 126 * 4);
+    for pair in observed[4..].as_chunks::<4>().0 {
+        assert_eq!(pair, &[down(0xd83d), down(0xde00), up(0xde00), up(0xd83d)]);
+    }
+}
+
+#[test]
+fn only_advertised_input_can_be_used() {
+    assert_eq!(
+        controls(InputFlags::empty(), false).unwrap(),
+        Controls::ViewOnly
+    );
+    assert!(controls(InputFlags::UNICODE, true).is_err());
+    for flag in [InputFlags::FASTPATH_INPUT, InputFlags::FASTPATH_INPUT_2] {
+        assert_eq!(controls(flag, true).unwrap(), Controls::Keys);
+        assert_eq!(
+            controls(flag | InputFlags::UNICODE, true).unwrap(),
+            Controls::Text
+        );
+    }
 }

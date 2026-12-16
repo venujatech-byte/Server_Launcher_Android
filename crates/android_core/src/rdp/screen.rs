@@ -59,7 +59,7 @@ pub(super) async fn serve<S: AsyncRead + AsyncWrite + Send + Sync + Unpin>(
     let controls = async {
         while let Some((event, reply)) = events.recv().await {
             let write = async {
-                let bytes = input::encode(event)?;
+                let bytes = zeroize::Zeroizing::new(input::encode(event)?);
                 writer
                     .lock()
                     .await

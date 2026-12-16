@@ -33,6 +33,10 @@ internal class ViewerRun(
         private set
     var interactive by mutableStateOf(false)
         private set
+    var typingAvailable by mutableStateOf(false)
+        private set
+    var inputBusy by mutableStateOf(false)
+        private set
     var failure by mutableIntStateOf(0)
         private set
     var frame by mutableStateOf<ViewerFrame?>(null)
@@ -44,7 +48,7 @@ internal class ViewerRun(
     private var input: Job? = null
 
     fun viewerAlive() = try { viewer?.connected() == true } catch (_: IllegalStateException) { false }
-    fun canCapture(display: ViewerFrame) = !closed && frame === display && display.revision != 0 &&
+    fun owns(display: ViewerFrame) = !closed && frame === display && display.revision != 0 &&
         current() && viewerAlive()
 
     fun startVnc(password: ByteArray, control: Boolean) {
@@ -86,6 +90,7 @@ internal class ViewerRun(
                 viewer = device
                 ensureActive()
                 if (closed || !current() || !device.connected()) throw RemoteException.Offline()
+                typingAvailable = control && device.typingAvailable()
                 val display = ViewerFrame(device.width().toInt(),device.height().toInt())
                 frame = display
                 receive(device,display)
@@ -123,15 +128,30 @@ internal class ViewerRun(
     fun click(x: UShort, y: UShort, button: UByte) = send { this.click(x,y,button) }
     fun key(symbol: UInt) = send { press(symbol) }
 
-    private fun send(event: suspend DesktopViewer.() -> Unit) {
-        val device = viewer ?: return
-        if (closed || !interactive || (frame?.revision ?: 0) == 0 || input?.isActive == true || !current()) return
-        input = scope.launch {
+    fun text(value: CharSequence) {
+        if (!typingAvailable || !validViewerText(value)) return
+        val bytes = value.toString().encodeToByteArray()
+        send(bytes) { typeText(bytes) }
+    }
+
+    private fun send(bytes: ByteArray? = null, event: suspend DesktopViewer.() -> Unit) {
+        val device = viewer
+        val display = frame
+        if (device == null || display == null || !interactive || inputBusy || !scope.isActive || !owns(display)) {
+            bytes?.fill(0)
+            return
+        }
+        // Claim synchronously; there is no queue behind a slow keystroke or text send.
+        inputBusy = true
+        input = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                if (!closed && viewer === device && current()) device.event()
+                device.event()
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) {
                 if (!closed) { failure = R.string.vnc_offline; close() }
+            } finally {
+                bytes?.fill(0)
+                inputBusy = false
             }
         }
     }
@@ -145,6 +165,7 @@ internal class ViewerRun(
     private fun release() {
         val device = viewer
         viewer = null
+        typingAvailable = false
         input?.cancel()
         frame?.clear()
         frame = null

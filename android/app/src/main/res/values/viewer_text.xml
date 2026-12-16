@@ -1,0 +1,8 @@
+<resources>
+    <string name="viewer_type">Type text</string>
+    <string name="viewer_text_input">Text to type</string>
+    <string name="viewer_text_warn">Check the active field on the remote screen first. This types ordinary text, not passwords. Nothing is sent until you choose Send. Enter is separate.</string>
+    <string name="viewer_text_limit">One line, up to 128 characters. No controls or hidden direction marks.</string>
+    <string name="viewer_text_send">Send</string>
+    <string name="viewer_text_cancel">Discard</string>
+</resources>

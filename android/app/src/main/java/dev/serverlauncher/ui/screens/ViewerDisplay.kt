@@ -31,8 +31,13 @@ private val keys = listOf(
 )
 
 @Composable
-internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label: String, review: (() -> Unit)? = null) {
+internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label: String, account: String, review: (() -> Unit)? = null) {
     var zoom by remember { mutableIntStateOf(1) }
+    var typing by remember(run,frame) { mutableStateOf(false) }
+    if (typing) {
+        ViewerTextPrompt(run,account) { typing = false }
+        return
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         val mode = s(if (run.interactive) R.string.vnc_control else R.string.vnc_view_only)
         Text(s(R.string.vnc_resolution,mode,frame.width,frame.height),
@@ -70,6 +75,9 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
     if (run.interactive) {
         Text(s(R.string.vnc_input_hint),style = Body,color = Muted)
         Row(Modifier.horizontalScroll(rememberScrollState())) {
+            if (run.typingAvailable) TextButton({ typing = true },enabled = !run.inputBusy) {
+                Text(s(R.string.viewer_type))
+            }
             for ((label,key) in keys) TextButton({ run.key(key) }) { Text(label) }
         }
     } else Text(s(R.string.vnc_readonly_hint),Modifier.padding(vertical = 8.dp),style = Body,color = Muted)
