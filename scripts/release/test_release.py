@@ -32,6 +32,7 @@ class ReleaseTest(unittest.TestCase):
 
     def test_initial_and_branch_changelog(self):
         self.assertEqual(self.version, "0.0.1")
+        self.assertIn("## Initial release", self.body)
         self.assertIn(" first", self.body)
         self.git("tag", "-a", self.version, "-m", self.body)
         self.git("tag", "0.0.9")
@@ -48,6 +49,76 @@ class ReleaseTest(unittest.TestCase):
         self.assertNotIn(" first", notes)
         self.assertIn("    " + sha[:7] + " untouched $(command)", notes)
         self.assertEqual(release.plan(self.sha, "42", release.tags(), published)[0], self.version)
+
+    def test_changelog_ignores_divergent_and_draft_tags_until_merge(self):
+        self.git("tag", "-a", self.version, "-m", self.body)
+        self.git("switch", "-qc", "other")
+        self.commit("unrelated published work")
+        self.git("tag", "0.0.3")
+        self.git("switch", "main")
+        sha = self.commit("new main work")
+        published = {self.version: {"marker": self.marker, "draft": False},
+                     "0.0.3": {"marker": "", "draft": False},
+                     "0.0.4": {"marker": "", "draft": True}}
+        name, marker, previous = release.plan(sha, "44", release.tags(), published)
+        self.assertEqual((name, previous), ("0.0.5", "0.0.1"))
+        body = release.notes(sha, "main", marker, previous)
+        self.assertIn("## Changes since 0.0.1", body)
+        self.assertIn(" new main work", body)
+        self.assertNotIn(" unrelated published work", body)
+        self.git("merge", "-q", "--no-ff", "-m", "merge publication branch", "other")
+        sha = self.git("rev-parse", "HEAD")
+        name, marker, previous = release.plan(sha, "45", release.tags(), published)
+        self.assertEqual((name, previous), ("0.0.5", "0.0.3"))
+        body = release.notes(sha, "main", marker, previous)
+        self.assertIn("## Changes since 0.0.3", body)
+        self.assertIn(" merge publication branch", body)
+        self.assertNotIn(" unrelated published work", body)
+
+    def test_no_published_ancestor_uses_only_reachable_history(self):
+        self.git("tag", "-a", self.version, "-m", self.body)
+        self.git("switch", "--orphan", "independent")
+        self.commit("new root")
+        sha = self.commit("new tip")
+        published = {self.version: {"marker": self.marker, "draft": False}}
+        name, marker, previous = release.plan(sha, "44", release.tags(), published)
+        self.assertEqual((name, previous), ("0.0.2", None))
+        body = release.notes(sha, "independent", marker, previous, has_published=True)
+        self.assertIn("## Full history (no published ancestor)", body)
+        self.assertIn(" new root", body)
+        self.assertIn(" new tip", body)
+        self.assertNotIn(" first", body)
+
+    def test_new_notes_require_exact_source_and_valid_prior_tag(self):
+        published = {"0.0.2": {"marker": "", "draft": False}}
+        with self.assertRaisesRegex(SystemExit, "Pushed commit is unavailable"):
+            release.plan("e" * 40, "43", {}, {})
+        with self.assertRaisesRegex(SystemExit, "Published tag 0.0.2 is missing"):
+            release.plan(self.sha, "43", {}, published)
+        Path("data").write_text("fixture")
+        self.git("tag", "0.0.2", self.git("hash-object", "-w", "data"))
+        with self.assertRaisesRegex(SystemExit, "does not resolve to a commit"):
+            release.plan(self.sha, "43", release.tags(), published)
+        self.git("tag", "-a", self.version, "-m", self.body, self.commit("moved tag"))
+        with self.assertRaisesRegex(SystemExit, "does not match its recorded push"):
+            release.plan(self.sha, "43", release.tags(), {
+                self.version: {"marker": self.marker, "draft": False}})
+
+    def test_retry_preserves_complete_annotation_with_newer_release(self):
+        self.git("tag", "-a", "--cleanup=verbatim", self.version, "-m", self.body)
+        self.commit("newer release")
+        self.git("tag", "0.0.6")
+        published = {self.version: {"marker": self.marker, "draft": True},
+                     "0.0.6": {"marker": "", "draft": False}}
+        with patch.object(release, "releases", return_value=published), \
+                patch.object(release, "notes", side_effect=AssertionError("retry recomputed notes")), \
+                patch.object(release, "publish") as publish, \
+                patch("sys.argv", ["release.py", "publish", "signed"]), \
+                patch.dict(os.environ, SOURCE_SHA=self.sha, PUSH_ID="42", RELEASE_VERSION=self.version,
+                           SOURCE_BRANCH="main", DEFAULT_BRANCH="main"):
+            release.main()
+        publish.assert_called_once_with(Path("signed"), self.version, self.sha, self.body,
+                                        published[self.version], False, True)
 
     def test_rerun_missing_tag_and_collision_guards(self):
         with self.assertRaises(SystemExit):

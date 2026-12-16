@@ -82,11 +82,12 @@ Each GitHub release has:
   with an authorized device. Do not install an individual split.
 - `server-launcher-0.0.N.aab`: the signed Android App Bundle, not a standalone APK.
 - `SHA256SUMS`: verify all three downloads with `sha256sum -c SHA256SUMS`.
-- `CHANGELOG.md`: full commit subjects and short hashes since the previous
-  published Android tag, including the entire reachable history on the first
-  release. For divergent branches this is Git's `previous..pushed_SHA` range.
-  The same notes are in the annotated tag and the release body (large histories
-  use the attached file for the full list).
+- `CHANGELOG.md`: commit subjects and short hashes since the highest earlier
+  published Android tag that is an ancestor of the exact pushed commit. Tags
+  from other branches still reserve global version numbers but do not cut
+  this branch's history until merged. If no published tag is an ancestor, the
+  notes explicitly list the full reachable history. Retries keep the original
+  annotated notes. Large histories use the attached file for the full list.
 
 ## Retries and checks
 
@@ -100,8 +101,11 @@ Each GitHub release has:
 - After fixing signing configuration or an interrupted build, re-run **all
   jobs** of the controller. An existing successful push is skipped. A prior
   annotated tag for the same push can resume its own unpublished draft.
-  Conflicting or changed tags stop the workflow; inspect them rather than
-  force-moving or deleting a release. A failed publication can reserve a number.
+  Keep the exact pushed commit reachable from a branch or tag until publication.
+  A retry uses the original source and controller revisions; send a new push
+  after fixing source or workflow code. If a prior published tag is missing,
+  invalid or inconsistent with its recorded push, inspect it rather than
+  force-moving or deleting it. A failed publication can reserve a number.
 - From the repository root, use Python 3.11 or later to run
   `python3 -B -m unittest discover -s scripts/release -v`.
   These tests use temporary Git fixtures and mocked GitHub operations.

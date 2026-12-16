@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 VERSION = re.compile(r"0\.0\.([1-9][0-9]{0,9})")
+PUSH_MARKER = re.compile(r"<!-- server-launcher-android push=[1-9][0-9]* sha=([0-9a-f]{40}) -->")
 REPO = "repos/{owner}/{repo}"
 
 
@@ -51,6 +52,39 @@ def tags():
     return result
 
 
+def resolve_commit(ref, error):
+    try:
+        return command("git", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").strip()
+    except subprocess.CalledProcessError:
+        raise SystemExit(error) from None
+
+
+def previous_ancestor(sha, number, refs, published):
+    resolve_commit(sha, "Pushed commit is unavailable to the release controller; "
+                        "keep the exact commit reachable and re-run all jobs")
+    for tag in sorted(published, key=lambda t: int(t[4:]), reverse=True):
+        row = published[tag]
+        if row["draft"] or int(tag[4:]) >= number:
+            continue
+        commit = resolve_commit(f"refs/tags/{tag}", f"Published tag {tag} is missing or "
+                                "does not resolve to a commit; inspect the release and tag")
+        marker = row["marker"] or ""
+        if marker.startswith("<!-- server-launcher-android "):
+            match = PUSH_MARKER.fullmatch(marker)
+            if not match or match[1] != commit or refs.get(tag) != f"tag {marker}":
+                raise SystemExit(f"Published tag {tag} does not match its recorded push; "
+                                 "inspect the release and tag")
+        try:
+            command("git", "merge-base", "--is-ancestor", commit, sha)
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode != 1:
+                raise SystemExit(f"Cannot verify ancestry for published tag {tag}; "
+                                 "inspect the source commit and tag") from None
+        else:
+            return tag
+    return None
+
+
 def plan(sha, push, refs, published):
     if not re.fullmatch("[0-9a-f]{40}", sha) or not re.fullmatch("[1-9][0-9]*", push):
         raise SystemExit("Invalid push identity")
@@ -70,15 +104,16 @@ def plan(sha, push, refs, published):
         raise SystemExit("Refusing to replace an unrelated release")
     if any(item["marker"] == marker and tag != name for tag, item in published.items()):
         raise SystemExit("Existing release has a missing or replaced tag")
-    previous = max((int(t[4:]) for t, r in published.items()
-                    if not r["draft"] and int(t[4:]) < number), default=0)
-    return name, marker, f"0.0.{previous}" if previous else None
+    # A retry must keep the annotated tag's original notes even if history grew.
+    previous = None if matches else previous_ancestor(sha, number, refs, published)
+    return name, marker, previous
 
 
-def notes(sha, branch, marker, previous):
+def notes(sha, branch, marker, previous, *, has_published=False):
     revision = f"refs/tags/{previous}..{sha}" if previous else sha
     history = command("git", "log", "--no-show-signature", "--format=%h %s", revision, "--")
-    heading = f"Changes since {previous}" if previous else "Initial release"
+    heading = (f"Changes since {previous}" if previous else
+               "Full history (no published ancestor)" if has_published else "Initial release")
     lines = [marker, "", f"Branch: <code>{html.escape(branch)}</code> · Commit: `{sha}`",
              "", "## " + heading, ""]
     # Commit subjects are data, not Markdown or Actions workflow commands.
@@ -170,8 +205,12 @@ def main():
             raise SystemExit("Release allocation changed; re-run all jobs")
         if not done:
             branch = os.environ["SOURCE_BRANCH"]
-            body = (command("git", "for-each-ref", f"refs/tags/{name}", "--format=%(contents)")
-                    if name in refs else notes(sha, branch, marker, previous))
+            if name in refs:
+                # Preserve the exact annotated message, not a formatted ref listing.
+                body = command("git", "cat-file", "tag", f"refs/tags/{name}").partition("\n\n")[2]
+            else:
+                body = notes(sha, branch, marker, previous,
+                             has_published=any(not r["draft"] for r in published.values()))
             newer = any(int(t[4:]) > int(name[4:]) and not r["draft"] for t, r in published.items())
             publish(Path(sys.argv[2]), name, sha, body, row,
                     not newer and branch == os.environ["DEFAULT_BRANCH"], name in refs)
