@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rdp_offer_account">Desktop account</string>
+    <string name="rdp_offer_prepare">Prepare an image offer</string>
+    <string name="rdp_offer_plan">Verify the RDP certificate and enter the exact desktop account before choosing one PNG.</string>
+    <string name="rdp_offer_choose">Verified · Choose one PNG</string>
+    <string name="rdp_offer_change_pin">Change fingerprint and discard PNG</string>
+    <string name="rdp_offer_file_error">Could not prepare this PNG. Choose a valid PNG up to 2 MiB; its size must fit the RDP image limit.</string>
+    <string name="rdp_offer_reconnect">Reconnect to the same verified SSH host to prepare this image. Nothing has been sent.</string>
+    <string name="rdp_offer_lock">If Server Launcher locks while you choose a PNG, the selection is discarded.</string>
+    <string name="rdp_offer_selected">Selected PNG: %1$d × %2$d</string>
+    <string name="rdp_offer_remove">Remove selected PNG</string>
+    <string name="rdp_offer_preparing">Preparing selected PNG…</string>
+    <string name="rdp_offer_login">In supported NLA sessions, you can offer only this PNG after reviewing it. Connecting does not send it.</string>
+    <string name="rdp_offer_review">Review selected phone image</string>
+    <string name="rdp_offer_preview">Selected phone image, with transparency on white</string>
+    <string name="rdp_offer_target">SSH: %1$s\nSSH key: %2$s\nRDP: 127.0.0.1:%3$d · NLA\nDesktop account: %4$s\nRDP TLS SHA-256:\n%5$s</string>
+    <string name="rdp_offer_warning">Transparent areas use a white background. Only the previewed pixels are offered, not the file or metadata. The verified server may fetch the image before you paste, and its copies cannot be recalled. Server Launcher cannot confirm paste.</string>
+    <string name="rdp_offer_button">Offer image once</string>
+    <string name="rdp_offer_expired">The selected image was cleared. Any copy already fetched by the server cannot be recalled.</string>
+    <string name="rdp_offer_not_ready">Image offer unavailable. The RDP server did not confirm the exact signed-in desktop account. Viewing still works. If you used a bare name, start a fresh connection with the exact MACHINE\\name or DOMAIN\\name.</string>
+    <string name="rdp_offer_sending">Offering the reviewed image…</string>
+    <string name="rdp_offer_ack">The server accepted the image format. Paste was not confirmed.</string>
+    <string name="rdp_offer_refused">Image offer was not acknowledged. No retry was sent.</string>
+    <string name="rdp_offer_failed">The image offer could not be confirmed. No retry was sent.</string>
+</resources>

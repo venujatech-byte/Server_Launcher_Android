@@ -59,7 +59,7 @@ internal fun rememberFramePicker(a: Actions): FramePicker? {
     }
     if (prepared != null) SecureWindow()
     if (route.login != SshReauth.Saved && owner == null && pick.cancelLogin == null) return null
-    return FramePicker(prepared,pick.cancelLogin != null || selected != null && prepared == null,error,{
+    return FramePicker(prepared,pick.choosing || selected != null && prepared == null,error,{
         take()
         error = 0
         pick(FileChoice.FramePng)

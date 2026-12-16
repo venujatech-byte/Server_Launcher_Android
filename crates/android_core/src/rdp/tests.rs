@@ -32,6 +32,20 @@ fn login(security: RdpSecurity) -> Login {
 }
 
 #[test]
+fn image_offer_transport_requires_explicit_early_authorization_and_an_assigned_channel() {
+    for protocol in [
+        Protocol::SSL,
+        Protocol::HYBRID,
+        Protocol::HYBRID | Protocol::HYBRID_EX,
+    ] {
+        assert!(!offer_transport(protocol, Some(1004)));
+    }
+    assert!(!offer_transport(Protocol::HYBRID_EX, None));
+    assert!(!offer_transport(Protocol::HYBRID_EX, Some(0)));
+    assert!(offer_transport(Protocol::HYBRID_EX, Some(1004)));
+}
+
+#[test]
 fn rejects_ambiguous_or_unbounded_forms_before_ssh() {
     for good in [
         "owner",
@@ -199,7 +213,7 @@ fn viewer(interactive: bool) -> (Arc<DesktopViewer>, DuplexStream, oneshot::Send
             async move {
                 let _ = done.await;
             },
-            move |requests| screen::serve(framed, stage, size, 1003, None, requests),
+            move |requests| screen::serve(framed, stage, size, 1003, None, None, requests),
         )
         .unwrap();
     (viewer, peer, retire)

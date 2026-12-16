@@ -24,10 +24,17 @@ import kotlinx.coroutines.*
 
 /** Only the decoded remote framebuffer is eligible, never the phone screen, login or viewer UI. */
 @Composable
-internal fun ColumnScope.ViewerContent(run: ViewerRun, frame: ViewerFrame, label: String, account: String) {
+internal fun ColumnScope.ViewerContent(
+    run: ViewerRun, frame: ViewerFrame, label: String, account: String, sshPin: String,
+) {
     val file = run.destination
     if (file == null) {
-        ViewerDisplay(run,frame,label,account)
+        val offer = rememberViewerImageOffer(run,frame)
+        if (offer?.reviewing == true) ViewerImageOfferReview(offer,account,sshPin,run.port)
+        else {
+            if (offer != null) ViewerImageOfferControls(offer)
+            ViewerDisplay(run,frame,label,account)
+        }
         return
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle

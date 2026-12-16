@@ -1,7 +1,11 @@
 //! Decode only on demand into one capped, opaque BGRA framebuffer. No
 //! unbounded display queue: coalesce only already buffered damage.
-use super::{Failed, Offline, Permission, Result, Size, bounds::Bounds, input};
-use crate::desktop::{DesktopRect, Requests, deliver};
+use super::{
+    Failed, Offline, Permission, Result, Size,
+    bounds::{Bounds, OfferProof},
+    input,
+};
+use crate::desktop::{DesktopRect, Requests, clipboard::Clipboard, deliver};
 use ironrdp::{
     connector::ConnectionResult,
     graphics::image_processing::PixelFormat,
@@ -44,6 +48,7 @@ pub(super) async fn serve<S: AsyncRead + AsyncWrite + Send + Sync + Unpin>(
     Size(width, height): Size,
     io_channel: u16,
     image_channel: Option<u16>,
+    offer_account: Option<(String, u32)>,
     Requests {
         mut frames,
         mut events,
@@ -54,6 +59,9 @@ pub(super) async fn serve<S: AsyncRead + AsyncWrite + Send + Sync + Unpin>(
     let writer = Mutex::new(writer);
     let updates = async {
         let mut bounds = Bounds::new(io_channel);
+        if let Some((account, share_id)) = offer_account {
+            bounds.set_offer_account(account, share_id);
+        }
         let mut image = DecodedImage::new(PixelFormat::BgrA32, width, height);
         while let Some(reply) = frames.recv().await {
             let poll = update(
@@ -62,7 +70,7 @@ pub(super) async fn serve<S: AsyncRead + AsyncWrite + Send + Sync + Unpin>(
                 &mut stage,
                 &mut image,
                 &mut bounds,
-                clipboard.is_some(),
+                clipboard.as_deref(),
                 image_channel,
             );
             if !deliver(reply, 15, poll).await {
@@ -98,12 +106,12 @@ async fn update<R: AsyncRead + Send + Sync + Unpin, W: AsyncWrite + Send + Sync 
     stage: &mut ActiveStage,
     image: &mut DecodedImage,
     bounds: &mut Bounds,
-    clipboard: bool,
+    clipboard: Option<&Clipboard>,
     image_channel: Option<u16>,
 ) -> Result<Vec<DesktopRect>> {
     let mut damage = Damage::Empty;
     let deadline = Instant::now() + Duration::from_secs(1);
-    if clipboard {
+    if clipboard.is_some() {
         flush_clipboard(stage, writer).await?;
     }
     for _ in 0..32 {
@@ -122,7 +130,7 @@ async fn update<R: AsyncRead + Send + Sync + Unpin, W: AsyncWrite + Send + Sync 
             Err(_) => reader.read_pdu().await,
         }
         .map_err(|_| Offline)?;
-        bounds.inspect(action, &packet)?;
+        let offer_verified = bounds.inspect(action, &packet)?;
         if action == ironrdp::pdu::Action::X224
             && let Some(channel) = image_channel
             && let Ok(ctx) = decode_send_data_indication(&packet)
@@ -135,6 +143,19 @@ async fn update<R: AsyncRead + Send + Sync + Unpin, W: AsyncWrite + Send + Sync 
             .map_err(|_| Failed)?;
         if stage.take_bitmap_recovery_request() {
             return Err(Failed);
+        }
+        if let Some((clipboard, proof)) = clipboard.zip(offer_verified) {
+            // Bind the bounded named proof to the same logon accepted by
+            // the current ActiveStage, without retaining reported names.
+            let verified = match proof {
+                OfferProof::Verified(id) => outputs.windows(2).any(|pair| {
+                    matches!(pair, [
+                    Output::SessionId(session), Output::SaveSessionInfo { logon_complete: true },
+                ] if *session == id)
+                }),
+                OfferProof::Revoked => false,
+            };
+            clipboard.set_image_offer_verified(verified);
         }
         for output in outputs {
             match output {
@@ -169,7 +190,7 @@ async fn update<R: AsyncRead + Send + Sync + Unpin, W: AsyncWrite + Send + Sync 
                 _ => {}
             }
         }
-        if clipboard && action == ironrdp::pdu::Action::X224 {
+        if clipboard.is_some() && action == ironrdp::pdu::Action::X224 {
             flush_clipboard(stage, writer).await?;
         }
     }

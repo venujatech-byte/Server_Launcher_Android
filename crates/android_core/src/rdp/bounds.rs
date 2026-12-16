@@ -1,6 +1,6 @@
 //! Validate declared source sizes and per-message limits before processing
 //! either Fast-Path or slow-path output. No bulk compression is negotiated.
-use super::{Failed, Offline, Result, bitmap::Bitmap};
+use super::{Failed, Offline, Result, bitmap::Bitmap, clipboard::AccountProof};
 use crate::desktop::MAX_PIXELS;
 use ironrdp::{
     core::{ReadCursor, decode_cursor},
@@ -22,9 +22,15 @@ struct Partial {
     bitmap: Bitmap,
 }
 
+pub(super) enum OfferProof {
+    Verified(u32),
+    Revoked,
+}
+
 pub(super) struct Bounds {
     io_channel: u16,
     pending: Option<Partial>,
+    offer: Option<AccountProof>,
 }
 
 impl Bounds {
@@ -32,7 +38,12 @@ impl Bounds {
         Self {
             io_channel,
             pending: None,
+            offer: None,
         }
+    }
+
+    pub(super) fn set_offer_account(&mut self, user: String, share_id: u32) {
+        self.offer = Some(AccountProof::new(user, share_id));
     }
 
     pub(super) fn check_time(&self) -> Result<()> {
@@ -46,10 +57,16 @@ impl Bounds {
         Ok(())
     }
 
-    pub(super) fn inspect(&mut self, action: Action, bytes: &[u8]) -> Result<()> {
+    pub(super) fn inspect(&mut self, action: Action, bytes: &[u8]) -> Result<Option<OfferProof>> {
         self.check_time()?;
         if action == Action::X224 {
-            return slow(self.io_channel, bytes);
+            let before = self.offer.as_ref().and_then(AccountProof::verified);
+            slow(self.io_channel, bytes, self.offer.as_mut())?;
+            let after = self.offer.as_ref().and_then(AccountProof::verified);
+            return Ok((before != after).then_some(match after {
+                Some(id) => OfferProof::Verified(id),
+                None => OfferProof::Revoked,
+            }));
         }
         let mut budget = MAX_PIXELS;
         let mut cursor = ReadCursor::new(bytes);
@@ -94,11 +111,11 @@ impl Bounds {
                 self.pending = Some(update);
             }
         }
-        Ok(())
+        Ok(None)
     }
 }
 
-fn slow(io_channel: u16, bytes: &[u8]) -> Result<()> {
+fn slow(io_channel: u16, bytes: &[u8], mut offer: Option<&mut AccountProof>) -> Result<()> {
     let Ok(ctx) = decode_send_data_indication(bytes) else {
         return Ok(()); // Let the stage handle an MCS disconnect.
     };
@@ -121,6 +138,11 @@ fn slow(io_channel: u16, bytes: &[u8]) -> Result<()> {
             match details.pdu {
                 ShareDataPdu::Update(update) if update.starts_with(&[1, 0]) => {
                     Bitmap::default().inspect(&update, true, &mut budget)?;
+                }
+                ShareDataPdu::SaveSessionInfo(info) => {
+                    if let Some(offer) = &mut offer {
+                        offer.observe(details.share_id, &info.info_data);
+                    }
                 }
                 ShareDataPdu::Compressed { .. } => return Err(Failed),
                 _ => {}

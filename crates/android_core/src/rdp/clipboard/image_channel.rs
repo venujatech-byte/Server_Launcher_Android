@@ -1,6 +1,6 @@
-//! Only reviewed RDP image sessions get a larger CLIPRDR cap. A
+//! Only reviewed RDP image previews get a larger CLIPRDR cap. A
 //! preflight on their exact MCS channel ID runs before reassembly.
-use super::{Backend, Failed, ReceiptState, Result, image::MESSAGE_LIMIT};
+use super::{Backend, Failed, ReceiptState, Result, image::MESSAGE_LIMIT, offer::validate_control};
 use crate::rdp::SVC_LIMIT;
 use ironrdp::{
     cliprdr::CliprdrClient,
@@ -21,13 +21,15 @@ const RESPONSE_OK: [u8; 2] = 1_u16.to_le_bytes();
 pub(super) struct Channel {
     pub(super) client: CliprdrClient,
     fragmented: bool,
+    offering: bool,
 }
 
 impl Channel {
-    pub(super) fn new(client: CliprdrClient) -> Self {
+    pub(super) fn new(client: CliprdrClient, offering: bool) -> Self {
         Self {
             client,
             fragmented: false,
+            offering,
         }
     }
 
@@ -102,7 +104,7 @@ impl SvcProcessor for Channel {
         self.client.channel_options()
     }
     fn max_message_size(&self) -> Option<usize> {
-        Some(MESSAGE_LIMIT)
+        (!self.offering).then_some(MESSAGE_LIMIT)
     }
     fn message_context(&self) -> Option<u64> {
         self.client.message_context()
@@ -111,9 +113,15 @@ impl SvcProcessor for Channel {
         self.client.start()
     }
     fn process(&mut self, payload: &[u8]) -> PduResult<Vec<SvcMessage>> {
+        if self.offering {
+            validate_control(payload)?;
+        }
         self.client.process(payload)
     }
     fn process_with_context(&mut self, context: u64, payload: &[u8]) -> PduResult<Vec<SvcMessage>> {
+        if self.offering {
+            validate_control(payload)?;
+        }
         self.client.process_with_context(context, payload)
     }
 }

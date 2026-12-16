@@ -23,7 +23,10 @@ import dev.serverlauncher.data.LocalAccess
 import dev.serverlauncher.data.PhoneTrail
 import dev.serverlauncher.ui.nav.Actions
 
-internal class ScopedPicker(val cancelLogin: (() -> Unit)?, private val launch: (FileChoice) -> Unit) {
+internal class ScopedPicker(
+    val cancelLogin: (() -> Unit)?, val choosing: Boolean, val cancel: () -> Unit,
+    private val launch: (FileChoice) -> Unit,
+) {
     operator fun invoke(choice: FileChoice) = launch(choice)
 }
 
@@ -42,7 +45,7 @@ internal fun rememberFilePicker(a: Actions, state: FileWorkspace): ScopedPicker 
             } catch (_: RuntimeException) { state.error = R.string.file_provider_error }
             is FileChoice.Download -> state.returned { state.reviewDownload(choice.file,uris.single()) }
             is FileChoice.Upload -> state.returned { state.reviewUpload(choice.folder,uris) }
-            is FileChoice.Identity, FileChoice.FramePng -> state.error = R.string.file_pick_expired
+            is FileChoice.Identity, FileChoice.FramePng, is FileChoice.RdpOfferPng -> state.error = R.string.file_pick_expired
         }
     }
 }
@@ -66,6 +69,12 @@ private fun rememberDocumentLaunch(gate: SftpHandoff, id: String, choice: FileCh
                 gate.receive(id,SftpPick.Destination,listOfNotNull(it))
             }
             return { picker.launch(choice.file.entry.name) }
+        }
+        is FileChoice.RdpOfferPng -> {
+            val picker = rememberLauncherForActivityResult(PickRdpOfferPng) {
+                gate.receive(id,SftpPick.RdpOfferPng,listOfNotNull(it))
+            }
+            return { picker.launch(Unit) }
         }
         FileChoice.FramePng -> {
             val picker = rememberLauncherForActivityResult(CreateFramePng) {
@@ -184,7 +193,8 @@ internal fun rememberScopedPicker(
     }
 
     val latest by rememberUpdatedState(a)
-    return ScopedPicker(cancelLogin) { choice ->
+    val cancel = { token?.let(gate::clear); token = null }
+    return ScopedPicker(cancelLogin, token != null, cancel) { choice ->
         if (!a.preview && resumed && !retired && !a.covered && !busy && token == null) {
             if (latest.covered || latest.preview || scope != FileScope.current(latest) ||
                 !scope.permits(choice) || scope.needsLogin(choice) && latest.verifiedSession == null) fail(R.string.trust_needed)

@@ -12,12 +12,13 @@ import dev.serverlauncher.data.ActivityResultCode
 import dev.serverlauncher.data.RdpSize
 import kotlinx.coroutines.delay
 import uniffi.server_launcher_core.RdpSecurity
+import uniffi.server_launcher_core.RdpImageMode
 
 /** Never save, print or reconstruct a pending login from editable fields. */
 internal class RdpAttempt(
     pin: ByteArray, val user: String, val password: ByteArray, val size: RdpSize,
     val input: Boolean, val security: RdpSecurity, val clipboard: Boolean, val audio: Boolean,
-    val images: Boolean,
+    val images: RdpImageMode,
 ) {
     val pin = pin.copyOf()
 }

@@ -195,7 +195,9 @@ impl Route {
         if !(self.live)() {
             return Err(Offline);
         }
-        if clipboard.is_some() && controls == Controls::ViewOnly {
+        if controls == Controls::ViewOnly
+            && clipboard.as_ref().is_some_and(|c| !c.image_offer_mode())
+        {
             return Err(Permission);
         }
         let mut shutdown = self.stop.subscribe();

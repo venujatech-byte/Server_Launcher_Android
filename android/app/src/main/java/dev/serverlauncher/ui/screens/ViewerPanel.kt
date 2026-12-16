@@ -24,16 +24,22 @@ import dev.serverlauncher.data.AndroidRdpAudio
 import dev.serverlauncher.data.RdpAudioStop
 import dev.serverlauncher.ui.kit.SecureWindow
 import dev.serverlauncher.ui.theme.*
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun ViewerPanel(
     run: ViewerRun, title: String, label: String, account: String,
-    record: (ActivityResultCode) -> Unit, dismiss: () -> Unit, approval: @Composable () -> Unit,
+    record: (ActivityResultCode) -> Unit, dismiss: () -> Unit, sshPin: String = "", approval: @Composable () -> Unit,
 ) {
     SecureWindow()
     val close = { run.close(); dismiss() }
     DisposableEffect(run) { onDispose { run.close() } }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { close() }
+    LaunchedEffect(run) {
+        val remaining = run.imageRemaining() ?: return@LaunchedEffect
+        delay(remaining)
+        if (!run.started) close() else run.expireOffer()
+    }
     val frame = run.frame
     // A transport can open before it draws anything. Do not count a blank bitmap as a session.
     val visible by remember(frame) { derivedStateOf { frame != null && frame.revision != 0 } }
@@ -54,7 +60,7 @@ internal fun ViewerPanel(
                 if (!focused) {
                     run.sound?.stop(RdpAudioStop.Inactive)
                     val opening = (run.frame?.revision ?: 0) == 0
-                    if (opening || run.clipboardApproved || run.imagePreviewApproved || run.document != null) close()
+                    if (opening || run.clipboardApproved || run.imagePreviewApproved || run.document != null || run.hasImageOffer) close()
                 }
             }
             observer.addOnWindowFocusChangeListener(listener)
@@ -93,7 +99,7 @@ internal fun ViewerPanel(
             }
             when {
                 run.failure != 0 -> Text(s(run.failure),style = Body,color = Red)
-                frame != null && visible -> key(run) { ViewerContent(run,frame,label,account) }
+                frame != null && visible -> key(run) { ViewerContent(run,frame,label,account,sshPin) }
                 run.started -> Text(s(R.string.connecting),style = Body,color = Muted)
                 else -> key(run) { approval() }
             }

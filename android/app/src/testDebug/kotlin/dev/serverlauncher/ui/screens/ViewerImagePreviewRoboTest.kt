@@ -64,12 +64,12 @@ class ViewerImagePreviewRoboTest {
         override suspend fun openRdp(
             expectedSha256: ByteArray, user: String, password: ByteArray, width: UShort,
             height: UShort, interactive: Boolean, security: RdpSecurity, clipboard: Boolean,
-            audio: Boolean, sharedFile: ByteArray?, imagePreview: Boolean,
+            audio: Boolean, sharedFile: ByteArray?, imageMode: RdpImageMode,
         ): DesktopViewer {
             check(expectedSha256.size == 32 && user == "fixture" && interactive && security == RdpSecurity.NLA)
             check(!clipboard && !audio && sharedFile == null)
             approvals++
-            enabled = imagePreview
+            enabled = imageMode == RdpImageMode.PREVIEW
             return peer
         }
     }
@@ -91,7 +91,7 @@ class ViewerImagePreviewRoboTest {
         try {
             val rejected = byteArrayOf(65)
             run.startRdp(ByteArray(32) { 1 },"fixture",rejected,dev.serverlauncher.data.RdpSize.Small,
-                false,RdpSecurity.NLA,imagePreview = true)
+                false,RdpSecurity.NLA,imageMode = RdpImageMode.PREVIEW)
             assertFalse(run.started)
             assertTrue(rejected.all { it == 0.toByte() })
 

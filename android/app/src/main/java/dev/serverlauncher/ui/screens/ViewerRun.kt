@@ -7,6 +7,7 @@ import dev.serverlauncher.data.*
 import kotlinx.coroutines.*
 import uniffi.server_launcher_core.RemoteException
 import uniffi.server_launcher_core.RdpSecurity
+import uniffi.server_launcher_core.RdpImageMode
 import uniffi.server_launcher_core.Session
 import uniffi.server_launcher_core.DesktopViewer
 
@@ -28,6 +29,7 @@ internal class ViewerRun(
     private val scope: CoroutineScope, val ssh: Session, val port: UShort,
     val destination: AndroidDocument? = null,
     val document: RdpDocument? = null,
+    private val selectedImage: RdpOfferSelection? = null,
     private val current: () -> Boolean,
 ) {
     var pendingFileLogin by mutableStateOf<RdpAttempt?>(null)
@@ -38,8 +40,10 @@ internal class ViewerRun(
         private set
     var clipboardApproved by mutableStateOf(false)
         private set
-    var imagePreviewApproved by mutableStateOf(false)
-        private set
+    private var imageMode by mutableStateOf(RdpImageMode.OFF)
+    val imagePreviewApproved get() = imageMode == RdpImageMode.PREVIEW
+    val imagePlan get() = selectedImage?.plan
+    val hasImageOffer get() = imagePlan != null
     var sound by mutableStateOf<ViewerSound?>(null)
         private set
     var typingAvailable by mutableStateOf(false)
@@ -55,6 +59,7 @@ internal class ViewerRun(
     @Volatile private var viewer: DesktopViewer? = null
     private var attached: ViewerClipboard? = null
     private var imagePreview: ViewerImagePreview? = null
+    private var outgoing: ViewerImageOffer? = null
     private var reader: Job? = null
     private var input: Job? = null
     private var openingSecret: ByteArray? = null
@@ -95,8 +100,38 @@ internal class ViewerRun(
         if (interrupted && !closed) { failure = R.string.vnc_offline; close() }
     }
 
+    fun offerImage(display: ViewerFrame, focused: () -> Boolean): ViewerImageOffer? {
+        val device = viewer ?: return null
+        val selected = selectedImage ?: return null
+        if (outgoing != null || imageMode != RdpImageMode.OFFER || frame !== display) return null
+        return ViewerImageOffer(scope,device,ssh,selected) {
+            focused() && owns(display)
+        }.also { outgoing = it }
+    }
+
+    fun detachOffer(offer: ViewerImageOffer?) {
+        if (offer == null || outgoing !== offer) return
+        outgoing = null
+        val interrupted = offer.busy
+        offer.close()
+        if (interrupted && !closed) { failure = R.string.vnc_offline; close() }
+    }
+
+    fun imageRemaining() = selectedImage?.remaining()
+
+    fun expireOffer() {
+        val offer = outgoing
+        if (offer?.busy == true) {
+            failure = R.string.rdp_offer_expired
+            close()
+        } else {
+            offer?.expire()
+            selectedImage?.close()
+        }
+    }
+
     fun startVnc(password: ByteArray, control: Boolean, clipboard: Boolean = false) {
-        if (document != null || port.toInt() !in 5900..5999 ||
+        if (document != null || hasImageOffer || port.toInt() !in 5900..5999 ||
             password.size !in 1..8 || password.any { it.toInt() !in 32..126 }) {
             password.fill(0)
             return
@@ -106,15 +141,19 @@ internal class ViewerRun(
 
     fun startRdp(pin: ByteArray, user: String, password: ByteArray, size: RdpSize, control: Boolean,
                  security: RdpSecurity, clipboard: Boolean = false, audio: Boolean = false,
-                 imagePreview: Boolean = false) {
+                 imageMode: RdpImageMode = RdpImageMode.OFF) {
+        val preview = imageMode == RdpImageMode.PREVIEW
+        val offer = imageMode == RdpImageMode.OFFER
         if (closed || started || pendingFileLogin != null || !scope.isActive ||
             port.toInt() != 3389 || pin.size != 32 || pin.all { it == 0.toByte() } ||
-            !validRdpAccount(user) || password.size !in 1..512 || (clipboard || imagePreview) && !control ||
-            imagePreview && (destination != null || document != null)) {
+            !validRdpAccount(user) || password.size !in 1..512 || (clipboard || preview) && !control ||
+            preview && (destination != null || document != null) || offer != hasImageOffer ||
+            offer && (security != RdpSecurity.NLA || clipboard || destination != null || document != null ||
+                selectedImage?.available(ssh) != true || imagePlan?.matches(port,user,pin) != true)) {
             password.fill(0)
             return
         }
-        val login = RdpAttempt(pin,user,password,size,control,security,clipboard,audio,imagePreview)
+        val login = RdpAttempt(pin,user,password,size,control,security,clipboard,audio,imageMode)
         if (document == null) openRdp(login,null)
         else if (current() && document.available(ssh,SystemClock.elapsedRealtime())) pendingFileLogin = login
         else {
@@ -144,8 +183,8 @@ internal class ViewerRun(
 
     private fun start(password: ByteArray, control: Boolean, protocol: ViewerProtocol,
                       clipboard: Boolean, audio: Boolean = false, file: ByteArray? = null,
-                      images: Boolean = false, open: suspend () -> DesktopViewer) {
-        if (closed || started || !scope.isActive || (clipboard || images) && !control) {
+                      images: RdpImageMode = RdpImageMode.OFF, open: suspend () -> DesktopViewer) {
+        if (closed || started || !scope.isActive || (clipboard || images == RdpImageMode.PREVIEW) && !control) {
             password.fill(0)
             file?.fill(0)
             return
@@ -160,7 +199,7 @@ internal class ViewerRun(
         started = true
         interactive = control
         clipboardApproved = clipboard
-        imagePreviewApproved = images
+        imageMode = images
         if (audio) sound = ViewerSound(scope)
         reader = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
@@ -264,7 +303,10 @@ internal class ViewerRun(
         imagePreview = null
         typingAvailable = false
         clipboardApproved = false
-        imagePreviewApproved = false
+        imageMode = RdpImageMode.OFF
+        outgoing?.close()
+        outgoing = null
+        selectedImage?.close()
         input?.cancel()
         frame?.clear()
         frame = null

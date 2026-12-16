@@ -20,7 +20,8 @@ use crate::{
         Session, scoped,
     },
 };
-use ironrdp::pdu::rdp::capability_sets::InputFlags;
+pub(crate) use clipboard::encode_clipboard_dib;
+use ironrdp::pdu::{nego::SecurityProtocol, rdp::capability_sets::InputFlags};
 use std::{sync::Arc, time::Duration};
 use tokio::time::timeout;
 use zeroize::Zeroizing;
@@ -33,6 +34,13 @@ const LOOPBACK: &str = "127.0.0.1";
 pub enum RdpSecurity {
     Nla,
     XrdpTls,
+}
+
+#[derive(Debug, Copy, Clone, Eq, PartialEq, uniffi::Enum)]
+pub enum RdpImageMode {
+    Off,
+    Preview,
+    Offer,
 }
 
 struct Login {
@@ -104,6 +112,10 @@ fn controls(flags: InputFlags, interactive: bool) -> Result<Controls> {
     })
 }
 
+fn offer_transport(protocol: SecurityProtocol, channel_id: Option<u16>) -> bool {
+    protocol == SecurityProtocol::HYBRID_EX && channel_id.is_some_and(|id| id != 0)
+}
+
 #[uniffi::export]
 impl Session {
     // Keep the ephemeral password out of Kotlin data classes and their toString().
@@ -123,7 +135,7 @@ impl Session {
         clipboard: bool,
         audio: bool,
         shared_file: Option<Vec<u8>>,
-        image_preview: bool,
+        image_mode: RdpImageMode,
     ) -> Result<Arc<DesktopViewer>> {
         let mut login = Login::new(
             expected_sha256,
@@ -134,16 +146,24 @@ impl Session {
             security,
             shared_file,
         )?;
+        let image_preview = image_mode == RdpImageMode::Preview;
+        let image_offer = image_mode == RdpImageMode::Offer;
         if (clipboard || image_preview) && !interactive
             || image_preview && login.shared_file.is_some()
+            || image_offer
+                && (clipboard || login.shared_file.is_some() || security != RdpSecurity::Nla)
         {
             return Err(Permission);
         }
         if !self.connected() {
             return Err(Offline);
         }
-        let clipboard =
-            (clipboard || image_preview).then(|| Clipboard::rdp(clipboard, image_preview));
+        let offer_account = image_offer.then(|| login.user.clone());
+        let clipboard = if image_offer {
+            Some(Clipboard::rdp_image_offer())
+        } else {
+            (clipboard || image_preview).then(|| Clipboard::rdp(clipboard, image_preview))
+        };
         login.clipboard = clipboard.clone();
         let audio = audio.then(Playback::new);
         login.audio = audio.clone();
@@ -170,7 +190,19 @@ impl Session {
                 {
                     output.stop();
                 }
-                let image_channel = clipboard::image_channel_id(&result.static_channels);
+                // Pinned CredSSP requires the explicit EarlyUserAuthResult for
+                // HYBRID_EX. Plain HYBRID may still view but never offers a photo.
+                let offer_account = offer_account
+                    .filter(|_| {
+                        offer_transport(
+                            result.selected_protocol,
+                            clipboard::image_channel_id(&result.static_channels),
+                        )
+                    })
+                    .map(|account| (account, result.share_id));
+                let image_channel = image_preview
+                    .then(|| clipboard::image_channel_id(&result.static_channels))
+                    .flatten();
                 let stage = screen::stage(result);
                 route.run(
                     size,
@@ -179,7 +211,15 @@ impl Session {
                     audio,
                     async move { lease.until_retired().await },
                     move |requests| {
-                        screen::serve(framed, stage, size, io_channel, image_channel, requests)
+                        screen::serve(
+                            framed,
+                            stage,
+                            size,
+                            io_channel,
+                            image_channel,
+                            offer_account,
+                            requests,
+                        )
                     },
                 )
             };

@@ -79,9 +79,9 @@ class PostVaultViewerEntryRoboTest {
         override suspend fun openRdp(
             expectedSha256: ByteArray, user: String, password: ByteArray, width: UShort,
             height: UShort, interactive: Boolean, security: RdpSecurity, clipboard: Boolean, audio: Boolean,
-            sharedFile: ByteArray?, imagePreview: Boolean,
+            sharedFile: ByteArray?, imageMode: RdpImageMode,
         ): DesktopViewer {
-            check(!imagePreview)
+            check(imageMode == RdpImageMode.OFF)
             check(expectedSha256.contentEquals(ByteArray(32) { 0x12 }) && user == "demo" && password.size == 4)
             check(width.toInt() == 1024 && height.toInt() == 768 && security == RdpSecurity.NLA)
             check(!interactive && !clipboard && !audio && sharedFile == null)

@@ -7,13 +7,14 @@ import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.nav.Actions
 import java.lang.ref.WeakReference
 
-internal enum class SftpPick { Documents, Destination, Folder, Identity, FramePng }
+internal enum class SftpPick { Documents, Destination, Folder, Identity, FramePng, RdpOfferPng }
 internal enum class IdentityFile { Key, Password, EncryptedKey, Passphrase }
 internal sealed interface FileChoice {
     data class Upload(val folder: String) : FileChoice
     data class Download(val file: ReviewedFile) : FileChoice
     data object Folder : FileChoice
     data object FramePng : FileChoice
+    data class RdpOfferPng(val plan: RdpOfferPlan) : FileChoice
     class Identity(val method: IdentityFile, val encryptedKey: Uri? = null) : FileChoice
 }
 
@@ -24,7 +25,7 @@ internal data class FileScope(
     val accountFingerprint: String?, val hasPassword: Boolean,
     val login: SshReauth = SshReauth.Saved,
 ) {
-    fun needsLogin(choice: FileChoice) = login != SshReauth.Saved &&
+    fun needsLogin(choice: FileChoice) = choice is FileChoice.RdpOfferPng || login != SshReauth.Saved &&
         choice !is FileChoice.Identity && choice != FileChoice.Folder
 
     fun permits(choice: FileChoice): Boolean {
@@ -38,12 +39,19 @@ internal data class FileScope(
                 (if (passwordAuth) !hasPassword else accountFingerprint == null) &&
                 (if (needsKey) choice.encryptedKey?.let(::validGrantUri) == true else choice.encryptedKey == null)
         }
+        if (choice is FileChoice.RdpOfferPng) {
+            val plan = choice.plan
+            if (privatePort(ViewerProtocol.RDP,address,plan.endpoint,plan.port.toString()) == null ||
+                !validRdpAccount(plan.user) || plan.pin() == null) return false
+        }
         return hasVerifiedRoute(strict,address,pin) && when (login) {
             SshReauth.Saved -> if (passwordAuth) hasPassword else !accountFingerprint.isNullOrBlank()
             SshReauth.PasswordOnce -> passwordAuth
             SshReauth.Tailscale -> port.toInt() == 22
         }
     }
+
+    fun permitsRdpOffer() = permits(FileChoice.FramePng)
 
     override fun toString() = "FileScope"
 
@@ -74,6 +82,7 @@ internal class SftpHandoff : PickerHandoff<FileScope,SftpPick,FileChoice>() {
         val kind = when (choice) {
             FileChoice.Folder -> SftpPick.Folder
             FileChoice.FramePng -> SftpPick.FramePng
+            is FileChoice.RdpOfferPng -> SftpPick.RdpOfferPng
             is FileChoice.Upload -> SftpPick.Documents
             is FileChoice.Download -> SftpPick.Destination
             is FileChoice.Identity -> SftpPick.Identity

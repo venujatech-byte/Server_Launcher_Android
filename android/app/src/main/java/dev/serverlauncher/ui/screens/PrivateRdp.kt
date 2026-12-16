@@ -8,13 +8,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.serverlauncher.R
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.theme.*
 import uniffi.server_launcher_core.RdpSecurity
+import uniffi.server_launcher_core.RdpImageMode
 
 @Composable
 internal fun RdpPanel(
@@ -25,12 +29,12 @@ internal fun RdpPanel(
     val mode = security
     val nla = mode == RdpSecurity.NLA
     val title = s(if (nla) R.string.rdp_nla_title else R.string.rdp_xrdp_title)
-    ViewerPanel(run,title,s(R.string.rdp_display),account,record,dismiss) {
+    ViewerPanel(run,title,s(R.string.rdp_display),account,record,dismiss,sshPin) {
         // A previous profile, an SSH key, or an external client cannot approve this certificate.
-        var certificate by remember { mutableStateOf<ByteArray?>(null) }
+        var certificate by remember { mutableStateOf(run.imagePlan?.pin()) }
         val approved = certificate
         fun abandon() { run.close(); dismiss() }
-        fun changePin() { if (run.document != null) abandon() else certificate = null }
+        fun changePin() { if (run.document != null || run.hasImageOffer) abandon() else certificate = null }
         ExpireRdpSelection(run,::abandon)
         val login = run.pendingFileLogin
         if (login != null) {
@@ -38,7 +42,8 @@ internal fun RdpPanel(
         } else key(mode,approved) {
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(s(R.string.vnc_path,account,3389),style = Mono,color = Ink)
-                SegmentedTabs(listOf(s(R.string.rdp_nla_label),s(R.string.rdp_xrdp_label)),if (nla) 0 else 1) {
+                if (run.hasImageOffer) Text(s(R.string.rdp_offer_login),style = Body,color = Orange)
+                else SegmentedTabs(listOf(s(R.string.rdp_nla_label),s(R.string.rdp_xrdp_label)),if (nla) 0 else 1) {
                     val selected = if (it == 0) RdpSecurity.NLA else RdpSecurity.XRDP_TLS
                     if (selected != security) {
                         if (approved != null && run.document != null) abandon()
@@ -87,19 +92,23 @@ private fun RdpLogin(
     DisposableEffect(user,secret) {
         onDispose { user.forgetSecret(); secret.forgetSecret() }
     }
-    val valid = validRdpAccount(user.text)
+    val planned = run.imagePlan
+    val view = LocalView.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val valid = validRdpAccount(planned?.user ?: user.text)
     val labels = remember { RdpSize.entries.map { it.width.toString() + "×" + it.height } }
     Text(groupedFingerprint(pin),style = Mono,color = Muted)
-    TextButton(change) { Text(s(R.string.rdp_change_pin)) }
+    TextButton(change) { Text(s(if (planned == null) R.string.rdp_change_pin else R.string.rdp_offer_change_pin)) }
     Text(s(R.string.rdp_single_use),style = Body,color = Muted)
     Rows {
-        VaultPasswordField(s(R.string.rdp_principal),user,true)
+        if (planned == null) VaultPasswordField(s(R.string.rdp_principal),user,true)
+        else FieldRow(s(R.string.rdp_offer_account),planned.user)
         VaultPasswordField(s(R.string.rdp_password),secret,true)
         ViewerInput(control) {
             control = it
             if (!it) { sharing = false; images = false }
         }
-        if (control) {
+        if (control && !run.hasImageOffer) {
             ClipboardOptIn(sharing) { sharing = it }
             if (run.destination == null && run.document == null) {
                 ToggleRow(R.drawable.ic_monitor,s(R.string.rdp_image_opt_in),s(R.string.rdp_image_scope),images) { images = it }
@@ -117,14 +126,20 @@ private fun RdpLogin(
         else -> R.string.vnc_start_view
     }
     BottomActions(s(button),{
-        if (stillApproved() && validRdpAccount(user.text) && !run.started) {
-            val principal = user.text.toString()
+        if (stillApproved() && validRdpAccount(planned?.user ?: user.text) && !run.started &&
+            (planned == null || view.hasWindowFocus() && lifecycle.currentState == Lifecycle.State.RESUMED)) {
+            val principal = planned?.user ?: user.text.toString()
             val bytes = rdpPasswordBytes(secret.text)
             secret.forgetSecret()
             invalid = bytes == null
             if (bytes != null) {
                 user.forgetSecret()
-                run.startRdp(pin,principal,bytes,size,control,security,sharing,audio,images)
+                val imageMode = when {
+                    run.hasImageOffer -> RdpImageMode.OFFER
+                    images -> RdpImageMode.PREVIEW
+                    else -> RdpImageMode.OFF
+                }
+                run.startRdp(pin,principal,bytes,size,control,security,sharing,audio,imageMode)
                 if (run.started) record(ActivityResultCode.Started)
             }
         }

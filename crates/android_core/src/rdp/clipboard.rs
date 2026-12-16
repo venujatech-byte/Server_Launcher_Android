@@ -1,5 +1,5 @@
 //! Foreground CLIPRDR; one typed request is owned by the ActiveStage.
-//! No OS observer, implicit paste, image offer, or file transfer.
+//! No OS observer, implicit paste or file transfer.
 use super::{Failed, Result};
 use crate::desktop::clipboard::{Clipboard, ImageReceipt, MAX_CHARS, Receipt, Transfer};
 use ironrdp::{
@@ -25,6 +25,9 @@ use tokio::sync::oneshot;
 use zeroize::Zeroizing;
 mod image;
 mod image_channel;
+mod offer;
+pub(super) use offer::AccountProof;
+pub(crate) use offer::encode_clipboard_dib;
 #[cfg(test)]
 mod tests;
 
@@ -37,18 +40,20 @@ pub(super) fn attach(connector: &mut ClientConnector, mailbox: Arc<Clipboard>) {
         .static_channels
         .set_max_message_size(super::SVC_LIMIT);
     let images = mailbox.images;
+    let image_offer = mailbox.image_offer_mode();
     let client = CliprdrClient::new(Box::new(Backend {
         mailbox,
         initialize: false,
         has_remote_text: false,
         has_remote_image: false,
+        image_setup: image_offer.then_some(ImageSetup::Waiting),
         receiving: None,
         offer: None,
         accepting: None,
         reply: None,
     }));
-    if images {
-        connector.attach_static_channel(image_channel::Channel::new(client));
+    if images || image_offer {
+        connector.attach_static_channel(image_channel::Channel::new(client, image_offer));
     } else {
         connector.attach_static_channel(client);
     }
@@ -66,8 +71,35 @@ pub(super) fn inspect_image_chunk(stage: &mut ActiveStage, bytes: &[u8]) -> Resu
 }
 
 struct Offer {
-    text: Zeroizing<String>,
+    payload: Payload,
     expires: Instant,
+}
+
+enum Payload {
+    Text(Zeroizing<String>),
+    Image(Zeroizing<Vec<u8>>),
+}
+
+impl Payload {
+    fn format(&self) -> ClipboardFormatId {
+        match self {
+            Self::Text(_) => TEXT,
+            Self::Image(_) => DIB,
+        }
+    }
+}
+
+enum Reply {
+    Pdu(OwnedFormatDataResponse),
+    Image(Zeroizing<Vec<u8>>),
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum ImageSetup {
+    Waiting,
+    AwaitEmptyAck,
+    Ready,
+    Retired,
 }
 
 enum ReceiptState {
@@ -83,10 +115,11 @@ struct Backend {
     initialize: bool,
     has_remote_text: bool,
     has_remote_image: bool,
+    image_setup: Option<ImageSetup>,
     receiving: Option<ReceiptState>,
     offer: Option<Offer>,
     accepting: Option<oneshot::Sender<bool>>,
-    reply: Option<OwnedFormatDataResponse>,
+    reply: Option<Reply>,
 }
 
 ironrdp::core::impl_as_any!(Backend);
@@ -127,10 +160,19 @@ impl CliprdrBackend for Backend {
     }
     fn on_process_negotiated_capabilities(&mut self, _: Flags) {}
     fn on_ready(&mut self) {
-        self.mailbox.set_ready(true);
+        if self.image_setup.is_none() {
+            self.mailbox.set_ready(true);
+        }
     }
     fn on_request_format_list(&mut self) {
         self.on_remote_copy(&[]);
+        if let Some(setup) = &mut self.image_setup
+            && (*setup != ImageSetup::Waiting || self.initialize)
+        {
+            *setup = ImageSetup::Retired;
+            self.mailbox.set_ready(false);
+            return;
+        }
         self.initialize = true;
     }
 
@@ -141,7 +183,7 @@ impl CliprdrBackend for Backend {
             Some(Transfer::Receive(tx)) => {
                 let _ = tx.send(None);
             }
-            Some(Transfer::Offer(_, tx)) => {
+            Some(Transfer::Offer(_, tx) | Transfer::OfferImage(_, tx)) => {
                 let _ = tx.send(false);
             }
             Some(Transfer::PreviewImage(tx)) => {
@@ -150,6 +192,11 @@ impl CliprdrBackend for Backend {
             None => {}
         }
         self.offer = None;
+        if self.image_setup.is_some()
+            && let Some(tx) = self.accepting.take()
+        {
+            let _ = tx.send(false);
+        }
         self.has_remote_text = advertised(formats, TEXT);
         self.has_remote_image = self.mailbox.images && advertised(formats, DIB);
         match self.receiving.take() {
@@ -166,8 +213,25 @@ impl CliprdrBackend for Backend {
     }
 
     fn on_format_list_response(&mut self, ok: bool) {
+        if let Some(setup) = &mut self.image_setup
+            && *setup != ImageSetup::Ready
+        {
+            // An ACK for the initial empty format list can only initialize
+            // the channel, never authorize a data response.
+            *setup = if ok && *setup == ImageSetup::AwaitEmptyAck {
+                ImageSetup::Ready
+            } else {
+                ImageSetup::Retired
+            };
+            self.mailbox.set_ready(*setup == ImageSetup::Ready);
+            return;
+        }
         if let Some(tx) = self.accepting.take() {
-            let accepted = ok && self.offer.is_some();
+            let accepted = ok
+                && self.offer.as_ref().is_some_and(|offer| {
+                    self.image_setup.is_none()
+                        || self.mailbox.image_offer_verified() && offer.expires > Instant::now()
+                });
             if tx.send(accepted).is_err() || !accepted {
                 self.offer = None;
             }
@@ -175,14 +239,16 @@ impl CliprdrBackend for Backend {
     }
 
     fn on_format_data_request(&mut self, request: FormatDataRequest) {
-        let current = request.format == TEXT && self.accepting.is_none();
         let approved = self
             .offer
-            .take_if(|_| current)
-            .filter(|v| v.expires > Instant::now());
-        self.reply = Some(match approved {
-            Some(offer) => OwnedFormatDataResponse::new_unicode_string(&offer.text),
-            None => OwnedFormatDataResponse::new_error(),
+            .take_if(|offer| request.format == offer.payload.format() && self.accepting.is_none())
+            .filter(|offer| offer.expires > Instant::now());
+        self.reply = Some(match approved.map(|offer| offer.payload) {
+            Some(Payload::Text(text)) => {
+                Reply::Pdu(OwnedFormatDataResponse::new_unicode_string(&text))
+            }
+            Some(Payload::Image(dib)) if self.mailbox.image_offer_verified() => Reply::Image(dib),
+            _ => Reply::Pdu(OwnedFormatDataResponse::new_error()),
         });
     }
 
@@ -231,14 +297,33 @@ pub(super) fn next(stage: &mut ActiveStage) -> Result<Option<Zeroizing<Vec<u8>>>
     };
     let ready = channel.is_ready();
     let state = channel.downcast_backend_mut::<Backend>().ok_or(Failed)?;
-    state.offer.take_if(|v| v.expires <= Instant::now());
+    let image_verified = state.mailbox.image_offer_verified();
+    state.offer.take_if(|v| {
+        v.expires <= Instant::now() || matches!(v.payload, Payload::Image(_)) && !image_verified
+    });
+    if state.image_setup.is_some()
+        && !image_verified
+        && let Some(tx) = state.accepting.take()
+    {
+        let _ = tx.send(false);
+    }
     let messages = if std::mem::take(&mut state.initialize) {
         // The required initial advertisement contains zero local formats.
+        if let Some(setup) = &mut state.image_setup {
+            if *setup != ImageSetup::Waiting {
+                return Ok(None);
+            }
+            *setup = ImageSetup::AwaitEmptyAck;
+        }
         channel.initiate_copy(&[])
     } else if !ready {
         return Ok(None);
     } else if let Some(reply) = state.reply.take() {
-        channel.submit_format_data(reply)
+        match reply {
+            Reply::Pdu(pdu) => channel.submit_format_data(pdu),
+            Reply::Image(dib) if image_verified => Ok(vec![offer::response(dib)].into()),
+            Reply::Image(_) => channel.submit_format_data(OwnedFormatDataResponse::new_error()),
+        }
     } else {
         match state.mailbox.take_if(|_| true) {
             Some(Transfer::Offer(text, tx)) => {
@@ -253,11 +338,29 @@ pub(super) fn next(stage: &mut ActiveStage) -> Result<Option<Zeroizing<Vec<u8>>>
                 state.has_remote_text = false;
                 state.has_remote_image = false;
                 state.offer = Some(Offer {
-                    text,
+                    payload: Payload::Text(text),
                     expires: Instant::now() + OFFER_LIFETIME,
                 });
                 state.accepting = Some(tx);
                 channel.initiate_copy(&[ClipboardFormat::new(TEXT)])
+            }
+            Some(Transfer::OfferImage(dib, tx)) => {
+                if tx.is_closed()
+                    || !image_verified
+                    || state.image_setup != Some(ImageSetup::Ready)
+                    || state.offer.is_some()
+                    || state.accepting.is_some()
+                    || state.receiving.is_some()
+                {
+                    let _ = tx.send(false);
+                    return Ok(None);
+                }
+                state.offer = Some(Offer {
+                    payload: Payload::Image(dib),
+                    expires: Instant::now() + OFFER_LIFETIME,
+                });
+                state.accepting = Some(tx);
+                channel.initiate_copy(&[ClipboardFormat::new(DIB)])
             }
             Some(Transfer::Receive(tx)) => {
                 if tx.is_closed() || !state.has_remote_text || state.receiving.is_some() {

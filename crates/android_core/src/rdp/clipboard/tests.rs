@@ -1,4 +1,5 @@
 mod images;
+mod outgoing;
 
 use super::*;
 use crate::{
@@ -23,6 +24,14 @@ fn fixture() -> (Arc<DesktopViewer>, DuplexStream) {
 }
 
 fn fixture_with(mailbox: Arc<Clipboard>) -> (Arc<DesktopViewer>, DuplexStream) {
+    fixture_owner(mailbox, Controls::Keys, None)
+}
+
+fn fixture_owner(
+    mailbox: Arc<Clipboard>,
+    controls: Controls,
+    offer_account: Option<(String, u32)>,
+) -> (Arc<DesktopViewer>, DuplexStream) {
     let mut connector = ClientConnector::new(
         options::config(Size(800, 600), RdpSecurity::Nla, false),
         ([127, 0, 0, 1], 0).into(),
@@ -34,7 +43,7 @@ fn fixture_with(mailbox: Arc<Clipboard>) -> (Arc<DesktopViewer>, DuplexStream) {
             .is_none()
     );
     attach(&mut connector, mailbox.clone());
-    let channel_type = if mailbox.images {
+    let channel_type = if mailbox.images || mailbox.image_offer_mode() {
         std::any::TypeId::of::<image_channel::Channel>()
     } else {
         std::any::TypeId::of::<CliprdrClient>()
@@ -42,8 +51,12 @@ fn fixture_with(mailbox: Arc<Clipboard>) -> (Arc<DesktopViewer>, DuplexStream) {
     connector
         .static_channels
         .attach_channel_id(channel_type, 1004);
-    let images = image_channel_id(&connector.static_channels);
-    assert_eq!(images, mailbox.images.then_some(1004));
+    let wrapped = image_channel_id(&connector.static_channels);
+    assert_eq!(
+        wrapped,
+        (mailbox.images || mailbox.image_offer_mode()).then_some(1004)
+    );
+    let images = wrapped.filter(|_| mailbox.images);
     let stage = ActiveStageBuilder {
         static_channels: connector.static_channels,
         user_channel_id: 1001,
@@ -62,11 +75,13 @@ fn fixture_with(mailbox: Arc<Clipboard>) -> (Arc<DesktopViewer>, DuplexStream) {
     let viewer = route
         .run(
             size,
-            Controls::Keys,
+            controls,
             Some(mailbox),
             None,
             std::future::pending(),
-            move |requests| screen::serve(framed, stage, size, 1003, images, requests),
+            move |requests| {
+                screen::serve(framed, stage, size, 1003, images, offer_account, requests)
+            },
         )
         .unwrap();
     (viewer, peer)
@@ -87,6 +102,10 @@ async fn send(peer: &mut DuplexStream, pdu: Pdu<'_>) {
 }
 
 async fn receive(peer: &mut DuplexStream) -> Vec<u8> {
+    receive_chunk(peer).await[8..].to_vec()
+}
+
+async fn receive_chunk(peer: &mut DuplexStream) -> Vec<u8> {
     let mut header = [0; 4];
     peer.read_exact(&mut header).await.unwrap();
     let mut frame = header.to_vec();
@@ -94,7 +113,7 @@ async fn receive(peer: &mut DuplexStream) -> Vec<u8> {
     peer.read_exact(&mut frame[4..]).await.unwrap();
     let packet = parse::<X224<SendDataRequest>>(&frame).unwrap().0;
     assert_eq!(packet.channel_id, 1004);
-    packet.user_data[8..].to_vec()
+    packet.user_data.into_owned()
 }
 
 #[tokio::test]
@@ -209,10 +228,10 @@ fn changed_owner_drains_old_response_and_expired_offer_cannot_be_read() {
     assert!(state.receiving.is_none());
 
     state.offer = Some(Offer {
-        text: Zeroizing::new("expired".into()),
+        payload: Payload::Text(Zeroizing::new("expired".into())),
         expires: Instant::now(),
     });
     state.on_format_data_request(FormatDataRequest { format: TEXT });
-    assert!(state.reply.take().unwrap().is_error());
+    assert!(matches!(state.reply.take(), Some(Reply::Pdu(pdu)) if pdu.is_error()));
     assert!(state.offer.is_none());
 }

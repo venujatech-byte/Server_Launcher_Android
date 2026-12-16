@@ -78,9 +78,9 @@ class ViewerClipboardRoboTest {
         override suspend fun openRdp(
             expectedSha256: ByteArray, user: String, password: ByteArray, width: UShort,
             height: UShort, interactive: Boolean, security: RdpSecurity, clipboard: Boolean, audio: Boolean,
-            sharedFile: ByteArray?, imagePreview: Boolean,
+            sharedFile: ByteArray?, imageMode: RdpImageMode,
         ): DesktopViewer {
-            check(!imagePreview)
+            check(imageMode == RdpImageMode.OFF)
             check(interactive && clipboard && !audio && sharedFile == null && security == RdpSecurity.NLA)
             return peer
         }

@@ -32,33 +32,69 @@ pub(crate) enum Transfer {
     Offer(Zeroizing<String>, oneshot::Sender<bool>),
     Receive(Receipt),
     PreviewImage(ImageReceipt),
+    OfferImage(Zeroizing<Vec<u8>>, oneshot::Sender<bool>),
 }
 
 pub(crate) struct Clipboard {
     ready: AtomicBool,
     text: bool,
     pub(crate) images: bool,
+    offer: Option<OfferAdmission>,
     flight: Mutex<()>,
     request: Slot<Option<Transfer>>,
 }
 
+#[derive(Default)]
+struct OfferAdmission {
+    verified: AtomicBool,
+    used: AtomicBool,
+}
+
+#[derive(Clone, Copy)]
+enum Action {
+    Text,
+    Preview,
+    OfferImage,
+}
+
 impl Clipboard {
     pub(crate) fn new(ready: bool) -> Arc<Self> {
-        Self::with_permissions(ready, true, false)
+        Self::with_permissions(ready, true, false, false)
     }
 
     pub(crate) fn rdp(text: bool, images: bool) -> Arc<Self> {
-        Self::with_permissions(false, text, images)
+        Self::with_permissions(false, text, images, false)
     }
 
-    fn with_permissions(ready: bool, text: bool, images: bool) -> Arc<Self> {
+    pub(crate) fn rdp_image_offer() -> Arc<Self> {
+        Self::with_permissions(false, false, false, true)
+    }
+
+    fn with_permissions(ready: bool, text: bool, images: bool, offer: bool) -> Arc<Self> {
         Arc::new(Self {
             ready: AtomicBool::new(ready),
             text,
             images,
+            offer: offer.then(OfferAdmission::default),
             flight: Mutex::new(()),
             request: Slot::default(),
         })
+    }
+
+    pub(crate) fn image_offer_mode(&self) -> bool {
+        self.offer.is_some()
+    }
+
+    pub(crate) fn image_offer_verified(&self) -> bool {
+        self.offer
+            .as_ref()
+            .is_some_and(|permit| permit.verified.load(Ordering::Acquire))
+    }
+
+    pub(crate) fn set_image_offer_verified(&self, allowed: bool) {
+        if let Some(permit) = &self.offer {
+            permit.verified.store(allowed, Ordering::Release);
+        }
     }
 
     pub(crate) fn set_ready(&self, ready: bool) {
@@ -67,6 +103,7 @@ impl Clipboard {
 
     pub(crate) fn clear(&self) {
         self.set_ready(false);
+        self.set_image_offer_verified(false);
         self.take_if(|_| true);
     }
 
@@ -88,15 +125,23 @@ pub(crate) fn line(text: &str, max: usize) -> bool {
 impl DesktopViewer {
     async fn transfer<T: Send + 'static>(
         &self,
-        image: bool,
+        direction: Action,
         make: impl FnOnce(oneshot::Sender<T>) -> Transfer,
     ) -> Result<Option<T>> {
         let clipboard = self.clipboard.as_ref().ok_or(Permission)?;
         let _flight = clipboard.flight.try_lock().map_err(|_| Failed)?;
-        if !self.clipboard_allowed(image) {
+        if !self.clipboard_allowed(direction) {
             return Ok(None);
         }
+        self.transfer_claimed(clipboard, make).await
+    }
 
+    // Callers keep the same mailbox flight mutex through admission and ack.
+    async fn transfer_claimed<T: Send + 'static>(
+        &self,
+        clipboard: &Clipboard,
+        make: impl FnOnce(oneshot::Sender<T>) -> Transfer,
+    ) -> Result<Option<T>> {
         let mut revoke = Pending(Some(self));
         let (tx, rx) = oneshot::channel();
         let command = make(tx);
@@ -123,11 +168,18 @@ impl DesktopViewer {
         Ok(answer)
     }
 
-    fn clipboard_allowed(&self, image: bool) -> bool {
-        self.controls != Controls::ViewOnly
-            && self.connected()
+    fn clipboard_allowed(&self, direction: Action) -> bool {
+        self.connected()
             && self.clipboard.as_ref().is_some_and(|c| {
-                (if image { c.images } else { c.text }) && c.ready.load(Ordering::Acquire)
+                c.ready.load(Ordering::Acquire)
+                    && match direction {
+                        Action::Text => self.controls != Controls::ViewOnly && c.text,
+                        Action::Preview => self.controls != Controls::ViewOnly && c.images,
+                        Action::OfferImage => c.offer.as_ref().is_some_and(|permit| {
+                            permit.verified.load(Ordering::Acquire)
+                                && !permit.used.load(Ordering::Acquire)
+                        }),
+                    }
             })
     }
 }
@@ -135,15 +187,50 @@ impl DesktopViewer {
 #[uniffi::export]
 impl DesktopViewer {
     pub fn clipboard_available(&self) -> bool {
-        self.clipboard_allowed(false)
+        self.clipboard_allowed(Action::Text)
     }
 
     pub fn image_preview_available(&self) -> bool {
-        self.clipboard_allowed(true)
+        self.clipboard_allowed(Action::Preview)
+    }
+
+    pub fn image_offer_available(&self) -> bool {
+        self.clipboard_allowed(Action::OfferImage)
+    }
+
+    // Input is a reviewed opaque BGRA pixel snapshot, never an encoded document.
+    // Success means the host accepted the format list, not that it read or pasted any pixels.
+    pub async fn offer_clipboard_image(
+        self: Arc<Self>,
+        width: u16,
+        height: u16,
+        bgra: Vec<u8>,
+    ) -> Result<bool> {
+        let bgra = Zeroizing::new(bgra);
+        let clipboard = self.clipboard.as_ref().ok_or(Permission)?;
+        let _flight = clipboard.flight.try_lock().map_err(|_| Failed)?;
+        if !self.image_offer_available() {
+            return Ok(false);
+        }
+        let dib = scoped(async move { crate::rdp::encode_clipboard_dib(width, height, &bgra) })
+            .await
+            .map_err(|_| Offline)?;
+        let Some(dib) = dib else { return Ok(false) };
+        if !self.image_offer_available() {
+            return Ok(false);
+        }
+        let permit = clipboard.offer.as_ref().ok_or(Permission)?;
+        permit.used.store(true, Ordering::Release);
+        Ok(self
+            .transfer_claimed(clipboard, |tx| Transfer::OfferImage(dib, tx))
+            .await?
+            .unwrap_or(false))
     }
 
     pub async fn receive_clipboard_image(self: Arc<Self>) -> Result<Option<ClipboardImage>> {
-        let reply = self.transfer(true, Transfer::PreviewImage).await?;
+        let reply = self
+            .transfer(Action::Preview, Transfer::PreviewImage)
+            .await?;
         Ok(reply.flatten().map(|mut image| ClipboardImage {
             width: image.width,
             height: image.height,
@@ -165,13 +252,13 @@ impl DesktopViewer {
         let offer = Zeroizing::new(text.to_owned());
         drop(bytes);
         Ok(self
-            .transfer(false, |tx| Transfer::Offer(offer, tx))
+            .transfer(Action::Text, |tx| Transfer::Offer(offer, tx))
             .await?
             .unwrap_or(false))
     }
 
     pub async fn receive_clipboard_text(self: Arc<Self>) -> Result<Option<Vec<u8>>> {
-        let reply = self.transfer(false, Transfer::Receive).await?;
+        let reply = self.transfer(Action::Text, Transfer::Receive).await?;
         // Ownership passes to the one foreground caller, never a global cache.
         Ok(reply.flatten().map(|mut value| std::mem::take(&mut *value)))
     }

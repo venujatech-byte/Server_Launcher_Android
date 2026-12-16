@@ -46,7 +46,7 @@ async fn buffered(
         &mut stage,
         &mut image,
         &mut bounds,
-        false,
+        None,
         None,
     )
     .await

@@ -36,32 +36,44 @@ internal fun PrivateViewer(a: Actions, protocol: ViewerProtocol, address: String
     val sshPin = host.info?.fingerprint.orEmpty()
     var active by remember(protocol,session,port,address,config,sshPin,a.covered) { mutableStateOf<ViewerRun?>(null) }
     val account = accountEndpoint(config.address,config.port.toInt(),config.user)
+    val offer = if (rdp && port != null) key(address,port,sshPin) { rememberRdpOfferPicker(a,address,port) } else null
+    val selectingImage = offer?.busy == true || offer?.image != null
     if (port != null && (png != null || session != null)) {
         Text(s(R.string.vnc_path,account,port.toInt()),style = Mono,color = Ink)
-        if (png != null) FramePreparation(png)
+        if (png != null && !selectingImage) FramePreparation(png)
     }
-    val choice = if (rdp && port != null) key(address,port,sshPin) { RdpFilePicker(a) } else null
+    val choice = if (rdp && port != null && !selectingImage) key(address,port,sshPin) { RdpFilePicker(a) } else null
+    if (offer != null && choice?.document == null && choice?.busy != true &&
+        png?.document == null && png?.loading != true) offer.show()
     when {
         port == null -> Text(s(if (rdp) R.string.rdp_scope else R.string.vnc_scope),style = Body,color = Muted)
-        session == null && choice?.busy == true -> Unit // Picker already offers a scoped reconnect.
+        session == null && (choice?.busy == true || selectingImage) -> Unit // Picker already offers a scoped reconnect.
         session == null && (png?.document != null || png?.cancelLogin != null) -> FrameReconnect(a)
         session == null -> TextButton({ a.go(Page.Overview) }) { Text(s(R.string.vnc_need_ssh)) }
         else -> {
             val owner = rememberCoroutineScope()
             val latest by rememberUpdatedState(a)
             val latestChoice by rememberUpdatedState(choice)
+            val latestOffer by rememberUpdatedState(offer)
+            val latestPng by rememberUpdatedState(png)
             val selected = choice?.document
+            val image = offer?.image
             // Compare the exact verified snapshot instead of reparsing the address and pin on every frame.
             val current = { !latest.covered && !latest.preview && latest.workspace == host.id &&
                 latest.connection === route && host.config == config && host.info?.fingerprint == sshPin &&
                 route.liveSession === session }
             BottomActions(s(R.string.viewer_builtin_open,protocol.name),{
-                if (active == null && current() && latestChoice?.busy != true &&
-                    latestChoice?.document === selected &&
+                if (active == null && current() && latestChoice?.busy != true && latestOffer?.busy != true &&
+                    latestChoice?.document === selected && latestOffer?.image === image &&
                     (selected == null || selected.available(session,SystemClock.elapsedRealtime()))) {
-                    active = ViewerRun(owner,session,port,png?.take?.invoke(),selected,current)
+                    if (image != null) {
+                        if (selected == null && latestPng?.document == null && latestPng?.loading != true &&
+                            latestOffer?.take?.invoke(image) === image)
+                            active = ViewerRun(owner,session,port,selectedImage = image,current = current)
+                    } else active = ViewerRun(owner,session,port,latestPng?.take?.invoke(),selected,current = current)
                 }
-            },icon = R.drawable.ic_monitor,enabled = !a.covered && png?.loading != true && choice?.busy != true)
+            },icon = R.drawable.ic_monitor,enabled = !a.covered && png?.loading != true &&
+                choice?.busy != true && offer?.busy != true)
             active?.let { run ->
                 val record: (ActivityResultCode) -> Unit = { ActivityLog.record(a.workspace,ActivityKind.Desktop,it) }
                 val dismiss = { if (active === run) active = null }
