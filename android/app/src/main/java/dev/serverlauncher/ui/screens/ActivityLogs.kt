@@ -82,7 +82,8 @@ fun ActivityLogs(a: Actions, name: String) {
         var query by remember { mutableStateOf(ActivityQuery()) }
         var clear by remember { mutableStateOf(false) }
         var busy by remember { mutableStateOf(false) }
-        val export = rememberTextExport("text/plain", "server-launcher-activity.txt")
+        var exportSnapshot by remember { mutableStateOf<ActivityExport?>(null) }
+        val export = rememberActivityExport(a)
         val names = ActivityKind.entries.associateWith { s(it.label()) }
         val results = ActivityResultCode.entries.associateWith { s(it.presentation().first) }
         val resultFilters = listOf(null, ActivityResultCode.Warning, ActivityResultCode.Failed)
@@ -98,7 +99,7 @@ fun ActivityLogs(a: Actions, name: String) {
         ScreenScaffold(s(R.string.logs), name, a.back, scroll = false, trailing = {
             IconButton({ settings = true }) { Glyph(R.drawable.ic_settings, description = s(R.string.activity_storage)) }
         }, actions = {
-            BottomActions(s(R.string.activity_export), { export(matching.report()) }, s(R.string.activity_clear),
+            BottomActions(s(R.string.activity_export), { exportSnapshot = export(matching) }, s(R.string.activity_clear),
                 { clear = true }, enabled = matching.isNotEmpty() && !busy,
                 secondaryEnabled = journal.events.isNotEmpty() && !busy)
         }) {
@@ -139,6 +140,12 @@ fun ActivityLogs(a: Actions, name: String) {
                 item {
                     Text(s(R.string.activity_export_note, matching.size), style = Body, color = Dim)
                 }
+            }
+        }
+        exportSnapshot?.let { selected ->
+            ActivityExportFormats(selected.count,{ exportSnapshot = null }) { format ->
+                exportSnapshot = null
+                selected.write(format)
             }
         }
         if (clear) AlertDialog(onDismissRequest = { clear = false }, containerColor = SurfaceColor,

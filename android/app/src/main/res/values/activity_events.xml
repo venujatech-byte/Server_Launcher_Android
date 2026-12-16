@@ -32,7 +32,10 @@
     <string name="activity_paused">Recording paused for this workspace</string>
     <string name="activity_encrypted">Retained in the encrypted workspace vault</string>
     <string name="activity_memory">This session only · not saved to disk</string>
-    <string name="activity_export_note">Plain-text export: %1$d events with time, source and result only.</string>
+    <string name="activity_export_note">Export %1$d events with time, source and result only.</string>
+    <string name="activity_export_text">Text (.txt)</string>
+    <string name="activity_export_csv">CSV (.csv)</string>
+    <string name="activity_export_json">JSON (.json)</string>
     <string name="activity_clear_detail">Clear all activity for %1$s, including filtered entries? Existing backups and exports are unchanged.</string>
     <string name="activity_save">Save log settings</string>
     <string name="activity_capture">Record workspace events</string>

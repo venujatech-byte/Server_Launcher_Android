@@ -3,9 +3,11 @@ package dev.serverlauncher.ui.kit
 import android.content.ActivityNotFoundException
 import android.content.ContentResolver
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.runtime.*
@@ -14,6 +16,7 @@ import dev.serverlauncher.R
 import dev.serverlauncher.data.readBoundedUtf8
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -72,20 +75,44 @@ internal fun rememberTextImport(
     }
 }
 
-/** Snapshot the approved export before leaving the app, never a later filter/selection. */
+internal data class TextExportType(val mime: String, val filename: String)
+
+private object CreateTextExport : ActivityResultContract<TextExportType,Uri?>() {
+    override fun createIntent(context: Context, input: TextExportType): Intent =
+        CreateDocument(input.mime).createIntent(context,input.filename)
+
+    override fun parseResult(resultCode: Int, intent: Intent?): Uri? =
+        CreateDocument("text/plain").parseResult(resultCode,intent)
+}
+
 @Composable
 internal fun rememberTextExport(mime: String, filename: String): (String) -> Unit {
+    val write = rememberTextWriter(CreateDocument(mime))
+    return { write(filename,it) { true } }
+}
+
+/** As with fixed-format exports, keep the snapshot and its approval in memory only. */
+@Composable
+internal fun rememberScopedTextExport(): (TextExportType,String,() -> Boolean) -> Unit =
+    rememberTextWriter(CreateTextExport)
+
+private data class ApprovedText(val text: String, val allowed: () -> Boolean)
+
+@Composable
+private fun <T> rememberTextWriter(contract: ActivityResultContract<T,Uri?>): (T,String,() -> Boolean) -> Unit {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    var approved by remember { mutableStateOf<String?>(null) }
-    val picker = rememberLauncherForActivityResult(CreateDocument(mime)) { uri: Uri? ->
-        val text = approved
+    var approved by remember { mutableStateOf<ApprovedText?>(null) }
+    val picker = rememberLauncherForActivityResult(contract) { uri: Uri? ->
+        val request = approved
         approved = null
-        if (uri != null && text != null) scope.launch {
+        if (uri != null && request != null && request.allowed()) scope.launch {
             try {
+                check(request.allowed())
                 withContext(Dispatchers.IO) {
+                    ensureActive()
                     require(uri.scheme == ContentResolver.SCHEME_CONTENT)
-                    checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { it.write(text) }
+                    checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { it.write(request.text) }
                 }
                 Toast.makeText(context, R.string.document_exported, Toast.LENGTH_SHORT).show()
             } catch (e: CancellationException) {
@@ -97,10 +124,10 @@ internal fun rememberTextExport(mime: String, filename: String): (String) -> Uni
             Toast.makeText(context, R.string.document_write_error, Toast.LENGTH_LONG).show()
         }
     }
-    return { text ->
-        if (approved == null) {
-            approved = text
-            if (!context.launchDocument(R.string.document_write_error) { picker.launch(filename) }) approved = null
+    return { destination, text, allowed ->
+        if (approved == null && allowed()) {
+            approved = ApprovedText(text,allowed)
+            if (!context.launchDocument(R.string.document_write_error) { picker.launch(destination) }) approved = null
         }
     }
 }

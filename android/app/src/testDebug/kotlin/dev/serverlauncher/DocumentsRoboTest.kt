@@ -2,6 +2,8 @@ package dev.serverlauncher
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.setContent
@@ -15,6 +17,8 @@ import androidx.core.app.ActivityOptionsCompat
 import androidx.fragment.app.FragmentActivity
 import dev.serverlauncher.ui.kit.rememberTextExport
 import dev.serverlauncher.ui.kit.rememberTextImport
+import dev.serverlauncher.ui.kit.rememberScopedTextExport
+import dev.serverlauncher.ui.kit.TextExportType
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Rule
@@ -33,17 +37,19 @@ import org.robolectric.annotation.GraphicsMode
 class DocumentsRoboTest {
     @get:Rule val ui = createEmptyComposeRule(effectContext = StandardTestDispatcher())
 
-    private class Picker : ActivityResultRegistry(), ActivityResultRegistryOwner {
+    private class Picker(private val context: Context? = null) : ActivityResultRegistry(), ActivityResultRegistryOwner {
         override val activityResultRegistry get() = this
         var launches = 0
         var code = -1
         var missing = true
+        var intent: Intent? = null
         override fun <I, O> onLaunch(
             requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?
         ) {
             launches++
             code = requestCode
             if (missing) throw ActivityNotFoundException()
+            intent = context?.let { contract.createIntent(it,input) }
         }
     }
 
@@ -83,6 +89,50 @@ class DocumentsRoboTest {
             }
             ui.waitUntil(5000) { bytes.size() == 5 && result == "sample" }
             check(bytes.toString("UTF-8") == "first")
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test fun scopedExportUsesTheChosenMimeAndRejectsAStaleResult() {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        try {
+            val host = controller.get()
+            val stale = Uri.parse("content://test.local/stale")
+            val current = Uri.parse("content://test.local/current")
+            val discarded = ByteArrayOutputStream()
+            val written = ByteArrayOutputStream()
+            val resolver = shadowOf(host.contentResolver)
+            resolver.registerOutputStreamSupplier(stale) { discarded }
+            resolver.registerOutputStreamSupplier(current) { written }
+            val picker = Picker(host).also { it.missing = false }
+            lateinit var save: (TextExportType,String,() -> Boolean) -> Unit
+            var revision = 0
+            host.setContent {
+                CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
+                    save = rememberScopedTextExport()
+                }
+            }
+            ui.runOnIdle {
+                val first = revision
+                save(TextExportType("text/csv","events.csv"),"stale") { revision == first }
+                val csv = checkNotNull(picker.intent)
+                check(csv.action == Intent.ACTION_CREATE_DOCUMENT && csv.type == "text/csv")
+                check(csv.getStringExtra(Intent.EXTRA_TITLE) == "events.csv")
+                check(csv.extras?.keySet() == setOf(Intent.EXTRA_TITLE))
+                revision++
+                check(picker.dispatchResult(picker.code,Activity.RESULT_OK,Intent().setData(stale)))
+                val second = revision
+                save(TextExportType("application/json","events.json"),"[{}]") { revision == second }
+                check(picker.intent?.type == "application/json")
+                check(picker.intent?.getStringExtra(Intent.EXTRA_TITLE) == "events.json")
+                save(TextExportType("text/plain","other.txt"),"other") { true }
+                check(picker.launches == 2)
+                check(picker.dispatchResult(picker.code,Activity.RESULT_OK,Intent().setData(current)))
+            }
+            ui.waitUntil(5000) { written.size() == 4 }
+            check(written.toString("UTF-8") == "[{}]")
+            check(discarded.size() == 0)
         } finally {
             controller.pause().stop().destroy()
         }
