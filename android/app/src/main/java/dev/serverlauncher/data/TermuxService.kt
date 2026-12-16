@@ -5,9 +5,11 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.PermissionInfo
 import android.os.Build
+import android.os.UserManager
 
 internal const val TERMUX_PACKAGE = "com.termux"
 private const val RUN = "com.termux.RUN_COMMAND"
@@ -24,27 +26,47 @@ class CommandResult : BroadcastReceiver() {
                 result.get("err") as? Int, result.get("exitCode") as? Int,
                 result.getString("stdout"), result.getString("stderr"),
                 result.getString("stdout_original_length"), result.getString("stderr_original_length"),
+                result.getString("errmsg"),
             )
         }
     }
 }
 
+internal sealed interface TermuxBinding {
+    data object Missing : TermuxBinding
+    data object Secondary : TermuxBinding
+    data object Disabled : TermuxBinding
+    data object Unsupported : TermuxBinding
+    data class Ready(val identity: String, val version: String?) : TermuxBinding
+}
+
+// A package can be present without exposing RUN_COMMAND. Never infer trust from its store.
 @Suppress("DEPRECATION") // The API 26-compatible overloads also work on newer Android releases.
-internal fun Context.termuxBinding(): String? = try {
+internal fun Context.termuxBinding(): TermuxBinding {
+    // The standard bootstrap is compiled for /data/data/com.termux, not a work profile.
+    if (getSystemService(UserManager::class.java)?.isSystemUser == false) return TermuxBinding.Secondary
     val pm = packageManager
-    val info = pm.getServiceInfo(service, 0)
-    val app = pm.getPackageInfo(TERMUX_PACKAGE, 0)
-    val permission = pm.getPermissionInfo(PERMISSION, 0)
-    val base = permission.protectionLevel and PermissionInfo.PROTECTION_MASK_BASE
-    if (info.enabled && info.applicationInfo.enabled && info.exported &&
-        info.permission == PERMISSION && permission.packageName == TERMUX_PACKAGE &&
-        base == PermissionInfo.PROTECTION_DANGEROUS)
-        info.applicationInfo.uid.toString() + ":" + app.firstInstallTime + ":" + app.lastUpdateTime
-    else null
-} catch (_: PackageManager.NameNotFoundException) {
-    null
-} catch (_: SecurityException) {
-    null
+    val app = try { pm.getPackageInfo(TERMUX_PACKAGE, PackageManager.MATCH_DISABLED_COMPONENTS) }
+    catch (_: PackageManager.NameNotFoundException) { return TermuxBinding.Missing }
+    catch (_: SecurityException) { return TermuxBinding.Unsupported }
+    val owner = app.applicationInfo ?: return TermuxBinding.Unsupported
+    if (!owner.enabled || owner.flags and ApplicationInfo.FLAG_SUSPENDED != 0)
+        return TermuxBinding.Disabled
+    return try {
+        val info = pm.getServiceInfo(service, 0)
+        val permission = pm.getPermissionInfo(PERMISSION, 0)
+        val base = permission.protectionLevel and PermissionInfo.PROTECTION_MASK_BASE
+        if (info.enabled && info.applicationInfo.enabled && info.exported &&
+            info.applicationInfo.uid == owner.uid && info.permission == PERMISSION &&
+            permission.packageName == TERMUX_PACKAGE && base == PermissionInfo.PROTECTION_DANGEROUS)
+            TermuxBinding.Ready("${owner.uid}:${app.firstInstallTime}:${app.lastUpdateTime}",
+                app.versionName?.takeIf { it.length in 1..36 && it.all { c -> c.isLetterOrDigit() || c in ".-+_" } })
+        else TermuxBinding.Unsupported
+    } catch (_: PackageManager.NameNotFoundException) {
+        TermuxBinding.Unsupported
+    } catch (_: SecurityException) {
+        TermuxBinding.Unsupported
+    }
 }
 
 internal fun TermuxRequest.termuxIntent(callback: PendingIntent?): Intent {

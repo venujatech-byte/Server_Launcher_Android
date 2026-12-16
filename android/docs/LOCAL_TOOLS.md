@@ -4,10 +4,12 @@
 
 ## Link Termux
 
-1. Install and open a trusted [Termux build](https://github.com/termux/termux-app#installation) using the standard `com.termux` package and paths. Complete its first start. The [RUN_COMMAND protocol](https://github.com/termux/termux-app/wiki/RUN_COMMAND-Intent) requires 0.109 or later for results and standard input. Use a current compatible build.
-2. In **Link Termux**, grant Server Launcher permission to run commands. If Android did not prompt, check app permissions for Server Launcher.
-3. In Termux, edit `~/.termux/termux.properties` to set `allow-external-apps=true`, then run `termux-reload-settings`. This is a Termux-wide option, not an allowlist for one caller. Grant command permission only to apps you trust.
-4. Tap **Check access**. The probe runs `echo launcher-ok`. Linking requires a complete matching reply and a successful exit. Recheck after updating or reinstalling Termux.
+1. Use the **primary Android user** for both apps. Install and open a trusted [Termux build](https://github.com/termux/termux-app#installation) using the standard `com.termux` package and paths. Complete its first start. The [RUN_COMMAND protocol](https://github.com/termux/termux-app/wiki/RUN_COMMAND-Intent) requires 0.109 or later for results and standard input. Use a current compatible build.
+2. In **Link Termux**, grant Server Launcher permission to run commands. If Android did not prompt, check **Server Launcher → Permissions → Additional permissions → Run commands in Termux environment**. Storage and display-over-other-apps permissions are not needed for the background check.
+3. In Termux, run `nano ~/.termux/termux.properties`. Add or uncomment the line `allow-external-apps=true`, save with Ctrl+O, Enter and Ctrl+X, then run `termux-reload-settings`. This is a Termux-wide option, not an allowlist for one caller. Grant command permission only to apps you trust.
+4. Return to Server Launcher and stay on **Link Termux** after tapping **Check access**. The probe runs `echo launcher-ok`. Linking requires a complete matching reply and a successful exit. Recheck after updating or reinstalling Termux.
+
+If Termux is installed but **RUN_COMMAND unavailable**, check that the build exposes the [external service and permission](https://github.com/termux/termux-app/blob/v0.118.3/app/src/main/AndroidManifest.xml). Never uninstall to troubleshoot without backing up Termux files first. If the check times out, open Termux to finish initial setup and check for an error notification. Neither that timeout nor a refused service start triggers an automatic retry.
 
 **Disconnect** retires pending replies and removes the saved link. To revoke access, also remove Android's command permission; turn off external apps in Termux if no other integration needs it. A timeout, disconnection or lock can stop the launcher waiting without stopping the external process. Check Termux before retrying.
 

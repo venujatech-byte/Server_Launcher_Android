@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
+import dev.serverlauncher.data.TermuxBinding
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
@@ -78,6 +79,9 @@ fun Diagnostics(a: Actions) {
     val context = LocalContext.current
     val integration = a.integration
     val linked = s(when {
+        integration?.serviceState == TermuxBinding.Disabled -> R.string.termux_disabled_short
+        integration?.serviceState == TermuxBinding.Secondary -> R.string.termux_profile_short
+        integration?.serviceState == TermuxBinding.Unsupported -> R.string.termux_unsupported_short
         integration?.installed != true -> R.string.opt_not_installed
         !integration.allowed -> R.string.opt_runtime_no
         !integration.linked -> R.string.opt_no_runtime

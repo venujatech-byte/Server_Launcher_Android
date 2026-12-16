@@ -22,12 +22,17 @@ private val SERVICE = ComponentName(PKG, "com.termux.app.RunCommandService")
 private class CapturingTermuxContext(app: Application) : ContextWrapper(app) {
     var granted = true
     var reject = false
+    var denyForeground = false
+    var starts = 0
     val sent = mutableListOf<Intent>()
     override fun checkSelfPermission(permission: String): Int {
         check(permission == PERMISSION)
         return if (granted) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED
     }
-    override fun startService(service: Intent): ComponentName {
+    override fun startService(service: Intent): ComponentName = throw AssertionError("No background fallback")
+    override fun startForegroundService(service: Intent): ComponentName {
+        starts++
+        if (denyForeground) throw IllegalStateException("Synthetic foreground service denial")
         if (reject) throw SecurityException("Synthetic denied")
         sent.add(service)
         return requireNotNull(service.component)
@@ -42,13 +47,14 @@ class TermuxRoboTest {
     private var visible = true
     @Suppress("DEPRECATION") // The shadow only needs a synthetic permission record.
     private fun install(owner: String = PKG, exposure: Boolean = true, time: Long = 22,
-                        permission: Int = PermissionInfo.PROTECTION_DANGEROUS) {
+                        permission: Int = PermissionInfo.PROTECTION_DANGEROUS, suspended: Boolean = false) {
         val manager = shadowOf(fake.packageManager)
         val ai = ApplicationInfo().also {
             it.name = PKG; it.packageName = PKG; it.uid = 20123; it.enabled = true; it.targetSdkVersion = 35
+            if (suspended) it.flags = it.flags or ApplicationInfo.FLAG_SUSPENDED
         }
         manager.installPackage(PackageInfo().apply {
-            packageName = PKG; applicationInfo = ai
+            packageName = PKG; applicationInfo = ai; versionName = "0.118.3"
             firstInstallTime = 11; lastUpdateTime = time
             services = arrayOf(ServiceInfo().also {
                 it.packageName = PKG; it.name = SERVICE.className; it.applicationInfo = ai
@@ -123,7 +129,7 @@ class TermuxRoboTest {
         val filter = IntentFilter(requireNotNull(shadowOf(callback).savedIntent.action))
         fake.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
         try {
-            callback.send(fake, 0, Intent().putExtra("result", data()))
+            callback.send(fake, Activity.RESULT_OK, Intent().putExtra("result", data()))
             ShadowLooper.idleMainLooper()
             yield()
             assertTrue("Android delivered the pending intent to CommandResult", result.isCompleted)
@@ -172,6 +178,37 @@ class TermuxRoboTest {
         assertFalse(integration.executeReviewed(TermuxRequest("ls")).successful)
         assertTrue(fake.sent.isEmpty())
     }
+    @Test fun unavailableServiceOrForegroundDenialNeverFallsBack() = runBlocking {
+        assertEquals("0.118.3", (integration.serviceState as TermuxBinding.Ready).version)
+        fake.denyForeground = true
+        assertFalse(integration.executeReviewed(TermuxRequest("echo")).successful)
+        assertEquals(1, fake.starts)
+        fake.denyForeground = false
+        install(suspended = true); integration.refresh()
+        assertEquals(TermuxBinding.Disabled, integration.serviceState)
+        assertFalse(integration.executeReviewed(TermuxRequest("echo")).successful)
+        install(exposure = false); integration.refresh()
+        assertEquals(TermuxBinding.Unsupported, integration.serviceState)
+        assertFalse(integration.executeReviewed(TermuxRequest("echo")).successful)
+        assertEquals(1, fake.starts)
+        assertTrue(fake.sent.isEmpty())
+    }
+
+    @Test fun actual1183BundleShapeAndPolicyError() = runBlocking {
+        val success = run(TermuxRequest("echo", listOf("launcher-ok")))
+        deliver(data("launcher-ok\n").apply { putString("errmsg", null) })
+        assertTrue(success.await().verifiesLink())
+        val malformed = run(TermuxRequest("echo"))
+        deliver(data().apply { putInt("stdout_original_length", 6) })
+        assertFalse(malformed.await().successful)
+        val blocked = run(TermuxRequest("echo"))
+        deliver(Bundle().apply { putInt("err", 1); putString("errmsg", "allow-external-apps: PRIVATE") })
+        val error = blocked.await()
+        assertFalse(error.successful)
+        assertTrue(error.message.orEmpty().contains("termux-reload-settings"))
+        assertFalse(error.message.orEmpty().contains("PRIVATE"))
+    }
+
     @Test fun permissionAndPackageIdentityFence() {
         fake.granted = false; integration.refresh()
         assertFalse(integration.allowed); assertFalse(integration.linked)

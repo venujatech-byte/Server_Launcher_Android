@@ -98,6 +98,28 @@ class TermuxProtocolTest {
         assertFalse(decodeTermuxResult(-1, 0, null, "", "0", "0").successful)
     }
 
+    @Test fun standardTermux1183UsesJavaStringLengthsAndTwoSeparateCodes() {
+        assertTrue(decodeTermuxResult(-1, 0, "launcher-ok\n", "", "12", "0").verifiesLink())
+        val reply = decodeTermuxResult(-1, 0, "🍊", "ü", "2", "1")
+        assertTrue(reply.successful)
+        assertFalse(reply.truncated)
+        assertFalse(decodeTermuxResult(-1, 1, "launcher-ok\n", "", "12", "0").verifiesLink())
+        assertFalse(decodeTermuxResult(-1, 0, "launcher-ok\n", "", "11", "0").verifiesLink())
+        assertFalse(decodeTermuxResult(-1, 0, "launcher-ok\n", "", "12", null).verifiesLink())
+    }
+
+    @Test fun policyFailureIsActionableWithoutLeakingPluginOutput() {
+        val blocked = decodeTermuxResult(1, null, "private", "", "7", "0", "private allow-external-apps trace")
+        assertFalse(blocked.successful)
+        assertTrue(blocked.message.orEmpty().contains("termux-reload-settings"))
+        assertFalse(blocked.message.orEmpty().contains("private"))
+        assertEquals("", blocked.stdout)
+        val other = decodeTermuxResult(1, 0, "launcher-ok", "", "11", "0", "private runtime error")
+        assertFalse(other.verifiesLink())
+        assertFalse(other.message.orEmpty().contains("private"))
+        assertFalse(other.message.orEmpty().contains("allow-external-apps"))
+    }
+
     @Test fun commandFailuresKeepBothStreamsButNotAFalseSuccess() {
         val r = result("stdout", "stderr", exit = 42)
         assertEquals("stdout", r.stdout)

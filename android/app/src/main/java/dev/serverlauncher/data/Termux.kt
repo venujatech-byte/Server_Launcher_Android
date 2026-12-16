@@ -28,8 +28,9 @@ class Termux internal constructor(private val context: Context, private val visi
     private var verifying = false
     private var retired = false
     var directory by mutableStateOf("")
-    var installed by mutableStateOf(false)
+    internal var serviceState by mutableStateOf<TermuxBinding>(TermuxBinding.Missing)
         private set
+    val installed get() = serviceState is TermuxBinding.Ready
     var allowed by mutableStateOf(false)
         private set
     var linked by mutableStateOf(false)
@@ -49,8 +50,8 @@ class Termux internal constructor(private val context: Context, private val visi
 
     fun refresh() {
         if (retired) return
-        val identity = context.termuxBinding()
-        installed = identity != null
+        serviceState = context.termuxBinding()
+        val identity = (serviceState as? TermuxBinding.Ready)?.identity
         allowed = installed && context.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED
         val next = identity.takeIf { allowed }
         if (binding != next) {
@@ -65,7 +66,7 @@ class Termux internal constructor(private val context: Context, private val visi
     internal fun retire() {
         if (retired) return
         retired = true
-        installed = false
+        serviceState = TermuxBinding.Missing
         allowed = false
         linked = false
         binding = null
@@ -106,7 +107,9 @@ class Termux internal constructor(private val context: Context, private val visi
 
     private fun send(request: TermuxRequest, callback: PendingIntent?): Boolean = try {
         val intent = request.termuxIntent(callback)
-        context.startService(intent) == intent.component
+        // RunCommandService promotes itself in onCreate/onStartCommand on API 26+.
+        // Request it once while resumed. An OS denial must not trigger a second dispatch.
+        !retired && visible() && allowed && context.startForegroundService(intent) == intent.component
     } catch (_: RuntimeException) { false }
 
     private suspend fun dispatch(request: TermuxRequest, timeoutMillis: Long, probe: Boolean = false): TermuxResult {
@@ -144,7 +147,8 @@ class Termux internal constructor(private val context: Context, private val visi
             if (generation == revision) refresh()
             if (generation != revision || !allowed || !probe && !linked)
                 TermuxResult(message = "Termux access changed. The process may still be running in Termux.")
-            else result ?: TermuxResult(message = "No result in time. The process may still be running in Termux.")
+            else result ?: TermuxResult(message = if (probe) context.getString(R.string.termux_probe_timeout)
+                else "No result in time. The process may still be running in Termux.")
         } finally {
             TermuxCallbacks.withdraw(id)
             pending.remove(id)?.cancel()
@@ -170,7 +174,11 @@ class Termux internal constructor(private val context: Context, private val visi
                 linked = true
             } else {
                 disconnect()
-                linkError = result.message ?: context.getString(R.string.check_failed)
+                linkError = result.message ?: context.getString(when {
+                    result.exitCode != 0 -> R.string.termux_probe_exit
+                    result.truncated || result.stderr.isNotEmpty() -> R.string.termux_probe_warning
+                    else -> R.string.termux_probe_mismatch
+                })
             }
             linked
         } finally { verifying = false }

@@ -109,9 +109,12 @@ internal fun invalidResult() = TermuxResult(message = "Termux returned an incomp
 /** Termux sends err = Activity.RESULT_OK (-1), not the process exit code. */
 internal fun decodeTermuxResult(
     err: Int?, exitCode: Int?, stdout: String?, stderr: String?,
-    stdoutLength: String?, stderrLength: String?,
+    stdoutLength: String?, stderrLength: String?, internalError: String? = null,
 ): TermuxResult {
     if (err == null) return invalidResult()
+    // Never render or retain a plugin stack trace, its paths or the command itself.
+    if (err != -1 && internalError?.contains("allow-external-apps", ignoreCase = true) == true)
+        return TermuxResult(message = "Termux blocked external commands. Check allow-external-apps=true and run termux-reload-settings in Termux.")
     if (err != -1) return TermuxResult(message = "Termux error $err. Check external app access, packages and directory.")
     if (exitCode == null || stdout == null) return invalidResult()
     val out = stdout.takeLast(MAX_BYTES)
