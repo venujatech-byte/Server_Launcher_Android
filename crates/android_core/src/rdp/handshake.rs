@@ -119,8 +119,9 @@ async fn authenticate<S: AsyncRead + AsyncWrite + Unpin + Send + Sync>(
 
 pub(super) async fn connect<S: AsyncRead + AsyncWrite + Unpin + Send + Sync>(
     stream: S,
-    login: Login,
+    mut login: Login,
 ) -> Result<(TokioFramed<TlsStream<S>>, ConnectionResult)> {
+    let sharing = login.shared_file.is_some();
     let config = options::config(login.size, login.security, login.audio.is_some());
     let mut connector = ClientConnector::new(config, ([127, 0, 0, 1], 0).into());
     if let Some(output) = &login.audio {
@@ -128,6 +129,9 @@ pub(super) async fn connect<S: AsyncRead + AsyncWrite + Unpin + Send + Sync>(
     }
     if let Some(mailbox) = &login.clipboard {
         super::clipboard::attach(&mut connector, mailbox.clone());
+    }
+    if let Some(file) = login.shared_file.take() {
+        super::drive::attach(&mut connector, file, login.audio.is_some());
     }
     let mut plain = TokioFramed::new(stream);
     let upgrade = rdp::connect_begin(&mut plain, &mut connector)
@@ -171,6 +175,7 @@ pub(super) async fn connect<S: AsyncRead + AsyncWrite + Unpin + Send + Sync>(
     .map_err(|_| Failed)?
     .into_connected()
     .map_err(|_| Trust)?;
+    check_drive(sharing, &result.static_channels)?;
     let (io, leftover) = framed.into_inner();
     let (read, write) = io.into_inner();
     if read.limit() == 0 {
@@ -178,6 +183,46 @@ pub(super) async fn connect<S: AsyncRead + AsyncWrite + Unpin + Send + Sync>(
     }
     let tls = read.into_inner().unsplit(write);
     Ok((TokioFramed::new_with_leftover(tls, leftover), result))
+}
+
+// The connector retains requested channels even when the server did not bind
+// them. A channel assignment is necessary; it does not confirm a mount or read.
+fn check_drive(sharing: bool, channels: &ironrdp::svc::StaticChannelSet) -> Result<()> {
+    if sharing
+        && matches!(
+            channels.get_channel_id_by_type::<ironrdp::rdpdr::Rdpdr>(),
+            None | Some(0)
+        )
+    {
+        return Err(super::RemoteError::DriveUnavailable);
+    }
+    Ok(())
+}
+
+#[test]
+fn requested_drive_requires_a_real_channel_before_viewer_creation() {
+    use ironrdp::{rdpdr::Rdpdr, rdpsnd::client::Rdpsnd};
+    use std::any::TypeId;
+
+    let mut client = ClientConnector::new(
+        options::config(super::Size(800, 600), RdpSecurity::Nla, false),
+        ([127, 0, 0, 1], 0).into(),
+    );
+    check_drive(false, &client.static_channels).unwrap();
+    super::drive::attach(&mut client, Zeroizing::new(vec![1]), false);
+    let channels = &mut client.static_channels;
+    channels.attach_channel_id(TypeId::of::<Rdpsnd>(), 1004);
+    for id in [None, Some(0), Some(1005)] {
+        if let Some(id) = id {
+            channels.attach_channel_id(TypeId::of::<Rdpdr>(), id);
+        }
+        let result = check_drive(true, channels);
+        if id == Some(1005) {
+            result.unwrap();
+        } else {
+            assert!(matches!(result, Err(super::RemoteError::DriveUnavailable)));
+        }
+    }
 }
 
 #[test]
@@ -191,6 +236,7 @@ fn connector_drops_the_password_before_success_or_error_continues() {
                 800,
                 600,
                 mode,
+                None,
             )
             .unwrap();
             let mut c = ClientConnector::new(

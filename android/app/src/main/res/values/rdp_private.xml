@@ -14,6 +14,10 @@
     <string name="rdp_xrdp">Only for a trusted xrdp server without NLA. The server receives your password inside pinned TLS over SSH. This choice applies once and requires a fresh certificate review.</string>
     <string name="rdp_single_use">Your login is not saved. Sound and text clipboard are off by default. Leaving the app disconnects this viewer.</string>
     <string name="rdp_audio">Play remote sound</string>
+    <string name="rdp_review_file">Review file access</string>
+    <string name="rdp_file_expired">File selection expired. Choose the file again before connecting.</string>
+    <string name="rdp_drive_unavailable">The server did not assign a drive channel. This session was closed without sharing. Check server policy or reconnect without a file.</string>
+    <string name="rdp_file_offered">Shared.bin offered read-only until disconnect. Availability depends on the server.</string>
     <string name="rdp_audio_hint">This session only, while the viewer has focus. No microphone. Mute to stop until you reconnect.</string>
     <string name="rdp_mute">Mute</string>
     <string name="rdp_audio_unavailable">Remote sound unavailable. You can still use the desktop.</string>

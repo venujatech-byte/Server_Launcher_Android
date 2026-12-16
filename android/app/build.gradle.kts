@@ -58,6 +58,13 @@ dependencies {
     implementation("net.java.dev.jna:jna:5.17.0@aar")
 }
 
+if (launcherUiTests) {
+    // Robolectric needs java.io access to close synthetic ParcelFileDescriptors on Java 21.
+    tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+        if (name == "testDebugUnitTest") jvmArgs("--add-opens=java.base/java.io=ALL-UNNAMED")
+    }
+}
+
 if (!launcherUiTests) {
     tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
         if (name == "compileDebugUnitTestKotlin") exclude("**/*RoboTest.kt")

@@ -163,6 +163,8 @@ pub enum RemoteError {
     Failed,
     #[error("Permission denied")]
     Permission,
+    #[error("RDP drive channel was not assigned")]
+    DriveUnavailable,
 }
 use RemoteError::*;
 mod login;

@@ -48,7 +48,17 @@ No recursive delete, ownership change or automatic retry is exposed. Some system
 
 **Play remote sound** is optional for each RDP connection, including view-only. It needs server support for the sound channel and 16-bit PCM, mono or stereo, at 44.1 or 48 kHz. Playback starts only after a visible frame and an audio focus grant. **Mute**, leaving the viewer, losing focus or removing an output device stops playback. Reconnect and opt in again to resume. Audio is never written to a file; no microphone is requested. Late or excess samples can be dropped to keep sound responsive.
 
-The private client requests a fixed, 32-bit lossless bitmap display. It has no dynamic resizing, advanced graphics pipeline, KDC/web sign-in, auto-reconnect or file redirection. The optional text clipboard requires the RDP clipboard channel and server policy support. External viewer options do not change this. Zoom, on-screen keys and disconnect follow the same rules as VNC below. Servers that require incompatible authentication or graphics features are not supported. Do not weaken server security for compatibility.
+The private client requests a fixed, 32-bit lossless bitmap display. It has no dynamic resizing, advanced graphics pipeline, KDC/web sign-in, auto-reconnect or writable drive mapping. The optional text clipboard requires the RDP clipboard channel and server policy support. External viewer options do not change this. Zoom, on-screen keys and disconnect follow the same rules as VNC below. Servers that require incompatible authentication or graphics features are not supported. Do not weaken server security for compatibility.
+
+### Share one read-only file with the RDP server
+
+Keep sharing off unless you trust the **server**, not just the desktop account. The server can keep a copy. This is an in-memory snapshot, not a mounted phone folder or an SFTP upload.
+
+1. Start with a verified SSH connection. In the private RDP panel, choose **Choose one read-only file** and select one local document (1 byte to 1 MiB). The picker can end SSH; reconnect to the same verified host if prompted. If App Lock discards the selection, choose it again. Never disable a security control to keep a file selected.
+2. Within two minutes of preparing the snapshot, verify the RDP certificate and account. Check the SSH endpoint, RDP mode, certificate fingerprint and file size. Only **Share and connect** offers the snapshot to that login. Changing the approved certificate or route requires a new review.
+3. When supported by the server, look for **Shared.bin** on **SHARED**. Windows normally exposes it at `\\tsclient\SHARED\Shared.bin`. The xrdp location depends on its configuration. No original name, URI, folder or provider access is redirected. The server cannot save changes back to the phone.
+
+The share requires the file-redirection channel and a server logon signal. A server can send that signal without a visible desktop, so consent must come before connecting. A successful connection is not proof of file access or delivery. Remote policy can block sharing. Focus loss ends the sharing session, but it cannot recall bytes already sent.
 
 ### Private VNC over an existing SSH session
 

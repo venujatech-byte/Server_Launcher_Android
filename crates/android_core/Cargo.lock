@@ -1509,8 +1509,10 @@ dependencies = [
  "ironrdp-core",
  "ironrdp-graphics",
  "ironrdp-pdu",
+ "ironrdp-rdpdr",
  "ironrdp-rdpsnd",
  "ironrdp-session",
+ "ironrdp-svc",
 ]
 
 [[package]]
@@ -1653,6 +1655,20 @@ dependencies = [
  "sha1",
  "tap",
  "x509-cert",
+]
+
+[[package]]
+name = "ironrdp-rdpdr"
+version = "0.9.0"
+source = "git+https://github.com/Devolutions/IronRDP.git?rev=64e7e5af293e117e352512a9243f2941d90226b9#64e7e5af293e117e352512a9243f2941d90226b9"
+dependencies = [
+ "bitflags 2.13.2",
+ "getrandom 0.3.4",
+ "ironrdp-core",
+ "ironrdp-error",
+ "ironrdp-pdu",
+ "ironrdp-svc",
+ "tracing",
 ]
 
 [[package]]

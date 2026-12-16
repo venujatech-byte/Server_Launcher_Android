@@ -5,6 +5,7 @@ mod bitmap;
 mod bounds;
 mod certificate;
 mod clipboard;
+mod drive;
 mod handshake;
 mod input;
 mod options;
@@ -38,6 +39,7 @@ struct Login {
     security: RdpSecurity,
     clipboard: Option<Arc<Clipboard>>,
     audio: Option<Arc<Playback>>,
+    shared_file: Option<Zeroizing<Vec<u8>>>,
     pin: [u8; 32],
     user: String,
     password: Zeroizing<Vec<u8>>,
@@ -52,8 +54,10 @@ impl Login {
         width: u16,
         height: u16,
         security: RdpSecurity,
+        shared_file: Option<Vec<u8>>,
     ) -> Result<Self> {
         let password = Zeroizing::new(password);
+        let shared_file = shared_file.map(Zeroizing::new);
         let pin: [u8; 32] = pin.try_into().map_err(|_| Trust)?;
         if pin == [0; 32] {
             return Err(Trust);
@@ -62,6 +66,9 @@ impl Login {
             || !width.is_multiple_of(4)
             || !(480..=1200).contains(&height)
             || !options::valid_user(&user)
+            || shared_file
+                .as_ref()
+                .is_some_and(|file| !(1..=1_048_576).contains(&file.len()))
             || !(1..=512).contains(&password.len())
             || password.iter().any(|b| matches!(b, b'\r' | b'\n' | 0))
             || std::str::from_utf8(&password).is_err()
@@ -72,6 +79,7 @@ impl Login {
             security,
             clipboard: None,
             audio: None,
+            shared_file,
             pin,
             user,
             password,
@@ -114,8 +122,17 @@ impl Session {
         security: RdpSecurity,
         clipboard: bool,
         audio: bool,
+        shared_file: Option<Vec<u8>>,
     ) -> Result<Arc<DesktopViewer>> {
-        let mut login = Login::new(expected_sha256, user, password, width, height, security)?;
+        let mut login = Login::new(
+            expected_sha256,
+            user,
+            password,
+            width,
+            height,
+            security,
+            shared_file,
+        )?;
         if clipboard && !interactive {
             return Err(Permission);
         }

@@ -63,9 +63,9 @@ The first run requires dependency access. Without the opt-in flag, ordinary debu
 ## Device checks before distribution
 
 1. On disposable data, verify cold launch, rotation, background lock, credential cancellation, storage provider behavior and reopening after changes. Test recovery and restore separately.
-2. Test denied permission, approved command, disconnected Termux and an installed PRoot guest. Confirm a single approval starts at most one request.
-3. Use an authorized test host to verify fingerprint mismatch, authentication, SFTP, status, Docker and service errors. Inspect and cancel power or destructive changes unless the test explicitly requires them.
-4. Verify built-in RDP certificate mismatch refusal, NLA and explicit xrdp mode on suitable hosts, VNC password handling, interactive opt-in, frame export and disconnect on background. Check any external viewer separately. Validate text scaling, accessibility, idle battery, memory and smooth scrolling on the actual device. Desktop or host-simulation tests are not hardware verification.
+2. Try the isolated phone shell on a supported device. Confirm its UID is not the launcher’s, app data is inaccessible and a blocked start has no fallback. Test denied permission, linked and disconnected Termux, a disabled external-command policy and an installed PRoot guest. Confirm a single approval dispatches at most once.
+3. Use an authorized test host to verify fingerprint mismatch, one-time passwords, Tailscale SSH with and without an additional check, browser return, SFTP after a picker return, status, Docker and service errors. Inspect and cancel power or destructive changes unless the test explicitly requires them.
+4. Verify built-in RDP certificate mismatch refusal, NLA and explicit xrdp mode on suitable hosts, VNC password handling, interactive opt-in, frame export and disconnect on background. Test a non-sensitive one-line clipboard item in both directions, RDP sound mute and focus loss, and one disposable read-only RDP file. Verify no clipboard use or file sharing when disabled. Check any external viewer separately. Validate text scaling, accessibility, idle battery, memory and smooth scrolling on the actual device. Desktop or host-simulation tests are not hardware verification.
 
 ## Debug UI preview
 

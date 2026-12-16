@@ -26,6 +26,7 @@ fn login(security: RdpSecurity) -> Login {
         1024,
         768,
         security,
+        None,
     )
     .unwrap()
 }
@@ -66,8 +67,25 @@ fn rejects_ambiguous_or_unbounded_forms_before_ssh() {
         (vec![1; 32], vec![1], 641, 480),
         (vec![1; 32], vec![1], 1920, 1201),
     ] {
-        assert!(Login::new(pin, "owner".into(), password, width, height, XrdpTls).is_err());
+        assert!(Login::new(pin, "owner".into(), password, width, height, XrdpTls, None).is_err());
     }
+}
+
+#[test]
+fn file_snapshot_is_opt_in_and_bounded_before_ssh() {
+    for (length, valid) in [(0, false), (1, true), (1_048_576, true), (1_048_577, false)] {
+        let login = Login::new(
+            vec![1; 32],
+            "owner".into(),
+            b"unused".to_vec(),
+            800,
+            600,
+            Nla,
+            Some(vec![0; length]),
+        );
+        assert_eq!(login.is_ok(), valid);
+    }
+    assert!(login(XrdpTls).shared_file.is_none());
 }
 
 #[tokio::test]
@@ -116,8 +134,11 @@ async fn matching_protocol_requires_tls_and_other_choices_emit_nothing_after_x22
             }
             assert!(!after.windows(7).any(|w| w == b"Example"));
             assert!(!after.windows(6).any(|w| w == b"unused"));
+            assert!(!after.windows(20).any(|w| w == b"fixture-only-payload"));
         };
-        let (outcome, ()) = tokio::join!(handshake::connect(client, login(mode)), peer);
+        let mut request = login(mode);
+        request.shared_file = Some(Zeroizing::new(b"fixture-only-payload".to_vec()));
+        let (outcome, ()) = tokio::join!(handshake::connect(client, request), peer);
         assert!(matches!(outcome, Err(Trust)));
     }
 }

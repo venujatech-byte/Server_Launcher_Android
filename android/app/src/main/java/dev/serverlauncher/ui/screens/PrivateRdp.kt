@@ -18,7 +18,8 @@ import uniffi.server_launcher_core.RdpSecurity
 
 @Composable
 internal fun RdpPanel(
-    run: ViewerRun, account: String, record: (ActivityResultCode) -> Unit, dismiss: () -> Unit,
+    run: ViewerRun, account: String, record: (ActivityResultCode) -> Unit,
+    sshPin: String = "", dismiss: () -> Unit,
 ) {
     var security by remember(run) { mutableStateOf(RdpSecurity.NLA) }
     val mode = security
@@ -28,19 +29,25 @@ internal fun RdpPanel(
         // A previous profile, an SSH key, or an external client cannot approve this certificate.
         var certificate by remember { mutableStateOf<ByteArray?>(null) }
         val approved = certificate
-        key(mode,approved) {
+        fun abandon() { run.close(); dismiss() }
+        fun changePin() { if (run.document != null) abandon() else certificate = null }
+        ExpireRdpSelection(run,::abandon)
+        val login = run.pendingFileLogin
+        if (login != null) {
+            RdpFileLaunch(run,login,"$account\n$sshPin",approved,mode,::abandon,record)
+        } else key(mode,approved) {
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(s(R.string.vnc_path,account,3389),style = Mono,color = Ink)
                 SegmentedTabs(listOf(s(R.string.rdp_nla_label),s(R.string.rdp_xrdp_label)),if (nla) 0 else 1) {
                     val selected = if (it == 0) RdpSecurity.NLA else RdpSecurity.XRDP_TLS
                     if (selected != security) {
-                        certificate = null
-                        security = selected
+                        if (approved != null && run.document != null) abandon()
+                        else { certificate = null; security = selected }
                     }
                 }
                 Text(s(if (nla) R.string.rdp_nla else R.string.rdp_xrdp),style = Body,color = if (nla) Muted else Orange)
                 if (approved == null) CertificateReview { if (mode == security) certificate = it }
-                else RdpLogin(run,approved,mode,{ certificate = null },record) {
+                else RdpLogin(run,approved,mode,::changePin,record) {
                     certificate === approved && mode == security
                 }
             }
@@ -95,7 +102,12 @@ private fun RdpLogin(
     if (invalid) Text(s(R.string.rdp_secret_invalid),style = Body,color = Red)
     SectionHeader(s(R.string.rdp_size))
     SegmentedTabs(labels,size.ordinal) { size = RdpSize.entries[it] }
-    BottomActions(s(if (control) R.string.vnc_start_control else R.string.vnc_start_view),{
+    val button = when {
+        run.document != null -> R.string.rdp_review_file
+        control -> R.string.vnc_start_control
+        else -> R.string.vnc_start_view
+    }
+    BottomActions(s(button),{
         if (stillApproved() && validRdpAccount(user.text) && !run.started) {
             val principal = user.text.toString()
             val bytes = rdpPasswordBytes(secret.text)

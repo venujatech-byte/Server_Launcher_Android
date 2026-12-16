@@ -59,8 +59,9 @@ class RdpPanelRoboTest {
         override suspend fun openRdp(
             expectedSha256: ByteArray, user: String, password: ByteArray, width: UShort,
             height: UShort, interactive: Boolean, security: RdpSecurity, clipboard: Boolean, audio: Boolean,
+            sharedFile: ByteArray?,
         ): DesktopViewer {
-            check(!clipboard)
+            check(!clipboard && sharedFile == null)
             audioRequested = audio
             calls++
             used = security

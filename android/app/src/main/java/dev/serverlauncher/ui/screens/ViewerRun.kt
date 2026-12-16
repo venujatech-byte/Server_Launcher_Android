@@ -25,10 +25,13 @@ internal fun vncPasswordAllowed(value: CharSequence) =
 
 /** A single foreground review. Never retry login, reconnect or queue input behind a slow send. */
 internal class ViewerRun(
-    private val scope: CoroutineScope, private val ssh: Session, val port: UShort,
+    private val scope: CoroutineScope, val ssh: Session, val port: UShort,
     val destination: AndroidDocument? = null,
+    val document: RdpDocument? = null,
     private val current: () -> Boolean,
 ) {
+    var pendingFileLogin by mutableStateOf<RdpAttempt?>(null)
+        private set
     var started by mutableStateOf(false)
         private set
     var interactive by mutableStateOf(false)
@@ -52,6 +55,7 @@ internal class ViewerRun(
     private var reader: Job? = null
     private var input: Job? = null
     private var openingSecret: ByteArray? = null
+    private var openingFile: ByteArray? = null
 
     fun viewerAlive() = try { viewer?.connected() == true } catch (_: IllegalStateException) { false }
     fun owns(display: ViewerFrame) = !closed && frame === display && display.revision != 0 &&
@@ -75,7 +79,7 @@ internal class ViewerRun(
     }
 
     fun startVnc(password: ByteArray, control: Boolean, clipboard: Boolean = false) {
-        if (port.toInt() !in 5900..5999 ||
+        if (document != null || port.toInt() !in 5900..5999 ||
             password.size !in 1..8 || password.any { it.toInt() !in 32..126 }) {
             password.fill(0)
             return
@@ -85,23 +89,50 @@ internal class ViewerRun(
 
     fun startRdp(pin: ByteArray, user: String, password: ByteArray, size: RdpSize, control: Boolean,
                  security: RdpSecurity, clipboard: Boolean = false, audio: Boolean = false) {
-        if (port.toInt() != 3389 || pin.size != 32 || pin.all { it == 0.toByte() } ||
-            !validRdpAccount(user) || password.size !in 1..512) {
+        if (closed || started || pendingFileLogin != null || !scope.isActive ||
+            port.toInt() != 3389 || pin.size != 32 || pin.all { it == 0.toByte() } ||
+            !validRdpAccount(user) || password.size !in 1..512 || clipboard && !control) {
             password.fill(0)
             return
         }
-        start(password,control,ViewerProtocol.RDP,clipboard,audio) {
-            ssh.openRdp(pin,user,password,size.width,size.height,control,security,clipboard,audio)
+        val login = RdpAttempt(pin,user,password,size,control,security,clipboard,audio)
+        if (document == null) openRdp(login,null)
+        else if (current() && document.available(ssh,SystemClock.elapsedRealtime())) pendingFileLogin = login
+        else {
+            password.fill(0)
+            failure = R.string.rdp_file_expired
+            close()
+        }
+    }
+
+    fun canShare(login: RdpAttempt) = !started && !closed && scope.isActive &&
+        pendingFileLogin === login && document != null && current()
+
+    // The approval can never substitute another document or continue without the selected bytes.
+    fun confirmFile(login: RdpAttempt): Boolean {
+        if (!canShare(login)) return false
+        val file = document?.take(ssh,SystemClock.elapsedRealtime()) ?: return false
+        pendingFileLogin = null
+        openRdp(login,file)
+        return started
+    }
+
+    private fun openRdp(login: RdpAttempt, file: ByteArray?) = with(login) {
+        start(password,login.input,ViewerProtocol.RDP,clipboard,audio,file) {
+            ssh.openRdp(pin,user,password,size.width,size.height,login.input,security,clipboard,audio,file)
         }
     }
 
     private fun start(password: ByteArray, control: Boolean, protocol: ViewerProtocol,
-                      clipboard: Boolean, audio: Boolean = false, open: suspend () -> DesktopViewer) {
+                      clipboard: Boolean, audio: Boolean = false, file: ByteArray? = null,
+                      open: suspend () -> DesktopViewer) {
         if (closed || started || !scope.isActive || clipboard && !control) {
             password.fill(0)
+            file?.fill(0)
             return
         }
         openingSecret = password
+        openingFile = file
         if (!current()) {
             failure = R.string.vnc_offline
             close()
@@ -130,6 +161,7 @@ internal class ViewerRun(
                     is RemoteException.Permission -> if (rdp) R.string.rdp_rejected else R.string.vnc_rejected
                     is RemoteException.Trust -> if (rdp) R.string.rdp_untrusted else R.string.vnc_auth_required
                     is RemoteException.Offline -> R.string.vnc_offline
+                    is RemoteException.DriveUnavailable -> R.string.rdp_drive_unavailable
                     else -> if (rdp) R.string.rdp_failed else R.string.vnc_unsupported
                 }
             } finally { release() }
@@ -193,9 +225,14 @@ internal class ViewerRun(
     private fun clearOpening() {
         openingSecret?.fill(0)
         openingSecret = null
+        openingFile?.fill(0)
+        openingFile = null
     }
 
     private fun release() {
+        pendingFileLogin?.password?.fill(0)
+        pendingFileLogin = null
+        document?.close()
         clearOpening()
         val device = viewer
         viewer = null

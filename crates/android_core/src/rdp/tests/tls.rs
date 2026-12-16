@@ -39,15 +39,61 @@ fn fixture() -> (TlsAcceptor, [u8; 32]) {
     (TlsAcceptor::from(Arc::new(server)), pin)
 }
 
+const SNAPSHOT: &[u8] = b"fixture-only-payload";
+
+// Read the full first protected message. In TLS-only mode, only channel
+// names may be visible before the user signs in, never the file or its alias.
+async fn first_message(tls: &mut (impl io::AsyncRead + Unpin), mode: RdpSecurity, sharing: bool) {
+    use ironrdp::{
+        connector::sspi::credssp::TsRequest,
+        pdu::{mcs::ConnectInitial, x224::X224Data},
+    };
+
+    let mut first = [0; 4096];
+    tls.read_exact(&mut first[..4]).await.unwrap();
+    let length = match mode {
+        Nla => TsRequest::read_length(&first[..4]).unwrap(),
+        XrdpTls => usize::from(u16::from_be_bytes([first[2], first[3]])),
+    };
+    assert!((9..=first.len()).contains(&length));
+    tls.read_exact(&mut first[4..length]).await.unwrap();
+    let message = &first[..length];
+    for text in [SNAPSHOT, b"SHARED", b"Shared.bin"] {
+        let wide: Vec<_> = text.iter().flat_map(|&byte| [byte, 0]).collect();
+        assert!(!message.windows(text.len()).any(|w| w == text));
+        assert!(!message.windows(wide.len()).any(|w| w == wide));
+    }
+    if mode == XrdpTls {
+        let request = decode::<X224<X224Data<'_>>>(message).unwrap().0;
+        let gcc = decode::<ConnectInitial>(&request.data).unwrap();
+        let channels = gcc.channel_names().unwrap_or_default();
+        let mut names: Vec<_> = channels
+            .iter()
+            .map(|channel| channel.name.as_str().unwrap())
+            .collect();
+        names.sort_unstable();
+        if sharing {
+            // The second channel is a no-format stub, not audio consent.
+            assert_eq!(names, ["rdpdr", "rdpsnd"]);
+        } else {
+            assert!(names.is_empty());
+        }
+    } else {
+        assert_eq!(message[0], 0x30); // CredSSP only
+    }
+}
+
 #[tokio::test]
 #[ignore = "Runs OpenSSL 3 to create a disposable test leaf in memory"]
 async fn synthetic_pinned_tls() {
     let (acceptor, pin) = fixture();
     for mode in [Nla, XrdpTls] {
-        for good in [false, true] {
+        for (good, sharing) in [(false, false), (false, true), (true, false), (true, true)] {
             let (client, mut peer) = io::duplex(32768);
             let mut request = login(mode);
             request.pin = pin;
+            request.shared_file = sharing.then(|| Zeroizing::new(SNAPSHOT.to_vec()));
+            assert!(request.audio.is_none());
             if !good {
                 request.pin[15] ^= 0x80;
             }
@@ -67,19 +113,10 @@ async fn synthetic_pinned_tls() {
                     assert!(!good);
                     return;
                 };
-                let mut first = [0; 256];
-                let n = tls.read(&mut first).await.unwrap_or(0);
                 if good {
-                    assert!(n > 8);
-                    // CredSSP TSRequest or X.224/MCS. No challenge or real login.
-                    assert_eq!(
-                        first[0],
-                        match mode {
-                            Nla => 0x30,
-                            XrdpTls => 0x03,
-                        }
-                    );
+                    first_message(&mut tls, mode, sharing).await;
                 } else {
+                    let n = tls.read(&mut [0; 1]).await.unwrap_or(0);
                     assert_eq!(n, 0, "No application bytes are allowed on a pin mismatch");
                 }
             };

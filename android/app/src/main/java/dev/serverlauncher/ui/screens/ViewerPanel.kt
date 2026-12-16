@@ -53,7 +53,7 @@ internal fun ViewerPanel(
             val listener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
                 if (!focused) {
                     run.sound?.stop(RdpAudioStop.Inactive)
-                    if (run.frame == null || run.clipboardApproved) close()
+                    if (run.frame == null || run.clipboardApproved || run.document != null) close()
                 }
             }
             observer.addOnWindowFocusChangeListener(listener)
@@ -86,6 +86,9 @@ internal fun ViewerPanel(
                     else -> R.string.rdp_audio_stopped
                 }
                 Text(s(notice),style = Small,color = Muted)
+            }
+            if (run.document != null && visible && run.failure == 0) {
+                Text(s(R.string.rdp_file_offered),style = Small,color = Muted)
             }
             when {
                 run.failure != 0 -> Text(s(run.failure),style = Body,color = Red)

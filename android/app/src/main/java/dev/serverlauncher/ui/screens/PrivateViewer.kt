@@ -1,5 +1,6 @@
 package dev.serverlauncher.ui.screens
 
+import android.os.SystemClock
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -15,33 +16,44 @@ import dev.serverlauncher.ui.theme.*
 internal fun PrivateViewer(a: Actions, protocol: ViewerProtocol, address: String, service: String, png: FramePicker?) {
     if (a.preview || a.deviceWorkspace) return
     val host = a.connection?.host ?: return
-    val config = host.config ?: return
+    val config = host.config?.copy() ?: return // UniFFI records are mutable; compare against the reviewed snapshot.
     if (host.id != a.workspace) return
     val session = a.verifiedSession
     val port = privatePort(protocol,config.address,address,service)
     val rdp = protocol == ViewerProtocol.RDP
-    var active by remember(protocol,session,port,address,a.covered) { mutableStateOf<ViewerRun?>(null) }
+    val sshPin = host.info?.fingerprint.orEmpty()
+    var active by remember(protocol,session,port,address,config,sshPin,a.covered) { mutableStateOf<ViewerRun?>(null) }
     SectionHeader(s(if (rdp) R.string.rdp_private else R.string.vnc_private))
     val account = accountEndpoint(config.address,config.port.toInt(),config.user)
     if (port != null && (png != null || session != null)) {
         Text(s(R.string.vnc_path,account,port.toInt()),style = Mono,color = Ink)
         if (png != null) FramePreparation(png)
     }
+    val choice = if (rdp && port != null) key(address,port,sshPin) { RdpFilePicker(a) } else null
     when {
         port == null -> Text(s(if (rdp) R.string.rdp_scope else R.string.vnc_scope),style = Body,color = Muted)
+        session == null && choice?.busy == true -> Unit // Picker already offers a scoped reconnect.
         session == null && png?.document != null -> FrameReconnect(a)
         session == null -> TextButton({ a.go(Page.Overview) }) { Text(s(R.string.vnc_need_ssh)) }
         else -> {
             val owner = rememberCoroutineScope()
             val latest by rememberUpdatedState(a)
-            val current = { !latest.covered && latest.verifiedSession === session }
+            val latestChoice by rememberUpdatedState(choice)
+            val selected = choice?.document
+            val current = { !latest.covered && latest.verifiedSession === session &&
+                latest.connection?.host?.config == config && latest.connection?.host?.info?.fingerprint == sshPin }
             TextButton({
-                if (active == null && current()) active = ViewerRun(owner,session,port,png?.take?.invoke(),current)
-            },enabled = png?.loading != true) { Text(s(R.string.vnc_review)) }
+                if (active == null && current() && latestChoice?.busy != true &&
+                    latestChoice?.document === selected &&
+                    (selected == null || selected.available(session,SystemClock.elapsedRealtime()))) {
+                    active = ViewerRun(owner,session,port,png?.take?.invoke(),selected,current)
+                }
+            },enabled = png?.loading != true && choice?.busy != true) { Text(s(R.string.vnc_review)) }
             active?.let { run ->
                 val record: (ActivityResultCode) -> Unit = { ActivityLog.record(a.workspace,ActivityKind.Desktop,it) }
-                if (rdp) RdpPanel(run,account,record) { active = null }
-                else VncPanel(run,account,host.info?.fingerprint.orEmpty(),record) { active = null }
+                val dismiss = { if (active === run) active = null }
+                if (rdp) RdpPanel(run,account,record,sshPin,dismiss)
+                else VncPanel(run,account,sshPin,record,dismiss)
             }
         }
     }
