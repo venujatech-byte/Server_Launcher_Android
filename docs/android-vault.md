@@ -51,7 +51,8 @@ uncertain write, keep both sets of credentials and check access.
   migration files, older copies and external documents keep their own
   protection; they are not securely erased by this operation.
 - **Portable Android SLAB v1:** up to 16 MiB; includes supported hosts,
-  projects, commands, scripts and shortcuts. Identity credentials are
+  projects, commands and scripts. Launcher navigation shortcuts are local
+  preferences, not part of this export. Identity credentials are
   excluded by default, with separate opt-in at export and import. Saved
   commands, paths and text can still be sensitive. Excludes device keys,
   trust grants, logs, desktop destinations, Docker state, HTTP history and

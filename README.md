@@ -2,6 +2,8 @@
 
 Manage local projects, a Termux environment or a Linux server from one Android app. The interface is Kotlin/Jetpack Compose. An isolated Rust core owns the encrypted store, SSH/SFTP, command planning and data parsing. This app does not require Android root.
 
+- **Check feature coverage:** [What works where](android/docs/CAPABILITIES.md)
+- **Plan and run projects:** [Servers, commands and Linux services](android/docs/PROJECTS.md)
 - **Install or build:** [Android guide](android/README.md)
 - **Set up GitHub releases:** [Signing, versioning and branch pushes](docs/releases.md)
 - **Work on this phone:** [Termux, PRoot, HTTP and Android files](android/docs/LOCAL_TOOLS.md)

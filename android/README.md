@@ -27,12 +27,14 @@ Open the Home badge or swipe right for Workspaces. Select **This phone**, **Term
 
 ## Use the tools
 
+The [capability matrix](docs/CAPABILITIES.md) maps the 177 design references to current tools and limitations. For supported project commands, [see Servers and Linux services](docs/PROJECTS.md).
+
 | Screen | What to do |
 | --- | --- |
 | Home and Servers | Save a project, home-relative folder, TCP port and supported npm, Node or Python launch. Review the selected runtime. A listening port does not prove which process owns it. |
 | Console | Review commands, scripts and their target. A local command needs Termux; a remote command needs the matching verified SSH session. Closing the result view is not proof an external process stopped. |
 | Docker | Use the selected remote Linux Docker Engine for containers, images, volumes, networks, Compose, build jobs and disk usage. Dockerize previews Vite/npm files; review the build context and ignore rules before building. |
-| More | Open Files, desktop clients, services, Apps, system monitoring, activity logs, devices, HTTP and settings. Host tools use the account's existing permissions. Packages are Linux packages, not silent Android APK installs. |
+| More | Open Files, Desktop, services, Apps, system monitoring, activity logs, devices, HTTP and settings. Built-in RDP and VNC use the verified SSH session. RDP requires an independent certificate pin, with NLA by default or explicit xrdp TLS-only mode. Host tools use the account's existing permissions. Packages are Linux packages, not silent Android APK installs. |
 | Activity logs | Filter and export bounded per-workspace event metadata. Command output stays in its own tool, not in the activity history. Opt in to encrypted retention if needed. |
 | Security and backups | Start on **This phone** with no work in flight. Read [backup scope and recovery](../docs/android-vault.md) before enabling a passphrase, replacing data or resetting the device. An Android portable document is not a desktop backup. |
 
@@ -63,7 +65,7 @@ The first run requires dependency access. Without the opt-in flag, ordinary debu
 1. On disposable data, verify cold launch, rotation, background lock, credential cancellation, storage provider behavior and reopening after changes. Test recovery and restore separately.
 2. Test denied permission, approved command, disconnected Termux and an installed PRoot guest. Confirm a single approval starts at most one request.
 3. Use an authorized test host to verify fingerprint mismatch, authentication, SFTP, status, Docker and service errors. Inspect and cancel power or destructive changes unless the test explicitly requires them.
-4. Verify installed viewer behavior and certificate policy in that client. Validate text scaling, accessibility, idle battery, memory and smooth scrolling on the actual device. Desktop or host-simulation tests are not hardware verification.
+4. Verify built-in RDP certificate mismatch refusal, NLA and explicit xrdp mode on suitable hosts, VNC password handling, interactive opt-in, frame export and disconnect on background. Check any external viewer separately. Validate text scaling, accessibility, idle battery, memory and smooth scrolling on the actual device. Desktop or host-simulation tests are not hardware verification.
 
 ## Debug UI preview
 
