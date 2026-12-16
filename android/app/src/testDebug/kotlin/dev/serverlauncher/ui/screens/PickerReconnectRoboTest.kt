@@ -47,6 +47,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowViewRootImpl
 import uniffi.server_launcher_core.*
 
 /** Inert transports and local provider metadata only. Never read a file or submit an upload. */
@@ -274,6 +276,14 @@ class PickerReconnectRoboTest {
             fun press(label: String) {
                 ui.onNode(hasText(label) and hasClickAction()).assertIsEnabled().performClick()
                 ui.waitForIdle()
+            }
+            if (!png) {
+                // Robolectric's visible Activity is not necessarily its focused window.
+                ui.waitForIdle()
+                val root = checkNotNull(activity.window.decorView.parent)
+                Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true)
+                shadowOf(Looper.getMainLooper()).idle()
+                assertTrue(activity.window.decorView.hasWindowFocus())
             }
             press(if (png) "Prepare a PNG export" else "Browse SFTP")
             press(if (png) "Choose PNG" else "Upload")
