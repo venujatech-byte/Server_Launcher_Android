@@ -60,8 +60,6 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
     val isLinked = integration?.linked ?: linked
     val drawer = rememberDrawerState(if (panel) DrawerValue.Open else DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    // Freeze the start graph for this session so changing Startup never resets active editors.
-    val first = remember { start ?: preferences.startPage }
     val entry by nav.currentBackStackEntryAsState()
     val current = entry?.toRoute<Route>() ?: Route(Page.Home, Page.Home)
     val context = LocalContext.current
@@ -91,12 +89,19 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
             Page.Servers, Page.Docker -> page
             else -> Page.Home
         }
+    // Routes share a destination class. Keep the exact starting arguments for stack operations.
+    val startRoute = remember {
+        val page = start ?: preferences.startPage
+        Route(page, tabFor(page))
+    }
     fun go(page: Page, project: String? = null) {
-        val tab = tabFor(page)
         if (drawer.isOpen) close()
-        nav.navigate(Route(page, tab, project)) {
-            if (page in tabs && project == null) popUpTo(nav.graph.startDestinationId)
-            launchSingleTop = true
+        val destination = Route(page, tabFor(page), project)
+        if (nav.currentBackStackEntry?.toRoute<Route>() == destination) return
+        val tab = page in tabs && project == null
+        if (tab && destination == startRoute && nav.popBackStack(startRoute, inclusive = false)) return
+        nav.navigate(destination) {
+            if (tab) popUpTo(startRoute)
         }
     }
     var busy by remember { mutableStateOf(false) }
@@ -134,7 +139,7 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
         val selected = data?.hosts?.firstOrNull { it.id == data?.active }
         // A new entry also discards the just-completed fingerprint inspection.
         if (showHostAfterSave(current.page,selected)) nav.navigate(Route(Page.Overview, Page.Home)) {
-            popUpTo(nav.graph.startDestinationId)
+            popUpTo(startRoute)
         } else go(Page.Home)
     }
     val actions = Actions({ go(it) }, {
@@ -188,7 +193,7 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
                 }
             }
         }) {
-            NavHost(nav, Route(first,tabFor(first))) {
+            NavHost(nav, startRoute) {
                 composable<Route> { e ->
                     val route = e.toRoute<Route>()
                     key(active) { Destination(route, actions, host, isLinked, hosts.size, samples) }

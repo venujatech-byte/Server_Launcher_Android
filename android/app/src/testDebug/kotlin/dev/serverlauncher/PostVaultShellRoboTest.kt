@@ -1,0 +1,144 @@
+package dev.serverlauncher
+
+import android.os.Looper
+import android.view.WindowManager.LayoutParams.FLAG_SECURE
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.fragment.app.FragmentActivity
+import dev.serverlauncher.ui.nav.LauncherPreferences
+import dev.serverlauncher.ui.nav.Page
+import dev.serverlauncher.ui.nav.Shell
+import java.io.File
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
+import org.robolectric.shadows.ShadowViewRootImpl
+import org.robolectric.shadow.api.Shadow
+import uniffi.server_launcher_core.HostConfig
+import uniffi.server_launcher_core.Workspaces
+
+/** Real post-vault navigation. Synthetic workspace only, without opening storage or signing in. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "en-rUS-w390dp-h820dp-port-mdpi")
+class PostVaultShellRoboTest {
+    @get:Rule val ui = createEmptyComposeRule()
+    private lateinit var owner: ActivityController<FragmentActivity>
+    private val activity get() = owner.get()
+    private val libraryOverride = "uniffi.component.server_launcher_core.libraryOverride"
+    private var previous: String? = null
+
+    @Before fun setup() {
+        previous = System.getProperty(libraryOverride)
+        val path = System.getenv("LAUNCHER_HOST_CORE")
+        Assume.assumeTrue("Optional host library for the Shell's activity journal", !path.isNullOrBlank())
+        val library = File(requireNotNull(path))
+        require(library.isAbsolute && library.isFile && library.name == System.mapLibraryName("server_launcher_core"))
+        System.setProperty(libraryOverride, library.absolutePath)
+        owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        activity.enableEdgeToEdge()
+    }
+
+    @After fun close() {
+        try { if (::owner.isInitialized) owner.pause().stop().destroy() }
+        finally { previous?.let { System.setProperty(libraryOverride, it) } ?: System.clearProperty(libraryOverride) }
+    }
+
+    private fun text(id: Int) = activity.getString(id)
+    private val heading = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+    private val visible = SemanticsMatcher("visible bounds") { !it.boundsInRoot.isEmpty }
+    private fun action(id: Int) = ui.onNode(hasText(text(id)) and hasClickAction() and visible)
+    private fun settle() {
+        // NavHost delivers its entry's RESUMED state after the animated transition.
+        shadowOf(Looper.getMainLooper()).idle()
+        ui.mainClock.advanceTimeBy(800)
+        ui.waitForIdle()
+        shadowOf(Looper.getMainLooper()).idle()
+        ui.waitForIdle()
+    }
+    private fun press(id: Int) { action(id).assertIsDisplayed().assertIsEnabled().performClick(); settle() }
+    private fun heading(id: Int) = ui.onNode(hasText(text(id)) and heading).assertIsDisplayed()
+    private fun back() {
+        ui.onNode(hasContentDescription(text(R.string.back)) and hasClickAction() and visible).performClick()
+        settle()
+    }
+    private fun show(host: HostConfig? = null) {
+        val fixture = Workspaces(hosts = listOfNotNull(host), active = host?.id ?: "phone",
+            recent = emptyList(), servers = emptyList(), identities = emptyMap(),
+            pins = if (host == null) emptyMap() else mapOf(host.id to "SHA256:" + "A".repeat(43)))
+        val preferences = LauncherPreferences(null).apply { startup(Page.Home, connect = false, check = false) }
+        activity.setContent {
+            Shell(emptyList(), linked = false, initial = fixture, preferences = preferences)
+        }
+        settle()
+        val root = checkNotNull(activity.window.decorView.parent)
+        Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true)
+        settle()
+    }
+
+    @Test fun freshPhoneCanOpenAndLeaveLinkTermuxWithoutStartingAnything() {
+        show()
+        heading(R.string.app_name)
+        press(R.string.phone)
+        heading(R.string.phone)
+        ui.onNodeWithContentDescription(text(R.string.link_termux)).assertIsDisplayed().performClick()
+        settle()
+        heading(R.string.link_termux)
+        action(R.string.install_termux).assertIsDisplayed()
+        press(R.string.not_now)
+        heading(R.string.phone)
+        back()
+        heading(R.string.app_name)
+        assertNull(shadowOf(activity).nextStartedActivity)
+    }
+
+    @Test fun addHostExposesPasswordAndTailscaleWithoutAnIdentity() {
+        show()
+        press(R.string.add_host)
+        heading(R.string.add_host)
+        press(R.string.password)
+        action(R.string.password).assertIsSelected()
+        action(R.string.verify_host).assertIsDisplayed()
+        ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)).assertDoesNotExist()
+        press(R.string.tail_method)
+        action(R.string.tail_method).assertIsSelected()
+        action(R.string.verify_host).assertIsDisplayed()
+        ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)).assertDoesNotExist()
+        back()
+        heading(R.string.app_name)
+    }
+
+    @Test fun pinnedHostOpensProtectedPasswordAndTailscaleReviewFromHome() {
+        val host = HostConfig("fixture", "Saved host fixture", "host.test.invalid", 22u,
+            "demo", "", true, false, 30u, true)
+        show(host)
+        val label = hasText(host.name) and hasClickAction() and visible
+        ui.onNode(label).assertIsDisplayed().performClick()
+        settle()
+        ui.onNode(hasText(host.name) and heading).assertIsDisplayed()
+        ui.onNodeWithText(text(R.string.verify_host)).assertDoesNotExist()
+        press(R.string.ssh_enter_password)
+        ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)).assertTextEquals("")
+        action(R.string.ssh_once_connect).assertIsNotEnabled()
+        val window = checkNotNull(ShadowDialog.getLatestDialog()?.window)
+        assertTrue(window.attributes.flags and FLAG_SECURE != 0)
+        press(R.string.cancel_run)
+        press(R.string.tail_use)
+        action(R.string.tail_connect).assertIsDisplayed()
+        ui.onNodeWithText(text(R.string.tail_open)).assertDoesNotExist()
+        press(R.string.cancel_run)
+        assertNull(shadowOf(activity).nextStartedActivity)
+        back()
+        heading(R.string.app_name)
+    }
+}
