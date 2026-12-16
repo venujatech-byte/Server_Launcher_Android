@@ -34,7 +34,7 @@ internal fun PrivateViewer(a: Actions, protocol: ViewerProtocol, address: String
     when {
         port == null -> Text(s(if (rdp) R.string.rdp_scope else R.string.vnc_scope),style = Body,color = Muted)
         session == null && choice?.busy == true -> Unit // Picker already offers a scoped reconnect.
-        session == null && png?.document != null -> FrameReconnect(a)
+        session == null && (png?.document != null || png?.cancelLogin != null) -> FrameReconnect(a)
         session == null -> TextButton({ a.go(Page.Overview) }) { Text(s(R.string.vnc_need_ssh)) }
         else -> {
             val owner = rememberCoroutineScope()

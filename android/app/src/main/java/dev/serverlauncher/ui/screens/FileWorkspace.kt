@@ -32,8 +32,12 @@ private fun DocumentTransfer.row() = TransferRow(name,when (this) {
 /** Scoped to this workspace screen. A document picker result never changes the selected host. */
 internal class FileWorkspace(
     private val actions: Actions, private val scope: CoroutineScope, private val resolver: ContentResolver,
+    private val foreground: () -> Boolean = { true },
 ) {
     private val connection = actions.connection
+    private val route = FileScope.current(actions)
+    fun owns(owner: Session) = !retired && scope.isActive && !actions.preview && foreground() &&
+        actions.verifiedSession === owner && FileScope.current(actions) == route
     val endpoint = connection?.host?.config?.let { accountEndpoint(it.address,it.port.toInt(),it.user) }
     private var pending: Job? = null
     private var retired = false
@@ -90,11 +94,16 @@ internal class FileWorkspace(
 
     fun returned(reviewChoice: () -> Unit) {
         val conn = connection ?: return
-        if (retired || busy || !scope.isActive || actions.preview) return
+        if (retired || busy || !scope.isActive || actions.preview || FileScope.current(actions) != route) return
+        if (route.login != SshReauth.Saved || route.unlock == true) {
+            // A manual sign-in or protected host unlock already preceded ticket consumption.
+            if (actions.verifiedSession?.let(::owns) == true) reviewChoice()
+            return
+        }
         // Even a split-screen picker which never stopped this activity cannot reuse old authority.
         conn.close()
-        if (conn.host.config?.unlock == true) actions.unlock { if (!retired && scope.isActive) reviewChoice() }
-        else reviewChoice()
+        tab = 0
+        reviewChoice()
     }
 
     fun reviewDownload(file: ReviewedFile, uri: Uri) {
@@ -223,48 +232,39 @@ internal class FileWorkspace(
     }
 
     private fun runRemote(batch: List<DocumentTransfer> = emptyList(), log: Boolean = batch.isNotEmpty(), operation: suspend (Session) -> Unit) {
-        val conn = connection ?: return
-        if (retired || busy || !scope.isActive || actions.preview ||
-            actions.deviceWorkspace || conn.host.id != actions.workspace) return
-        val needsUnlock = conn.host.config?.unlock == true && actions.verifiedSession == null
-        val start: () -> Unit = start@{
-            if (retired || busy || !scope.isActive) return@start
-            pending = scope.launch {
-                busy = true
-                error = 0
-                notice = 0
-                var status = ActivityResultCode.Failed
-                if (batch.isNotEmpty()) {
-                    tab = 2
-                    waiting = batch.map { it.row() }
+        // A reviewed file operation must not reconnect implicitly or migrate to a newer session.
+        val session = actions.verifiedSession ?: return
+        if (busy || !owns(session)) return
+        pending = scope.launch {
+            if (!owns(session)) return@launch
+            busy = true
+            error = 0
+            notice = 0
+            var status = ActivityResultCode.Failed
+            if (batch.isNotEmpty()) {
+                tab = 2
+                waiting = batch.map { it.row() }
+            }
+            if (log) ActivityLog.record(actions.workspace, ActivityKind.Transfer, ActivityResultCode.Started)
+            try {
+                operation(session)
+                status = ActivityResultCode.Success
+            } catch (e: CancellationException) {
+                // Directory refresh can be cancelled after the actual write was acknowledged.
+                status = if (notice != 0) ActivityResultCode.Success else ActivityResultCode.Cancelled
+                throw e
+            } catch (e: Exception) {
+                error = failure(e)
+            } finally {
+                finish(status)
+                if (waiting.isNotEmpty()) {
+                    val skipped = waiting.map { it.copy(skipped = true, status = ActivityResultCode.Cancelled) }
+                    history = (skipped + history).take(MAX_BATCH_FILES)
+                    waiting = emptyList()
                 }
-                if (log) ActivityLog.record(actions.workspace, ActivityKind.Transfer, ActivityResultCode.Started)
-                try {
-                    conn.load(unlocked = needsUnlock)
-                    val session = actions.verifiedSession
-                    if (session == null) error = conn.error.takeIf { it != 0 } ?: R.string.trust_needed
-                    else {
-                        operation(session)
-                        status = ActivityResultCode.Success
-                    }
-                } catch (e: CancellationException) {
-                    // Directory refresh can be cancelled after the actual write was acknowledged.
-                    status = if (notice != 0) ActivityResultCode.Success else ActivityResultCode.Cancelled
-                    throw e
-                } catch (e: Exception) {
-                    error = failure(e)
-                } finally {
-                    finish(status)
-                    if (waiting.isNotEmpty()) {
-                        val skipped = waiting.map { it.copy(skipped = true, status = ActivityResultCode.Cancelled) }
-                        history = (skipped + history).take(MAX_BATCH_FILES)
-                        waiting = emptyList()
-                    }
-                    if (log) ActivityLog.record(actions.workspace, ActivityKind.Transfer, status)
-                    busy = false
-                }
+                if (log) ActivityLog.record(actions.workspace, ActivityKind.Transfer, status)
+                busy = false
             }
         }
-        if (needsUnlock) actions.unlock(start) else start()
     }
 }

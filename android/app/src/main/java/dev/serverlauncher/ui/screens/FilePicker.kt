@@ -20,8 +20,12 @@ import dev.serverlauncher.data.LocalAccess
 import dev.serverlauncher.data.PhoneTrail
 import dev.serverlauncher.ui.nav.Actions
 
+internal class ScopedPicker(val cancelLogin: (() -> Unit)?, private val launch: (FileChoice) -> Unit) {
+    operator fun invoke(choice: FileChoice) = launch(choice)
+}
+
 @Composable
-internal fun rememberFilePicker(a: Actions, state: FileWorkspace): (FileChoice) -> Unit {
+internal fun rememberFilePicker(a: Actions, state: FileWorkspace): ScopedPicker {
     return rememberScopedPicker(a,FileScope.current(a),state.busy,{ state.error = it }) { choice,uris ->
         when (choice) {
             FileChoice.Folder -> try {
@@ -78,7 +82,7 @@ private fun rememberDocumentLaunch(gate: SftpHandoff, id: String, choice: FileCh
 @Composable
 internal fun rememberScopedPicker(
     a: Actions, scope: FileScope, busy: Boolean, fail: (Int) -> Unit, review: (FileChoice,List<Uri>) -> Unit,
-): (FileChoice) -> Unit {
+): ScopedPicker {
     val activity = LocalActivity.current as ComponentActivity
     val access = LocalAccess.current
     val gate = remember(activity) { ViewModelProvider(activity)[SftpHandoff::class.java] }
@@ -91,25 +95,48 @@ internal fun rememberScopedPicker(
         onPauseOrDispose { resumed = false }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        if (a.preferences.requiresLock && access?.challenge?.current != true) retired = true
+        if (a.preferences.requiresLock && access?.challenge?.current != true) {
+            retired = true
+            gate.current?.takeIf { it.id == token && scope.needsLogin(it.source) }?.let { gate.clear(it.id) }
+        }
     }
     LaunchedEffect(scope) {
         gate.current?.let { if (it.workspace != scope) gate.clear(it.id) }
     }
     val id = token
+    var cancelLogin: (() -> Unit)? = null
     if (id != null) key(id) {
         val pending = gate.current?.takeIf { it.id == id }
         val launch = rememberDocumentLaunch(gate,id,pending?.source)
-        LaunchedEffect(scope,resumed,retired,a.covered,a.preview,busy,pending?.id,pending?.result) {
+        val manual = pending != null && scope.needsLogin(pending.source)
+        val reconnect = manual || scope.unlock == true &&
+            (pending?.source is FileChoice.Upload || pending?.source is FileChoice.Download)
+        val session = if (reconnect) a.verifiedSession else null
+        var recheck by remember { mutableStateOf(false) }
+        if (manual) DisposableEffect(a.connection) {
+            onDispose { gate.clear(id) }
+        }
+        if (reconnect && pending?.result != null && session == null) cancelLogin = {
+            gate.clear(id)
+            token = null
+        }
+        LaunchedEffect(scope,resumed,retired,a.covered,a.preview,busy,pending?.id,pending?.result,
+            a.connection,session,recheck) {
+            if (manual && (a.covered || a.preview || retired)) {
+                gate.clear(id)
+                token = null
+                return@LaunchedEffect
+            }
             if (!resumed || retired || a.covered) return@LaunchedEffect
-            if (a.preview || pending?.id != id || pending.workspace != scope) {
+            if (a.preview || pending?.id != id || pending.workspace != scope ||
+                manual && pending.result != null && !gate.sameOwner(a.connection)) {
                 gate.clear(id)
                 token = null
                 if (gate.cancelled != id) fail(R.string.file_pick_expired)
                 return@LaunchedEffect
             }
             if (pending.result == null) {
-                gate.observe(activity.lifecycle,access?.challenge)
+                gate.observe(activity.lifecycle,access?.challenge,a.connection)
                 if (!gate.start(id,scope)) return@LaunchedEffect
                 try {
                     launch()
@@ -119,6 +146,16 @@ internal fun rememberScopedPicker(
                 gate.clear(id)
                 token = null
                 return@LaunchedEffect
+            }
+            if (reconnect) {
+                // Split-screen can return a document without ever stopping the old SSH session.
+                if (!recheck) {
+                    a.connection?.close()
+                    recheck = true
+                    return@LaunchedEffect
+                }
+                if (session == null || a.verifiedSession !== session || FileScope.current(a) != scope)
+                    return@LaunchedEffect
             }
             val result = gate.consume(id,scope)
             token = null
@@ -131,9 +168,11 @@ internal fun rememberScopedPicker(
         }
     }
 
-    return { choice ->
+    val latest by rememberUpdatedState(a)
+    return ScopedPicker(cancelLogin) { choice ->
         if (!a.preview && resumed && !retired && !a.covered && !busy && token == null) {
-            if (!scope.permits(choice)) fail(R.string.trust_needed)
+            if (latest.covered || latest.preview || scope != FileScope.current(latest) ||
+                !scope.permits(choice) || scope.needsLogin(choice) && latest.verifiedSession == null) fail(R.string.trust_needed)
             else token = gate.begin(scope,choice)
         }
     }

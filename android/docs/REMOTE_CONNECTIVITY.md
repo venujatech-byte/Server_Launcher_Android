@@ -28,7 +28,11 @@ The check expires after three minutes. Returning from a browser alone never gran
 
 Only a random picker ticket ID enters this helper’s saved state. The activity retains the selected source metadata and returned Android document handles in memory for up to five minutes. A different SSH account, host fingerprint, key fingerprint, authentication mode or workspace cannot consume the ticket. Cancellation, another lock before completion, timeout or process death requires a new selection. No URI grant is persisted.
 
-After unlock, review both endpoints again. Selecting a destination does not start a download. Android may already have created an empty document; cancelling leaves that document alone. The old SSH session is retired and the transfer must use a newly verified connection. A separately protected host may prompt again.
+When prompted after a picker, use the same verified account and sign-in method: **Enter SSH password** for a one-time password, **Use Tailscale SSH** for a Tailscale session, or **Reconnect to verified SSH** for a saved identity. You do not need to store a new credential. One-time and Tailscale selections are discarded when the app locks or the connection owner changes.
+
+With App Lock off, **Open Tailscale login** can hold the unconsumed SFTP or PNG picker result during one browser check. Return and tap **Continue** to finish connecting before the document is reviewed. The original five-minute selection deadline and three-minute login deadline still apply. A prepared PNG or approved transfer never carries through a browser check.
+
+SFTP retires the previous session even if the picker stayed in split screen. After signing in, review both endpoints and confirm the transfer. Selecting a destination does not start a download. Android may already have created an empty document; cancelling leaves that document alone.
 
 ### Reviewed file actions
 
@@ -91,7 +95,7 @@ A preview expires in 30 seconds. Each transfer accepts 1–4,096 characters on a
 
 ### Save one private viewer frame
 
-1. **Before connecting**, select **Prepare a PNG export → Choose PNG** and create a new local PNG with the [system document picker](https://developer.android.com/training/data-storage/shared/documents-files#create-file). The picker can end SSH and lock the app. Unlock normally and, if shown, use **Reconnect to verified SSH**. The picker can leave an empty document even if you cancel.
+1. **Before connecting**, select **Prepare a PNG export → Choose PNG** and create a new local PNG with the [system document picker](https://developer.android.com/training/data-storage/shared/documents-files#create-file). The picker can end SSH and lock the app. Unlock normally and sign back in with the same method if prompted. The picker can leave an empty document even if you cancel.
 2. Start a private RDP or VNC review for this account within five minutes. Selecting a destination does not connect, capture or save anything by itself. The app does not save the document grant, and it does not open the picker while viewing: leaving the app ends that session.
 3. After the first screen arrives, choose **Review PNG**. This freezes a separate copy of the **entire remote frame**, even when zoomed, not the phone screen. Check the image, account, filename and provider. Choose **Discard frame** to return without writing, or **Save PNG** for one attempt. A PNG is **not encrypted** by this app; use a trusted location. An interrupted save can leave an empty or partial file. Check it yourself before sharing.
 

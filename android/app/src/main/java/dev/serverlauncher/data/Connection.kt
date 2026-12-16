@@ -20,12 +20,18 @@ private fun Session.retireAndClose() {
     try { if (!uniffiIsDestroyed) retire() } finally { close() }
 }
 
+/** Remember only how to ask again, never the credential or a browser ticket. */
+internal enum class SshReauth { Saved, PasswordOnce, Tailscale }
+
 class Connection(val host: Host) {
     private val lock = Mutex()
     private var generation = 0
     private var pending: Job? = null
     private var tailscale: TailscaleSignIn? = null
-    private var manualOnly = false
+    internal var login by mutableStateOf(SshReauth.Saved)
+        private set
+    private val manualOnly get() = login != SshReauth.Saved
+    internal val browserHandoff get() = session == null && tailscale?.browserHandoff == true
     var session by mutableStateOf<Session?>(null)
         private set
     var stats by mutableStateOf<Summary?>(null)
@@ -55,7 +61,7 @@ class Connection(val host: Host) {
     internal suspend fun signInTailscale(check: TailscaleSignIn) {
         if (busy || lock.isLocked || tailscale != null || !check.ready() || session?.connected() == true) return
         tailscale = check
-        manualOnly = true
+        login = SshReauth.Tailscale
         try { load(refresh = true, unlocked = true, once = check::authenticate) }
         finally { if (tailscale === check) tailscale = null }
     }
@@ -115,7 +121,7 @@ class Connection(val host: Host) {
                         error = R.string.ssh_password_required
                         return
                     }
-                    if (tailscale == null) manualOnly = false
+                    if (tailscale == null) login = if (once == null) SshReauth.Saved else SshReauth.PasswordOnce
                     attempting = true
                     val next = if (once == null) connectSaved(host.id) else once(config, pin)
                     if (generation != epoch || !currentCoroutineContext().isActive) {

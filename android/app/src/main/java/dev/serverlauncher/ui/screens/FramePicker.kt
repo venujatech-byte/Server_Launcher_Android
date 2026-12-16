@@ -19,6 +19,7 @@ import kotlinx.coroutines.*
 internal class FramePicker(
     val document: AndroidDocument?, val loading: Boolean, val error: Int,
     val choose: () -> Unit, val take: () -> AndroidDocument?,
+    val cancelLogin: (() -> Unit)?,
 )
 
 @Composable
@@ -27,8 +28,9 @@ internal fun rememberFramePicker(a: Actions): FramePicker? {
     if (a.preview || a.deviceWorkspace || !route.permits(FileChoice.FramePng)) return null
     val context = LocalContext.current.applicationContext
     val access = LocalAccess.current
-    var selected by remember(route) { mutableStateOf<Uri?>(null) }
-    var prepared by remember(route) { mutableStateOf<AndroidDocument?>(null) }
+    val owner = if (route.login != SshReauth.Saved) a.verifiedSession else null
+    var selected by remember(route,owner) { mutableStateOf<Uri?>(null) }
+    var prepared by remember(route,owner) { mutableStateOf<AndroidDocument?>(null) }
     var error by remember(route) { mutableIntStateOf(0) }
     fun take(): AndroidDocument? {
         val ready = prepared
@@ -56,11 +58,12 @@ internal fun rememberFramePicker(a: Actions): FramePicker? {
         catch (_: Exception) { take(); error = R.string.png_bad_file }
     }
     if (prepared != null) SecureWindow()
-    return FramePicker(prepared,selected != null && prepared == null,error,{
+    if (route.login != SshReauth.Saved && owner == null && pick.cancelLogin == null) return null
+    return FramePicker(prepared,pick.cancelLogin != null || selected != null && prepared == null,error,{
         take()
         error = 0
         pick(FileChoice.FramePng)
-    },::take)
+    },::take,pick.cancelLogin)
 }
 
 @Composable
@@ -73,6 +76,7 @@ internal fun FramePreparation(picker: FramePicker) {
             Text(file.displayName,style = Mono,color = Ink)
             Text(s(R.string.png_next),style = Body,color = Muted)
         }
+        picker.cancelLogin != null -> TextButton(picker.cancelLogin) { Text(s(R.string.png_forget)) }
         picker.loading -> Text(s(R.string.png_checking),style = Body,color = Muted)
         review -> {
             Text(s(R.string.png_setup_warning),style = Body,color = Muted)
@@ -82,21 +86,4 @@ internal fun FramePreparation(picker: FramePicker) {
         else -> TextButton({ review = true }) { Text(s(R.string.png_prepare)) }
     }
     if (picker.error != 0) Text(s(picker.error),style = Body,color = Red)
-}
-
-@Composable
-internal fun FrameReconnect(a: Actions) {
-    val route = a.connection ?: return
-    val scope = rememberCoroutineScope()
-    val latest by rememberUpdatedState(a)
-    val protected = route.host.config?.unlock == true
-    val connect: () -> Unit = {
-        scope.launch {
-            if (latest.connection === route && !latest.covered && !route.busy) route.load(unlocked = protected)
-        }
-    }
-    TextButton({ if (protected) a.unlock(connect) else connect() },enabled = !route.busy) {
-        Text(s(if (route.busy) R.string.connecting else R.string.png_connect))
-    }
-    if (route.error != 0) Text(s(route.error),style = Body,color = Red)
 }

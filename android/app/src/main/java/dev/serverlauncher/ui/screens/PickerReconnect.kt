@@ -1,0 +1,59 @@
+package dev.serverlauncher.ui.screens
+
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.res.stringResource as s
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import dev.serverlauncher.R
+import dev.serverlauncher.data.*
+import dev.serverlauncher.ui.nav.Actions
+import dev.serverlauncher.ui.nav.Page
+import dev.serverlauncher.ui.theme.*
+import kotlinx.coroutines.launch
+import uniffi.server_launcher_core.*
+
+/** SSH retired when SAF took over. Ask only for the original authentication method. */
+@Composable
+internal fun FrameReconnect(
+    a: Actions,
+    password: suspend (HostConfig,String,ByteArray) -> Session = ::connectWithPassword,
+    tailscale: suspend (HostConfig,String,TailscaleCheck) -> Session = ::connectTailscale,
+) {
+    val owner = a.connection ?: return
+    val route = FileScope.current(a)
+    if (a.preview || a.covered || a.deviceWorkspace || a.verifiedSession != null) return
+    if (!route.permits(FileChoice.FramePng) || owner.error == R.string.trust_needed) {
+        TextButton({ a.go(Page.Overview) }) { Text(s(R.string.vnc_need_ssh)) }
+        return
+    }
+    key(owner,route) {
+        when (route.login) {
+            SshReauth.Tailscale -> TailscaleSsh(a,owner,tailscale)
+            SshReauth.PasswordOnce -> {
+                val prompt = rememberSshPassword(a,true,password)
+                TextButton(prompt,enabled = !owner.busy) { Text(s(R.string.ssh_enter_password)) }
+            }
+            SshReauth.Saved -> {
+                val latest by rememberUpdatedState(a)
+                val lifecycle = LocalLifecycleOwner.current.lifecycle
+                val scope = rememberCoroutineScope()
+                val unlock = rememberHostUnlock(a)
+                val connect: () -> Unit = {
+                    scope.launch {
+                        if (lifecycle.currentState == Lifecycle.State.RESUMED && !latest.covered &&
+                            latest.connection === owner && FileScope.current(latest) == route &&
+                            !owner.busy && latest.verifiedSession == null && owner.error != R.string.trust_needed)
+                            owner.load(unlocked = route.unlock == true)
+                    }
+                }
+                TextButton({ if (route.unlock == true) unlock(connect) else connect() },enabled = !owner.busy) {
+                    Text(s(R.string.png_connect))
+                }
+            }
+        }
+        if (owner.busy) Text(s(R.string.connecting),style = Body,color = Muted)
+        else if (owner.error != 0) Text(s(owner.error),style = Body,color = Red)
+    }
+}

@@ -26,6 +26,10 @@ internal class TailscaleSignIn(
     private val accepted = CompletableDeferred<Unit>()
     private var retired = false
     private var promptStop = false
+    private var openedBrowser = false
+    // Valid before or after the Connection's ON_STOP observer. The picker never owns this check.
+    val browserHandoff get() = openedBrowser && !retired && !relock() && sameOwner() &&
+        running?.isActive == true && ticket?.current == true
 
     fun ready() = !retired && scope.isActive && sameOwner() && foreground()
 
@@ -43,6 +47,7 @@ internal class TailscaleSignIn(
         if (step != TailscaleStep.Verify || !ready()) return
         val url = ticket?.takeLogin() ?: return stop(R.string.tail_expired)
         step = TailscaleStep.Browser
+        openedBrowser = true
         try { launch(url) }
         catch (_: RuntimeException) { stop(R.string.tail_no_browser) }
     }
@@ -68,7 +73,7 @@ internal class TailscaleSignIn(
             ownPrompt && step == TailscaleStep.Continue && check.current && devicePrompt()
     }
 
-    fun resumed() { ticket?.resumed(); promptStop = false }
+    fun resumed() { ticket?.resumed(); promptStop = false; openedBrowser = false }
 
     fun approve() {
         if (step != TailscaleStep.Continue || !ready()) return

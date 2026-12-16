@@ -16,9 +16,10 @@ import dev.serverlauncher.R
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.theme.*
+import uniffi.server_launcher_core.Session
 
 @Composable
-internal fun ReviewDownload(state: FileWorkspace, host: String, request: DocumentTransfer.Download) {
+internal fun ReviewDownload(state: FileWorkspace, host: String, request: DocumentTransfer.Download, owner: Session) {
     val cancel = { state.downloadReview = null }
     AlertDialog(onDismissRequest = cancel, properties = fileDialog, containerColor = SurfaceColor,
         title = { Text(s(R.string.file_review_download)) },
@@ -35,12 +36,12 @@ internal fun ReviewDownload(state: FileWorkspace, host: String, request: Documen
         },
         dismissButton = { TextButton(cancel) { Text(s(R.string.cancel_run)) } },
         confirmButton = { TextButton({
-            if (state.downloadReview === request && !state.busy) { cancel(); state.copy(request) }
+            if (state.downloadReview === request && !state.busy && state.owns(owner)) { cancel(); state.copy(request) }
         },enabled = !state.busy) { Text(s(R.string.file_download)) } })
 }
 
 @Composable
-internal fun UploadReview(state: FileWorkspace, host: String, requests: List<DocumentTransfer.Upload>) {
+internal fun UploadReview(state: FileWorkspace, host: String, requests: List<DocumentTransfer.Upload>, owner: Session) {
     val folder = requests.first().folder
     val names = remember(requests) { requests.map { it.name }.toMutableStateList() }
     val existing = remember(folder,state.directory) { state.existing(folder) }
@@ -72,7 +73,8 @@ internal fun UploadReview(state: FileWorkspace, host: String, requests: List<Doc
             }
         },
         dismissButton = { TextButton(cancel) { Text(s(R.string.cancel_run)) } },
-        confirmButton = { TextButton({ state.approvedUpload(requests,names.toList()) },enabled = allowed && !state.busy) {
+        confirmButton = { TextButton({ if (state.owns(owner)) state.approvedUpload(requests,names.toList()) },
+            enabled = allowed && !state.busy) {
             Text(s(R.string.file_upload))
         } })
 }

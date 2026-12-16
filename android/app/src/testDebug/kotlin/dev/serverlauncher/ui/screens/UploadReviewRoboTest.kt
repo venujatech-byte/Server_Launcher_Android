@@ -2,10 +2,13 @@ package dev.serverlauncher.ui.screens
 
 import android.net.Uri
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.unit.Density
 import androidx.fragment.app.FragmentActivity
 import dev.serverlauncher.data.AndroidDocument
 import dev.serverlauncher.data.DocumentTransfer
@@ -26,7 +29,11 @@ import org.robolectric.annotation.GraphicsMode
 class UploadReviewRoboTest {
     @get:Rule val ui = createEmptyComposeRule()
 
-    @Test fun editableNameSettlesAndCanBeCancelled() {
+    @Test fun editableNameSettlesAndCanBeCancelled() = review(1f)
+    @Test @Config(qualifiers = "en-rUS-w320dp-h480dp-port-mdpi") fun compactLargeText() = review(1.5f)
+    @Test @Config(qualifiers = "en-rUS-w760dp-h810dp-port-mdpi") fun tablet() = review(1.3f)
+
+    private fun review(scale: Float) {
         val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val host = owner.get()
         val a = Actions(go = {},back = {},panel = {},review = {},workspace = "demo",
@@ -35,6 +42,7 @@ class UploadReviewRoboTest {
             servers = emptyList(),saveServer = { _,_,_ -> },openServer = {},preferences = LauncherPreferences(null),
             lock = {},canRestore = false,restored = {})
         val doc = AndroidDocument(Uri.parse("content://selected.test/document/1"),"example.txt",24uL)
+        val inert = uniffi.server_launcher_core.Session(uniffi.server_launcher_core.NoHandle)
         try {
             host.setContent { LauncherTheme {
                 val scope = rememberCoroutineScope()
@@ -43,13 +51,16 @@ class UploadReviewRoboTest {
                         review = listOf(DocumentTransfer.Upload("/srv/demo",doc.displayName,doc))
                     }
                 }
-                state.review?.let { UploadReview(state,"Demo",it) }
+                CompositionLocalProvider(LocalDensity provides Density(1f,scale)) {
+                    state.review?.let { UploadReview(state,"Demo",it,inert) }
+                }
             } }
             ui.onNodeWithText("/srv/demo/example.txt").assertExists()
-            ui.onNode(hasSetTextAction()).performTextReplacement("next.txt")
-            ui.onNodeWithText("/srv/demo/next.txt").assertExists()
-            ui.onNodeWithText("Cancel").performClick()
+            val next = "customer-" + "archive".repeat(15) + ".txt"
+            ui.onNode(hasSetTextAction()).performScrollTo().assertIsDisplayed().performTextReplacement(next)
+            ui.onNodeWithText("/srv/demo/"+next).assertExists()
+            ui.onNodeWithText("Cancel").assertIsDisplayed().performClick()
             ui.onNodeWithText("Review upload").assertDoesNotExist()
-        } finally { owner.pause().stop().destroy() }
+        } finally { inert.close(); owner.pause().stop().destroy() }
     }
 }

@@ -22,7 +22,11 @@ internal data class FileScope(
     val workspace: String, val id: String?, val address: String?, val port: UShort?,
     val user: String?, val pin: String?, val strict: Boolean?, val passwordAuth: Boolean?, val unlock: Boolean?,
     val accountFingerprint: String?, val hasPassword: Boolean,
+    val login: SshReauth = SshReauth.Saved,
 ) {
+    fun needsLogin(choice: FileChoice) = login != SshReauth.Saved &&
+        choice !is FileChoice.Identity && choice != FileChoice.Folder
+
     fun permits(choice: FileChoice): Boolean {
         if (choice == FileChoice.Folder) return true
         if (workspace.isBlank() || id != workspace || strict != true || address == null ||
@@ -34,7 +38,11 @@ internal data class FileScope(
                 (if (passwordAuth) !hasPassword else accountFingerprint == null) &&
                 (if (needsKey) choice.encryptedKey?.let(::validGrantUri) == true else choice.encryptedKey == null)
         }
-        return hasVerifiedRoute(strict,address,pin) && if (passwordAuth) hasPassword else !accountFingerprint.isNullOrBlank()
+        return hasVerifiedRoute(strict,address,pin) && when (login) {
+            SshReauth.Saved -> if (passwordAuth) hasPassword else !accountFingerprint.isNullOrBlank()
+            SshReauth.PasswordOnce -> passwordAuth
+            SshReauth.Tailscale -> port.toInt() == 22
+        }
     }
 
     override fun toString() = "FileScope"
@@ -42,9 +50,10 @@ internal data class FileScope(
     companion object {
         fun current(a: Actions): FileScope {
             val host = a.connection?.host
-            val c = host?.config
+            val c = host?.config?.takeIf { host.id == a.workspace }
             return FileScope(a.workspace,c?.id,c?.address,c?.port,c?.user,host?.info?.fingerprint,
-                c?.strict,c?.passwordAuth,c?.unlock,host?.identity?.fingerprint,host?.identity?.hasPassword == true)
+                c?.strict,c?.passwordAuth,c?.unlock,host?.identity?.fingerprint,host?.identity?.hasPassword == true,
+                a.connection?.login ?: SshReauth.Saved)
         }
     }
 }
@@ -53,6 +62,8 @@ internal data class FileScope(
 internal class SftpHandoff : PickerHandoff<FileScope,SftpPick,FileChoice>() {
     private var launched = false
     private var stopped = false
+    private var parked = false
+    private var connection: WeakReference<Connection>? = null
     private var owner: WeakReference<Lifecycle>? = null
     private var observer: LifecycleEventObserver? = null
     var cancelled: String? = null
@@ -80,9 +91,12 @@ internal class SftpHandoff : PickerHandoff<FileScope,SftpPick,FileChoice>() {
         return true
     }
 
-    fun observe(lifecycle: Lifecycle, challenge: Challenge?) {
+    fun sameOwner(candidate: Connection?) = candidate != null && connection?.get() === candidate
+
+    fun observe(lifecycle: Lifecycle, challenge: Challenge?, route: Connection? = null) {
         if (current == null || owner?.get() === lifecycle) return
         detach()
+        if (route != null && connection == null) connection = WeakReference(route)
         val prompt = WeakReference(challenge)
         val next = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP && prompt.get()?.current != true) stop()
@@ -95,6 +109,12 @@ internal class SftpHandoff : PickerHandoff<FileScope,SftpPick,FileChoice>() {
     /** One ordinary background transition is expected for the picker. A relock revokes it. */
     internal fun stop() {
         val pending = current ?: return
+        // One explicit browser handoff may park an unconsumed result, never a prepared review.
+        if (!parked && pending.result != null && pending.valid() && pending.workspace.needsLogin(pending.source) &&
+            pending.workspace.login == SshReauth.Tailscale && connection?.get()?.browserHandoff == true) {
+            parked = true
+            return
+        }
         if (stopped || !launched || pending.result != null) clear(pending.id) else stopped = true
     }
 
@@ -119,5 +139,7 @@ internal class SftpHandoff : PickerHandoff<FileScope,SftpPick,FileChoice>() {
         detach()
         launched = false
         stopped = false
+        parked = false
+        connection = null
     }
 }

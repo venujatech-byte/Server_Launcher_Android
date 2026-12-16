@@ -2,6 +2,7 @@ package dev.serverlauncher.ui.screens
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -18,11 +19,16 @@ import dev.serverlauncher.ui.nav.Page
 import dev.serverlauncher.ui.theme.*
 
 @Composable
-fun Files(a: Actions, name: String) = key(a.workspace) {
+fun Files(a: Actions, name: String, reconnect: @Composable (Actions) -> Unit = { FrameReconnect(it) }) = key(a.workspace) {
     val scope = rememberCoroutineScope()
     val resolver = LocalContext.current.contentResolver
-    val state = remember(a.connection) { FileWorkspace(a, scope, resolver) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val latest by rememberUpdatedState(a)
+    val state = remember(a.connection,FileScope.current(a),lifecycle) {
+        FileWorkspace(a, scope, resolver) {
+            latest.connection === a.connection && !latest.covered && lifecycle.currentState == Lifecycle.State.RESUMED
+        }
+    }
     DisposableEffect(state, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) state.onStop()
@@ -34,8 +40,11 @@ fun Files(a: Actions, name: String) = key(a.workspace) {
     val pick = rememberFilePicker(a,state)
     val upload: () -> Unit = { state.directory?.let { pick(FileChoice.Upload(it.path)) } }
     val download: (ReviewedFile) -> Unit = { pick(FileChoice.Download(it)) }
-    state.downloadReview?.let { ReviewDownload(state, state.endpoint ?: name, it) }
-    state.review?.let { UploadReview(state, state.endpoint ?: name, it) }
+    val session = a.verifiedSession?.takeUnless { a.covered || a.preview }
+    if (session != null) key(session) {
+        state.downloadReview?.let { ReviewDownload(state, state.endpoint ?: name, it, session) }
+        state.review?.let { UploadReview(state, state.endpoint ?: name, it, session) }
+    }
     state.preview?.let { SftpTextPreview(state.endpoint ?: name,it) { state.preview = null } }
     val host = a.connection?.host
     val config = host?.config
@@ -50,6 +59,15 @@ fun Files(a: Actions, name: String) = key(a.workspace) {
         if (state.busy && (state.tab != 2 || state.transfer == null)) {
             SectionHeader(s(R.string.file_busy),s(R.string.cancel_run),state::cancel)
         }
+        val pending = pick.cancelLogin != null || state.review != null || state.downloadReview != null
+        if (session == null && !a.preview && config != null &&
+            (pending || state.tab == 0) && hasVerifiedRoute(config.strict, config.address, host.info?.fingerprint)) {
+            reconnect(a)
+            if (pending) TextButton({ pick.cancelLogin?.invoke(); state.review = null; state.downloadReview = null }) {
+                Text(s(R.string.cancel_run))
+            }
+            return@ScreenScaffold
+        }
         when (state.tab) {
             0 -> when {
                 config == null || a.preview -> BottomActions(s(R.string.select_linux),a.panel,icon = R.drawable.ic_server)
@@ -58,8 +76,7 @@ fun Files(a: Actions, name: String) = key(a.workspace) {
                     Spacer(Modifier.height(16.dp))
                     BottomActions(s(R.string.verify_host),{ a.go(Page.Overview) })
                 }
-                (if (config.passwordAuth) host.identity?.hasPassword != true else host.identity?.publicKey == null) ->
-                    BottomActions(s(R.string.missing_identity),{ a.go(Page.Ssh) })
+                session == null -> Unit
                 else -> RemoteFiles(state,config.directory,upload,download)
             }
             1 -> PhoneFiles(state,a.preview,upload,{ pick(FileChoice.Folder) },{ a.go(Page.Devices) })
