@@ -1,10 +1,13 @@
 package dev.serverlauncher.ui.screens
 
 import android.net.Uri
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.window.DialogProperties
@@ -71,7 +74,8 @@ internal fun rememberIdentityPicker(a: Actions, host: Host?): (IdentityFile) -> 
         }
         AlertDialog(onDismissRequest = { review = null },properties = identityDialog,containerColor = SurfaceColor,
             title = { Text(s(title)) },
-            text = { Text(accountEndpoint(config.address,config.port.toInt(),config.user) + "\n\n" + s(R.string.import_notice)) },
+            text = { Text(accountEndpoint(config.address,config.port.toInt(),config.user) + "\n\n" + s(R.string.import_notice),
+                Modifier.verticalScroll(rememberScrollState())) },
             dismissButton = { TextButton({ review = null }) { Text(s(R.string.cancel_run)) } },
             confirmButton = { TextButton(confirm) { Text(s(if (next) R.string.open else R.string.identity_import)) } })
     }

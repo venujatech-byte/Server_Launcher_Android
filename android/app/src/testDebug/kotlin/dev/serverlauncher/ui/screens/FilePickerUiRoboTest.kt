@@ -18,6 +18,8 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.core.app.ActivityOptionsCompat
@@ -60,13 +62,15 @@ class FilePickerUiRoboTest {
 
     @Test fun pickerResultWaitsForAppLockAndFreshReview() = pickerReturn(vaultPassword = false)
     @Test fun pickerResultWaitsForVaultUnlockAndFreshReview() = pickerReturn(vaultPassword = true)
-    @Test fun twoDocumentEnrollmentRequiresASeparateConfirmation() = pickerReturn(true,enroll = true)
-    @Test fun aChangedAccountCannotAcceptTheLockedPickerResult() = pickerReturn(true,enroll = true,changed = true)
+    @Test fun twoDocumentEnrollmentRequiresASeparateConfirmation() = pickerReturn(true,IdentityFile.EncryptedKey)
+    @Test fun aChangedAccountCannotAcceptTheLockedPickerResult() = pickerReturn(true,IdentityFile.EncryptedKey,changed = true)
+    @Test @Config(fontScale = 1.5f, qualifiers = "en-rUS-w320dp-h480dp-port-mdpi")
+    fun passwordImportCanScrollToTheAccountAndWarning() = pickerReturn(true,IdentityFile.Password)
     @Test fun aPngSetupOnlyReturnsAnEmptyFileAfterUnlock() = pickerReturn(true,png = true)
     @Test fun aChangedHostRejectsPngSetup() = pickerReturn(false,png = true,changed = true)
 
     private fun pickerReturn(
-        vaultPassword: Boolean, enroll: Boolean = false, changed: Boolean = false, png: Boolean = false,
+        vaultPassword: Boolean, enroll: IdentityFile? = null, changed: Boolean = false, png: Boolean = false,
     ) {
         val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val host = owner.get()
@@ -111,11 +115,15 @@ class FilePickerUiRoboTest {
                 if (unlocked) holder.SaveableStateProvider("workspace") {
                     CompositionLocalProvider(LocalActivityResultRegistryOwner provides caller) {
                         val a = remember {
-                            val address = if (changed && launches > 0) "changed.test" else "demo.test"
-                            val cfg = HostConfig("id","Demo",address,22u,"demo","",true,false,30u,!enroll)
-                            val pin = if (enroll) "" else "SHA256:" + "A".repeat(43)
+                            val address = when {
+                                enroll == IdentityFile.Password -> List(4) { "a".repeat(60) }.joinToString(".") + ".invalid"
+                                changed && launches > 0 -> "changed.test"
+                                else -> "demo.test"
+                            }
+                            val cfg = HostConfig("id","Demo",address,22u,"demo","",true,false,30u,enroll != IdentityFile.EncryptedKey)
+                            val pin = if (enroll != null) "" else "SHA256:" + "A".repeat(43)
                             val remote = Remote(cfg.address,22,"demo","","","",true,"",pin)
-                            val connection = Connection(Host("id","Demo","","",false,remote,cfg,Identity(null,null,!enroll)))
+                            val connection = Connection(Host("id","Demo","","",false,remote,cfg,Identity(null,null,enroll == null)))
                             Actions(go = {},back = {},panel = {},review = {},workspace = "id",save = {},delete = {},
                                 unlock = { error("unexpected unlock") },trust = { _,_,_ -> },preview = false,
                                 identity = { confirmations++ }, // Never execute an import or read the descriptor.
@@ -129,9 +137,9 @@ class FilePickerUiRoboTest {
                         if (png) {
                             val ready = checkNotNull(rememberFramePicker(a))
                             SideEffect { pick = ready.choose; screen = state; setup = ready }
-                        } else if (enroll) {
+                        } else if (enroll != null) {
                             val launch = rememberIdentityPicker(a,a.connection?.host)
-                            SideEffect { pick = { launch(IdentityFile.EncryptedKey) }; screen = state }
+                            SideEffect { pick = { launch(enroll) }; screen = state }
                         } else {
                             val launch = rememberFilePicker(a,state)
                             SideEffect { pick = { launch(FileChoice.Upload("/srv/demo")) }; screen = state }
@@ -170,7 +178,20 @@ class FilePickerUiRoboTest {
                 assertEquals(1,launches)
                 return
             }
-            if (enroll) {
+            if (enroll == IdentityFile.Password) {
+                val body = ui.onNodeWithText(".invalid:22 · demo", substring = true, useUnmergedTree = true)
+                body.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 2000f) }
+                ui.waitForIdle()
+                val scroll = body.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+                assertTrue(scroll.maxValue() > 0f)
+                assertEquals(scroll.maxValue(), scroll.value(), 1f)
+                ui.onNodeWithText("Import").assertIsDisplayed()
+                ui.onNodeWithText("Cancel").performClick()
+                ui.waitForIdle()
+                assertEquals(0,confirmations)
+                return
+            }
+            if (enroll != null) {
                 assertEquals(0,confirmations)
                 if (changed) {
                     ui.onNodeWithText("The account or document selection changed",substring = true).assertIsDisplayed()
