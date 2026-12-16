@@ -18,20 +18,29 @@ import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
 
 @Composable
+internal fun SshMethod(config: HostConfig, update: (HostConfig) -> Unit) {
+    SectionHeader(s(R.string.ssh_authentication))
+    SegmentedTabs(listOf(s(R.string.ssh_key), s(R.string.password)), if (config.passwordAuth) 1 else 0) {
+        update(config.copy(passwordAuth = it == 1))
+    }
+    if (config.passwordAuth) Text(s(R.string.ssh_password_hint), Modifier.padding(top = 10.dp),
+        style = Body, color = Muted)
+}
+
+@Composable
 fun Ssh(a: Actions, host: Host?, config: HostConfig, update: (HostConfig) -> Unit) {
     val password = config.passwordAuth
     val intervals = listOf(0,15,30,60,120)
     val index = intervals.indexOf(config.keepalive.toInt())
-    SectionHeader(s(R.string.authentication))
+    SshMethod(config, update)
+    Spacer(Modifier.height(14.dp))
     Rows {
-        FieldRow(s(R.string.method),s(if (password) R.string.password else R.string.ssh_key),
-            onClick = { update(config.copy(passwordAuth = !password)) }) { Glyph(R.drawable.ic_chevron_down,Blue) }
         val saved = host?.takeIf {
             val target = it.config
             a.preview || it.id == a.workspace && target == a.connection?.host?.config &&
                 target?.strict == true && target.unlock == config.unlock && target.passwordAuth == password
         }
-        IdentityField(a,saved,password)
+        if (!password || saved != null) IdentityField(a,saved,password)
         FieldRow(s(R.string.keepalive),if (index == 0) s(R.string.off) else s(R.string.seconds,intervals[index]),
             last = true,onClick = { update(config.copy(keepalive = intervals[(index + 1) % intervals.size].toUShort())) }) { Glyph(R.drawable.ic_chevron_down,Blue) }
     }
@@ -43,7 +52,7 @@ fun Ssh(a: Actions, host: Host?, config: HostConfig, update: (HostConfig) -> Uni
         ToggleRow(R.drawable.ic_lock,s(R.string.require_unlock),s(R.string.before_loading),config.unlock) { update(config.copy(unlock = it)) }
     }
     Spacer(Modifier.height(18.dp))
-    InfoBanner(Tone.Good,s(R.string.keep_private),s(R.string.trusted_channel))
+    InfoBanner(Tone.Good,s(if (password) R.string.verify_before else R.string.keep_private),s(R.string.trusted_channel))
 }
 
 @Composable
@@ -55,11 +64,12 @@ private fun IdentityField(a: Actions, host: Host?, password: Boolean) {
     val pick = rememberIdentityPicker(a,host)
     val label = when {
         password && identity?.hasPassword == true -> s(R.string.password_saved)
+        password -> s(R.string.import_password)
         !password && host != null && (publicKey != null || a.preview) -> s(R.string.key_label,host.name)
         host == null -> s(R.string.save_first)
         else -> s(R.string.choose_identity)
     }
-    FieldRow(s(R.string.identity),label,onClick = {
+    FieldRow(s(if (password) R.string.ssh_saved_optional else R.string.identity),label,onClick = {
         if (a.preview) a.go(Page.Placeholder) else if (host != null) show = true
     }) { Glyph(R.drawable.ic_key,Blue) }
     if (show && host != null) AlertDialog(onDismissRequest = { show = false },

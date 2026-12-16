@@ -42,7 +42,9 @@ fun Home(a: Actions, host: Host?, name: String, count: Int, samples: Samples?, l
             val summary: @Composable () -> Unit = {
                 Card(radius = 24) {
                     ListRow(if (host == null) R.drawable.ic_smartphone else R.drawable.ic_server, name,
-                        host?.let { s(R.string.ssh_detail, it.os) } ?: s(if (a.workspace == "termux") R.string.runtime_sub else R.string.space),
+                        if (!a.preview && host?.config?.passwordAuth == true && !host.online)
+                            s(R.string.ssh_connect_home)
+                        else host?.let { s(R.string.ssh_detail, it.os) } ?: s(if (a.workspace == "termux") R.string.runtime_sub else R.string.space),
                         onClick = { a.go(if (host == null) local else Page.Overview) }, large = true) {
                         if (host != null) HostStatus(host) else Glyph(R.drawable.ic_chevron_right, Dim)
                     }

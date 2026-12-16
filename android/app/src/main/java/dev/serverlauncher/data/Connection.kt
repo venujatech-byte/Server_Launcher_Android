@@ -48,6 +48,11 @@ class Connection(val host: Host) {
         reset()
     }
 
+    /** Re-approving the same key can leave the remembered profile structurally unchanged. */
+    internal fun keyReviewed() {
+        if (error == R.string.trust_needed) error = 0
+    }
+
     private fun reset() {
         generation++
         clearSession()
@@ -60,16 +65,20 @@ class Connection(val host: Host) {
         stats = null
     }
 
-    suspend fun load(refresh: Boolean = false, unlocked: Boolean = false) {
+    /** Explicit sign-ins never queue behind another attempt or fall back to a stored identity. */
+    suspend fun load(refresh: Boolean = false, unlocked: Boolean = false,
+                     once: (suspend (HostConfig, String) -> Session)? = null) {
         val config = host.config ?: return
-        if (!hasVerifiedRoute(config.strict, config.address, host.info?.fingerprint)) {
+        val pin = host.info?.fingerprint
+        if (pin == null || !hasVerifiedRoute(config.strict, config.address, pin)) {
             close()
             error = R.string.trust_needed
             return
         }
+        if (once != null && (lock.isLocked || session?.connected() == true || error == R.string.trust_needed)) return
         val epoch = generation
         lock.withLock {
-            if (generation != epoch) return
+            if (generation != epoch || !currentCoroutineContext().isActive) return
             if (!refresh && session?.connected() == true && stats != null) return
             pending = currentCoroutineContext().job
             busy = true
@@ -79,9 +88,13 @@ class Connection(val host: Host) {
                 if (session?.connected() != true) {
                     clearSession()
                     if (config.unlock && !unlocked) { error = R.string.unlock_needed; return }
+                    if (once == null && config.passwordAuth && host.identity?.hasPassword != true) {
+                        error = R.string.ssh_password_required
+                        return
+                    }
                     attempting = true
-                    val next = connectSaved(host.id)
-                    if (generation != epoch) {
+                    val next = if (once == null) connectSaved(host.id) else once(config, pin)
+                    if (generation != epoch || !currentCoroutineContext().isActive) {
                         next.retireAndClose()
                         ActivityLog.record(host.id, ActivityKind.Connection, ActivityResultCode.Cancelled)
                         return
@@ -143,7 +156,7 @@ fun rememberMetrics(connection: Connection?, covered: Boolean, autoConnect: Bool
         val configured = if (config.passwordAuth) host.identity?.hasPassword == true else host.identity?.publicKey != null
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             val pinned = hasVerifiedRoute(config.strict, config.address, host.info?.fingerprint)
-            if (mayConnectAutomatically(autoConnect, configured, pinned, config.unlock)) connection.load()
+            if (connection.error == 0 && mayConnectAutomatically(autoConnect, configured, pinned, config.unlock)) connection.load()
             snapshotFlow { connection.session }.collectLatest { session ->
                 if (session == null || session !== connection.session) return@collectLatest
                 try {

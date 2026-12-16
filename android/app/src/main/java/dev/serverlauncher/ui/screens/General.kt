@@ -16,6 +16,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import uniffi.server_launcher_core.RemoteException
 import dev.serverlauncher.data.messageId
+import dev.serverlauncher.data.hasVerifiedRoute
 import dev.serverlauncher.data.validRemoteAddress
 import dev.serverlauncher.data.ViewerProtocol
 import kotlinx.coroutines.launch
@@ -54,6 +55,8 @@ fun General(a: Actions, host: Host?, startSsh: Boolean) {
     val hasCredential = host?.identity?.let { it.hasPassword || it.publicKey != null } == true
     val targetChanged = config.address != address || config.port != port.toUShortOrNull() || config.user != user
     val moved = hasCredential && targetChanged
+    val verifyPassword = config.passwordAuth && !a.preview &&
+        (targetChanged || !hasVerifiedRoute(config.strict, address, info?.fingerprint))
     var tried by remember { mutableStateOf(false) }
     val session = a.verifiedSession
     val scope = rememberCoroutineScope()
@@ -75,12 +78,27 @@ fun General(a: Actions, host: Host?, startSsh: Boolean) {
             },
             confirmButton = { TextButton({ browse = false }) { Text(s(R.string.cancel_run)) } })
     }
-    ScreenScaffold(s(R.string.edit_remote), host?.let { s(R.string.workspace_ssh,it.name) } ?: s(R.string.add_host),a.back,
+    fun save() {
+        if (!valid) tried = true
+        else if (moved || !config.strict) check.test(draft()) else a.save(draft())
+    }
+    fun verify() {
+        if (!valid) tried = true
+        else if (!a.preview) check.test(draft()) else if (info != null) a.go(Page.Trust) else pending()
+    }
+    ScreenScaffold(s(if (host == null) R.string.add_host else R.string.edit_remote),
+        host?.let { s(R.string.workspace_ssh,it.name) } ?: s(R.string.ssh),a.back,
         trailing = { if (tab < 2 && host?.config != null) IconButton({ deleting = true }) {
             Glyph(R.drawable.ic_ellipsis, description = s(R.string.remove_host))
         } },
-        actions = { if (tab < 2) BottomActions(s(R.string.save_host), { if (!valid) tried = true else if (moved || !config.strict) check.test(draft()) else a.save(draft()) },
-            s(R.string.test), { if (!valid) tried = true else if (!a.preview) check.test(draft()) else if (info != null) a.go(Page.Trust) else pending() }, icon = R.drawable.ic_check, secondaryIcon = R.drawable.ic_activity) }) {
+        actions = { if (tab < 2) {
+            val idle = check.message != R.string.testing
+            if (verifyPassword) BottomActions(s(R.string.verify_host), ::verify,
+                if (!moved && config.strict) s(R.string.save_host) else null, ::save, icon = R.drawable.ic_shield,
+                enabled = idle, secondaryEnabled = idle)
+            else BottomActions(s(R.string.save_host), ::save, s(R.string.check_key), ::verify,
+                icon = R.drawable.ic_check, secondaryIcon = R.drawable.ic_activity, enabled = idle, secondaryEnabled = idle)
+        } }) {
         SegmentedTabs(listOf(s(R.string.general),s(R.string.ssh),s(R.string.rdp),s(R.string.vnc)),tab) { tab = it }
         if (tab >= 2) {
             DesktopForm(a, if (tab == 2) ViewerProtocol.RDP else ViewerProtocol.VNC, address,
@@ -104,6 +122,8 @@ fun General(a: Actions, host: Host?, startSsh: Boolean) {
                 }
                 Spacer(Modifier.height(10.dp))
             }
+            Spacer(Modifier.height(18.dp))
+            SshMethod(config) { config = it }
             if (host != null && (a.preview || session != null && !moved)) {
                 Spacer(Modifier.height(18.dp))
                 Rows { ListRow(R.drawable.ic_server,if (a.preview) host.os else a.connection?.stats?.os ?: "–",

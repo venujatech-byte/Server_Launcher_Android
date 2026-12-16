@@ -24,13 +24,21 @@ impl Entry {
         Ok(())
     }
 
+    pub(super) fn open_identity(&self) -> Result<Option<Zeroizing<Vec<u8>>>, VaultError> {
+        let Some(p) = &self.protected else {
+            return Ok(None);
+        };
+        if !self.config.unlock || p.iv.len() != 12 {
+            return Err(Locked);
+        }
+        let (_, bytes) = crate::gate::crypt(&self.config.id, &p.iv, &p.ciphertext)?;
+        Ok(Some(bytes))
+    }
+
     pub(super) fn reveal(&mut self) -> Result<(), VaultError> {
-        if let Some(p) = self.protected.take() {
-            if !self.config.unlock || p.iv.len() != 12 {
-                return Err(Locked);
-            }
-            let (_, bytes) = crate::gate::crypt(&self.config.id, &p.iv, &p.ciphertext)?;
+        if let Some(bytes) = self.open_identity()? {
             (self.key, self.password) = serde_json::from_slice(&bytes).map_err(|_| Locked)?;
+            self.protected = None;
         }
         Ok(())
     }

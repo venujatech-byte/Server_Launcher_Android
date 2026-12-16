@@ -3,7 +3,6 @@ package dev.serverlauncher.ui.screens
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.TextButton
 import kotlinx.coroutines.launch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -20,6 +19,7 @@ import dev.serverlauncher.data.validRemoteAddress
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
+import uniffi.server_launcher_core.connectWithPassword
 
 data class Remote(val address: String, val port: Int, val user: String, val directory: String,
     val uptime: String, val services: String, val verified: Boolean, val lastVerified: String, val fingerprint: String)
@@ -38,13 +38,20 @@ fun Overview(a: Actions, host: Host, info: Remote) {
     }
     val connection = a.connection
     val scope = rememberCoroutineScope()
-    val configured = if (host.config?.passwordAuth == true) host.identity?.hasPassword == true else host.identity?.publicKey != null
+    val password = host.config?.passwordAuth == true
+    val configured = if (password) host.identity?.hasPassword == true else host.identity?.publicKey != null
     val pinned = hasVerifiedRoute(host.config?.strict == true, info.address, info.fingerprint)
+    val verify = !pinned || connection?.error == R.string.trust_needed
+    val connected = connection?.session?.connected() == true
+    val checking = check.message == R.string.testing
+    val prompt = rememberSshPassword(a, password && !verify && !connected && !checking &&
+        host.config == connection?.host?.config && info.fingerprint == connection?.host?.info?.fingerprint,
+        ::connectWithPassword)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val autoConnect = a.preferences.autoConnect
     LaunchedEffect(connection,lifecycle,autoConnect,a.covered) {
         if (!a.covered && mayConnectAutomatically(autoConnect, configured, pinned, host.config?.unlock != false))
-            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { connection?.load(true) }
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { if (connection?.error == 0) connection.load(true) }
     }
     fun connect() {
         val run: () -> Unit = { scope.launch { connection?.load(true,unlocked = true) } }
@@ -52,9 +59,10 @@ fun Overview(a: Actions, host: Host, info: Remote) {
     }
     val refresh: () -> Unit = {
         when {
-            connection == null || !pinned || connection.error == R.string.trust_needed -> test()
-            !configured -> a.go(Page.Ssh)
-            !connection.busy -> connect()
+            checking || connection?.busy == true -> Unit
+            connection == null || verify -> test()
+            !connected && !configured -> if (password) prompt() else a.go(Page.Ssh)
+            else -> connect()
         }
     }
     ScreenScaffold(host.name,s(R.string.ssh_os,host.os),a.back,
@@ -63,8 +71,16 @@ fun Overview(a: Actions, host: Host, info: Remote) {
         if (connection != null) {
             if (connection.busy) Text(s(R.string.connecting),style = Body,color = Blue)
             else if (connection.error != 0) Text(s(connection.error),style = Body,color = Red)
-            else if (host.config?.unlock == true && connection.session == null) TextButton(refresh) { Text(s(R.string.unlock_needed)) }
-            else if (!configured) Text(s(R.string.missing_identity),style = Body,color = Muted)
+            else if (!password && !configured && !verify) Text(s(R.string.missing_identity),style = Body,color = Muted)
+            if (!a.preview && !connection.busy && !connected && !checking) {
+                when {
+                    verify -> BottomActions(s(R.string.verify_host), test, icon = R.drawable.ic_shield)
+                    password -> BottomActions(s(R.string.ssh_enter_password), prompt,
+                        if (configured) s(R.string.ssh_use_saved) else null, ::connect, icon = R.drawable.ic_key)
+                    else -> BottomActions(s(if (configured) R.string.ssh_connect else R.string.authentication), refresh)
+                }
+                Spacer(Modifier.height(12.dp))
+            }
         }
         if (!a.preview && !pinned) InfoBanner(Tone.Warn, s(R.string.unchecked), s(R.string.trust_needed))
         Card {

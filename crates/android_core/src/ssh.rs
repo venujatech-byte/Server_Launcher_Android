@@ -165,7 +165,7 @@ pub enum RemoteError {
     Permission,
 }
 use RemoteError::*;
-use russh::keys::{PrivateKey, PrivateKeyWithHashAlg};
+mod login;
 
 pub(crate) struct Verify {
     pin: String,
@@ -205,81 +205,6 @@ pub struct Session {
     pub(crate) workspace: String,
     active: store::RouteLease,
     retired: tokio::sync::watch::Sender<bool>,
-}
-
-#[uniffi::export]
-pub async fn connect_saved(id: String) -> Result<Arc<Session>, RemoteError> {
-    scoped(async move {
-        let (h, active) = store::login(&id).map_err(|_| Locked)?;
-        let cfg = h.config;
-        let verify = Verify::require_pin(cfg.strict, h.fingerprint)?;
-        let route = format!(
-            "{}@[{}]:{}\n{}",
-            cfg.user, cfg.address, cfg.port, verify.pin
-        );
-        let options = client::Config {
-            keepalive_interval: (cfg.keepalive > 0)
-                .then(|| Duration::from_secs(cfg.keepalive.into())),
-            inactivity_timeout: Some(Duration::from_secs(180)),
-            ..Default::default()
-        };
-        let at = Instant::now();
-        let mut handle = tokio::time::timeout(
-            Duration::from_secs(5),
-            client::connect(Arc::new(options), (cfg.address.as_str(), cfg.port), verify),
-        )
-        .await
-        .map_err(|_| Offline)?
-        .map_err(|e| {
-            if matches!(e, russh::Error::UnknownKey) {
-                Trust
-            } else {
-                Offline
-            }
-        })?;
-        let latency_ms = at.elapsed().as_millis() as u64;
-        if !store::active(&active, &id) {
-            return Err(Trust);
-        }
-        let authenticate = async {
-            if cfg.password_auth {
-                let mut value = h.password.ok_or(Missing)?;
-                handle
-                    .authenticate_password(cfg.user, std::mem::take(&mut *value))
-                    .await
-                    .map_err(|_| Denied)
-            } else {
-                let key = PrivateKey::from_bytes(&h.key.ok_or(Missing)?).map_err(|_| Missing)?;
-                handle
-                    .authenticate_publickey(
-                        cfg.user,
-                        PrivateKeyWithHashAlg::new(Arc::new(key), None),
-                    )
-                    .await
-                    .map_err(|_| Denied)
-            }
-        };
-        if !tokio::time::timeout(Duration::from_secs(8), authenticate)
-            .await
-            .map_err(|_| Offline)??
-            .success()
-        {
-            return Err(Denied);
-        }
-        if !store::active(&active, &id) {
-            return Err(Trust);
-        }
-        Ok(Arc::new(Session {
-            handle,
-            latency_ms,
-            route,
-            workspace: id,
-            active,
-            retired: tokio::sync::watch::channel(false).0,
-        }))
-    })
-    .await
-    .map_err(|_| Offline)?
 }
 
 const SUMMARY: &str = r#"grep '^PRETTY_NAME=' /etc/os-release 2>/dev/null

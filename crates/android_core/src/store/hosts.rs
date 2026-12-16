@@ -1,9 +1,24 @@
 //! Saved SSH profiles, pin reviews and session admission.
 use super::*;
 
-pub(crate) fn login(id: &str) -> Result<(Entry, RouteLease), VaultError> {
+pub(crate) fn login(
+    id: &str,
+    reviewed: Option<(&HostConfig, &str)>,
+) -> Result<(Entry, RouteLease), VaultError> {
     let guard = VAULT.lock().map_err(|_| Locked)?;
     let data = guard.as_ref().ok_or(Locked)?.read()?;
+    let entry = login_entry(data, id, reviewed)?;
+    if ROUTES.borrow().as_deref() != Some(id) {
+        ROUTES.send_replace(Some(id.to_owned()));
+    }
+    Ok((entry, ROUTES.subscribe()))
+}
+
+fn login_entry(
+    data: Data,
+    id: &str,
+    reviewed: Option<(&HostConfig, &str)>,
+) -> Result<Entry, VaultError> {
     if data.active != id {
         return Err(Invalid);
     }
@@ -16,11 +31,23 @@ pub(crate) fn login(id: &str) -> Result<(Entry, RouteLease), VaultError> {
     if entry.config.unlock && entry.protected.is_none() {
         return Err(Locked);
     }
-    entry.reveal()?;
-    if ROUTES.borrow().as_deref() != Some(id) {
-        ROUTES.send_replace(Some(id.to_owned()));
+    if let Some((config, pin)) = reviewed {
+        if !config.strict
+            || pin.is_empty()
+            || entry.config != *config
+            || entry.fingerprint.as_deref() != Some(pin)
+        {
+            return Err(Invalid);
+        }
+        // A one-off method still needs the real Keystore gate, but does
+        // not deserialize protected credentials or retrieve a fallback.
+        drop(entry.open_identity()?);
+        entry.password = None;
+        entry.key = None;
+    } else {
+        entry.reveal()?;
     }
-    Ok((entry, ROUTES.subscribe()))
+    Ok(entry)
 }
 
 impl HostConfig {
@@ -137,4 +164,42 @@ pub(crate) fn trust(
         }
         accept(data, host, old, candidate, replace)
     })
+}
+
+#[test]
+fn reviewed_route_cannot_use_or_mutate_saved_credentials() {
+    fn fixture() -> Data {
+        serde_json::from_str(r#"{"format_version":2,"active":"a","hosts":[{"id":"a","name":"Demo","address":"host.example","port":22,"user":"demo","directory":"","strict":true,"unlock":false,"keepalive":30,"password_auth":true,"fingerprint":"approved","password":"fixture"}]}"#).unwrap()
+    }
+    let config = fixture().hosts.remove(0).config;
+    let check = |d: Data| login_entry(d, "a", Some((&config, "approved")));
+    let manual = check(fixture()).unwrap();
+    assert!(manual.password.is_none() && manual.key.is_none());
+    assert!(
+        login_entry(fixture(), "a", None)
+            .unwrap()
+            .password
+            .is_some()
+    );
+    let mut other = fixture();
+    other.active = "b".into();
+    assert!(check(other).is_err());
+    let mut replaced = fixture();
+    replaced.hosts[0].fingerprint = Some("replacement".into());
+    assert!(check(replaced).is_err());
+    let edits: [fn(&mut HostConfig); 8] = [
+        |h: &mut HostConfig| h.user.push('x'),
+        |h| h.address.push('z'),
+        |h| h.port = 0,
+        |h| h.strict = false,
+        |h| h.password_auth = false,
+        |h| h.directory.push('x'),
+        |h| h.keepalive = 0,
+        |h| h.unlock = true,
+    ];
+    for update in edits {
+        let mut stale = fixture();
+        update(&mut stale.hosts[0].config);
+        assert!(check(stale).is_err());
+    }
 }

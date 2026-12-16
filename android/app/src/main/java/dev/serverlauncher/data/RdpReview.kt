@@ -1,8 +1,5 @@
 package dev.serverlauncher.data
 
-import java.nio.ByteBuffer
-import java.nio.CharBuffer
-
 internal enum class RdpSize(val width: UShort, val height: UShort) {
     Small(800u,600u), Standard(1024u,768u), Wide(1280u,720u)
 }
@@ -33,14 +30,6 @@ internal fun groupedFingerprint(bytes: ByteArray): String = buildString {
     }
 }
 
-/** Reject malformed UTF-16, oversize UTF-8 and multiline input. Never replace or truncate. */
-internal fun rdpPasswordBytes(value: CharSequence): ByteArray? {
-    if (value.length !in 1..512 || value.any { it == '\u0000' || it == '\n' || it == '\r' }) return null
-    val buf = ByteBuffer.allocate(512)
-    return try {
-        val encoder = Charsets.UTF_8.newEncoder()
-        if (encoder.encode(CharBuffer.wrap(value),buf,true).isUnderflow && encoder.flush(buf).isUnderflow)
-            buf.array().copyOf(buf.position())
-        else null
-    } finally { buf.array().fill(0) }
+internal fun rdpPasswordBytes(value: CharSequence): ByteArray? = passwordBytes(value, 512) {
+    it == '\u0000' || it == '\n' || it == '\r'
 }

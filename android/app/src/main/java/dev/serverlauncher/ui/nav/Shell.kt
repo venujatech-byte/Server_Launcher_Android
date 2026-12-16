@@ -136,16 +136,26 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
     fun gated(required: Boolean, operation: () -> Unit) {
         if (required && data != null) unlock(operation) else operation()
     }
+    fun afterSave() {
+        val selected = data?.hosts?.firstOrNull { it.id == data?.active }
+        // A new entry also discards the just-completed fingerprint inspection.
+        if (selected?.passwordAuth == true) nav.navigate(Route(Page.Overview, Page.Home)) {
+            popUpTo(nav.graph.startDestinationId)
+        } else go(Page.Home)
+    }
     val actions = Actions({ go(it) }, {
         if (nav.previousBackStackEntry == null) go(Page.Home) else nav.popBackStack()
     }, { scope.launch { drawer.open() } },
         { go(Page.Review, projectId(active,it)) }, active,
         { config -> gated(config.unlock || saved?.config?.unlock == true && config.id == saved.id) {
-            commit({ saveHost(config) }, kind = ActivityKind.Host) { go(Page.Home) }
+            commit({ saveHost(config) }, kind = ActivityKind.Host, done = ::afterSave)
         } },
         { id -> commit({ deleteHost(id) }, kind = ActivityKind.Host) { go(Page.Home) } },
         unlock, { inspection, replace, required -> gated(required || saved?.config?.unlock == true) {
-            commit({ inspection.trustAndSave(replace) }, kind = ActivityKind.Security) { go(Page.Home) }
+            commit({ inspection.trustAndSave(replace) }, kind = ActivityKind.Security) {
+                connection?.keyReviewed()
+                afterSave()
+            }
         } }, data == null,
         { operation -> gated(saved?.config?.unlock == true) { commit(operation, R.string.key_error, ActivityKind.Security) {} } }, connection, drawer.isOpen || drawer.targetValue == DrawerValue.Open,
         data?.recent.orEmpty(), { id -> commit({ recordAction(id) }) {} }, integration, data?.servers.orEmpty(),

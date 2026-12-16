@@ -105,14 +105,14 @@ internal fun TextFieldState.forgetSecret() {
 }
 
 @Composable
-internal fun VaultPasswordField(label: String, state: TextFieldState, enabled: Boolean) {
+internal fun VaultPasswordField(label: String, state: TextFieldState, enabled: Boolean, maxLength: Int = 512) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)) {
         Text(label, color = Dim, style = Small)
         BasicSecureTextField(
             state, Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(top = 10.dp)
                 .semantics { contentDescription = label },
             enabled = enabled,
-            inputTransformation = InputTransformation.maxLength(512),
+            inputTransformation = InputTransformation.maxLength(maxLength),
             textObfuscationMode = TextObfuscationMode.Hidden,
             textStyle = type(16).copy(color = Ink),
             cursorBrush = SolidColor(Accent)
