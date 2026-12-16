@@ -34,6 +34,12 @@ private val keys = listOf(
 internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label: String, account: String, review: (() -> Unit)? = null) {
     var zoom by remember { mutableIntStateOf(1) }
     var typing by remember(run,frame) { mutableStateOf(false) }
+    val clip = rememberViewerClipboard(run,frame)
+    if (clip?.showing == true) {
+        ViewerClipboardPanel(clip,account,run.port)
+        return
+    }
+    val transferring = clip?.busy == true
     if (typing) {
         ViewerTextPrompt(run,account) { typing = false }
         return
@@ -42,7 +48,7 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
         val mode = s(if (run.interactive) R.string.vnc_control else R.string.vnc_view_only)
         Text(s(R.string.vnc_resolution,mode,frame.width,frame.height),
             Modifier.weight(1f),style = Small,color = if (run.interactive) Orange else Green)
-        if (review != null) TextButton(review) { Text(s(R.string.png_review)) }
+        if (review != null) TextButton(review,enabled = !transferring) { Text(s(R.string.png_review)) }
         TextButton({ zoom = if (zoom == 4) 1 else zoom * 2 }) {
             Text(if (zoom == 4) s(R.string.vnc_fit) else s(R.string.vnc_zoom,zoom * 2))
         }
@@ -73,9 +79,14 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
         }
     }
     if (run.interactive) {
-        Text(s(R.string.vnc_input_hint),style = Body,color = Muted)
+        val notice = clip?.message ?: 0
+        Text(s(if (notice == 0) R.string.vnc_input_hint else notice),style = Body,
+            color = if (notice == 0) Muted else Ink)
         Row(Modifier.horizontalScroll(rememberScrollState())) {
-            if (run.typingAvailable) TextButton({ typing = true },enabled = !run.inputBusy) {
+            if (clip != null) TextButton(clip::open,enabled = !run.inputBusy && !transferring) {
+                Text(s(R.string.clip_button))
+            }
+            if (run.typingAvailable) TextButton({ typing = true },enabled = !run.inputBusy && !transferring) {
                 Text(s(R.string.viewer_type))
             }
             for ((label,key) in keys) TextButton({ run.key(key) }) { Text(label) }

@@ -1,5 +1,6 @@
 package dev.serverlauncher.ui.screens
 
+import android.view.ViewTreeObserver
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
@@ -7,6 +8,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,6 +41,16 @@ internal fun ViewerPanel(
     Dialog(onDismissRequest = close,properties = DialogProperties(
         dismissOnClickOutside = false,usePlatformDefaultWidth = false,securePolicy = SecureFlagPolicy.SecureOn,
     )) {
+        // A sharing session must not outlive its foreground window, including multi-window changes.
+        if (run.clipboardApproved) {
+            val view = LocalView.current
+            DisposableEffect(run,view) {
+                val observer = view.viewTreeObserver
+                val listener = ViewTreeObserver.OnWindowFocusChangeListener { focused -> if (!focused) close() }
+                observer.addOnWindowFocusChangeListener(listener)
+                onDispose { if (observer.isAlive) observer.removeOnWindowFocusChangeListener(listener) }
+            }
+        }
         Column(Modifier.fillMaxSize().background(Background).safeDrawingPadding().imePadding()
             .padding(horizontal = 12.dp,vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

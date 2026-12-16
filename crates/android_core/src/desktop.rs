@@ -1,7 +1,10 @@
 //! User-selected, authenticated desktops inside an existing pinned SSH
 //! session. No arbitrary destination, local listener or unencrypted socket.
 mod actor;
+pub(crate) mod clipboard;
+mod cut_text;
 pub(crate) use actor::deliver;
+use clipboard::Clipboard;
 mod protocol;
 #[cfg(test)]
 mod tests;
@@ -67,6 +70,7 @@ pub(crate) type Event = (Input, Reply<()>);
 pub(crate) struct Requests {
     pub frames: mpsc::Receiver<Reply<Vec<DesktopRect>>>,
     pub events: mpsc::Receiver<Event>,
+    pub clipboard: Option<Arc<Clipboard>>,
 }
 pub(crate) struct Route {
     live: Live,
@@ -80,6 +84,7 @@ pub struct DesktopViewer {
     route: Route,
     frames: mpsc::Sender<Reply<Vec<DesktopRect>>>,
     events: Mutex<mpsc::Sender<Event>>,
+    clipboard: Option<Arc<Clipboard>>,
 }
 
 fn permitted(port: u16, password: &[u8]) -> bool {
@@ -95,8 +100,12 @@ impl Session {
         port: u16,
         password: Vec<u8>,
         interactive: bool,
+        clipboard: bool,
     ) -> Result<Arc<DesktopViewer>> {
         let password = Zeroizing::new(password);
+        if clipboard && !interactive {
+            return Err(Permission);
+        }
         if !permitted(port, &password) {
             return Err(Failed);
         }
@@ -116,6 +125,7 @@ impl Session {
                     channel.into_stream(),
                     password,
                     interactive,
+                    clipboard,
                     Arc::new(move || owner.connected()),
                     async move { lease.until_retired().await },
                 )
@@ -136,6 +146,7 @@ async fn start(
     stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
     password: Zeroizing<Vec<u8>>,
     interactive: bool,
+    clipboard: bool,
     live: Live,
     retired: impl Future<Output = ()> + Send + 'static,
 ) -> Result<Arc<DesktopViewer>> {
@@ -147,7 +158,8 @@ async fn start(
     } else {
         Controls::ViewOnly
     };
-    route.run(size, controls, retired, move |requests| {
+    let clipboard = clipboard.then(|| Clipboard::new(true));
+    route.run(size, controls, clipboard, retired, move |requests| {
         actor::serve(guarded, size, requests)
     })
 }
@@ -169,6 +181,7 @@ impl Route {
         self,
         size: Size,
         controls: Controls,
+        clipboard: Option<Arc<Clipboard>>,
         retired: impl Future<Output = ()> + Send + 'static,
         serve: impl FnOnce(Requests) -> F + Send + 'static,
     ) -> Result<Arc<DesktopViewer>>
@@ -178,19 +191,27 @@ impl Route {
         if !(self.live)() {
             return Err(Offline);
         }
+        if clipboard.is_some() && controls == Controls::ViewOnly {
+            return Err(Permission);
+        }
         let mut shutdown = self.stop.subscribe();
+        let mailbox = clipboard.clone();
         let (frames, frame_rx) = mpsc::channel(1);
         let (events, event_rx) = mpsc::channel(1);
         RUNTIME.spawn(async move {
             let requests = Requests {
                 frames: frame_rx,
                 events: event_rx,
+                clipboard: mailbox.clone(),
             };
             tokio::select! {
                 biased;
                 _ = shutdown.changed() => {}
                 _ = retired => {}
                 _ = serve(requests) => {}
+            }
+            if let Some(clip) = mailbox {
+                clip.clear();
             }
         });
         Ok(Arc::new(DesktopViewer {
@@ -199,6 +220,7 @@ impl Route {
             route: self,
             frames,
             events: Mutex::new(events),
+            clipboard,
         }))
     }
 }
@@ -264,6 +286,9 @@ impl DesktopViewer {
     }
     pub fn disconnect(&self) {
         self.route.stop.send_replace(true);
+        if let Some(clip) = &self.clipboard {
+            clip.clear();
+        }
     }
     pub async fn next_frame(self: Arc<Self>) -> Result<Vec<DesktopRect>> {
         self.exchange(&self.frames, |reply| reply).await
@@ -293,7 +318,7 @@ impl DesktopViewer {
             return Err(Failed);
         }
         let line = std::str::from_utf8(&text).map_err(|_| Failed)?;
-        if line.chars().count() > 128 || line.contains(crate::tasks::hidden) {
+        if !clipboard::line(line, 128) {
             return Err(Failed);
         }
         let chars = Zeroizing::new(line.chars().collect());

@@ -16,6 +16,13 @@ fn password() -> Zeroizing<Vec<u8>> {
 }
 
 async fn fixture(interactive: bool) -> (Arc<DesktopViewer>, DuplexStream, oneshot::Sender<()>) {
+    with_clipboard(interactive, false).await
+}
+
+async fn with_clipboard(
+    interactive: bool,
+    share: bool,
+) -> (Arc<DesktopViewer>, DuplexStream, oneshot::Sender<()>) {
     let (stream, mut peer) = io::duplex(4096);
     peer.write_all(&welcome()).await.unwrap();
     let (retire, done) = oneshot::channel();
@@ -23,6 +30,7 @@ async fn fixture(interactive: bool) -> (Arc<DesktopViewer>, DuplexStream, onesho
         stream,
         password(),
         interactive,
+        share,
         Arc::new(|| true),
         async move {
             let _ = done.await;
@@ -173,7 +181,7 @@ async fn bad_encodings_bounds_and_oversized_cumulative_updates_fail_closed() {
         let mut raw = FRAME.to_vec();
         raw[i] = val;
         assert!(matches!(
-            protocol::update(&mut &raw[..], Size(16, 8)).await,
+            protocol::update(&mut &raw[..], Size(16, 8), None).await,
             Err(Failed)
         ));
     }
@@ -181,12 +189,12 @@ async fn bad_encodings_bounds_and_oversized_cumulative_updates_fail_closed() {
     huge.resize(16 + 2048 * 1152 * 4, 0);
     huge.extend_from_slice(&FRAME[4..]);
     assert!(matches!(
-        protocol::update(&mut &huge[..], Size(2048, 1152)).await,
+        protocol::update(&mut &huge[..], Size(2048, 1152), None).await,
         Err(Failed)
     ));
     let mut cut = &[3, 0, 0, 0, 0, 1, 0, 1][..];
     assert!(matches!(
-        protocol::update(&mut cut, Size(16, 8)).await,
+        protocol::update(&mut cut, Size(16, 8), None).await,
         Err(Failed)
     ));
 }
@@ -225,6 +233,7 @@ async fn retired_before_handshake_never_writes() {
     let result = start(
         stream,
         password(),
+        false,
         false,
         Arc::new(move || active.load(Ordering::Acquire)),
         std::future::pending(),
@@ -295,3 +304,5 @@ async fn text_is_one_explicit_write_of_paired_keysyms_or_nothing() {
         assert_eq!(pair, &[4, 1, 0, 0, a, b, c, d, 4, 0, 0, 0, a, b, c, d]);
     }
 }
+
+mod sharing;

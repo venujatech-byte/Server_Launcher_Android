@@ -66,7 +66,8 @@ class VncPanelRoboTest {
         var calls = 0
         var mayControl = false
         lateinit var bytes: ByteArray
-        override suspend fun openVnc(port: UShort, password: ByteArray, interactive: Boolean): DesktopViewer {
+        override suspend fun openVnc(port: UShort, password: ByteArray, interactive: Boolean, clipboard: Boolean): DesktopViewer {
+            check(!clipboard)
             check(port == 5901u.toUShort() && password.size == 4)
             calls++
             mayControl = interactive

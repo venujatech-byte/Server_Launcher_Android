@@ -1,0 +1,24 @@
+<resources>
+    <string name="clip_allow">Text clipboard</string>
+    <string name="clip_scope">Review one item at a time. No automatic sync or paste. Losing focus disconnects this session.</string>
+    <string name="clip_button">Clipboard</string>
+    <string name="clip_label">Remote text</string>
+    <string name="clip_notice">Never transfer passwords or private data. Other apps on the destination may read its clipboard.</string>
+    <string name="clip_vnc">Classic VNC: one plain Latin-1 line up to 4,096 characters. To receive, start waiting here, then copy on the remote desktop.</string>
+    <string name="clip_read">Read text from phone</string>
+    <string name="clip_request">Wait for remote copy</string>
+    <string name="clip_outgoing">Phone → remote</string>
+    <string name="clip_incoming">Remote → phone</string>
+    <string name="clip_expiry">Check the entire line. This preview expires in 30 seconds.</string>
+    <string name="clip_send">Send to remote</string>
+    <string name="clip_copy">Copy to phone</string>
+    <string name="clip_copied">Copied to the phone clipboard. Paste manually.</string>
+    <string name="clip_waiting">Waiting up to 20 seconds. Copy text on the remote desktop now.</string>
+    <string name="clip_invalid">Choose one supported plain text item. Sensitive clips, rich text and files cannot be sent.</string>
+    <string name="clip_empty">No supported remote text received.</string>
+    <string name="clip_unavailable">Text clipboard is not available in this session.</string>
+    <string name="clip_sending">Sending text…</string>
+    <string name="clip_sent">Text sent to the VNC service. Paste manually on the remote desktop.</string>
+    <string name="clip_failed">Could not complete the transfer. Check the destination before trying again.</string>
+    <string name="clip_expired">Preview expired or the session changed. Nothing was copied.</string>
+</resources>

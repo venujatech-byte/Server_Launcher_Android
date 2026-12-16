@@ -173,6 +173,7 @@ fn viewer(interactive: bool) -> (Arc<DesktopViewer>, DuplexStream, oneshot::Send
         .run(
             size,
             controls(InputFlags::all(), interactive).unwrap(),
+            None,
             async move {
                 let _ = done.await;
             },

@@ -1,6 +1,6 @@
 //! A single owner drops both halves on cancellation. Frame requests and
 //! input have separate bounded queues: a still desktop must not block taps.
-use super::{Offline, Reply, Requests, Result, Size, protocol};
+use super::{Offline, Reply, Requests, Result, Size, clipboard::Transfer, cut_text, protocol};
 use std::time::Duration;
 use tokio::{
     io::{self, AsyncRead, AsyncWrite, AsyncWriteExt},
@@ -30,6 +30,7 @@ pub(super) async fn serve(
     let Requests {
         mut frames,
         mut events,
+        clipboard,
     } = requests;
     let (mut reader, writer) = io::split(stream);
     let writer = Mutex::new(writer);
@@ -38,6 +39,14 @@ pub(super) async fn serve(
         let mut incremental = false;
         while let Some(reply) = frames.recv().await {
             let poll = async {
+                // Share the active viewer pump; a dormant screen never
+                // consumes a request or sends anything in the background.
+                if let Some(Transfer::Offer(text, ack)) = clipboard
+                    .as_ref()
+                    .and_then(|c| c.take_if(|r| matches!(r, Transfer::Offer(..))))
+                {
+                    cut_text::offer(&mut *writer.lock().await, text, ack).await?;
+                }
                 if !pending {
                     let request = size.request(incremental);
                     writer
@@ -48,7 +57,7 @@ pub(super) async fn serve(
                         .map_err(|_| Offline)?;
                     incremental = true;
                 }
-                let frame = protocol::update(&mut reader, size).await?;
+                let frame = protocol::update(&mut reader, size, clipboard.as_deref()).await?;
                 pending = frame.is_none();
                 Ok(frame.unwrap_or_default())
             };

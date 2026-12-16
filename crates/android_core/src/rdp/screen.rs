@@ -42,6 +42,7 @@ pub(super) async fn serve<S: AsyncRead + AsyncWrite + Send + Sync + Unpin>(
     Requests {
         mut frames,
         mut events,
+        clipboard: _,
     }: Requests,
 ) {
     let (mut reader, writer) = split_tokio_framed(framed);

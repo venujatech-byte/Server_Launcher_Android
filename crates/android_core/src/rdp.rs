@@ -105,8 +105,13 @@ impl Session {
         height: u16,
         interactive: bool,
         security: RdpSecurity,
+        clipboard: bool,
     ) -> Result<Arc<DesktopViewer>> {
         let login = Login::new(expected_sha256, user, password, width, height, security)?;
+        // Do not imply support until a clipboard channel is negotiated.
+        if clipboard {
+            return Err(Permission);
+        }
         if !self.connected() {
             return Err(Offline);
         }
@@ -129,6 +134,7 @@ impl Session {
                 route.run(
                     size,
                     controls,
+                    None,
                     async move { lease.until_retired().await },
                     move |requests| screen::serve(framed, stage, size, io_channel, requests),
                 )

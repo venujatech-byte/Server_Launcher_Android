@@ -28,7 +28,11 @@ impl Size {
     }
 }
 
-async fn discard(reader: &mut (impl AsyncRead + Unpin), length: u32, max: u32) -> Result<()> {
+pub(super) async fn discard(
+    reader: &mut (impl AsyncRead + Unpin),
+    length: u32,
+    max: u32,
+) -> Result<()> {
     if length > max {
         return Err(Failed);
     }
@@ -102,14 +106,12 @@ pub(super) async fn handshake(
 pub(super) async fn update(
     reader: &mut (impl AsyncRead + Unpin),
     size: Size,
+    clipboard: Option<&super::clipboard::Clipboard>,
 ) -> Result<Option<Vec<DesktopRect>>> {
     match timeout(Duration::from_secs(1), reader.read_u8()).await {
         Err(_) | Ok(Ok(2)) => return Ok(None), // Idle or bell.
         Ok(Ok(3)) => {
-            let mut padding = [0; 3];
-            reader.read_exact(&mut padding).await.map_err(|_| Offline)?;
-            let length = reader.read_u32().await.map_err(|_| Offline)?;
-            discard(reader, length, 64 * 1024).await?; // Never import server clipboard.
+            super::cut_text::incoming(reader, clipboard).await?;
             return Ok(None);
         }
         Ok(Ok(0)) => {}

@@ -33,6 +33,8 @@ internal class ViewerRun(
         private set
     var interactive by mutableStateOf(false)
         private set
+    var clipboardApproved by mutableStateOf(false)
+        private set
     var typingAvailable by mutableStateOf(false)
         private set
     var inputBusy by mutableStateOf(false)
@@ -44,6 +46,7 @@ internal class ViewerRun(
 
     private var closed = false
     @Volatile private var viewer: DesktopViewer? = null
+    private var attached: ViewerClipboard? = null
     private var reader: Job? = null
     private var input: Job? = null
 
@@ -51,13 +54,30 @@ internal class ViewerRun(
     fun owns(display: ViewerFrame) = !closed && frame === display && display.revision != 0 &&
         current() && viewerAlive()
 
-    fun startVnc(password: ByteArray, control: Boolean) {
+    fun clipboard(display: ViewerFrame, focused: () -> Boolean): ViewerClipboard? {
+        val device = viewer ?: return null
+        if (attached != null || !clipboardApproved || !interactive || frame !== display) return null
+        return ViewerClipboard(scope,device,port.toInt() != 3389) {
+            focused() && owns(display)
+        }.also { attached = it }
+    }
+
+    fun detach(clip: ViewerClipboard?) {
+        if (clip == null || attached !== clip) return
+        attached = null
+        val interrupted = clip.busy
+        clip.close()
+        // A cancelled native operation has an ambiguous outcome. Do not rearm on that session.
+        if (interrupted && !closed) { failure = R.string.vnc_offline; close() }
+    }
+
+    fun startVnc(password: ByteArray, control: Boolean, clipboard: Boolean = false) {
         if (port.toInt() !in 5900..5999 ||
             password.size !in 1..8 || password.any { it.toInt() !in 32..126 }) {
             password.fill(0)
             return
         }
-        start(password,control,ViewerProtocol.VNC) { ssh.openVnc(port,password,control) }
+        start(password,control,ViewerProtocol.VNC,clipboard) { ssh.openVnc(port,password,control,clipboard) }
     }
 
     fun startRdp(pin: ByteArray, user: String, password: ByteArray, size: RdpSize, control: Boolean, security: RdpSecurity) {
@@ -66,13 +86,14 @@ internal class ViewerRun(
             password.fill(0)
             return
         }
-        start(password,control,ViewerProtocol.RDP) {
-            ssh.openRdp(pin,user,password,size.width,size.height,control,security)
+        start(password,control,ViewerProtocol.RDP,false) {
+            ssh.openRdp(pin,user,password,size.width,size.height,control,security,false)
         }
     }
 
-    private fun start(password: ByteArray, control: Boolean, protocol: ViewerProtocol, open: suspend () -> DesktopViewer) {
-        if (closed || started || !scope.isActive) {
+    private fun start(password: ByteArray, control: Boolean, protocol: ViewerProtocol,
+                      clipboard: Boolean, open: suspend () -> DesktopViewer) {
+        if (closed || started || !scope.isActive || clipboard && !control) {
             password.fill(0)
             return
         }
@@ -84,6 +105,7 @@ internal class ViewerRun(
         }
         started = true
         interactive = control
+        clipboardApproved = clipboard
         reader = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 val device = try { open() } finally { password.fill(0) }
@@ -165,7 +187,10 @@ internal class ViewerRun(
     private fun release() {
         val device = viewer
         viewer = null
+        attached?.close()
+        attached = null
         typingAvailable = false
+        clipboardApproved = false
         input?.cancel()
         frame?.clear()
         frame = null

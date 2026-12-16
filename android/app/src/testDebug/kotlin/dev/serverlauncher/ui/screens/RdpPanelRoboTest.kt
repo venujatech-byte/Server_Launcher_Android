@@ -54,8 +54,9 @@ class RdpPanelRoboTest {
         lateinit var input: ByteArray
         override suspend fun openRdp(
             expectedSha256: ByteArray, user: String, password: ByteArray, width: UShort,
-            height: UShort, interactive: Boolean, security: RdpSecurity,
+            height: UShort, interactive: Boolean, security: RdpSecurity, clipboard: Boolean,
         ): DesktopViewer {
+            check(!clipboard)
             calls++
             used = security
             input = password

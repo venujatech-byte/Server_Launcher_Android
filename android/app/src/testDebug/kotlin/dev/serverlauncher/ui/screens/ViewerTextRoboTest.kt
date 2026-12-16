@@ -57,7 +57,7 @@ class ViewerTextRoboTest {
     private class Owner : Session(NoHandle) {
         val peer = Peer()
         var valid = true
-        override suspend fun openVnc(port: UShort, password: ByteArray, interactive: Boolean): DesktopViewer = peer
+        override suspend fun openVnc(port: UShort, password: ByteArray, interactive: Boolean, clipboard: Boolean): DesktopViewer = peer
     }
 
     private fun withRun(interactive: Boolean = true, supportsText: Boolean = true, check: (ViewerRun,Owner) -> Unit) {
