@@ -1,0 +1,21 @@
+<resources>
+    <string name="tail_title">Tailscale SSH</string>
+    <string name="tail_use">Use Tailscale SSH</string>
+    <string name="tail_connect">Connect with Tailscale</string>
+    <string name="tail_app">Open Tailscale app</string>
+    <string name="tail_no_app">Could not open Tailscale. Install or enable the official Android app first.</string>
+    <string name="tail_review">Connect this phone to your tailnet in the Tailscale app first. The server must allow Tailscale SSH on port 22. This attempt uses your tailnet identity, not a saved password or private key.</string>
+    <string name="tail_hint">For Tailscale SSH, save and verify the host on port 22, then choose Use Tailscale SSH in Overview.</string>
+    <string name="tail_wait">Checking this host with Tailscale SSH…</string>
+    <string name="tail_verify">This SSH connection needs an extra check. Open login.tailscale.com on this phone. Use a trusted browser and approve only the host and account shown above. Then return here within three minutes.</string>
+    <string name="tail_lock">App Lock closes pending SSH checks when you leave. After signing in, unlock and reconnect. If every attempt requires approval, keep this app visible in split screen.</string>
+    <string name="tail_open">Open Tailscale login</string>
+    <string name="tail_browser">Finish the check in your browser on this phone. Waiting for the SSH server, not a browser result.</string>
+    <string name="tail_approved">The SSH server accepted this connection. Confirm the host and account before loading server details.</string>
+    <string name="tail_continue">Continue</string>
+    <string name="tail_invalid">The login request was not recognized. No link was opened.</string>
+    <string name="tail_expired">This SSH check expired. Start a fresh connection.</string>
+    <string name="tail_no_browser">Could not open the login page. Enable a browser for HTTPS links and start a new check.</string>
+    <string name="tail_denied">Tailscale SSH did not authorize this account. Check the remote username and your tailnet SSH policy.</string>
+    <string name="tail_unreachable">Could not reach Tailscale SSH. Check that the phone and server are on the same tailnet, the saved address is the Tailscale IP or MagicDNS name, and the server has Tailscale SSH enabled.</string>
+</resources>

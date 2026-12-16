@@ -10,6 +10,14 @@
 
 File transfers use [Storage Access Framework](https://developer.android.com/training/data-storage/shared/documents-files) grants, not direct storage paths or a broad storage permission. Names and document URIs do not go into the activity journal. Uploads use exclusive staging and SFTP v3 rename, not the overwrite extension. The server must implement standard rename semantics. Changed metadata, missing acknowledgements and short reads are rejected; metadata comparisons do **not** establish cryptographic identity or prevent every server-side race. Listings are bounded to 2,048 entries and 256 response batches. Unsupported or duplicate names and oversized listings produce a partial-listing warning. Links and special files are not downloaded.
 
+### Tailscale SSH
+
+1. Sign in and connect this phone in the [official Android Tailscale app](https://tailscale.com/docs/install/android). The server must have [Tailscale SSH](https://tailscale.com/docs/features/tailscale-ssh) enabled and its tailnet policy must permit the requested account. Ordinary SSH over the VPN still uses the normal key or password controls.
+2. Save the server’s Tailscale IP or MagicDNS name, port **22** and Linux username. Verify its SSH host fingerprint independently. Select **Overview → Use Tailscale SSH**. No saved key or password is required. **Open Tailscale app** is a separate shortcut for joining the tailnet, not an SSH approval.
+3. Review the account and host, then choose **Connect with Tailscale**. If the server requires a check, select **Open Tailscale login** on this phone. Only the recognized official HTTPS check at `login.tailscale.com/a/…` is supported. No arbitrary server link, password fallback or automatic browser launch is allowed. Check the destination and requested host in your trusted browser, then return here and press **Continue** after SSH accepts the connection. No extra page opens when policy allows the connection directly.
+
+The check expires after three minutes. Returning from a browser alone never grants access. Cancelling, leaving the workspace, changing the trusted host, locking or closing the app discards the attempt. If App Lock locks on exit, unlock and start a fresh connection after approval; for per-connection checks keep Server Launcher visible in split screen. Self-hosted login providers and unrecognized banners cannot launch links.
+
 ### Returning from the Android picker
 
 Only a random picker ticket ID enters this helper’s saved state. The activity retains the selected source metadata and returned Android document handles in memory for up to five minutes. A different SSH account, host fingerprint, key fingerprint, authentication mode or workspace cannot consume the ticket. Cancellation, another lock before completion, timeout or process death requires a new selection. No URI grant is persisted.

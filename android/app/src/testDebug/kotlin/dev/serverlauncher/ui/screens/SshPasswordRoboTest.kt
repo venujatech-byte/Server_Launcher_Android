@@ -1,12 +1,16 @@
 package dev.serverlauncher.ui.screens
 
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import dev.serverlauncher.R
 import dev.serverlauncher.data.Connection
@@ -21,9 +25,12 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import uniffi.server_launcher_core.HostConfig
+import uniffi.server_launcher_core.NoHandle
 import uniffi.server_launcher_core.RemoteException
+import uniffi.server_launcher_core.Session
+import uniffi.server_launcher_core.Summary
 
-/** Synthetic identities and denial only. No JNI credentials, file provider, socket or biometric API. */
+/** Synthetic identities only. No JNI credentials, file provider, socket or biometric API. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "en-rUS-w360dp-h720dp-port-mdpi")
@@ -57,12 +64,56 @@ class SshPasswordRoboTest {
 
     @Test fun addOffersPasswordWithoutAskingForAFileOrSecretBeforeTrust() {
         val a = actions(null)
-        owner.get().setContent { LauncherTheme { General(a, null, false) } }
-        ui.onNodeWithText("Password").performScrollTo().performClick()
+        // Model the content area of a small phone, then the remaining height with the IME open.
+        var keyboard by mutableStateOf(false)
+        owner.get().setContent { LauncherTheme {
+            Box(Modifier.size(320.dp, if (keyboard) 268.dp else 480.dp)) { General(a, null, false) }
+        } }
+        ui.onNodeWithText("Password").assertIsDisplayed().performClick()
         ui.onNodeWithText("Password").assertIsSelected()
+        ui.runOnIdle { keyboard = true }
+        ui.onAllNodes(hasSetTextAction())[1].performScrollTo().performTextInput("demo.invalid")
         ui.onNodeWithText("Verify host").assertIsDisplayed()
         ui.onNodeWithText("Import a single-line password file").assertDoesNotExist()
         field.assertDoesNotExist()
+    }
+
+    @Test fun oneTimePasswordCreatesAUsableSessionWithoutSavingTheIdentity() {
+        val target = host.copy(config = config.copy(unlock = false))
+        val route = Connection(target)
+        val a = actions(route)
+        var retired = false
+        var submitted = byteArrayOf()
+        val peer = object : Session(NoHandle) {
+            override fun connected() = !retired
+            override fun retire() { retired = true }
+            override suspend fun summary(): Summary {
+                assertTrue(submitted.isNotEmpty() && submitted.all { it == 0.toByte() })
+                return Summary("Test OS", 42uL, 1u, 2u, 7uL)
+            }
+        }
+        owner.get().setContent { LauncherTheme {
+            val ask = rememberSshPassword(a, true) { profile, fingerprint, secret ->
+                assertEquals(target.config, profile)
+                assertEquals(pin, fingerprint)
+                submitted = secret
+                peer
+            }
+            TextButton(ask) { Text("Prompt") }
+        } }
+        press("Prompt")
+        field.performTextInput("temporary")
+        press("Connect once")
+        field.assertDoesNotExist()
+        assertNull(unlock)
+        assertSame(peer, route.session)
+        assertEquals("Test OS", route.stats?.os)
+        assertNull(route.host.identity)
+        ui.runOnIdle { route.close() }
+        assertTrue(retired)
+        assertNull(route.session)
+        press("Prompt")
+        field.assertTextEquals("")
     }
 
     @Test fun missingPinRequiresVerificationInsteadOfSignIn() {

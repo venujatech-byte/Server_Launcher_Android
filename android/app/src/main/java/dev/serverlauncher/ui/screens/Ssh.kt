@@ -25,6 +25,8 @@ internal fun SshMethod(config: HostConfig, update: (HostConfig) -> Unit) {
     }
     if (config.passwordAuth) Text(s(R.string.ssh_password_hint), Modifier.padding(top = 10.dp),
         style = Body, color = Muted)
+    if (config.port.toInt() == 22) Text(s(R.string.tail_hint), Modifier.padding(top = 8.dp),
+        style = Body, color = Muted)
 }
 
 @Composable

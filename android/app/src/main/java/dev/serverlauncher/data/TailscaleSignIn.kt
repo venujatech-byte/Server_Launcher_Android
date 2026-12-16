@@ -1,0 +1,128 @@
+package dev.serverlauncher.data
+
+import android.os.SystemClock
+import androidx.compose.runtime.*
+import dev.serverlauncher.R
+import kotlinx.coroutines.*
+import uniffi.server_launcher_core.*
+
+internal enum class TailscaleStep { Review, Connecting, Verify, Browser, Continue, Failed }
+
+/** One explicit SSH check. Never publish a session or issue a command while the browser owns focus. */
+internal class TailscaleSignIn(
+    private val scope: CoroutineScope,
+    private val sameOwner: () -> Boolean,
+    private val foreground: () -> Boolean,
+    private val relock: () -> Boolean,
+    private val devicePrompt: () -> Boolean,
+    private val open: suspend (HostConfig,String,TailscaleCheck) -> Session,
+) : TailscaleCheck {
+    var step by mutableStateOf(TailscaleStep.Review)
+        private set
+    var error by mutableIntStateOf(0)
+        private set
+    private var ticket: TailscaleTicket? = null
+    private var running: Job? = null
+    private val accepted = CompletableDeferred<Unit>()
+    private var retired = false
+    private var promptStop = false
+
+    fun ready() = !retired && scope.isActive && sameOwner() && foreground()
+
+    // The callback can run on a Rust worker. Do not expose the token as Compose state or log text.
+    override fun requireLogin(token: String) {
+        scope.launch(Dispatchers.Main.immediate) {
+            if (running?.isActive != true || retired) return@launch
+            if (step != TailscaleStep.Connecting || !sameOwner() || ticket?.offer(token) != true)
+                stop(R.string.tail_invalid)
+            else step = TailscaleStep.Verify
+        }
+    }
+
+    fun launchBrowser(launch: (String) -> Unit) {
+        if (step != TailscaleStep.Verify || !ready()) return
+        val url = ticket?.takeLogin() ?: return stop(R.string.tail_expired)
+        step = TailscaleStep.Browser
+        try { launch(url) }
+        catch (_: RuntimeException) { stop(R.string.tail_no_browser) }
+    }
+
+    fun requestUnlock(unlock: (() -> Unit) -> Unit, authorized: () -> Unit) {
+        val requested = step
+        if (!ready() || requested != TailscaleStep.Review && requested != TailscaleStep.Continue) return
+        promptStop = requested == TailscaleStep.Continue
+        unlock {
+            promptStop = false
+            if (step == requested && ready()) authorized()
+        }
+    }
+
+    fun mayPark(): Boolean {
+        val ownPrompt = promptStop
+        promptStop = false
+        if (retired || !sameOwner() || running?.isActive != true) return false
+        val check = ticket ?: return false
+        // App Lock never allows browser parking. Only this pending device prompt can use
+        // the vault's existing, short-lived keyguard holding policy on older Android.
+        return check.permitStop(relock()) ||
+            ownPrompt && step == TailscaleStep.Continue && check.current && devicePrompt()
+    }
+
+    fun resumed() { ticket?.resumed(); promptStop = false }
+
+    fun approve() {
+        if (step != TailscaleStep.Continue || !ready()) return
+        if (ticket?.current != true) stop(R.string.tail_expired) else accepted.complete(Unit)
+    }
+
+    fun stop(reason: Int = 0) {
+        retired = true
+        ticket?.clear()
+        if (reason != 0) { error = reason; step = TailscaleStep.Failed }
+        running?.cancel()
+    }
+
+    suspend fun authenticate(config: HostConfig, fingerprint: String): Session {
+        if (!ready() || step != TailscaleStep.Review || !hasVerifiedRoute(config.strict,config.address,fingerprint)
+            || config.port.toInt() != 22) throw RemoteException.Trust()
+        val check = TailscaleTicket(SystemClock::elapsedRealtime)
+        ticket = check
+        running = currentCoroutineContext().job
+        step = TailscaleStep.Connecting
+        var parked: Session? = null
+        try {
+            val result = withTimeout(TAILSCALE_WAIT_MS) {
+                val next = open(config,fingerprint,this@TailscaleSignIn)
+                parked = next
+                ensureActive()
+                if (!sameOwner() || !check.current) throw RemoteException.Offline()
+                if (check.challenged) {
+                    step = TailscaleStep.Continue
+                    accepted.await()
+                }
+                ensureActive()
+                if (!ready() || !check.current || !next.connected()) throw RemoteException.Offline()
+                next
+            }
+            parked = null
+            return result
+        } catch (_: TimeoutCancellationException) {
+            error = R.string.tail_expired
+            step = TailscaleStep.Failed
+            throw RemoteException.Offline()
+        } catch (e: RemoteException) {
+            error = when {
+                !check.current -> R.string.tail_expired
+                e is RemoteException.Denied || e is RemoteException.Permission -> R.string.tail_denied
+                e is RemoteException.Trust || e is RemoteException.Locked -> e.messageId()
+                else -> R.string.tail_unreachable
+            }
+            step = TailscaleStep.Failed
+            throw e
+        } finally {
+            check.clear()
+            running = null
+            parked?.let { try { it.retire() } finally { it.close() } }
+        }
+    }
+}

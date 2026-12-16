@@ -111,6 +111,8 @@ fun General(a: Actions, host: Host?, startSsh: Boolean) {
         else if (!config.strict) Text(s(R.string.trust_needed),style = Body,color = Muted)
         if (tried && !valid) Text(s(R.string.invalid),style = Body,color = Red)
         if (tab == 1) Ssh(a,host.takeUnless { targetChanged },config) { config = it } else {
+            SshMethod(config) { config = it }
+            Spacer(Modifier.height(14.dp))
             Card {
                 Spacer(Modifier.height(1.dp))
                 FieldRow(s(R.string.display_name),name,onValue = { name = it })
@@ -122,8 +124,6 @@ fun General(a: Actions, host: Host?, startSsh: Boolean) {
                 }
                 Spacer(Modifier.height(10.dp))
             }
-            Spacer(Modifier.height(18.dp))
-            SshMethod(config) { config = it }
             if (host != null && (a.preview || session != null && !moved)) {
                 Spacer(Modifier.height(18.dp))
                 Rows { ListRow(R.drawable.ic_server,if (a.preview) host.os else a.connection?.stats?.os ?: "–",

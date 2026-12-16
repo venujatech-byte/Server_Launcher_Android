@@ -24,6 +24,8 @@ class Connection(val host: Host) {
     private val lock = Mutex()
     private var generation = 0
     private var pending: Job? = null
+    private var tailscale: TailscaleSignIn? = null
+    private var manualOnly = false
     var session by mutableStateOf<Session?>(null)
         private set
     var stats by mutableStateOf<Summary?>(null)
@@ -44,9 +46,27 @@ class Connection(val host: Host) {
     }
 
     fun close() {
+        tailscale?.stop()
+        tailscale = null
         pending?.cancel()
         reset()
     }
+
+    internal suspend fun signInTailscale(check: TailscaleSignIn) {
+        if (busy || lock.isLocked || tailscale != null || !check.ready() || session?.connected() == true) return
+        tailscale = check
+        manualOnly = true
+        try { load(refresh = true, unlocked = true, once = check::authenticate) }
+        finally { if (tailscale === check) tailscale = null }
+    }
+
+    internal fun background() {
+        // Only an unadopted login can wait for an explicit browser handoff. Never park a live session.
+        if (session == null && pending?.isActive == true && tailscale?.mayPark() == true) return
+        close()
+    }
+
+    internal fun foreground() { tailscale?.resumed() }
 
     /** Re-approving the same key can leave the remembered profile structurally unchanged. */
     internal fun keyReviewed() {
@@ -68,6 +88,8 @@ class Connection(val host: Host) {
     /** Explicit sign-ins never queue behind another attempt or fall back to a stored identity. */
     suspend fun load(refresh: Boolean = false, unlocked: Boolean = false,
                      once: (suspend (HostConfig, String) -> Session)? = null) {
+        // Resuming a browser must never queue a saved password/key attempt behind Tailscale.
+        if (once == null && (tailscale != null || manualOnly && !unlocked && session == null)) return
         val config = host.config ?: return
         val pin = host.info?.fingerprint
         if (pin == null || !hasVerifiedRoute(config.strict, config.address, pin)) {
@@ -86,12 +108,14 @@ class Connection(val host: Host) {
             var attempting = false
             try {
                 if (session?.connected() != true) {
+                    if (manualOnly && tailscale == null && once == null && !unlocked) return
                     clearSession()
                     if (config.unlock && !unlocked) { error = R.string.unlock_needed; return }
                     if (once == null && config.passwordAuth && host.identity?.hasPassword != true) {
                         error = R.string.ssh_password_required
                         return
                     }
+                    if (tailscale == null) manualOnly = false
                     attempting = true
                     val next = if (once == null) connectSaved(host.id) else once(config, pin)
                     if (generation != epoch || !currentCoroutineContext().isActive) {
@@ -111,7 +135,7 @@ class Connection(val host: Host) {
             } catch (e: RemoteException) {
                 if (generation == epoch) {
                     reset()
-                    error = e.messageId()
+                    error = tailscale?.error?.takeIf { it != 0 } ?: e.messageId()
                     if (attempting) ActivityLog.record(host.id, ActivityKind.Connection, ActivityResultCode.Failed)
                 }
             } finally { pending = null; busy = false }
@@ -135,7 +159,8 @@ fun rememberConnection(host: Host?): Connection? {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(connection, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) connection?.close()
+            if (event == Lifecycle.Event.ON_STOP) connection?.background()
+            if (event == Lifecycle.Event.ON_RESUME) connection?.foreground()
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); connection?.close() }

@@ -20,12 +20,17 @@ import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
 import uniffi.server_launcher_core.connectWithPassword
+import uniffi.server_launcher_core.HostConfig
+import uniffi.server_launcher_core.Session
+import uniffi.server_launcher_core.TailscaleCheck
+import uniffi.server_launcher_core.connectTailscale
 
 data class Remote(val address: String, val port: Int, val user: String, val directory: String,
     val uptime: String, val services: String, val verified: Boolean, val lastVerified: String, val fingerprint: String)
 
 @Composable
-fun Overview(a: Actions, host: Host, info: Remote) {
+fun Overview(a: Actions, host: Host, info: Remote,
+             tailscale: suspend (HostConfig, String, TailscaleCheck) -> Session = ::connectTailscale) {
     val check = rememberCheck(host.id)
     if (check.review != null) return check.Result(a)
     val test = {
@@ -71,7 +76,8 @@ fun Overview(a: Actions, host: Host, info: Remote) {
         if (connection != null) {
             if (connection.busy) Text(s(R.string.connecting),style = Body,color = Blue)
             else if (connection.error != 0) Text(s(connection.error),style = Body,color = Red)
-            else if (!password && !configured && !verify) Text(s(R.string.missing_identity),style = Body,color = Muted)
+            else if (!password && !configured && !verify && !connected && host.config?.port?.toInt() != 22)
+                Text(s(R.string.missing_identity),style = Body,color = Muted)
             if (!a.preview && !connection.busy && !connected && !checking) {
                 when {
                     verify -> BottomActions(s(R.string.verify_host), test, icon = R.drawable.ic_shield)
@@ -81,6 +87,8 @@ fun Overview(a: Actions, host: Host, info: Remote) {
                 }
                 Spacer(Modifier.height(12.dp))
             }
+            if (!verify && !checking && host.config == connection.host.config &&
+                info.fingerprint == connection.host.info?.fingerprint) TailscaleSsh(a,connection,tailscale)
         }
         if (!a.preview && !pinned) InfoBanner(Tone.Warn, s(R.string.unchecked), s(R.string.trust_needed))
         Card {

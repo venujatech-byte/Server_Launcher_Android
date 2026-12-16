@@ -29,6 +29,7 @@ internal fun rememberSshPassword(
     a: Actions, available: Boolean, authenticate: suspend (HostConfig, String, ByteArray) -> Session,
 ): () -> Unit {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val unlock = rememberHostUnlock(a)
     val scope = rememberCoroutineScope()
     val connection = a.connection
     val config = connection?.host?.config
@@ -78,7 +79,7 @@ internal fun rememberSshPassword(
     return {
         if (active()) {
             val open: () -> Unit = { if (active()) show = true }
-            if (config?.unlock == true) a.unlock(open) else open()
+            if (config?.unlock == true) unlock(open) else open()
         }
     }
 }

@@ -2,11 +2,13 @@
 //! route; neither the profile nor any stored identity is ever modified.
 use super::*;
 use russh::keys::{PrivateKey, PrivateKeyWithHashAlg};
+use tailscale::TailscaleCheck;
 use zeroize::Zeroizing;
 
 enum Login {
     Saved(String),
     Password(HostConfig, String, Zeroizing<String>),
+    Tailscale(HostConfig, String, Box<dyn TailscaleCheck>),
 }
 
 #[uniffi::export]
@@ -27,6 +29,18 @@ pub async fn connect_with_password(
     connect(Login::Password(config, fingerprint, secret)).await
 }
 
+#[uniffi::export]
+pub async fn connect_tailscale(
+    config: HostConfig,
+    fingerprint: String,
+    challenge: Box<dyn TailscaleCheck>,
+) -> Result<Arc<Session>, RemoteError> {
+    if config.port != 22 {
+        return Err(Trust);
+    }
+    connect(Login::Tailscale(config, fingerprint, challenge)).await
+}
+
 fn typed_password(bytes: Vec<u8>) -> Result<Zeroizing<String>, RemoteError> {
     let bytes = Zeroizing::new(bytes);
     if !(1..=4096).contains(&bytes.len()) {
@@ -44,7 +58,9 @@ async fn connect(request: Login) -> Result<Arc<Session>, RemoteError> {
     scoped(async move {
         let (h, active) = match &request {
             Login::Saved(id) => store::login(id, None),
-            Login::Password(cfg, pin, _) => store::login(&cfg.id, Some((cfg, pin))),
+            Login::Password(cfg, pin, _) | Login::Tailscale(cfg, pin, _) => {
+                store::login(&cfg.id, Some((cfg, pin)))
+            }
         }
         .map_err(|error| match error {
             VaultError::Invalid => Trust,
@@ -70,7 +86,7 @@ async fn establish(
     active: store::RouteLease,
 ) -> Result<Arc<Session>, RemoteError> {
     let cfg = h.config;
-    let verify = Verify::require_pin(cfg.strict, h.fingerprint)?;
+    let mut verify = Verify::require_pin(cfg.strict, h.fingerprint)?;
     let route = format!(
         "{}@[{}]:{}\n{}",
         cfg.user, cfg.address, cfg.port, verify.pin
@@ -81,29 +97,51 @@ async fn establish(
         ..Default::default()
     };
     let at = Instant::now();
-    let mut handle = tokio::time::timeout(
-        Duration::from_secs(5),
-        client::connect(Arc::new(options), (cfg.address.as_str(), cfg.port), verify),
-    )
-    .await
-    .map_err(|_| Offline)?
-    .map_err(|e| {
-        if matches!(e, russh::Error::UnknownKey) {
-            Trust
+    let check = matches!(&request, Login::Tailscale(..)).then(|| {
+        let (send, notice) = tokio::sync::oneshot::channel();
+        verify.notice = Some(send);
+        notice
+    });
+    let open = async {
+        let options = Arc::new(options);
+        let connection = if check.is_some() {
+            let endpoint = tailscale::resolve(&cfg.address).await?;
+            client::connect(options, endpoint, verify).await
         } else {
-            Offline
-        }
-    })?;
+            client::connect(options, (cfg.address.as_str(), cfg.port), verify).await
+        };
+        connection.map_err(|e| match e {
+            russh::Error::UnknownKey => Trust,
+            _ => Offline,
+        })
+    };
+    let mut handle = tokio::time::timeout(Duration::from_secs(5), open)
+        .await
+        .map_err(|_| Offline)??;
     let latency_ms = at.elapsed().as_millis() as u64;
     if !store::active(&active, &cfg.id) {
         return Err(Trust);
     }
+    let wait_seconds = if check.is_some() { 180 } else { 8 };
     let authenticate = async {
-        if cfg.password_auth {
-            let mut value = match request {
-                Login::Saved(_) => h.password.ok_or(Missing)?,
-                Login::Password(_, _, secret) => secret,
-            };
+        // Tailscale SSH identifies the peer through its tailnet connection.
+        // This method never supplies an SSH key or password, even on rejection.
+        let value = match request {
+            Login::Tailscale(_, _, challenge) => {
+                return tailscale::wait(
+                    handle.authenticate_none(cfg.user),
+                    check.ok_or(Offline)?,
+                    challenge,
+                    &active,
+                    &cfg.id,
+                )
+                .await;
+            }
+            Login::Password(_, _, secret) => Some(secret),
+            Login::Saved(_) if cfg.password_auth => Some(h.password.ok_or(Missing)?),
+            Login::Saved(_) => None,
+        };
+        if let Some(mut value) = value {
             handle
                 .authenticate_password(cfg.user, std::mem::take(&mut *value))
                 .await
@@ -116,7 +154,7 @@ async fn establish(
                 .map_err(|_| Denied)
         }
     };
-    if !tokio::time::timeout(Duration::from_secs(8), authenticate)
+    if !tokio::time::timeout(Duration::from_secs(wait_seconds), authenticate)
         .await
         .map_err(|_| Offline)??
         .success()

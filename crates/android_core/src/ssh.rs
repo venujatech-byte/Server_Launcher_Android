@@ -166,16 +166,18 @@ pub enum RemoteError {
 }
 use RemoteError::*;
 mod login;
+mod tailscale;
 
 pub(crate) struct Verify {
     pin: String,
+    notice: Option<tokio::sync::oneshot::Sender<tailscale::Token>>,
 }
 
 impl Verify {
     // Legacy unchecked profiles must be reviewed before any credentials are sent.
     fn require_pin(strict: bool, pin: Option<String>) -> Result<Self, RemoteError> {
         let pin = pin.filter(|p| strict && !p.is_empty()).ok_or(Trust)?;
-        Ok(Self { pin })
+        Ok(Self { pin, notice: None })
     }
 
     fn accepts(&self, fingerprint: &str) -> bool {
@@ -184,6 +186,16 @@ impl Verify {
 }
 impl client::Handler for Verify {
     type Error = russh::Error;
+
+    async fn auth_banner(
+        &mut self,
+        banner: &str,
+        _: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        self.banner(banner);
+        Ok(())
+    }
+
     async fn check_server_key(
         &mut self,
         key: &PublicKeyOrCertificate,
