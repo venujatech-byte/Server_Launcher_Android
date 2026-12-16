@@ -123,6 +123,9 @@ pub(super) async fn connect<S: AsyncRead + AsyncWrite + Unpin + Send + Sync>(
 ) -> Result<(TokioFramed<TlsStream<S>>, ConnectionResult)> {
     let config = options::config(login.size, login.security);
     let mut connector = ClientConnector::new(config, ([127, 0, 0, 1], 0).into());
+    if let Some(mailbox) = &login.clipboard {
+        super::clipboard::attach(&mut connector, mailbox.clone());
+    }
     let mut plain = TokioFramed::new(stream);
     let upgrade = rdp::connect_begin(&mut plain, &mut connector)
         .await

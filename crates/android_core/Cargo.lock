@@ -1504,6 +1504,7 @@ name = "ironrdp"
 version = "0.17.0"
 source = "git+https://github.com/Devolutions/IronRDP.git?rev=64e7e5af293e117e352512a9243f2941d90226b9#64e7e5af293e117e352512a9243f2941d90226b9"
 dependencies = [
+ "ironrdp-cliprdr",
  "ironrdp-connector",
  "ironrdp-core",
  "ironrdp-graphics",
@@ -1528,6 +1529,18 @@ dependencies = [
 name = "ironrdp-bulk"
 version = "0.2.0"
 source = "git+https://github.com/Devolutions/IronRDP.git?rev=64e7e5af293e117e352512a9243f2941d90226b9#64e7e5af293e117e352512a9243f2941d90226b9"
+
+[[package]]
+name = "ironrdp-cliprdr"
+version = "0.9.0"
+source = "git+https://github.com/Devolutions/IronRDP.git?rev=64e7e5af293e117e352512a9243f2941d90226b9#64e7e5af293e117e352512a9243f2941d90226b9"
+dependencies = [
+ "bitflags 2.13.2",
+ "ironrdp-core",
+ "ironrdp-pdu",
+ "ironrdp-svc",
+ "tracing",
+]
 
 [[package]]
 name = "ironrdp-connector"

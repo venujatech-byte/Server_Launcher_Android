@@ -42,7 +42,7 @@ pub(super) async fn serve<S: AsyncRead + AsyncWrite + Send + Sync + Unpin>(
     Requests {
         mut frames,
         mut events,
-        clipboard: _,
+        clipboard,
     }: Requests,
 ) {
     let (mut reader, writer) = split_tokio_framed(framed);
@@ -51,7 +51,14 @@ pub(super) async fn serve<S: AsyncRead + AsyncWrite + Send + Sync + Unpin>(
         let mut bounds = Bounds::new(io_channel);
         let mut image = DecodedImage::new(PixelFormat::BgrA32, width, height);
         while let Some(reply) = frames.recv().await {
-            let poll = update(&mut reader, &writer, &mut stage, &mut image, &mut bounds);
+            let poll = update(
+                &mut reader,
+                &writer,
+                &mut stage,
+                &mut image,
+                &mut bounds,
+                clipboard.is_some(),
+            );
             if !deliver(reply, 15, poll).await {
                 break;
             }
@@ -85,9 +92,13 @@ async fn update<R: AsyncRead + Send + Sync + Unpin, W: AsyncWrite + Send + Sync 
     stage: &mut ActiveStage,
     image: &mut DecodedImage,
     bounds: &mut Bounds,
+    clipboard: bool,
 ) -> Result<Vec<DesktopRect>> {
     let mut damage: Option<Area> = None;
     let deadline = Instant::now() + Duration::from_secs(1);
+    if clipboard {
+        flush_clipboard(stage, writer).await?;
+    }
     for _ in 0..32 {
         if damage.is_some()
             && !find_size(reader.peek())
@@ -127,6 +138,8 @@ async fn update<R: AsyncRead + Send + Sync + Unpin, W: AsyncWrite + Send + Sync 
                     });
                 }
                 Output::ResponseFrame(bytes) => {
+                    // The frame can contain approved clipboard or virtual-file bytes.
+                    let bytes = zeroize::Zeroizing::new(bytes);
                     writer
                         .lock()
                         .await
@@ -145,9 +158,27 @@ async fn update<R: AsyncRead + Send + Sync + Unpin, W: AsyncWrite + Send + Sync 
                 _ => {}
             }
         }
+        if clipboard && action == ironrdp::pdu::Action::X224 {
+            flush_clipboard(stage, writer).await?;
+        }
     }
     bounds.check_time()?;
     Ok(damage.map(|area| pixels(image, area)).into_iter().collect())
+}
+
+async fn flush_clipboard<W: AsyncWrite + Send + Sync + Unpin>(
+    stage: &mut ActiveStage,
+    writer: &Mutex<TokioFramed<W>>,
+) -> Result<()> {
+    if let Some(bytes) = super::clipboard::next(stage)? {
+        writer
+            .lock()
+            .await
+            .write_all(&bytes)
+            .await
+            .map_err(|_| Offline)?;
+    }
+    Ok(())
 }
 
 fn pixels(image: &DecodedImage, area: Area) -> DesktopRect {

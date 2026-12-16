@@ -10,6 +10,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.fragment.app.FragmentActivity
+import dev.serverlauncher.R
+import dev.serverlauncher.data.RdpSize
 import dev.serverlauncher.ui.theme.LauncherTheme
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
@@ -72,12 +74,20 @@ class ViewerClipboardRoboTest {
             check(interactive && clipboard)
             return peer
         }
+
+        override suspend fun openRdp(
+            expectedSha256: ByteArray, user: String, password: ByteArray, width: UShort,
+            height: UShort, interactive: Boolean, security: RdpSecurity, clipboard: Boolean,
+        ): DesktopViewer {
+            check(interactive && clipboard && security == RdpSecurity.NLA)
+            return peer
+        }
     }
 
-    private fun scenario(check: (ViewerClipboard,Peer) -> Unit) {
+    private fun scenario(latin1: Boolean = true, check: (ViewerClipboard,Peer) -> Unit) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val peer = Peer()
-        val clip = ViewerClipboard(scope,peer,true) { peer.live }
+        val clip = ViewerClipboard(scope,peer,latin1) { peer.live }
         try { check(clip,peer) } finally { clip.close(); scope.cancel() }
     }
 
@@ -210,54 +220,100 @@ class ViewerClipboardRoboTest {
         }
     }
 
-    @Test fun privateVncRequiresOptInAndDistinctReadReviewCopyAndSend() {
+    @Test fun unavailableRdpChannelNeverReadsAndFailedOfferOrTimeoutNeverClaimsSuccess() = scenario(false) { clip,peer ->
+        clip.open()
+        peer.supported = false
+        clip.read { error("unexpected read before channel negotiation") }
+        assertEquals(R.string.clip_unavailable,clip.message)
+        peer.supported = true
+        clip.open()
+        clip.read(::phone)
+        clip.confirm(checkNotNull(clip.preview)) { error("unexpected phone copy") }
+        assertEquals(R.string.clip_rdp_offering,clip.message)
+        peer.gate.complete(false)
+        main.idle()
+        assertEquals(R.string.clip_rdp_refused,clip.message)
+        assertTrue(peer.bytes.all { it == 0.toByte() })
+        clip.open()
+        clip.request()
+        assertEquals(R.string.clip_rdp_wait,clip.message)
+        peer.reply.complete(null)
+        main.idle()
+        assertEquals(R.string.clip_rdp_empty,clip.message)
+        assertNull(clip.preview)
+    }
+
+    @Test fun privateVncRequiresOptInAndDistinctReadReviewCopyAndSend() = exchange(false)
+    @Test fun privateRdpRequiresOptInUnicodeOfferAndExplicitRemoteRequest() = exchange(true)
+
+    private fun exchange(rdp: Boolean) {
         val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val activity = owner.get()
         val phone = checkNotNull(activity.getSystemService(ClipboardManager::class.java))
         val peer = Peer()
         val ssh = Owner(peer)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val run = ViewerRun(scope,ssh,5901u) { true }
+        val run = ViewerRun(scope,ssh,if (rdp) 3389u else 5901u) { true }
         var open by mutableStateOf(true)
         try {
             val denied = ByteArray(4) { 65 }
-            run.startVnc(denied,false,true)
+            if (rdp) run.startRdp(ByteArray(32) { 1 },"demo",denied,RdpSize.Small,false,RdpSecurity.NLA,true)
+            else run.startVnc(denied,false,true)
             assertFalse(run.started)
             assertTrue(denied.all { it == 0.toByte() })
             activity.setContent {
-                LauncherTheme { if (open) VncPanel(run,"test:22","verified",{}) { open = false } }
+                LauncherTheme {
+                    if (open && rdp) RdpPanel(run,"test:22",{}) { open = false }
+                    else if (open) VncPanel(run,"test:22","verified",{}) { open = false }
+                }
             }
             ui.waitForIdle()
             val root = checkNotNull(ShadowDialog.getLatestDialog()?.window?.decorView)
             root.dispatchWindowFocusChanged(true)
             fun press(label: String) {
-                ui.onNode(hasText(label) and hasClickAction()).performClick()
+                ui.onNode(hasText(label) and hasClickAction()).performScrollTo().assertIsEnabled().performClick()
                 ui.waitForIdle()
             }
+            val credentials = ui.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+            if (rdp) {
+                ui.onNode(hasSetTextAction()).performTextReplacement("12".repeat(32))
+                press("I verified this RDP fingerprint")
+                credentials[0].performTextInput("demo")
+            }
             ui.onNodeWithText("Text clipboard").assertDoesNotExist()
-            ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)).performTextInput("demo")
+            credentials[if (rdp) 1 else 0].performTextInput("demo")
             press("Allow input")
             press("Text clipboard")
+            if (rdp) {
+                press("Allow input")
+                ui.onNodeWithText("Text clipboard").assertDoesNotExist()
+                press("Allow input")
+                press("Text clipboard")
+            }
             press("Connect with input")
+            assertTrue("Not started: " + run.failure,run.started)
+            assertTrue("Clipboard not approved. Error: " + run.failure + " visible: " + open,run.clipboardApproved)
             ui.waitUntil(10_000) { main.idle(); run.frame?.revision == 1 }
             ui.waitForIdle()
-            phone.setPrimaryClip(ClipData.newPlainText("fixture","phone text"))
+            val text = if (rdp) "東京" else "phone text"
+            phone.setPrimaryClip(ClipData.newPlainText("fixture",text))
             press("Clipboard")
-            ui.onNodeWithText("phone text").assertDoesNotExist()
+            ui.onNodeWithText(text).assertDoesNotExist()
             press("Read text from phone")
-            ui.onNodeWithText("phone text").assertExists()
+            ui.onNodeWithText(text).assertExists()
             assertEquals(0,peer.sends)
-            press("Send to remote")
-            assertEquals("phone text",peer.bytes.decodeToString())
+            press(if (rdp) "Offer to remote" else "Send to remote")
+            assertEquals(text,peer.bytes.decodeToString())
             peer.gate.complete(true)
             ui.waitForIdle()
+            if (rdp) ui.onNodeWithText("Delivery is not confirmed",substring = true).assertExists()
             press("Clipboard")
-            press("Wait for remote copy")
-            ui.onNodeWithContentDescription("Remote VNC screen").assertExists()
+            press(if (rdp) "Request remote text" else "Wait for remote copy")
+            ui.onNodeWithContentDescription(if (rdp) "Remote RDP screen" else "Remote VNC screen").assertExists()
             peer.reply.complete("remote text".encodeToByteArray())
             ui.waitForIdle()
             ui.onNodeWithText("remote text").assertExists()
-            assertEquals("phone text",phone.primaryClip?.getItemAt(0)?.text)
+            assertEquals(text,phone.primaryClip?.getItemAt(0)?.text)
             press("Copy to phone")
             assertEquals("remote text",phone.primaryClip?.getItemAt(0)?.text)
             assertTrue(phone.primaryClipDescription?.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true)

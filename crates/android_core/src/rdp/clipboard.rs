@@ -1,0 +1,221 @@
+//! Text-only CLIPRDR. The ActiveStage owner serializes every operation;
+//! there is no OS clipboard observer, file transfer, or implicit paste.
+use super::{Failed, Result};
+use crate::desktop::clipboard::{Clipboard, MAX_CHARS, Receipt, Transfer};
+use ironrdp::{
+    cliprdr::{
+        CliprdrClient,
+        backend::CliprdrBackend,
+        pdu::{
+            ClipboardFormat, ClipboardFormatId, ClipboardGeneralCapabilityFlags as Flags,
+            FileContentsRequest, FileContentsResponse, FormatDataRequest, FormatDataResponse,
+            LockDataId, OwnedFormatDataResponse,
+        },
+    },
+    connector::ClientConnector,
+    session::ActiveStage,
+};
+use std::{
+    fmt,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use tokio::sync::oneshot;
+use zeroize::Zeroizing;
+#[cfg(test)]
+mod tests;
+
+const TEXT: ClipboardFormatId = ClipboardFormatId::CF_UNICODETEXT;
+const OFFER_LIFETIME: Duration = Duration::from_secs(30);
+
+pub(super) fn attach(connector: &mut ClientConnector, mailbox: Arc<Clipboard>) {
+    connector.static_channels.set_max_message_size(32 * 1024);
+    connector.attach_static_channel(CliprdrClient::new(Box::new(Backend {
+        mailbox,
+        initialize: false,
+        has_remote_text: false,
+        receiving: None,
+        offer: None,
+        accepting: None,
+        reply: None,
+    })));
+}
+
+struct Offer {
+    text: Zeroizing<String>,
+    expires: Instant,
+}
+
+enum ReceiptState {
+    Active(Receipt),
+    // FormatDataResponse has no request ID. A late response must be drained
+    // before another receive can be authorized for a different clipboard.
+    Drain,
+}
+
+struct Backend {
+    mailbox: Arc<Clipboard>,
+    initialize: bool,
+    has_remote_text: bool,
+    receiving: Option<ReceiptState>,
+    offer: Option<Offer>,
+    accepting: Option<oneshot::Sender<bool>>,
+    reply: Option<OwnedFormatDataResponse>,
+}
+
+ironrdp::core::impl_as_any!(Backend);
+impl fmt::Debug for Backend {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ForegroundClipboard")
+    }
+}
+
+// Require one final NUL and strict UTF-16. Reject a hidden suffix, malformed
+// surrogate, or control anywhere rather than silently changing a preview.
+fn decode(pdu: FormatDataResponse<'_>) -> Option<Zeroizing<Vec<u8>>> {
+    if pdu.is_error() {
+        return None;
+    }
+    let raw = pdu.data().strip_suffix(&[0, 0])?;
+    let (units, tail) = raw.as_chunks::<2>();
+    if !tail.is_empty() || units.is_empty() || units.len() > MAX_CHARS * 2 {
+        return None;
+    }
+    let mut bytes = Zeroizing::new(Vec::with_capacity(MAX_CHARS.min(units.len()) * 4));
+    for (i, c) in char::decode_utf16(units.iter().copied().map(u16::from_le_bytes)).enumerate() {
+        let c = c.ok()?;
+        if i >= MAX_CHARS || crate::tasks::hidden(c) {
+            return None;
+        }
+        bytes.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
+    }
+    Some(bytes)
+}
+
+impl CliprdrBackend for Backend {
+    fn temporary_directory(&self) -> &str {
+        ""
+    }
+    fn client_capabilities(&self) -> Flags {
+        Flags::empty()
+    }
+    fn on_process_negotiated_capabilities(&mut self, _: Flags) {}
+    fn on_ready(&mut self) {
+        self.mailbox.set_ready(true);
+    }
+    fn on_request_format_list(&mut self) {
+        self.on_remote_copy(&[]);
+        self.initialize = true;
+    }
+
+    fn on_remote_copy(&mut self, formats: &[ClipboardFormat]) {
+        // Receipt ownership changes when a new format list arrives, even if
+        // the remote still advertises exactly the same formats.
+        match self.mailbox.take_if(|_| true) {
+            Some(Transfer::Receive(tx)) => {
+                let _ = tx.send(None);
+            }
+            Some(Transfer::Offer(_, tx)) => {
+                let _ = tx.send(false);
+            }
+            None => {}
+        }
+        self.offer = None;
+        let mut text = formats.iter().filter(|f| f.id == TEXT);
+        self.has_remote_text =
+            text.next().is_some_and(|f| f.name.is_none()) && text.next().is_none();
+        if let Some(ReceiptState::Active(tx)) = self
+            .receiving
+            .take_if(|r| matches!(r, ReceiptState::Active(_)))
+        {
+            self.receiving = Some(ReceiptState::Drain);
+            let _ = tx.send(None);
+        }
+    }
+
+    fn on_format_list_response(&mut self, ok: bool) {
+        if let Some(tx) = self.accepting.take() {
+            let accepted = ok && self.offer.is_some();
+            if tx.send(accepted).is_err() || !accepted {
+                self.offer = None;
+            }
+        }
+    }
+
+    fn on_format_data_request(&mut self, request: FormatDataRequest) {
+        let current = request.format == TEXT && self.accepting.is_none();
+        let approved = self
+            .offer
+            .take_if(|_| current)
+            .filter(|v| v.expires > Instant::now());
+        self.reply = Some(match approved {
+            Some(offer) => OwnedFormatDataResponse::new_unicode_string(&offer.text),
+            None => OwnedFormatDataResponse::new_error(),
+        });
+    }
+
+    fn on_format_data_response(&mut self, response: FormatDataResponse<'_>) {
+        if let Some(ReceiptState::Active(tx)) = self.receiving.take()
+            && !tx.is_closed()
+        {
+            let _ = tx.send(decode(response));
+        }
+    }
+
+    // No file capability is advertised, no file callbacks perform any I/O.
+    fn on_file_contents_request(&mut self, _: FileContentsRequest) {}
+    fn on_file_contents_response(&mut self, _: FileContentsResponse<'_>) {}
+    fn on_lock(&mut self, _: LockDataId) {}
+    fn on_unlock(&mut self, _: LockDataId) {}
+}
+
+pub(super) fn next(stage: &mut ActiveStage) -> Result<Option<Zeroizing<Vec<u8>>>> {
+    let Some(channel) = stage.get_svc_processor_mut::<CliprdrClient>() else {
+        return Ok(None);
+    };
+    let ready = channel.is_ready();
+    let state = channel.downcast_backend_mut::<Backend>().ok_or(Failed)?;
+    state.offer.take_if(|v| v.expires <= Instant::now());
+    let messages = if std::mem::take(&mut state.initialize) {
+        // The required initial advertisement contains zero local formats.
+        channel.initiate_copy(&[])
+    } else if !ready {
+        return Ok(None);
+    } else if let Some(reply) = state.reply.take() {
+        channel.submit_format_data(reply)
+    } else {
+        match state.mailbox.take_if(|_| true) {
+            Some(Transfer::Offer(text, tx)) => {
+                if tx.is_closed()
+                    || state.offer.is_some()
+                    || state.accepting.is_some()
+                    || state.receiving.is_some()
+                {
+                    let _ = tx.send(false);
+                    return Ok(None);
+                }
+                state.has_remote_text = false;
+                state.offer = Some(Offer {
+                    text,
+                    expires: Instant::now() + OFFER_LIFETIME,
+                });
+                state.accepting = Some(tx);
+                channel.initiate_copy(&[ClipboardFormat::new(TEXT)])
+            }
+            Some(Transfer::Receive(tx)) => {
+                if tx.is_closed() || !state.has_remote_text || state.receiving.is_some() {
+                    let _ = tx.send(None);
+                    return Ok(None);
+                }
+                state.receiving = Some(ReceiptState::Active(tx));
+                channel.initiate_paste(TEXT)
+            }
+            None => return Ok(None),
+        }
+    }
+    .map_err(|_| Failed)?;
+    let bytes = stage
+        .process_svc_processor_messages(messages)
+        .map_err(|_| Failed)?;
+    Ok(Some(Zeroizing::new(bytes)))
+}

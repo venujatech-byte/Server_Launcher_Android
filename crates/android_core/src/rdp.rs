@@ -3,6 +3,7 @@
 mod bitmap;
 mod bounds;
 mod certificate;
+mod clipboard;
 mod handshake;
 mod input;
 mod options;
@@ -11,7 +12,7 @@ mod screen;
 mod tests;
 
 use crate::{
-    desktop::{Controls, DesktopViewer, Route, Size},
+    desktop::{Controls, DesktopViewer, Route, Size, clipboard::Clipboard},
     ssh::{
         RemoteError::{self, Failed, Offline, Permission, Trust},
         Session, scoped,
@@ -33,6 +34,7 @@ pub enum RdpSecurity {
 
 struct Login {
     security: RdpSecurity,
+    clipboard: Option<Arc<Clipboard>>,
     pin: [u8; 32],
     user: String,
     password: Zeroizing<Vec<u8>>,
@@ -65,6 +67,7 @@ impl Login {
         }
         Ok(Self {
             security,
+            clipboard: None,
             pin,
             user,
             password,
@@ -107,14 +110,15 @@ impl Session {
         security: RdpSecurity,
         clipboard: bool,
     ) -> Result<Arc<DesktopViewer>> {
-        let login = Login::new(expected_sha256, user, password, width, height, security)?;
-        // Do not imply support until a clipboard channel is negotiated.
-        if clipboard {
+        let mut login = Login::new(expected_sha256, user, password, width, height, security)?;
+        if clipboard && !interactive {
             return Err(Permission);
         }
         if !self.connected() {
             return Err(Offline);
         }
+        let clipboard = clipboard.then(|| Clipboard::new(false));
+        login.clipboard = clipboard.clone();
         scoped(async move {
             let open = async {
                 let channel = self
@@ -134,7 +138,7 @@ impl Session {
                 route.run(
                     size,
                     controls,
-                    None,
+                    clipboard,
                     async move { lease.until_retired().await },
                     move |requests| screen::serve(framed, stage, size, io_channel, requests),
                 )

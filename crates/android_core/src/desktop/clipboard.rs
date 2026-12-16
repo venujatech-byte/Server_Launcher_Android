@@ -34,8 +34,12 @@ impl Clipboard {
         })
     }
 
+    pub(crate) fn set_ready(&self, ready: bool) {
+        self.ready.store(ready, Ordering::Release);
+    }
+
     pub(crate) fn clear(&self) {
-        self.ready.store(false, Ordering::Release);
+        self.set_ready(false);
         self.take_if(|_| true);
     }
 

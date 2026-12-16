@@ -80,14 +80,15 @@ internal class ViewerRun(
         start(password,control,ViewerProtocol.VNC,clipboard) { ssh.openVnc(port,password,control,clipboard) }
     }
 
-    fun startRdp(pin: ByteArray, user: String, password: ByteArray, size: RdpSize, control: Boolean, security: RdpSecurity) {
+    fun startRdp(pin: ByteArray, user: String, password: ByteArray, size: RdpSize, control: Boolean,
+                 security: RdpSecurity, clipboard: Boolean = false) {
         if (port.toInt() != 3389 || pin.size != 32 || pin.all { it == 0.toByte() } ||
             !validRdpAccount(user) || password.size !in 1..512) {
             password.fill(0)
             return
         }
-        start(password,control,ViewerProtocol.RDP,false) {
-            ssh.openRdp(pin,user,password,size.width,size.height,control,security,false)
+        start(password,control,ViewerProtocol.RDP,clipboard) {
+            ssh.openRdp(pin,user,password,size.width,size.height,control,security,clipboard)
         }
     }
 

@@ -50,7 +50,7 @@ internal fun ViewerClipboardPanel(clip: ViewerClipboard, account: String, port: 
         Text(s(R.string.vnc_path,account,port.toInt()),style = Mono,color = Ink)
         Text(s(R.string.clip_notice),style = Body,color = Orange)
         if (item == null) {
-            Text(s(R.string.clip_vnc),style = Body,color = Muted)
+            Text(s(if (clip.latin1) R.string.clip_vnc else R.string.clip_rdp),style = Body,color = Muted)
             if (clip.message != 0) Text(s(clip.message),style = Body,color = Orange)
             TextButton({
                 clip.read {
@@ -58,13 +58,18 @@ internal fun ViewerClipboardPanel(clip: ViewerClipboard, account: String, port: 
                     if (plainClip(manager?.primaryClipDescription)) manager?.primaryClip else null
                 }
             }) { Text(s(R.string.clip_read)) }
-            TextButton(clip::request) { Text(s(R.string.clip_request)) }
+            TextButton(clip::request) { Text(s(if (clip.latin1) R.string.clip_request else R.string.clip_rdp_request)) }
             TextButton(clip::discard) { Text(s(R.string.back)) }
         } else {
             Text(s(if (item.remote) R.string.clip_incoming else R.string.clip_outgoing),style = Section,color = Ink)
             Text(s(R.string.clip_expiry),style = Body,color = Muted)
             Rows { Text(item.bytes.decodeToString(),Modifier.padding(12.dp),style = Mono,color = Ink) }
-            BottomActions(s(if (item.remote) R.string.clip_copy else R.string.clip_send),{
+            val action = when {
+                item.remote -> R.string.clip_copy
+                clip.latin1 -> R.string.clip_send
+                else -> R.string.clip_rdp_offer
+            }
+            BottomActions(s(action),{
                 clip.confirm(item) { text -> context.copySensitive(label,text) }
             },s(R.string.viewer_text_cancel),clip::discard)
         }

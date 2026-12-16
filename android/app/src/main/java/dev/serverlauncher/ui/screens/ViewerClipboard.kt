@@ -43,23 +43,37 @@ internal class ViewerClipboard(
         message = if (showing) 0 else R.string.clip_unavailable
     }
 
+    private fun canRead(): Boolean {
+        if (!showing || preview != null || busy) return false
+        if (available()) return true
+        showing = false
+        message = R.string.clip_unavailable
+        return false
+    }
+
     fun read(readPhone: () -> ClipData?) {
-        if (!showing || preview != null || busy || !available()) return
+        if (!canRead()) return
         val bytes = try { phoneText(readPhone(),latin1) } catch (_: RuntimeException) { null }
         review(bytes,false)
     }
 
     fun request() {
-        if (!showing || preview != null || busy || !available()) return
+        if (!canRead()) return
         showing = false
         // Return to the display while waiting: the user may need to click Copy remotely.
-        exchange(R.string.clip_waiting) { review(peer.receiveClipboardText(),true) }
+        exchange(if (latin1) R.string.clip_waiting else R.string.clip_rdp_wait) {
+            review(peer.receiveClipboardText(),true)
+        }
     }
 
     private fun review(bytes: ByteArray?, remote: Boolean) {
         if (!available() || bytes == null || remoteText(bytes,latin1) == null) {
             bytes?.fill(0)
-            if (!closed) message = if (remote) R.string.clip_empty else R.string.clip_invalid
+            if (!closed) message = when {
+                !remote -> R.string.clip_invalid
+                latin1 -> R.string.clip_empty
+                else -> R.string.clip_rdp_empty
+            }
             return
         }
         val item = Preview(bytes,remote)
@@ -89,10 +103,14 @@ internal class ViewerClipboard(
             } finally { item.bytes.fill(0) }
         } else {
             sending = item.bytes
-            exchange(R.string.clip_sending) {
+            exchange(if (latin1) R.string.clip_sending else R.string.clip_rdp_offering) {
                 try {
                     val offered = peer.sendClipboardText(item.bytes)
-                    if (!closed) message = if (offered) R.string.clip_sent else R.string.clip_failed
+                    if (!closed) message = when {
+                        !offered || !available() -> if (latin1) R.string.clip_failed else R.string.clip_rdp_refused
+                        latin1 -> R.string.clip_sent
+                        else -> R.string.clip_rdp_offered
+                    }
                 } finally { item.bytes.fill(0); sending = null }
             }
         }

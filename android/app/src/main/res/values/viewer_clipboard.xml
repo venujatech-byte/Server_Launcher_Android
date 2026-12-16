@@ -5,6 +5,14 @@
     <string name="clip_label">Remote text</string>
     <string name="clip_notice">Never transfer passwords or private data. Other apps on the destination may read its clipboard.</string>
     <string name="clip_vnc">Classic VNC: one plain Latin-1 line up to 4,096 characters. To receive, start waiting here, then copy on the remote desktop.</string>
+    <string name="clip_rdp">RDP: one Unicode line up to 4,096 characters. Copy on the remote desktop before requesting text. A phone offer allows one remote read within 30 seconds.</string>
+    <string name="clip_rdp_request">Request remote text</string>
+    <string name="clip_rdp_wait">Requesting the current remote clipboard. Waiting up to 20 seconds.</string>
+    <string name="clip_rdp_empty">No remote text received. The clipboard changed, timed out or has no supported text.</string>
+    <string name="clip_rdp_offer">Offer to remote</string>
+    <string name="clip_rdp_offering">Offering one text item to RDP…</string>
+    <string name="clip_rdp_offered">RDP accepted the offer for one read within 30 seconds. Paste manually. Delivery is not confirmed.</string>
+    <string name="clip_rdp_refused">No RDP offer confirmed. Check the remote clipboard and sharing policy.</string>
     <string name="clip_read">Read text from phone</string>
     <string name="clip_request">Wait for remote copy</string>
     <string name="clip_outgoing">Phone → remote</string>

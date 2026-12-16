@@ -93,6 +93,7 @@ class RdpPanelRoboTest {
             credentials[0].performTextInput("temporary")
             credentials[1].performTextInput("discard")
             press("Allow input")
+            press("Text clipboard")
             ui.runOnIdle { run = ViewerRun(scope,ssh,3389u) { true } }
             credentials.assertCountEquals(0)
             ui.onNode(hasSetTextAction()).assertTextEquals("")
@@ -101,6 +102,7 @@ class RdpPanelRoboTest {
             press(confirm)
             credentials[0].assertTextEquals("")
             credentials[1].assertTextEquals("")
+            ui.onNodeWithText("Text clipboard").assertDoesNotExist()
             button("Connect view only").assertIsNotEnabled()
             assertEquals(0,ssh.calls)
         } finally {
