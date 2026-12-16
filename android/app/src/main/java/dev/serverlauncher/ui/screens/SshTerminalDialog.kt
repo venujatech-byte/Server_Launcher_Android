@@ -132,10 +132,13 @@ private fun SshTerminalDialog(config: HostConfig, pin: String, session: Session,
                     Text(account,color = Ink,style = Mono)
                     Text(pin.chunked(26).joinToString("\n"),color = Ink,style = Mono)
                     Text(s(R.string.terminal_review),color = Muted,style = Body)
-                } else LazyColumn(Modifier.fillMaxSize(),reverseLayout = true) {
-                    if (run.notice != 0) item { Text(s(run.notice),color = Muted,style = Body) }
-                    items(run.output.asReversed(),key = { it.index }) { chunk ->
-                        Text(chunk.text,color = Ink,style = Mono)
+                } else {
+                    val rows by remember(run) { derivedStateOf { terminalRows(run.output) } }
+                    LazyColumn(Modifier.fillMaxSize(),reverseLayout = true) {
+                        if (run.notice != 0) item { Text(s(run.notice),color = Muted,style = Body) }
+                        items(rows.asReversed(),key = { it.key }) { row ->
+                            Text(remember(row) { row.display() },color = Ink,style = Mono)
+                        }
                     }
                 }
             }

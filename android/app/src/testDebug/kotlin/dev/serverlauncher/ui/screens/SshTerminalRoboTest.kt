@@ -130,10 +130,18 @@ class SshTerminalRoboTest {
             action("Enter").performClick()
             ui.waitForIdle()
             assertEquals(listOf(TerminalKey.ENTER),peer.terminal.keys)
-            assertTrue(peer.terminal.reply.trySend("sample output").isSuccess)
+            assertTrue(peer.terminal.reply.trySend("previous line\nsample ").isSuccess)
+            ui.waitUntil(5_000) {
+                ui.onAllNodesWithText("sample ").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertTrue(peer.terminal.reply.trySend("output").isSuccess)
             ui.waitUntil(5_000) {
                 ui.onAllNodesWithText("sample output").fetchSemanticsNodes().isNotEmpty()
             }
+            ui.onNodeWithText("previous line").assertIsDisplayed()
+            ui.onNodeWithText("output").assertDoesNotExist()
+            ui.onNodeWithText("sample ").assertDoesNotExist()
+            assertEquals(1,peer.opens)
             focus(false)
             ui.waitForIdle()
             assertEquals(1,peer.terminal.retired)
