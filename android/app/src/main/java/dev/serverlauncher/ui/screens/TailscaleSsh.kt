@@ -1,6 +1,7 @@
 package dev.serverlauncher.ui.screens
 
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -102,17 +103,19 @@ internal fun TailscaleSsh(
                 if (stage == TailscaleStep.Verify && a.preferences.requiresLock)
                     Text(s(R.string.tail_lock),color = Orange,style = Body)
                 if (stage == TailscaleStep.Review || stage == TailscaleStep.Failed)
-                    TextButton({
-                        close()
-                        try {
-                            context.startActivity(Intent.makeMainActivity(
-                                ComponentName("com.tailscale.ipn","com.tailscale.ipn.MainActivity")))
-                        } catch (_: RuntimeException) {
-                            Toast.makeText(context,R.string.tail_no_app,Toast.LENGTH_LONG).show()
-                        }
-                    }) { Text(s(R.string.tail_app)) }
+                    TextButton({ close(); openTailscaleApp(context) }) { Text(s(R.string.tail_app)) }
             }
         },
         confirmButton = { if (confirm != null) TextButton(::confirmStep) { Text(s(confirm)) } },
         dismissButton = { TextButton(::close) { Text(s(if (check.error == 0) R.string.cancel_run else R.string.back)) } })
+}
+
+/** Open the official app's entry point, without sharing this form or granting SSH access. */
+internal fun openTailscaleApp(context: Context) {
+    try {
+        context.startActivity(Intent.makeMainActivity(
+            ComponentName("com.tailscale.ipn","com.tailscale.ipn.MainActivity")))
+    } catch (_: RuntimeException) {
+        Toast.makeText(context,R.string.tail_no_app,Toast.LENGTH_LONG).show()
+    }
 }

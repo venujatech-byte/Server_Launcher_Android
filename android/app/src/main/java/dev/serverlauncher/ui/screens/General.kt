@@ -7,6 +7,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
@@ -15,6 +16,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import uniffi.server_launcher_core.RemoteException
 import dev.serverlauncher.data.messageId
 import dev.serverlauncher.data.hasVerifiedRoute
@@ -36,6 +39,7 @@ fun General(a: Actions, host: Host?, startSsh: Boolean, check: Check = rememberC
     // Tailscale is a one-time path, never a stored identity or an automatic login.
     var method by remember(host?.id) { mutableStateOf(if (config.passwordAuth) SshLogin.Password else SshLogin.Key) }
     val tailscale = method == SshLogin.Tailscale
+    val adding = host == null && !a.preview
     val focus = LocalFocusManager.current
     var deleting by remember { mutableStateOf(false) }
     if (deleting && host != null) androidx.compose.material3.AlertDialog(
@@ -122,7 +126,18 @@ fun General(a: Actions, host: Host?, startSsh: Boolean, check: Check = rememberC
         Spacer(Modifier.height(18.dp))
         if (moved) Text(s(R.string.recheck_identity),style = Body,color = Muted)
         else if (!config.strict) Text(s(R.string.trust_needed),style = Body,color = Muted)
-        SshMethod(method, host == null && !a.preview, number) { method = it }
+        SshMethod(method, adding, number) { method = it }
+        if (adding && tailscale) {
+            val context = LocalContext.current
+            val lifecycle = LocalLifecycleOwner.current.lifecycle
+            if (a.preferences.requiresLock) Text(s(R.string.tail_add_lock), style = Body, color = Orange)
+            TextButton({
+                if (!a.covered && method == SshLogin.Tailscale && lifecycle.currentState == Lifecycle.State.RESUMED) {
+                    focus.clearFocus()
+                    openTailscaleApp(context)
+                }
+            }, enabled = !a.covered) { Text(s(R.string.tail_app)) }
+        }
         Spacer(Modifier.height(14.dp))
         if (tab == 1) Ssh(a,host.takeUnless { targetChanged },config,method) { config = it } else {
             Card {

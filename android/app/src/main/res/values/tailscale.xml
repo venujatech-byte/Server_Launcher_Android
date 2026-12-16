@@ -3,6 +3,7 @@
     <string name="tail_use">Use Tailscale SSH</string>
     <string name="tail_connect">Connect with Tailscale</string>
     <string name="tail_app">Open Tailscale app</string>
+    <string name="tail_add_lock">App Lock can clear this unsaved host form when you switch apps.</string>
     <string name="tail_no_app">Could not open Tailscale. Install or enable the official Android app first.</string>
     <string name="tail_review">Connect this phone to your tailnet in the Tailscale app first. The server must allow Tailscale SSH on port 22. This attempt uses your tailnet identity, not a saved password or private key.</string>
     <string name="tail_hint">For Tailscale SSH, save and verify the host on port 22, then choose Use Tailscale SSH in Overview.</string>
