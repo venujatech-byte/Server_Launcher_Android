@@ -18,6 +18,12 @@
     <string name="service_loaded_hint">Only loaded .service units are listed. Check the scope and search.</string>
     <string name="service_empty">No matching units</string>
     <string name="service_loading">Reading from the SSH host…</string>
+    <string name="service_manager_check">Check manager</string>
+    <string name="service_manager_missing">systemctl was not found on this SSH host.</string>
+    <string name="service_manager_unavailable">systemctl was found, but this SSH account could not read the selected manager.</string>
+    <string name="service_manager_running">The selected systemd manager reports running.</string>
+    <string name="service_manager_degraded">The selected systemd manager reports degraded. Check failed services.</string>
+    <string name="service_manager_other">The selected systemd manager responded, but did not report running or degraded.</string>
     <string name="service_status">Status</string>
     <string name="service_files">Files</string>
     <string name="service_links">Links</string>

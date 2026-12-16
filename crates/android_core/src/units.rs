@@ -3,6 +3,7 @@
 mod create;
 mod installed;
 mod preview;
+mod readiness;
 
 use crate::{
     panels::{MAX_ROWS, bounded_lines},
