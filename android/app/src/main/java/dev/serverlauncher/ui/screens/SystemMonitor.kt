@@ -66,7 +66,7 @@ fun SystemMonitor(a: Actions, name: String) {
         BackHandler(page != MonitorPage.Sensors, ::back)
         key(page, process?.id) {
             val activeFilters = if (page.processList) filters else remember { MonitorFilters() }
-            MonitorPanel(target, local, session, page, process, activeFilters, ::back,
+            MonitorPanel(a, target, local, session, page, process, activeFilters, ::back,
                 overview = { a.go(Page.Overview) },
                 open = { next ->
                     if (next.processList) {
@@ -157,7 +157,7 @@ private fun observe(local: Boolean, session: Session?, page: MonitorPage, pid: S
 
 @Composable
 private fun MonitorPanel(
-    target: String, local: Boolean, session: Session?, page: MonitorPage, process: PanelRow?,
+    a: Actions, target: String, local: Boolean, session: Session?, page: MonitorPage, process: PanelRow?,
     filters: MonitorFilters, back: () -> Unit, overview: () -> Unit,
     open: (MonitorPage) -> Unit, inspect: (PanelRow) -> Unit,
 ) {
@@ -187,6 +187,9 @@ private fun MonitorPanel(
             if (page.processDetail) item {
                 val pages = MonitorPage.processPages
                 SegmentedTabs(pages.map { s(it.label) }, pages.indexOf(page)) { open(pages[it]) }
+            }
+            if (!local && page == MonitorPage.Io && process != null) item {
+                ProcessIoRate(a, process.id)
             }
             item {
                 MonitorStatus(state.busy, state.updated, state.seconds > 0)

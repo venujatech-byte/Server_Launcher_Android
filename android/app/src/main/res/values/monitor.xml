@@ -20,6 +20,12 @@
     <string name="monitor_files">Files</string>
     <string name="monitor_maps">Memory</string>
     <string name="monitor_io">I/O</string>
+    <string name="monitor_io_rate_review">Review I/O rate</string>
+    <string name="monitor_io_rate_identity">Check the process currently using this PID. Only this reviewed identity will be measured.</string>
+    <string name="monitor_io_rate_measure">Measure once</string>
+    <string name="monitor_io_rate_loading">Reading the selected process…</string>
+    <string name="monitor_io_rate_values">Read %1$s · Write %2$s · accounted storage I/O over %3$d ms</string>
+    <string name="monitor_io_rate_unavailable">Rate unavailable. The process may have changed, exited, or denied this reading.</string>
     <string name="monitor_cores">Logical processors available to this app</string>
     <string name="monitor_abi">Supported architectures</string>
     <string name="monitor_chip">System on chip</string>

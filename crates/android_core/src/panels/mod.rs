@@ -2,6 +2,7 @@
 //! workspace. A phone or PRoot runtime is never treated as a Docker host.
 mod docker;
 mod machine;
+mod process_io;
 mod rates;
 mod readings;
 
