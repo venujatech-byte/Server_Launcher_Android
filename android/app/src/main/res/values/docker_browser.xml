@@ -38,4 +38,11 @@
     <string name="engine_log_export">Save shown logs</string>
     <string name="engine_full_id">Full identifier</string>
     <string name="engine_client">Docker CLI and access to the socket are required on the selected SSH host. No elevated privileges are requested.</string>
+    <string name="engine_check_requirements">Check Docker prerequisites</string>
+    <string name="engine_check_unavailable">The prerequisite check returned no complete result. This does not tell whether Docker is running.</string>
+    <string name="engine_require_cli">Docker was not found on the SSH account’s command path. This check does not install anything.</string>
+    <string name="engine_standard_writable">The standard Docker socket looks writable to this SSH account. That does not prove the engine responds.</string>
+    <string name="engine_standard_restricted">The standard Docker socket is visible but not writable to this SSH account. Use the host’s normal access policy.</string>
+    <string name="engine_rootless_visible">The account’s conventional rootless Docker socket is visible. This release uses the standard system socket instead.</string>
+    <string name="engine_socket_not_visible">No standard Docker socket was visible to this SSH account. The host may be using a different socket or access policy.</string>
 </resources>

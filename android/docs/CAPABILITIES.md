@@ -26,7 +26,7 @@ The existing account must already be authorized for the host’s Docker Engine. 
 
 | Reference | Open | Available and not available |
 | --- | --- | --- |
-| 062–064 | Docker → Overview | Inspect an existing engine on the host’s standard Unix socket. No unattended daemon setup or alternate network endpoint. |
+| 062–064 | Docker → Overview | Inspect an existing engine on the host’s standard Unix socket. **Check Docker prerequisites** separately checks the account’s CLI and conventional socket visibility without opening a socket or running Docker. It cannot confirm the daemon is running. No unattended daemon setup or alternate network endpoint. |
 | 065–073 | Containers | Inspect state, logs and stats. Review lifecycle actions, a rename of the exact container, removal, a noninteractive shell script or creation with typed limits, restart policy and loopback-only TCP ports. No arbitrary host mounts or privileged flags. |
 | 074–083 | Images | View image details and history. Review pull, tag, push, removal and host-side tar load/save. Registry authentication must already work on the host; no in-app registry password manager. |
 | 084–092 | Build, Dockerize | Review a trusted project directory and tagged build. Dockerize previews supported Vite/npm files, not every framework. Check the Dockerfile, sources and ignore rules before building. |

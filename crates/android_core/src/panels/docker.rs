@@ -1,5 +1,6 @@
 mod details;
 mod plans;
+mod readiness;
 mod recipe;
 mod timeline;
 

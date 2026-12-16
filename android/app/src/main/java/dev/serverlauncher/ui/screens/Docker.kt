@@ -137,6 +137,7 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
                             ListRow(R.drawable.ic_list_tree, s(R.string.engine_jobs), s(R.string.engine_job_scope),
                                 Tone.Violet, { history = true }) { StatusChip(jobs.size.toString(), Tone.Violet, false) }
                         }
+                        DockerReadiness(a)
                         SectionHeader(s(R.string.engine_inventory), s(R.string.engine_actions)) { actions = true }
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             engineLists.chunked(3).forEach { group ->
