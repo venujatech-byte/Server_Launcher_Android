@@ -39,6 +39,7 @@
     <string name="termux_unsupported">Termux is installed, but this build does not expose a usable RUN_COMMAND service. Check compatible builds. Back up your Termux files before switching sources.</string>
     <string name="termux_probe_timeout">Termux did not reply within 15 seconds. Open Termux, finish first setup and return here to check again.</string>
     <string name="termux_probe_interrupted">Check interrupted. Stay on this screen while Termux replies.</string>
+    <string name="termux_probe_missing">Termux may still need first-time setup. Open Termux and wait for the shell prompt. Run:\n\&quot;$PREFIX/bin/echo\&quot; launcher-ok\nIf it prints launcher-ok, return here and tap Check access.</string>
     <string name="termux_probe_exit">The test failed. In Termux, run:\n\&quot;$PREFIX/bin/echo\&quot; launcher-ok\nIt should print launcher-ok.</string>
     <string name="termux_probe_warning">The test reply included warnings or was cut short. Check your Termux installation before trying again.</string>
 </resources>

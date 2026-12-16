@@ -17,6 +17,11 @@ Choose **This phone → Android shell** on Android 9 or later. Try `id`, check t
 3. In Termux, run `nano ~/.termux/termux.properties`. Add or uncomment the line `allow-external-apps=true`, save with Ctrl+O, Enter and Ctrl+X, then run `termux-reload-settings`. This is a Termux-wide option, not an allowlist for one caller. Grant command permission only to apps you trust.
 4. Return to Server Launcher and stay on **Link Termux** after tapping **Check access**. To check the same executable, run `"$PREFIX/bin/echo" launcher-ok` in Termux. It should print `launcher-ok`. Plain `echo` may use a shell built-in instead. Linking requires a complete matching reply and a successful exit. Recheck after updating or reinstalling Termux.
 
+If Android permission is already granted:
+
+- **Termux blocked external commands**: follow step 3 in Termux. Changing Android permissions again will not change this setting.
+- **Termux may still need first-time setup**: Termux reported a [missing file](https://github.com/termux/termux-app/blob/v0.118.3/termux-shared/src/main/java/com/termux/shared/models/errors/FileUtilsErrno.java#L19) before the check ran. Wait for the shell prompt and try step 4 in Termux. If that command fails there, resolve the Termux startup or file error first.
+
 If Termux is installed but **RUN_COMMAND unavailable**, check that the build exposes the [external service and permission](https://github.com/termux/termux-app/blob/v0.118.3/app/src/main/AndroidManifest.xml). Never uninstall to troubleshoot without backing up Termux files first. If the check times out, open Termux to finish initial setup and check for an error notification. Neither that timeout nor a refused service start triggers an automatic retry.
 
 **Disconnect** retires pending replies and removes the saved link. To revoke access, also remove Android's command permission; turn off external apps in Termux if no other integration needs it. A timeout, disconnection or lock can stop the launcher waiting without stopping the external process. Check Termux before retrying.

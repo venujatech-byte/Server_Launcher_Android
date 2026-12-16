@@ -183,11 +183,13 @@ class Termux internal constructor(private val context: Context, private val visi
                 linked = true
             } else {
                 disconnect()
-                linkError = result.message ?: context.getString(when {
-                    result.exitCode != 0 -> R.string.termux_probe_exit
-                    result.truncated || result.stderr.isNotEmpty() -> R.string.termux_probe_warning
-                    else -> R.string.termux_probe_mismatch
-                })
+                linkError = when {
+                    result.fileMissing -> context.getString(R.string.termux_probe_missing)
+                    result.message != null -> result.message
+                    result.exitCode != 0 -> context.getString(R.string.termux_probe_exit)
+                    result.truncated || result.stderr.isNotEmpty() -> context.getString(R.string.termux_probe_warning)
+                    else -> context.getString(R.string.termux_probe_mismatch)
+                }
             }
             linked
         } finally { verifying = false }

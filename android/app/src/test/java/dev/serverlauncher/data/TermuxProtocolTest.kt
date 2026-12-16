@@ -108,6 +108,17 @@ class TermuxProtocolTest {
         assertFalse(decodeTermuxResult(-1, 0, "launcher-ok\n", "", "12", null).verifiesLink())
     }
 
+    @Test fun onlyAnEmptyPreExecutionFileErrorCanSuggestSetup() {
+        val missing = decodeTermuxResult(150, null, "", "", "0", "0", "private path")
+        assertTrue(missing.fileMissing)
+        assertFalse(missing.policyDenied || missing.successful)
+        assertFalse(missing.message.orEmpty().contains("private"))
+        assertFalse(decodeTermuxResult(-1, 150, "", "", "0", "0").fileMissing)
+        assertFalse(decodeTermuxResult(150, 0, "", "", "0", "0").fileMissing)
+        assertFalse(decodeTermuxResult(150, null, "x", "", "1", "0").fileMissing)
+        assertFalse(decodeTermuxResult(150, null, "", "", null, "0").fileMissing)
+    }
+
     @Test fun policyFailureIsActionableWithoutLeakingPluginOutput() {
         val blocked = decodeTermuxResult(1, null, "private", "", "7", "0", "private allow-external-apps trace")
         assertFalse(blocked.successful)

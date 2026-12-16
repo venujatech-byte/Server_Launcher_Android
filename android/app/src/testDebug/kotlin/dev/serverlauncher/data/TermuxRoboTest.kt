@@ -19,7 +19,7 @@ import org.robolectric.shadows.ShadowLooper
 private const val PKG = "com.termux"
 private const val RUN = PKG + ".RUN_COMMAND"
 private val SERVICE = ComponentName(PKG, "com.termux.app.RunCommandService")
-private class CapturingTermuxContext(app: Application) : ContextWrapper(app) {
+internal class CapturingTermuxContext(app: Application) : ContextWrapper(app) {
     var granted = true
     var reject = false
     var denyForeground = false
@@ -38,15 +38,12 @@ private class CapturingTermuxContext(app: Application) : ContextWrapper(app) {
         return requireNotNull(service.component)
     }
 }
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
-@GraphicsMode(GraphicsMode.Mode.LEGACY)
-class TermuxRoboTest {
-    private lateinit var fake: CapturingTermuxContext
-    private lateinit var integration: Termux
-    private var visible = true
+internal abstract class TermuxFixture {
+    protected lateinit var fake: CapturingTermuxContext
+    protected lateinit var integration: Termux
+    protected var visible = true
     @Suppress("DEPRECATION") // The shadow only needs a synthetic permission record.
-    private fun install(owner: String = PKG, exposure: Boolean = true, time: Long = 22,
+    protected fun install(owner: String = PKG, exposure: Boolean = true, time: Long = 22,
                         permission: Int = PermissionInfo.PROTECTION_DANGEROUS, suspended: Boolean = false) {
         val manager = shadowOf(fake.packageManager)
         val ai = ApplicationInfo().also {
@@ -76,17 +73,53 @@ class TermuxRoboTest {
         assertTrue("link", integration.linked)
     }
     @After fun finish() { integration.retire() }
-    private fun data(out: String = "hello\n", code: Int = 0) = Bundle().apply {
+    protected fun data(out: String = "hello\n", code: Int = 0) = Bundle().apply {
         putInt("err", -1); putInt("exitCode", code); putString("stdout", out); putString("stderr", "")
         putString("stdout_original_length", out.length.toString()); putString("stderr_original_length", "0")
     }
-    private fun receipt(index: Int = fake.sent.lastIndex) =
+    protected fun receipt(index: Int = fake.sent.lastIndex) =
         requireNotNull(fake.sent[index].getParcelableExtra(RUN + "_PENDING_INTENT", PendingIntent::class.java))
-    private fun deliver(bundle: Bundle, index: Int = fake.sent.lastIndex) {
+    protected fun deliver(bundle: Bundle, index: Int = fake.sent.lastIndex) {
         val intent = Intent(shadowOf(receipt(index)).savedIntent).putExtra("result", bundle)
         CommandResult().onReceive(fake, intent)
         ShadowLooper.idleMainLooper()
     }
+    protected fun respond(reply: Bundle) {
+        val callback = receipt()
+        // AGP's isolated test-host manifest omits app components. Exercise the actual receiver,
+        // real one-shot PendingIntent and framework fill-in Bundle, not a direct callback stub.
+        val receiver = CommandResult()
+        val filter = IntentFilter(requireNotNull(shadowOf(callback).savedIntent.action))
+        fake.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        try {
+            callback.send(fake, Activity.RESULT_OK, Intent().putExtra("result", reply))
+            ShadowLooper.idleMainLooper()
+        } finally { fake.unregisterReceiver(receiver) }
+    }
+    protected val policy = "RunCommandService requires `allow-external-apps` property to be set to `true` in `~/.termux/termux.properties` file."
+    protected fun refusal() = data("").apply {
+        putInt("err", 2); remove("exitCode"); putString("errmsg", "Error 2\nError: $policy")
+    }
+
+    protected fun withHostCore(block: () -> Unit) {
+        // Only optional JNI tests need this. Point LAUNCHER_HOST_CORE at a trusted local host build
+        // of the same revision, not the Android .so. Never start a real Termux service.
+        val host = System.getenv("LAUNCHER_HOST_CORE")
+        Assume.assumeTrue("Optional host UniFFI test", !host.isNullOrBlank())
+        val library = File(requireNotNull(host))
+        require(library.isAbsolute && library.isFile && library.name == System.mapLibraryName("server_launcher_core"))
+        val key = "uniffi.component.server_launcher_core.libraryOverride"
+        val original = System.setProperty(key, library.absolutePath)
+        try { block() } finally {
+            if (original == null) System.clearProperty(key) else System.setProperty(key, original)
+        }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+internal class TermuxRoboTest : TermuxFixture() {
     private fun CoroutineScope.run(request: TermuxRequest, timeout: Long = 60000L) =
         async(start = CoroutineStart.UNDISPATCHED) { integration.executeReviewed(request, timeout) }
 
@@ -123,17 +156,9 @@ class TermuxRoboTest {
         val callback = receipt()
         assertEquals(CommandResult::class.java.name, shadowOf(callback).savedIntent.component!!.className)
         assertFalse(callback.isImmutable)
-        // AGP's isolated test-host manifest omits app components. Exercise the actual receiver,
-        // real one-shot PendingIntent and framework fill-in Bundle, not a direct callback stub.
-        val receiver = CommandResult()
-        val filter = IntentFilter(requireNotNull(shadowOf(callback).savedIntent.action))
-        fake.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        try {
-            callback.send(fake, Activity.RESULT_OK, Intent().putExtra("result", data()))
-            ShadowLooper.idleMainLooper()
-            yield()
-            assertTrue("Android delivered the pending intent to CommandResult", result.isCompleted)
-        } finally { fake.unregisterReceiver(receiver) }
+        respond(data())
+        yield()
+        assertTrue("Android delivered the pending intent to CommandResult", result.isCompleted)
         assertEquals("hello\n", result.await().stdout)
         assertFalse(integration.executeReviewed(req).successful)
         assertEquals(1, fake.sent.size)
@@ -209,11 +234,6 @@ class TermuxRoboTest {
         assertFalse(error.message.orEmpty().contains("PRIVATE"))
     }
 
-    private val policy = "RunCommandService requires `allow-external-apps` property to be set to `true` in `~/.termux/termux.properties` file."
-    private fun refusal() = data("").apply {
-        putInt("err", 2); remove("exitCode"); putString("errmsg", "Error 2\nError: $policy")
-    }
-
     @Test fun confirmedPolicyDenialRetiresOnlyTheActiveLinkWithoutRetry() = runBlocking {
         val prefs = fake.getSharedPreferences("integration", 0)
         prefs.edit().putString("unrelated", "kept").commit()
@@ -273,19 +293,8 @@ class TermuxRoboTest {
         assertTrue(fake.sent.isEmpty())
     }
 
-    @Test fun consentProbeAndProfilesUseActualRustPlans() = runBlocking {
-        // Only this test uses JNI. Point LAUNCHER_HOST_CORE at a trusted local host build
-        // of the same revision, not the Android .so. Never start a real Termux service.
-        val host = System.getenv("LAUNCHER_HOST_CORE")
-        Assume.assumeTrue("Optional host UniFFI test", !host.isNullOrBlank())
-        val library = File(requireNotNull(host))
-        require(library.isAbsolute && library.isFile && library.name == System.mapLibraryName("server_launcher_core"))
-        val key = "uniffi.component.server_launcher_core.libraryOverride"
-        val original = System.setProperty(key, library.absolutePath)
-        try { verifyPlans() } finally {
-            if (original == null) System.clearProperty(key) else System.setProperty(key, original)
-        }
-        Unit
+    @Test fun consentProbeAndProfilesUseActualRustPlans() = withHostCore {
+        runBlocking { verifyPlans() }
     }
     private suspend fun CoroutineScope.verifyPlans() {
         integration.disconnect()
