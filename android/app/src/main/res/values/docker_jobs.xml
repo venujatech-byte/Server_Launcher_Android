@@ -20,6 +20,7 @@
     <string name="engine_command_failed">Command failed</string>
     <string name="engine_build_empty">No numbered BuildKit steps were captured. Open Raw for the full output.</string>
     <string name="engine_build_parse">Reading reported build steps…</string>
+    <string name="engine_steps_previous">Showing previous steps while updating…</string>
     <string name="engine_output_order">Standard output is followed by standard error. The original order between streams is unavailable.</string>
     <string name="engine_reported">Captured output</string>
     <string name="engine_job_unknown">Outcome unknown</string>

@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import dev.serverlauncher.R
@@ -74,38 +75,74 @@ internal fun DockerJobHistory(name: String, jobs: List<EngineJob>, open: (Engine
     }
 }
 
+private data class ForegroundDockerSteps(val epoch: Any, val rows: List<DockerStep>)
+
+@Composable
+private fun dockerStepsEpoch(lifecycle: Lifecycle, owner: Any, live: Boolean): State<Any> {
+    val epoch = remember(lifecycle, owner, live) { mutableStateOf(Any()) }
+    DisposableEffect(lifecycle, epoch) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_DESTROY) epoch.value = Any()
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            epoch.value = Any()
+        }
+    }
+    return epoch
+}
+
 @Composable
 internal fun DockerJobDetails(
-    name: String, job: EngineJob, live: Boolean = false,
+    name: String, job: EngineJob, live: Boolean = false, liveOwner: Any? = null,
     parseSteps: suspend (String, Boolean) -> List<DockerStep> = { text, finished -> dockerBuildSteps(text, finished) },
     back: () -> Unit,
 ) {
     BackHandler { back() }
     SecureWindow()
-    var tab by remember(job.finished) { mutableIntStateOf(0) }
+    val owner = liveOwner ?: job.finished
+    var tab by remember(owner) { mutableIntStateOf(0) }
     val build = job.action == EngineChange.Build
-    var raw by remember(job.finished) { mutableStateOf(!build) }
+    var raw by remember(owner) { mutableStateOf(!build) }
     var copy by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val output = remember(job) { job.combined() }
     val save = rememberTextExport("text/plain", "docker-${job.finished}.log")
     // Raw owns only captured text. Give each visible parse a fresh holder, so
     // a canceled native parse cannot replace another snapshot or show old counts.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val epoch = dockerStepsEpoch(lifecycle, owner, live)
     val steps = if (build && (tab == 0 || !raw) && output.isNotBlank()) {
-        val lifecycle = LocalLifecycleOwner.current.lifecycle
-        key(job, live, lifecycle, parseSteps) {
-            produceState<List<DockerStep>?>(null) {
+        key(job, live, owner, lifecycle, parseSteps) {
+            produceState<ForegroundDockerSteps?>(null) {
                 lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    val started = epoch.value
                     try {
-                        value = withContext(Dispatchers.Default) { parseSteps(output, !live) }
+                        val rows = withContext(Dispatchers.Default) { parseSteps(output, !live) }
+                        if (epoch.value === started && lifecycle.currentState == Lifecycle.State.RESUMED)
+                            value = ForegroundDockerSteps(started, rows)
                         awaitCancellation()
                     } finally { value = null }
                 }
-            }.value
+            }.value?.takeIf { it.epoch === epoch.value }?.rows
         }
     } else emptyList()
+    // This branch owns exactly one prior snapshot. Leaving Steps, changing
+    // owner/parser, pausing, or completing the job retires it; counts/export
+    // never use it. Keep the accepted row references rather than copying logs.
+    val previous = if (live && liveOwner != null && tab == 1 && !raw && output.isNotBlank()) {
+        val stamp = epoch.value
+        var accepted by remember(owner, parseSteps, stamp) {
+            mutableStateOf<List<DockerStep>?>(null, referentialEqualityPolicy())
+        }
+        if (steps != null && lifecycle.currentState == Lifecycle.State.RESUMED) SideEffect {
+            if (epoch.value === stamp && lifecycle.currentState == Lifecycle.State.RESUMED) accepted = steps
+        }
+        accepted?.takeIf { it.isNotEmpty() && steps == null && lifecycle.currentState == Lifecycle.State.RESUMED }
+    } else null
     val counts = if (build && tab == 0) remember(steps) { steps?.let(::summarizeSteps) } else null
-    val expanded = remember(job.finished) { mutableStateMapOf<String, Boolean>() }
+    val expanded = remember(owner, live) { mutableStateMapOf<String, Boolean>() }
     val snapshot = copy
     if (snapshot != null) AlertDialog(onDismissRequest = { copy = null },
         title = { Text(s(R.string.engine_confirm_copy)) },
@@ -173,14 +210,16 @@ internal fun DockerJobDetails(
             }
             if (job.result.truncated) Text(s(R.string.execution_limit), color = Orange, style = Small)
             val chunks = remember(raw, output) { if (raw) outputChunks(output) else emptyList() }
-            key(raw) {
+            val visibleSteps = steps ?: previous
+            if (previous != null) Text(s(R.string.engine_steps_previous), color = Muted, style = Small)
+            key(raw, owner) {
                 LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     when {
                         output.isEmpty() -> item { Text(s(if (live) R.string.engine_waiting_output else R.string.execution_empty), color = Dim, style = Body) }
                         raw -> outputBlocks(chunks)
-                        steps == null -> item { Text(s(R.string.engine_build_parse), color = Muted, style = Body) }
-                        steps?.isEmpty() == true -> item { Text(s(if (live) R.string.engine_waiting_output else R.string.engine_build_empty), color = Muted, style = Body) }
-                        else -> stepGroups(steps.orEmpty(), expanded)
+                        visibleSteps == null -> item { Text(s(R.string.engine_build_parse), color = Muted, style = Body) }
+                        visibleSteps.isEmpty() -> item { Text(s(if (live) R.string.engine_waiting_output else R.string.engine_build_empty), color = Muted, style = Body) }
+                        else -> stepGroups(visibleSteps, expanded)
                     }
                 }
             }
@@ -199,10 +238,10 @@ private fun RowScope.JobButton(label: String, selected: Boolean, enabled: Boolea
 
 private fun LazyListScope.stepGroups(steps: List<DockerStep>, expanded: MutableMap<String, Boolean>) {
     for ((group, rows) in steps.groupBy { it.group }) {
-        item { SectionHeader(group) }
+        item(key = "docker-group:$group") { SectionHeader(group) }
         for (step in rows) {
             val open = expanded[step.id] == true
-            item {
+            item(key = "docker-step:${step.id}") {
                 val hint = s(if (open) R.string.engine_hide else R.string.engine_expand)
                 Card(Modifier.semantics { stateDescription = hint }.tap { expanded[step.id] = !open }, radius = 10) {
                     Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -215,7 +254,7 @@ private fun LazyListScope.stepGroups(steps: List<DockerStep>, expanded: MutableM
                     }
                 }
             }
-            if (open) outputBlocks(outputChunks(step.output))
+            if (open) outputBlocks(outputChunks(step.output), keyPrefix = "docker-log:${step.id}")
         }
     }
 }

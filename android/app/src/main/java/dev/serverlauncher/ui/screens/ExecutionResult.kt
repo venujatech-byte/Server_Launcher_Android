@@ -37,8 +37,8 @@ internal fun filteredText(text: String, filter: String): String? {
     }
 }
 
-internal fun LazyListScope.outputBlocks(chunks: List<String>, error: Boolean = false) {
-    itemsIndexed(chunks) { index, chunk ->
+internal fun LazyListScope.outputBlocks(chunks: List<String>, error: Boolean = false, keyPrefix: String? = null) {
+    itemsIndexed(chunks, key = keyPrefix?.let { prefix -> { index: Int, _: String -> "$prefix:$index" } }) { index, chunk ->
         SelectionContainer {
             Text(readableOutput(if (index == chunks.lastIndex) chunk else chunk.removeSuffix("\n")),
                 Modifier.fillMaxWidth().background(Inset)

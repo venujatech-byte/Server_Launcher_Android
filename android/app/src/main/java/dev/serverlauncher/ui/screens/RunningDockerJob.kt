@@ -31,5 +31,5 @@ internal fun RunningDockerJob(name: String, action: EngineChange, read: (ULong) 
             }
         }
     }
-    DockerJobDetails(name, job, live = true, back = leave)
+    DockerJobDetails(name, job, live = true, liveOwner = read, back = leave)
 }

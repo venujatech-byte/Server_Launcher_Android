@@ -1,0 +1,171 @@
+package dev.serverlauncher.ui.screens
+
+import android.os.Looper
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.fragment.app.FragmentActivity
+import dev.serverlauncher.data.EngineChange
+import dev.serverlauncher.data.EngineJob
+import dev.serverlauncher.data.ExecutionOutput
+import dev.serverlauncher.ui.theme.LauncherTheme
+import java.util.concurrent.ConcurrentLinkedQueue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import uniffi.server_launcher_core.DockerStep
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "en-rUS-w360dp-h640dp-port-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class DockerLiveStepsRoboTest {
+    @get:Rule val ui = createEmptyComposeRule()
+
+    @Test fun previousExpandedRowsStayAnchoredOnlyInsideTheSameForegroundSteps() {
+        val activity = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val identity = Any()
+        val live = mutableStateOf(true)
+        fun snapshot(label: String) = EngineJob(EngineChange.Build, 1L, ExecutionOutput(label, ""))
+        val current = mutableStateOf(snapshot("first"))
+        fun rows(label: String) = (1..16).map { number ->
+            DockerStep("step$number", if (number == 12) "$label step" else "Fixture $number",
+                "Dockerfile", "#$number", "Done", "", if (number == 12) "$label detail" else "")
+        }
+        val delays = listOf("superseded", "before overview", "before raw", "raw latest", "before cover",
+            "before final").associateWith { CompletableDeferred<List<DockerStep>>() }
+        val calls = ConcurrentLinkedQueue<Pair<String, Boolean>>()
+        val completed = ConcurrentLinkedQueue<String>()
+        val parser: suspend (String, Boolean) -> List<DockerStep> = { text, finished ->
+            calls.add(text to finished)
+            val delayed = if (finished) null else delays[text]
+            if (delayed == null) rows(if (finished) "final" else text)
+            else withContext(NonCancellable) { delayed.await().also { completed.add(text) } }
+        }
+        val updating = "Showing previous steps while updating…"
+        val pending = "Reading reported build steps…"
+        val counts = "16 of 16 reported build steps completed"
+        val list = ui.onNode(hasScrollToIndexAction())
+        fun see(text: String) {
+            ui.waitUntil(8_000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithText(text).assertIsDisplayed()
+        }
+        fun tap(text: String) {
+            ui.onNode(hasText(text) and hasClickAction()).assertIsDisplayed().performClick()
+            ui.waitForIdle()
+        }
+        fun change(label: String) {
+            ui.runOnIdle { current.value = snapshot(label) }
+            ui.waitForIdle()
+        }
+        fun waitForParse(label: String) {
+            val expected = snapshot(label).combined() to false
+            try {
+                ui.waitUntil(8_000) {
+                    // The real parser is dispatched from a Compose effect. Drive
+                    // the paused Robolectric main loop before polling its queue.
+                    shadowOf(Looper.getMainLooper()).idle()
+                    ui.onAllNodes(hasText(pending) or hasText(updating)).fetchSemanticsNodes()
+                    calls.contains(expected)
+                }
+            } catch (failure: ComposeTimeoutException) {
+                throw AssertionError("Expected live parser call $expected; observed ${calls.toList()}", failure)
+            }
+        }
+        fun releaseLate(label: String) {
+            delays.getValue(label).complete(rows("retired"))
+            ui.waitUntil(8_000) { completed.contains(label) }
+        }
+        fun openStep(label: String) {
+            list.performScrollToNode(hasText("#12 $label step"))
+            tap("#12 $label step")
+            list.performScrollToNode(hasText("$label detail"))
+            see("$label detail")
+        }
+
+        try {
+            activity.get().setContent {
+                LauncherTheme {
+                    DockerJobDetails("Fixture", current.value, live.value, liveOwner = identity, parseSteps = parser) {}
+                }
+            }
+            see(counts)
+            tap("Logs")
+            openStep("first")
+            change("superseded")
+            waitForParse("superseded")
+            see(updating)
+            see("first detail") // No scroll call between revision and this assertion.
+            change("newest")
+            see("newest detail") // Same expanded step and scroll anchor across the result.
+            releaseLate("superseded")
+            ui.onNodeWithText("retired detail").assertDoesNotExist()
+            ui.onNodeWithText(updating).assertDoesNotExist()
+
+            change("before overview")
+            waitForParse("before overview")
+            see(updating)
+            tap("Overview")
+            see(pending)
+            ui.onNodeWithText(counts).assertDoesNotExist()
+            tap("Logs")
+            see(pending)
+            ui.onNodeWithText(updating).assertDoesNotExist()
+            change("after overview")
+            releaseLate("before overview")
+            list.performScrollToNode(hasText("after overview detail"))
+            see("after overview detail")
+
+            change("before raw")
+            waitForParse("before raw")
+            see(updating)
+            tap("Raw")
+            val rawStart = calls.size
+            change("raw latest")
+            see("raw latest")
+            releaseLate("before raw")
+            assertEquals(rawStart, calls.size)
+            tap("Steps")
+            waitForParse("raw latest")
+            see(pending)
+            ui.onNodeWithText(updating).assertDoesNotExist()
+            delays.getValue("raw latest").complete(rows("back from raw"))
+            list.performScrollToNode(hasText("back from raw detail"))
+            see("back from raw detail")
+
+            change("before cover")
+            waitForParse("before cover")
+            see(updating)
+            activity.pause().stop()
+            activity.restart().start().resume().visible()
+            see(pending)
+            ui.onNodeWithText(updating).assertDoesNotExist()
+            change("resumed")
+            releaseLate("before cover")
+            list.performScrollToNode(hasText("resumed detail"))
+            see("resumed detail")
+
+            change("before final")
+            waitForParse("before final")
+            see(updating)
+            ui.runOnIdle { live.value = false }
+            list.performScrollToNode(hasText("#12 final step"))
+            see("#12 final step")
+            releaseLate("before final")
+            ui.onNodeWithText(updating).assertDoesNotExist()
+            ui.onNodeWithText("#12 retired step").assertDoesNotExist()
+        } finally {
+            delays.values.forEach { it.complete(emptyList()) }
+            activity.pause().stop().destroy()
+        }
+    }
+}
