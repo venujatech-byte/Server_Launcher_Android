@@ -3,6 +3,7 @@ package dev.serverlauncher
 import android.os.Looper
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -14,6 +15,7 @@ import dev.serverlauncher.data.ExecutionOutput
 import dev.serverlauncher.data.ProjectBook
 import dev.serverlauncher.data.ProjectLink
 import dev.serverlauncher.data.Snippet
+import dev.serverlauncher.data.QuickHit
 import dev.serverlauncher.data.SnippetBook
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.screens.*
@@ -179,15 +181,60 @@ class LauncherUiRoboTest {
         expect("Add server")
     }
 
-    private fun reviewActions() = Actions(
-        go = {}, back = {}, panel = {}, review = {}, workspace = "fixture",
+    private fun reviewActions(
+        workspace: String = "fixture", preview: Boolean = false, servers: List<SavedServer> = emptyList(),
+        review: (Int) -> Unit = {}, open: (Int) -> Unit = {}, record: (String) -> Unit = {}
+    ) = Actions(
+        go = {}, back = {}, panel = {}, review = review, workspace = workspace,
         save = { error("Unexpected save") }, delete = { error("Unexpected delete") },
-        unlock = {}, trust = { _, _, _ -> error("Unexpected trust") }, preview = false,
+        unlock = {}, trust = { _, _, _ -> error("Unexpected trust") }, preview = preview,
         identity = {}, connection = null, covered = false, recent = emptyList(),
-        record = {}, integration = null, servers = emptyList(),
-        saveServer = { _, _, _ -> error("Unexpected save") }, openServer = {},
+        record = record, integration = null, servers = servers,
+        saveServer = { _, _, _ -> error("Unexpected save") }, openServer = open,
         preferences = LauncherPreferences(null), lock = {}, canRestore = false, restored = {}
     )
+
+    @Test fun quickRoutesLocalAndSshProjectsWithoutExposingPlansInPreview() {
+        val plans = listOf(SavedServer("Design guide", 8080u, "private", "npm run package"))
+        var route = ""
+        var workspace by mutableStateOf("fixture")
+        val history = mutableListOf<String>()
+        host.setContent {
+            val a = reviewActions(workspace, workspace == "preview", plans,
+                { route = "local:$it" }, { route = "ssh:$it" }, { history += it })
+            LauncherTheme { Quick(a, "Test", null) }
+        }
+        ui.onNode(hasText("npm run package", substring = true)).assertDoesNotExist()
+        check(route.isEmpty())
+        press("Design guide")
+        check(route == "ssh:8080" && history.isEmpty())
+        ui.runOnIdle { workspace = "phone" }
+        press("Design guide")
+        check(route == "local:8080" && history == listOf("run_phone_8080"))
+        ui.runOnIdle { workspace = "preview" }
+        ui.onNode(hasSetTextAction()).performTextReplacement("Design")
+        expect("No matching projects, commands, scripts or tools.")
+        ui.onNode(hasText("Design guide")).assertDoesNotExist()
+    }
+
+    @Test fun quickSnippetRowsPassOnlyTheChosenIdentityAndKindToReview() {
+        val script = QuickHit("same", "Build image", "Build")
+        val command = QuickHit("same", "Build web", "Build")
+        val picked = mutableListOf<Pair<QuickHit, Boolean>>()
+        host.setContent {
+            LauncherTheme {
+                LazyColumn {
+                    quickSection(listOf(command), false, "Review") { hit, type -> picked.add(hit to type) }
+                    quickSection(listOf(script), true, "Review") { hit, type -> picked.add(hit to type) }
+                }
+            }
+        }
+        expect("Build web")
+        check(picked.isEmpty())
+        press("Build image")
+        press("Build web")
+        check(picked == listOf(script to true, command to false))
+    }
 
     @Test fun folderEditorLocksTheWorkingDirectoryAndOnlyRequestsReview() {
         val actions = reviewActions()

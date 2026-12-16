@@ -1,5 +1,5 @@
 <resources>
-    <string name="quick_sub">Search servers, commands and tools</string>
+    <string name="quick_sub">Servers, commands, scripts and tools</string>
     <string name="open_terminal">Open terminal</string>
     <string name="view_logs">View logs</string>
     <string name="start_server">Start %1$s</string>
@@ -12,8 +12,12 @@
     <string name="appearance">Appearance</string>
     <string name="connect_desktop">Connect to desktop</string>
     <string name="rdp_detail">%1$s&#160; ·&#160; RDP over SSH</string>
-    <string name="find_action">Find an action or saved command</string>
+    <string name="find_action">Search by name, port or group</string>
     <string name="clear_search">Clear search</string>
     <string name="recent">Recent actions</string>
     <string name="suggested">Suggested</string>
+    <string name="quick_project_review">Review local project · Port %1$d</string>
+    <string name="quick_project_open">Open SSH project · Port %1$d</string>
+    <string name="quick_review_target">Review · %1$s</string>
+    <string name="quick_empty">No matching projects, commands, scripts or tools.</string>
 </resources>
