@@ -1,5 +1,8 @@
 package dev.serverlauncher.ui.screens
 
+import android.content.ActivityNotFoundException
+import android.content.ContextWrapper
+import android.content.Intent
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -7,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -18,6 +22,7 @@ import dev.serverlauncher.R
 import dev.serverlauncher.data.Connection
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.LauncherTheme
+import kotlinx.coroutines.awaitCancellation
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -63,7 +68,9 @@ class SshPasswordRoboTest {
     )
 
     private fun press(label: String) {
-        ui.onNode(hasClickAction() and hasText(label)).performClick()
+        val button = ui.onNode(hasClickAction() and hasText(label))
+        if (!button.isDisplayed()) button.performScrollTo()
+        button.assertIsDisplayed().assertIsEnabled().performClick()
         ui.waitForIdle()
     }
 
@@ -83,8 +90,14 @@ class SshPasswordRoboTest {
         field.assertDoesNotExist()
     }
 
-    @Test fun compactAddThroughTrustToPassword() = addAndVerify(password = true)
-    @Test fun compactAddThroughTrustToExplicitTailscaleReview() = addAndVerify(password = false)
+    @Test fun addThroughTrustToPassword() = addAndVerify(password = true)
+    @Test fun addThroughTrustToTailscale() = addAndVerify(password = false)
+
+    @Test @Config(fontScale = 1.5f, qualifiers = "en-rUS-w320dp-h480dp-port-mdpi")
+    fun compactAddThroughTrustToPassword() = addAndVerify(password = true, compact = true)
+
+    @Test @Config(fontScale = 1.5f, qualifiers = "en-rUS-w320dp-h480dp-port-mdpi")
+    fun compactAddThroughTrustToExplicitTailscaleReview() = addAndVerify(password = false, compact = true)
 
     @Test @Config(fontScale = 1.5f, qualifiers = "en-rUS-w320dp-h480dp-port-mdpi")
     fun compactTrustCanScrollToTheLastFingerprintLine() {
@@ -108,7 +121,20 @@ class SshPasswordRoboTest {
         assertEquals(scroll.maxValue(), scroll.value(), 1f)
     }
 
-    private fun addAndVerify(password: Boolean) {
+    private fun addAndVerify(password: Boolean, compact: Boolean = false) {
+        val target = config.copy(address = "staging-server-protected-lab-client.shared-computer-eng-integration.tailnet.invalid")
+        val remote = info.copy(address = target.address)
+        var attempts = 0
+        var launches = 0
+        var refusal: RemoteException? = null
+        val blocked = object : ContextWrapper(owner.get()) {
+            override fun startActivity(intent: Intent) {
+                assertEquals(Intent.ACTION_VIEW, intent.action)
+                assertEquals("login.tailscale.com", intent.data?.host)
+                launches++
+                if (compact) throw ActivityNotFoundException() else throw SecurityException()
+            }
+        }
         var draft: HostConfig? = null
         var route by mutableStateOf<Connection?>(null)
         var keyboard by mutableStateOf(false)
@@ -120,27 +146,35 @@ class SshPasswordRoboTest {
             assertFalse(replace || unlock)
             val profile = checkNotNull(draft).copy(id = config.id)
             assertTrue(showHostAfterSave(Page.Add, profile))
-            route = Connection(host.copy(config = profile))
+            route = Connection(host.copy(config = profile, info = remote))
         }
         owner.get().setContent { LauncherTheme {
-            // 320 × 480, reserving 96 dp for system/navigation bars and 200 dp for the IME.
-            Box(Modifier.size(320.dp, if (keyboard) 184.dp else 384.dp)) {
+            // Reserve system/navigation bars and simulate the remaining height above the IME.
+            val height = if (compact) (if (keyboard) 184 else 384) else (if (keyboard) 380 else 624)
+            Box(Modifier.size(if (compact) 320.dp else 360.dp, height.dp)) {
                 val active = route
                 if (active == null) {
                     val scope = rememberCoroutineScope()
                     val test = remember { Check(scope) { draft = it; inspection } }
                     General(add, null, false, test)
-                } else Overview(actions(active), active.host, info) { _, _, _ -> error("Unexpected login") }
+                } else CompositionLocalProvider(LocalContext provides blocked) {
+                    Overview(actions(active), active.host, remote) { _, _, check ->
+                        attempts++
+                        refusal?.let { throw it }
+                        check.requireLogin("0123456789ab")
+                        awaitCancellation()
+                    }
+                }
             }
         } }
         fun enter(label: String, text: String) {
             ui.onNode(hasContentDescription(label) and hasSetTextAction())
-                .performScrollTo().performTextReplacement(text)
+                .performScrollTo().assertIsDisplayed().performTextReplacement(text)
         }
         press(if (password) "Password" else "Tailscale")
         ui.runOnIdle { keyboard = true }
         enter("Display name", config.name)
-        enter("Host", config.address)
+        enter("Host", target.address)
         if (!password) {
             enter("Port", "2200")
             ui.onNodeWithText("Tailscale SSH needs port 22.").assertIsDisplayed()
@@ -152,23 +186,55 @@ class SshPasswordRoboTest {
         field.assertDoesNotExist()
         ui.onNodeWithText("Verify host").assertIsDisplayed().assertIsEnabled().performClick()
         ui.runOnIdle { keyboard = false }
-        assertEquals(config.copy(id = "", unlock = false, passwordAuth = password), draft)
+        assertEquals(target.copy(id = "", unlock = false, passwordAuth = password), draft)
         assertNull(route)
         press("Trust & save")
         ui.onNodeWithText(pin, substring = true).assertIsDisplayed()
+        ui.onNode(hasText("Cancel") and hasAnyAncestor(isDialog())).assertIsDisplayed().performClick()
         assertNull(route)
+        press("Trust & save")
         press("I verified the fingerprint")
-        assertNull(route?.host?.identity)
-        assertNull(route?.session)
+        val active = checkNotNull(route)
+        assertNull(active.host.identity)
+        assertNull(active.session)
+        assertEquals(0, attempts)
         if (password) {
             press("Enter SSH password")
+            field.performScrollTo().assertIsDisplayed().performTextInput("discard")
+            press("Cancel")
+            press("Enter SSH password")
             field.assertTextEquals("")
-        } else {
-            ui.onNodeWithText("Set up SSH key").assertIsDisplayed()
+            ui.onNodeWithText("Connect once").assertIsNotEnabled()
+        } else checkTailscaleRefusals(active) { refusal = it }
+        assertEquals(if (password) 0 else 1, launches)
+        assertEquals(if (password) 0 else 4, attempts)
+    }
+
+    private fun checkTailscaleRefusals(active: Connection, next: (RemoteException?) -> Unit) {
+        ui.onNodeWithText("Set up SSH key").assertIsDisplayed()
+        fun start(error: RemoteException? = null) {
+            next(error)
             press("Use Tailscale SSH")
-            ui.onNodeWithText("Connect with Tailscale").assertIsDisplayed()
             field.assertDoesNotExist()
+            press("Connect with Tailscale")
         }
+        fun dismiss(message: Int) {
+            ui.onNode(hasText(owner.get().getString(message)) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+            press("Back")
+            assertFalse(active.busy)
+            assertNull(active.session)
+        }
+        start()
+        press("Cancel")
+        start()
+        press("Open Tailscale login")
+        dismiss(R.string.tail_no_browser)
+        start(RemoteException.Offline())
+        dismiss(R.string.tail_unreachable)
+        start(RemoteException.Trust())
+        assertEquals(R.string.trust_needed, active.error)
+        ui.onNodeWithText("Use Tailscale SSH").assertDoesNotExist()
+        ui.onNodeWithText("Verify host").assertIsDisplayed()
     }
 
     @Test fun oneTimePasswordCreatesAUsableSessionWithoutSavingTheIdentity() {

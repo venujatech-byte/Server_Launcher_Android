@@ -17,7 +17,7 @@ import uniffi.server_launcher_core.*
 
 private fun Session.retireAndClose() {
     // A UniFFI reference held by a transfer or stream may outlive the Kotlin handle.
-    try { retire() } finally { close() }
+    try { if (!uniffiIsDestroyed) retire() } finally { close() }
 }
 
 class Connection(val host: Host) {
@@ -127,8 +127,25 @@ class Connection(val host: Host) {
                     attempting = false
                     ActivityLog.record(host.id, ActivityKind.Connection)
                 }
-                val result = session?.summary()
-                if (generation == epoch) stats = result
+                // Login succeeded independently of the optional shell overview.
+                val accepted = session ?: return@withLock
+                val result = try {
+                    accepted.summary()
+                } catch (e: RemoteException) {
+                    if (e !is RemoteException.Offline && e !is RemoteException.Failed) throw e
+                    null
+                } catch (e: IllegalStateException) {
+                    if (!accepted.uniffiIsDestroyed) throw e
+                    throw RemoteException.Offline()
+                }
+                currentCoroutineContext().ensureActive()
+                if (generation == epoch && session === accepted) {
+                    val alive = try {
+                        !accepted.uniffiIsDestroyed && accepted.connected()
+                    } catch (_: IllegalStateException) { false }
+                    if (!alive) throw RemoteException.Offline()
+                    stats = result
+                }
             } catch (e: CancellationException) {
                 if (attempting) ActivityLog.record(host.id, ActivityKind.Connection, ActivityResultCode.Cancelled)
                 throw e

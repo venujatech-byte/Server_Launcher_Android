@@ -10,6 +10,12 @@
 
 File transfers use [Storage Access Framework](https://developer.android.com/training/data-storage/shared/documents-files) grants, not direct storage paths or a broad storage permission. Names and document URIs do not go into the activity journal. Uploads use exclusive staging and SFTP v3 rename, not the overwrite extension. The server must implement standard rename semantics. Changed metadata, missing acknowledgements and short reads are rejected; metadata comparisons do **not** establish cryptographic identity or prevent every server-side race. Listings are bounded to 2,048 entries and 256 response batches. Unsupported or duplicate names and oversized listings produce a partial-listing warning. Links and special files are not downloaded.
 
+### Authentication and overview limits
+
+**Password** uses [standard SSH password authentication](https://www.rfc-editor.org/rfc/rfc4252#section-8). A server that only offers keyboard-interactive cannot use this field even if its prompt looks like a password. Keyboard-interactive prompts, OTP challenges and required multi-method sequences are not supported. Use an authentication method the server already permits or a client that supports its policy.
+
+A verified sign-in does not require an unrestricted shell. If the account cannot run the overview probe or the probe times out while the same SSH session remains active, the overview may have no metrics. SFTP remains available when the server authorizes that subsystem for the same session.
+
 ### Tailscale SSH
 
 1. Sign in and connect this phone in the [official Android Tailscale app](https://tailscale.com/docs/install/android). The server must have [Tailscale SSH](https://tailscale.com/docs/features/tailscale-ssh) enabled and its tailnet policy must permit the requested account. Ordinary SSH over the VPN still uses the normal key or password controls.
