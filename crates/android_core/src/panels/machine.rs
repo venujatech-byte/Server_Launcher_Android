@@ -10,6 +10,8 @@ use super::{
 use crate::ssh::RemoteError::{self, Failed};
 use serde_json::Value;
 
+mod cpu;
+
 pub(super) const THERMAL: &str = r#"for file in /sys/class/thermal/thermal_zone*/temp /sys/class/hwmon/hwmon*/temp*_input; do
     [ -r "$file" ] || continue
     read -r value < "$file" || continue
@@ -45,23 +47,6 @@ const POWER: &str = r#"for device in /sys/class/power_supply/*; do
 done
 true"#;
 
-const CPU_INFO: &str = r#"architecture=$(uname -m) && printf 'Architecture\t%s\n' "$architecture"
-LC_ALL=C awk -F ': *' '
-    /^processor[ \t]*:/ {n++; package=""}
-    /^model name[ \t]*:|^Hardware[ \t]*:/ {if (!model) model=$2}
-    /^cpu MHz[ \t]*:/ {if ($2 > 0) {freq+=$2; speeds++}}
-    /^physical id[ \t]*:/ {package=$2}
-    /^core id[ \t]*:/ {if (package!="" && $2!="") ids[package, $2]=1}
-    END {
-        if(model) print "Model\t" model
-        if(n) print "Logical processors\t" n
-        for (id in ids) cores++
-        if(cores) print "Physical cores\t" cores
-        if(speeds) printf "Mean reported clock\t%.0f MHz\n",freq/speeds
-    }
-' /proc/cpuinfo
-awk '{print "Load average (1 / 5 / 15 min)\t" $1 " / " $2 " / " $3}' /proc/loadavg"#;
-
 pub(super) fn process_id(target: &str) -> Option<u32> {
     let pid = target.parse::<u32>().ok()?;
     (pid != 0 && pid.to_string() == target).then_some(pid)
@@ -83,7 +68,7 @@ pub(super) fn query(panel: RemotePanel, target: &str) -> Option<String> {
         NetworkIo => return Some(Counters::Network.query()),
         Temperatures => return Some(format!("{THERMAL}\n{FANS}")),
         Storage => "LC_ALL=C df -P -k",
-        Cpu => CPU_INFO,
+        Cpu => return Some(cpu::query()),
         Battery => POWER,
         Journal => "journalctl --no-pager --quiet --lines=300 --output=json --output-fields=MESSAGE,PRIORITY,_SYSTEMD_UNIT,SYSLOG_IDENTIFIER",
         _ => return None,
@@ -211,8 +196,8 @@ fn power_detail<'a>(fields: impl Iterator<Item = &'a str>) -> String {
 fn sensor(panel: RemotePanel, line: &str) -> Option<PanelRow> {
     match panel {
         Processes => process(line),
-        ProcessDetail | Cpu => {
-            let (field, value) = line.split_once(if panel == Cpu { '\t' } else { ':' })?;
+        ProcessDetail => {
+            let (field, value) = line.split_once(':')?;
             Some(row(field, field, value.trim(), "", ""))
         }
         Memory => {
@@ -327,6 +312,9 @@ fn journal(n: usize, line: &str) -> Result<PanelRow, RemoteError> {
 pub(super) fn parse(panel: RemotePanel, text: &str) -> Result<Vec<PanelRow>, RemoteError> {
     if panel == NetworkIo {
         return Counters::Network.parse(text);
+    }
+    if panel == Cpu {
+        return cpu::parse(text);
     }
     let limit = if panel == Journal {
         300
