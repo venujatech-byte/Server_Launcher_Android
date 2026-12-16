@@ -7,7 +7,10 @@ use ironrdp::{
             fast_path::{FastPathInput, FastPathInputEvent as Event, KeyboardFlags as Key},
             mouse::PointerFlags as Mouse,
         },
-        nego::{ConnectionConfirm, ConnectionRequest, ResponseFlags, SecurityProtocol as Protocol},
+        nego::{
+            ConnectionConfirm, ConnectionRequest, FailureCode, ResponseFlags,
+            SecurityProtocol as Protocol,
+        },
         x224::X224,
     },
     session::ActiveStageBuilder,
@@ -104,17 +107,40 @@ fn file_snapshot_is_opt_in_and_bounded_before_ssh() {
 
 #[tokio::test]
 async fn matching_protocol_requires_tls_and_other_choices_emit_nothing_after_x224() {
-    for (mode, selected, trailing, should_start_tls) in [
-        (Nla, Protocol::HYBRID, false, true),
-        (Nla, Protocol::HYBRID_EX, false, true),
-        (Nla, Protocol::SSL, false, false),
-        (Nla, Protocol::HYBRID | Protocol::SSL, false, false),
-        (Nla, Protocol::HYBRID, true, false),
-        (Nla, Protocol::empty(), false, false),
-        (XrdpTls, Protocol::SSL, false, true),
-        (XrdpTls, Protocol::SSL, true, false),
-        (XrdpTls, Protocol::HYBRID, false, false),
-        (XrdpTls, Protocol::empty(), false, false),
+    let confirm = |protocol, trailing| {
+        let mut reply = encode_vec(&X224(ConnectionConfirm::Response {
+            flags: ResponseFlags::empty(),
+            protocol,
+        }))
+        .unwrap();
+        if trailing {
+            reply.push(0);
+        }
+        reply
+    };
+    let refuse = |code| encode_vec(&X224(ConnectionConfirm::Failure { code })).unwrap();
+    let malformed = || vec![3, 0, 0, 7, 2, 0, 0]; // Invalid X.224 TPDU type.
+    for (mode, reply, should_start_tls) in [
+        (Nla, confirm(Protocol::HYBRID, false), true),
+        (Nla, confirm(Protocol::HYBRID_EX, false), true),
+        (Nla, confirm(Protocol::SSL, false), false),
+        (Nla, confirm(Protocol::HYBRID | Protocol::SSL, false), false),
+        (Nla, confirm(Protocol::HYBRID, true), false),
+        (Nla, confirm(Protocol::empty(), false), false),
+        (Nla, refuse(FailureCode::SSL_REQUIRED_BY_SERVER), false),
+        (Nla, Vec::new(), false),
+        (Nla, malformed(), false),
+        (XrdpTls, confirm(Protocol::SSL, false), true),
+        (XrdpTls, confirm(Protocol::SSL, true), false),
+        (XrdpTls, confirm(Protocol::HYBRID, false), false),
+        (XrdpTls, confirm(Protocol::empty(), false), false),
+        (
+            XrdpTls,
+            refuse(FailureCode::HYBRID_REQUIRED_BY_SERVER),
+            false,
+        ),
+        (XrdpTls, Vec::new(), false),
+        (XrdpTls, malformed(), false),
     ] {
         let (client, mut server) = io::duplex(16384);
         let peer = async {
@@ -129,14 +155,6 @@ async fn matching_protocol_requires_tls_and_other_choices_emit_nothing_after_x22
                     XrdpTls => Protocol::SSL,
                 }
             );
-            let mut reply = encode_vec(&X224(ConnectionConfirm::Response {
-                flags: ResponseFlags::empty(),
-                protocol: selected,
-            }))
-            .unwrap();
-            if trailing {
-                reply.push(0);
-            }
             server.write_all(&reply).await.unwrap();
             server.shutdown().await.unwrap();
             let mut after = Vec::new();
@@ -153,7 +171,11 @@ async fn matching_protocol_requires_tls_and_other_choices_emit_nothing_after_x22
         let mut request = login(mode);
         request.shared_file = Some(Zeroizing::new(b"fixture-only-payload".to_vec()));
         let (outcome, ()) = tokio::join!(handshake::connect(client, request), peer);
-        assert!(matches!(outcome, Err(Trust)));
+        if should_start_tls {
+            assert!(matches!(outcome, Err(Trust)));
+        } else {
+            assert!(matches!(outcome, Err(RemoteError::RdpNegotiation)));
+        }
     }
 }
 

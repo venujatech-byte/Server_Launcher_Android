@@ -29,5 +29,6 @@
     <string name="rdp_display">Remote RDP screen</string>
     <string name="rdp_rejected">The RDP sign-in was refused. Check the account and remote access policy.</string>
     <string name="rdp_untrusted">The RDP certificate or required security policy did not match. Check the certificate with the administrator before trying again.</string>
+    <string name="rdp_negotiation">RDP stopped before the certificate check. Check that the server supports the selected security mode. No fallback was tried.</string>
     <string name="rdp_failed">The protected RDP session could not start. There is no automatic fallback to legacy authentication or another app.</string>
 </resources>

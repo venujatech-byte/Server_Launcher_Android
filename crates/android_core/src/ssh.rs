@@ -165,6 +165,8 @@ pub enum RemoteError {
     Permission,
     #[error("RDP drive channel was not assigned")]
     DriveUnavailable,
+    #[error("RDP stopped before the certificate check")]
+    RdpNegotiation,
 }
 use RemoteError::*;
 mod login;

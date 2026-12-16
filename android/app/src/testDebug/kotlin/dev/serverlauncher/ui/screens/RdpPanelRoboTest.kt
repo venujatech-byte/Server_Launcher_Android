@@ -50,7 +50,7 @@ class RdpPanelRoboTest {
         }
     }
 
-    private class Owner(private val refuse: Boolean) : Session(NoHandle) {
+    private class Owner(private val rejection: RemoteException? = null) : Session(NoHandle) {
         val peer = Peer()
         var calls = 0
         var audioRequested = false
@@ -70,7 +70,7 @@ class RdpPanelRoboTest {
             check(expectedSha256.contentEquals(ByteArray(32) { 0x12 }))
             check(user == "LAB\\demo" && password.size == 4)
             check(width.toInt() == 1280 && height.toInt() == 720 && !interactive)
-            if (refuse) throw RemoteException.Trust()
+            rejection?.let { throw it }
             return peer
         }
     }
@@ -81,15 +81,17 @@ class RdpPanelRoboTest {
         ui.waitForIdle()
     }
 
-    @Test fun certificateBeforeSignInAndChangingItDropsBothFields() = exercise(false)
-    @Test fun trustRejectionIsTerminalAndDoesNotAutoRetry() = exercise(true)
-    @Test fun xrdpNeedsFreshReviewAndDoesNotRetainCredentials() = exercise(false,true)
-    @Test fun xrdpRefusalNeverSwitchesToAnotherMode() = exercise(true,true)
-    @Test fun soundIsIndependentOfViewOnlyAndAnUnsupportedPeerStillDisplays() = exercise(false, sound = true)
+    @Test fun certificateBeforeSignInAndChangingItDropsBothFields() = exercise()
+    @Test fun trustRejectionIsTerminalAndDoesNotAutoRetry() = exercise(RemoteException.Trust())
+    @Test fun xrdpNeedsFreshReviewAndDoesNotRetainCredentials() = exercise(xrdp = true)
+    @Test fun xrdpRefusalNeverSwitchesToAnotherMode() = exercise(RemoteException.Trust(), xrdp = true)
+    @Test fun soundIsIndependentOfViewOnlyAndAnUnsupportedPeerStillDisplays() = exercise(sound = true)
+    @Test fun nlaBeforeCertificateRejectionIsDistinct() = exercise(RemoteException.RdpNegotiation())
+    @Test fun xrdpBeforeCertificateRejectionIsDistinct() = exercise(RemoteException.RdpNegotiation(), xrdp = true)
 
     @Test fun replacingTheViewerInvalidatesEvenASameModeReview() {
         val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
-        val ssh = Owner(false)
+        val ssh = Owner()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         var run by mutableStateOf(ViewerRun(scope,ssh,3389u) { true })
         try {
@@ -122,10 +124,10 @@ class RdpPanelRoboTest {
         }
     }
 
-    private fun exercise(refuse: Boolean, xrdp: Boolean = false, sound: Boolean = false) {
+    private fun exercise(rejection: RemoteException? = null, xrdp: Boolean = false, sound: Boolean = false) {
         val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val activity = owner.get()
-        val ssh = Owner(refuse)
+        val ssh = Owner(rejection)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val run = ViewerRun(scope,ssh,3389u) { true }
         val events = mutableListOf<ActivityResultCode>()
@@ -182,8 +184,18 @@ class RdpPanelRoboTest {
             credentials.assertCountEquals(0)
             ui.onNodeWithText("TLS + NLA").assertDoesNotExist()
             ui.onNodeWithText("xrdp TLS only").assertDoesNotExist()
-            if (refuse) {
-                assertEquals(R.string.rdp_untrusted,run.failure)
+            if (rejection != null) {
+                val trust = activity.getString(R.string.rdp_untrusted)
+                if (rejection is RemoteException.RdpNegotiation) {
+                    assertEquals(R.string.rdp_negotiation,run.failure)
+                    ui.onNodeWithText("RDP stopped before the certificate check. Check that the server supports the selected security mode. No fallback was tried.").assertIsDisplayed()
+                    ui.onNodeWithText(trust).assertDoesNotExist()
+                } else {
+                    assertEquals(R.string.rdp_untrusted,run.failure)
+                    ui.onNodeWithText(trust).assertIsDisplayed()
+                }
+                val title = if (xrdp) R.string.rdp_xrdp_title else R.string.rdp_nla_title
+                ui.onNodeWithText(activity.getString(title)).assertIsDisplayed()
                 assertEquals(listOf(ActivityResultCode.Started,ActivityResultCode.Failed),events)
                 ui.onNodeWithText("Connect view only").assertDoesNotExist()
                 ui.onNodeWithText("Choose an external viewer").assertDoesNotExist()
@@ -215,7 +227,7 @@ class RdpPanelRoboTest {
 
     @Test fun wrongPortOrMissingPreapprovalCannotDispatch() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val ssh = Owner(true)
+        val ssh = Owner(RemoteException.Trust())
         try {
             for ((port,pin) in listOf(5901 to ByteArray(32) { 1 },3389 to ByteArray(32),3389 to ByteArray(20))) {
                 val run = ViewerRun(scope,ssh,port.toUShort()) { true }

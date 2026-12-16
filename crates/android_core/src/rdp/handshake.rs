@@ -3,6 +3,7 @@
 use super::{
     Failed, LOOPBACK, Login, Offline, Permission, RdpSecurity, Result, Trust, certificate, options,
 };
+use crate::ssh::RemoteError::RdpNegotiation;
 use ironrdp::{
     connector::{
         ClientConnector, ClientConnectorState as State, ConnectionResult, ConnectorResult,
@@ -136,10 +137,10 @@ pub(super) async fn connect<S: AsyncRead + AsyncWrite + Unpin + Send + Sync>(
     let mut plain = TokioFramed::new(stream);
     let upgrade = rdp::connect_begin(&mut plain, &mut connector)
         .await
-        .map_err(|_| Trust)?;
+        .map_err(|_| RdpNegotiation)?;
     let (stream, trailing) = plain.into_inner();
     if !selected(&connector, login.security) || !trailing.is_empty() {
-        return Err(Trust);
+        return Err(RdpNegotiation);
     }
 
     let tls = TlsConnector::from(Arc::new(certificate::config(login.pin).map_err(|_| Trust)?))

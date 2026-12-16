@@ -219,6 +219,7 @@ internal class ViewerRun(
                 if (!closed) failure = when (e) {
                     is RemoteException.Permission -> if (rdp) R.string.rdp_rejected else R.string.vnc_rejected
                     is RemoteException.Trust -> if (rdp) R.string.rdp_untrusted else R.string.vnc_auth_required
+                    is RemoteException.RdpNegotiation -> if (rdp) R.string.rdp_negotiation else R.string.vnc_unsupported
                     is RemoteException.Offline -> R.string.vnc_offline
                     is RemoteException.DriveUnavailable -> R.string.rdp_drive_unavailable
                     else -> if (rdp) R.string.rdp_failed else R.string.vnc_unsupported
