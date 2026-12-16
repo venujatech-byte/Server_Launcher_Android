@@ -301,6 +301,10 @@ class PickerReconnectRoboTest {
                 assertEquals(0,attempts)
                 press("Connect with Tailscale")
                 a.preferences.vaultPassword = locked
+                viewerWindowFocus(true)
+                ui.waitForIdle()
+                // A held picker stays manual even after its secure dialog is focused.
+                assertNull(shadowOf(activity).nextStartedActivity)
                 press("Open Tailscale login")
                 assertEquals(Intent.ACTION_VIEW,shadowOf(activity).nextStartedActivity.action)
                 owner.pause().stop()
