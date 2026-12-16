@@ -1,11 +1,14 @@
 use super::*;
 
-const CHECK: &str = "# Tailscale SSH requires an additional check.\r\n# To authenticate, visit: https://login.tailscale.com/a/000000000000\r\n";
+const RECORD: &str = "# Tailscale SSH requires an additional check.\r\n# To authenticate, visit: https://login.tailscale.com/a/000000000000\r\n";
 
 #[test]
 fn only_canonical_check_can_trigger_a_login() {
-    assert_eq!(login_token(CHECK), Some("000000000000"));
-    assert_eq!(login_token(&CHECK.replace('\r', "")), Some("000000000000"));
+    fn standalone(text: &str) -> Option<&str> {
+        login_token(&mut false, text)
+    }
+    assert_eq!(standalone(RECORD), Some("000000000000"));
+    assert_eq!(standalone(&RECORD.replace('\r', "")), Some("000000000000"));
     for (from, to) in [
         ("https:", "http:"),
         (".com/", ".com.other.example/"),
@@ -22,12 +25,50 @@ fn only_canonical_check_can_trigger_a_login() {
         ("000000000000", "000000000000\0"),
         ("000000000000", "000000000000\u{202e}"),
         ("Tailscale SSH", "Demo SSH"),
+        ("# Tailscale", "## Tailscale"),
+        ("# Tailscale", "\u{00a0}# Tailscale"),
+        ("# To authenticate", "\x1b[0m# To authenticate"),
     ] {
-        assert!(login_token(&CHECK.replace(from, to)).is_none());
+        assert!(standalone(&RECORD.replace(from, to)).is_none());
     }
-    assert!(login_token(&CHECK.repeat(2)).is_none());
-    assert!(login_token(&CHECK.replace("000000000000", &"a".repeat(65))).is_none());
-    assert!(login_token(&format!("{}{}", "\n".repeat(513), CHECK)).is_none());
+    assert!(standalone(&RECORD.repeat(2)).is_none());
+    assert!(standalone(&RECORD.replace("000000000000", &"a".repeat(65))).is_none());
+    assert!(standalone(&format!("{}{}", "\n".repeat(513), RECORD)).is_none());
+}
+
+#[test]
+fn two_complete_lines_can_be_adjacent_records_but_not_disjoint_fragments() {
+    let header = " \t# \tTailscale SSH requires an additional check. \r\n";
+    let prompt = "\tTo authenticate, visit: https://login.tailscale.com/a/000000000000 \t";
+    assert_eq!(
+        login_token(&mut false, &format!("{header}\n{prompt}")),
+        Some("000000000000")
+    );
+    let mut waiting = false;
+    assert_eq!(login_token(&mut waiting, prompt), None);
+    assert_eq!(login_token(&mut waiting, header), None);
+    assert_eq!(login_token(&mut waiting, " \t\r\n \n"), None);
+    assert_eq!(login_token(&mut waiting, prompt), Some("000000000000"));
+    assert_eq!(login_token(&mut waiting, prompt), None);
+    assert_eq!(login_token(&mut waiting, header), None);
+    assert_eq!(login_token(&mut waiting, RECORD), Some("000000000000"));
+    assert!(!waiting);
+
+    for middle in [
+        header,
+        "#",
+        "another notice",
+        &" ".repeat(513),
+        "To authenticate, visit:",
+        "https://login.tailscale.com/a/000000000000",
+    ] {
+        assert_eq!(login_token(&mut waiting, header), None);
+        assert_eq!(login_token(&mut waiting, middle), None);
+        assert_eq!(login_token(&mut waiting, prompt), None);
+    }
+    assert_eq!(login_token(&mut waiting, header), None);
+    assert_eq!(login_token(&mut waiting, &format!("{prompt}\nextra")), None);
+    assert!(!waiting);
 }
 
 #[test]
@@ -65,20 +106,18 @@ fn check_stays_bound_to_one_live_attempt() {
     RUNTIME.block_on(async {
         let (routes, lease) = tokio::sync::watch::channel(Some("active".into()));
         let (events, mut receive) = tokio::sync::mpsc::unbounded_channel();
-        let mut verify = Verify::require_pin(true, Some("pin".into())).unwrap();
-        let (send, notice) = oneshot::channel();
-        verify.notice = Some(send);
-        verify.banner("unrelated");
-        assert!(verify.notice.is_some());
-        verify.banner(CHECK);
-        verify.banner(CHECK);
-        assert!(verify.notice.is_none());
+        let prompt = || Box::new(Notice(events.clone())) as Box<dyn TailscaleCheck>;
+        let (mut banners, attempt) = check();
+        banners.receive(RECORD);
+        assert!(banners.send.is_some()); // A pre-auth check is ignored, not queued.
         let permit = async {
+            banners.receive(RECORD);
+            banners.receive(RECORD);
+            assert!(banners.send.is_none());
             assert_eq!(receive.recv().await.as_deref(), Some("000000000000"));
             Ok(client::AuthResult::Success)
         };
-        let prompt = || Box::new(Notice(events.clone())) as Box<dyn TailscaleCheck>;
-        let checked = wait(permit, notice, prompt(), &lease, "active");
+        let checked = wait(permit, attempt, prompt(), &lease, "active");
         assert!(
             tokio::time::timeout(Duration::from_secs(1), checked)
                 .await
@@ -86,15 +125,17 @@ fn check_stays_bound_to_one_live_attempt() {
                 .unwrap()
                 .success()
         );
+        assert!(receive.try_recv().is_err());
 
-        // An already-approved connection never needs a browser.
-        let (send, notice) = oneshot::channel();
-        verify.notice = Some(send);
-        verify.banner(CHECK);
+        // An immediate decision wins even if a banner was queued during its poll.
+        let (mut banners, attempt) = check();
         assert!(
             wait(
-                async { Ok(client::AuthResult::Success) },
-                notice,
+                async {
+                    banners.receive(RECORD);
+                    Ok(client::AuthResult::Success)
+                },
+                attempt,
                 prompt(),
                 &lease,
                 "active"
@@ -104,17 +145,57 @@ fn check_stays_bound_to_one_live_attempt() {
             .success()
         );
         assert!(receive.try_recv().is_err());
+        assert!(!banners.armed.load(Ordering::Acquire));
 
         // Even a switch away and back invalidates a late challenge.
-        let (send, notice) = oneshot::channel();
-        verify.notice = Some(send);
-        verify.banner(CHECK);
-        routes.send_replace(None);
-        routes.send_replace(Some("active".into()));
+        let (mut banners, attempt) = check();
+        let late = async {
+            routes.send_replace(None);
+            routes.send_replace(Some("active".into()));
+            banners.receive(RECORD);
+            std::future::pending().await
+        };
         assert!(matches!(
-            wait(std::future::pending(), notice, prompt(), &lease, "active").await,
+            wait(late, attempt, prompt(), &lease, "active").await,
             Err(Trust)
         ));
         assert!(receive.try_recv().is_err());
+        assert!(!banners.armed.load(Ordering::Acquire));
     });
+}
+
+#[tokio::test]
+async fn inactive_and_cancelled_attempts_do_not_leave_an_armed_banner() {
+    let (_routes, lease) = tokio::sync::watch::channel(Some("active".into()));
+    let (events, mut receive) = tokio::sync::mpsc::unbounded_channel();
+    let (mut banners, attempt) = check();
+    assert!(matches!(
+        wait(
+            std::future::pending(),
+            attempt,
+            Box::new(Notice(events.clone())),
+            &lease,
+            "other"
+        )
+        .await,
+        Err(Trust)
+    ));
+    banners.receive(RECORD);
+    assert!(banners.send.is_some());
+
+    let (mut banners, attempt) = check();
+    let (started, ready) = oneshot::channel();
+    let work = tokio::spawn(async move {
+        let pending = async {
+            started.send(()).unwrap();
+            std::future::pending().await
+        };
+        wait(pending, attempt, Box::new(Notice(events)), &lease, "active").await
+    });
+    ready.await.unwrap();
+    work.abort();
+    assert!(work.await.unwrap_err().is_cancelled());
+    banners.receive(RECORD);
+    assert!(banners.send.is_some());
+    assert!(receive.try_recv().is_err());
 }

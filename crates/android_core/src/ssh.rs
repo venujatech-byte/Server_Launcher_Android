@@ -175,14 +175,14 @@ mod terminal;
 
 pub(crate) struct Verify {
     pin: String,
-    notice: Option<tokio::sync::oneshot::Sender<tailscale::Token>>,
+    check: Option<tailscale::Banners>,
 }
 
 impl Verify {
     // Legacy unchecked profiles must be reviewed before any credentials are sent.
     fn require_pin(strict: bool, pin: Option<String>) -> Result<Self, RemoteError> {
         let pin = pin.filter(|p| strict && !p.is_empty()).ok_or(Trust)?;
-        Ok(Self { pin, notice: None })
+        Ok(Self { pin, check: None })
     }
 
     fn accepts(&self, fingerprint: &str) -> bool {
@@ -197,7 +197,9 @@ impl client::Handler for Verify {
         banner: &str,
         _: &mut client::Session,
     ) -> Result<(), Self::Error> {
-        self.banner(banner);
+        if let Some(check) = &mut self.check {
+            check.receive(banner);
+        }
         Ok(())
     }
 

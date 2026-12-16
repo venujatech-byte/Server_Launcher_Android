@@ -21,6 +21,8 @@ enum Method {
 struct Peer {
     calls: Arc<Mutex<Vec<Method>>>,
     allow: bool,
+    wire_banner: bool,
+    hold: Option<(oneshot::Sender<()>, oneshot::Receiver<bool>)>,
 }
 
 impl Peer {
@@ -38,10 +40,14 @@ impl server::Handler for Peer {
     type Error = russh::Error;
 
     async fn authentication_banner(&mut self) -> Result<Option<String>, Self::Error> {
-        Ok(Some(BANNER.to_owned()))
+        Ok(self.wire_banner.then(|| BANNER.to_owned()))
     }
 
     async fn auth_none(&mut self, user: &str) -> Result<Auth, Self::Error> {
+        if let Some((entered, approval)) = self.hold.take() {
+            entered.send(()).unwrap();
+            self.allow = approval.await.unwrap_or(false);
+        }
         Ok(self.answer(Method::Tailscale, user == USER))
     }
 
@@ -59,16 +65,16 @@ impl TailscaleCheck for Prompt {
     }
 }
 
-async fn exchange(method: Method, allow: bool, correct_pin: bool) {
+async fn exchange(method: Method, allow: bool, correct_pin: bool, wire_banner: bool) {
     let mut seed = Zeroizing::new([0; 32]);
     getrandom::fill(&mut *seed).unwrap();
     let key = PrivateKey::new(Ed25519Keypair::from_seed(&seed).into(), "").unwrap();
     let pin = key.public_key().fingerprint(HashAlg::Sha256).to_string();
     let mut verify =
         Verify::require_pin(true, Some(if correct_pin { pin } else { "changed".into() })).unwrap();
-    let (notify, notice) = oneshot::channel();
+    let (banners, attempt) = tailscale::check();
     if method == Method::Tailscale {
-        verify.notice = Some(notify);
+        verify.check = Some(banners);
     }
     let config = server::Config {
         keys: vec![key],
@@ -78,6 +84,8 @@ async fn exchange(method: Method, allow: bool, correct_pin: bool) {
     let peer = Peer {
         calls: calls.clone(),
         allow,
+        wire_banner,
+        hold: None,
     };
     let (left, right) = tokio::io::duplex(32 * 1024);
     let (server, client) = tokio::join!(
@@ -95,20 +103,31 @@ async fn exchange(method: Method, allow: bool, correct_pin: bool) {
                     .await
                     .unwrap()
             }
+            Method::Tailscale if wire_banner => {
+                // russh queues its static wire banner and auth verdict together.
+                // Observe the verified Handler separately from the held fixture below.
+                let (reply, token) = attempt.wire_token(client.authenticate_none(USER)).await;
+                assert!(token.is_some_and(|token| token.as_str() == "000000000000"));
+                reply
+            }
             Method::Tailscale => {
                 let (_owner, active) = watch::channel(Some("fixture".into()));
-                let checked = Arc::new(Notify::new());
-                let prompt = Box::new(Prompt(checked.clone()));
-                // russh batches the banner and decision. Hold completion until
-                // the real banner crosses Verify and the app's one-use callback.
-                let held_reply = async {
-                    let reply = client.authenticate_none(USER).await?;
-                    checked.notified().await;
-                    Ok(reply)
-                };
-                tailscale::wait(held_reply, notice, prompt, &active, "fixture")
-                    .await
-                    .unwrap()
+                let callback = Arc::new(Notify::new());
+                let reply = tailscale::wait(
+                    client.authenticate_none(USER),
+                    attempt,
+                    Box::new(Prompt(callback.clone())),
+                    &active,
+                    "fixture",
+                )
+                .await
+                .unwrap();
+                assert!(
+                    tokio::time::timeout(Duration::ZERO, callback.notified())
+                        .await
+                        .is_err()
+                );
+                reply
             }
         };
         assert_eq!(result.success(), allow);
@@ -123,11 +142,94 @@ async fn exchange(method: Method, allow: bool, correct_pin: bool) {
 }
 
 #[tokio::test]
-async fn verified_tailnet_banner_reaches_callback_before_grant_or_denial() {
+async fn verified_wire_banner_reaches_handler_and_cached_login_needs_no_callback() {
+    for allow in [true, false] {
+        tokio::time::timeout(Duration::from_secs(8), async {
+            exchange(Method::Tailscale, allow, true, true).await;
+            exchange(Method::Tailscale, allow, true, false).await;
+        })
+        .await
+        .unwrap();
+    }
+}
+
+async fn held_tailnet(allow: bool) {
+    let mut seed = Zeroizing::new([0; 32]);
+    getrandom::fill(&mut *seed).unwrap();
+    let key = PrivateKey::new(Ed25519Keypair::from_seed(&seed).into(), "").unwrap();
+    let pin = key.public_key().fingerprint(HashAlg::Sha256).to_string();
+    let verify = Verify::require_pin(true, Some(pin)).unwrap();
+    let (mut banners, attempt) = tailscale::check();
+    let (entered, requested) = oneshot::channel();
+    let (approve, verdict) = oneshot::channel();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let peer = Peer {
+        calls: calls.clone(),
+        allow: false,
+        wire_banner: false,
+        hold: Some((entered, verdict)),
+    };
+    let config = server::Config {
+        keys: vec![key],
+        ..Default::default()
+    };
+    let (left, right) = tokio::io::duplex(32 * 1024);
+    let (server, client) = tokio::join!(
+        server::run_stream(Arc::new(config), left, peer),
+        client::connect_stream(Arc::default(), right, verify)
+    );
+    let mut client = client.unwrap();
+    let (_owner, active) = watch::channel(Some("fixture".into()));
+    let callback = Arc::new(Notify::new());
+    let prompt = Box::new(Prompt(callback.clone()));
+    let checking = tokio::spawn(async move {
+        tailscale::wait(
+            client.authenticate_none(USER),
+            attempt,
+            prompt,
+            &active,
+            "fixture",
+        )
+        .await
+    });
+    requested.await.unwrap();
+    assert!(!checking.is_finished());
+
+    // This peer really waits for the test's verdict inside auth_none. Its
+    // public banner hook cannot flush until then; feed complete messages at
+    // the same parser used by Verify. The earlier test covers the wire hook.
+    banners.receive(" \t# Tailscale SSH requires an additional check. \r\n");
+    banners.receive("To authenticate, visit: https://login.tailscale.com/a/000000000000 \n");
+    callback.notified().await;
+    assert!(!checking.is_finished());
+    banners.receive(BANNER);
+    approve.send(allow).unwrap();
+    assert_eq!(checking.await.unwrap().unwrap().success(), allow);
+    assert!(
+        tokio::time::timeout(Duration::ZERO, callback.notified())
+            .await
+            .is_err()
+    );
+    assert_eq!(calls.lock().unwrap().as_slice(), &[Method::Tailscale]);
+    let _ = server.unwrap().await;
+}
+
+#[tokio::test]
+async fn approval_is_delivered_once_while_real_none_login_waits() {
+    tokio::time::timeout(Duration::from_secs(8), async {
+        held_tailnet(true).await;
+        held_tailnet(false).await;
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn typed_password_preserves_bytes_and_does_not_fall_back() {
     for allow in [true, false] {
         tokio::time::timeout(
             Duration::from_secs(8),
-            exchange(Method::Tailscale, allow, true),
+            exchange(Method::Typed, allow, true, true),
         )
         .await
         .unwrap();
@@ -135,18 +237,9 @@ async fn verified_tailnet_banner_reaches_callback_before_grant_or_denial() {
 }
 
 #[tokio::test]
-async fn typed_password_preserves_bytes_and_does_not_fall_back() {
-    for allow in [true, false] {
-        tokio::time::timeout(Duration::from_secs(8), exchange(Method::Typed, allow, true))
-            .await
-            .unwrap();
-    }
-}
-
-#[tokio::test]
 async fn changed_key_prevents_both_authentication_methods() {
     for method in [Method::Typed, Method::Tailscale] {
-        tokio::time::timeout(Duration::from_secs(8), exchange(method, true, false))
+        tokio::time::timeout(Duration::from_secs(8), exchange(method, true, false, true))
             .await
             .unwrap();
     }

@@ -101,9 +101,9 @@ async fn establish(
     };
     let at = Instant::now();
     let check = matches!(&request, Login::Tailscale(..)).then(|| {
-        let (send, notice) = tokio::sync::oneshot::channel();
-        verify.notice = Some(send);
-        notice
+        let (banners, attempt) = tailscale::check();
+        verify.check = Some(banners);
+        attempt
     });
     let open = async {
         let options = Arc::new(options);
