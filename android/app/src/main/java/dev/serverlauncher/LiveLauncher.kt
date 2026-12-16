@@ -28,7 +28,10 @@ import uniffi.server_launcher_core.Workspaces
 
 @Composable
 fun LiveLauncher() {
-    val prefs = rememberLauncherPreferences()
+    // Do not reuse another window's cached lock preference or its pending device prompt.
+    val lease = VaultLease.owners.state.collectAsState().value
+    val prefs = key(lease.id) { rememberLauncherPreferences() }
+    var startup by remember { mutableStateOf(true) }
     val app = LocalContext.current.applicationContext
     val activity = LocalActivity.current as MainActivity
     val state = rememberSaveableStateHolder()
@@ -42,7 +45,7 @@ fun LiveLauncher() {
     fun open() {
         if (ticket != 0L) return
         failed = false
-        ticket = VaultLease.claim()
+        ticket = VaultLease.owners.claim(lease)
         unlockedAt = SystemClock.elapsedRealtime()
     }
 
@@ -59,10 +62,10 @@ fun LiveLauncher() {
         }
     }
 
-    val access = rememberDeviceAccess { if (prefs.requiresLock) retire() }
+    val access = key(lease.id) { rememberDeviceAccess { if (prefs.requiresLock) retire() } }
     if (prefs.requiresLock || factorPrompt || prefs.hidePreviews) SecureWindow()
 
-    DisposableEffect(activity) {
+    DisposableEffect(activity, prefs) {
         val observer = LifecycleEventObserver { _, event ->
             if (prefs.requiresLock) {
                 if (event == Lifecycle.Event.ON_STOP && !access.challenge.holdForPrompt()) retire()
@@ -75,7 +78,12 @@ fun LiveLauncher() {
             if (ticket != 0L) VaultLease.retire(ticket)
         }
     }
-    LaunchedEffect(Unit) { if (!prefs.appLock) open() }
+    LaunchedEffect(lease) {
+        if (startup && lease.phase != VaultOwners.Phase.Closing) {
+            startup = false
+            if (!prefs.appLock && lease.phase == VaultOwners.Phase.Free) open()
+        }
+    }
     LaunchedEffect(ticket, prefs.requiresLock, prefs.idleMinutes) {
         if (!prefs.requiresLock || ticket == 0L) return@LaunchedEffect
         while (true) {
@@ -122,13 +130,14 @@ fun LiveLauncher() {
     }
     CompositionLocalProvider(LocalAccess provides access) {
         val data = initial
-        if (data != null) {
+        val current = ticket
+        if (data != null && VaultLease.current(current)) {
             state.SaveableStateProvider("workspace") {
                 Shell(emptyList(), linked = false, initial = data, preferences = prefs,
-                    lock = { state.removeState("workspace"); retire() }, restored = { retire(restored = true) })
+                    lock = { if (VaultLease.current(current)) { state.removeState("workspace"); retire() } },
+                    restored = { if (VaultLease.current(current)) retire(restored = true) })
             }
-        } else if (factorPrompt && ticket != 0L) LauncherTheme(prefs.appearance) {
-            val current = ticket
+        } else if (factorPrompt && VaultLease.current(current)) LauncherTheme(prefs.appearance) {
             Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
                 VaultUnlock({ opened ->
                     if (ticket == current && VaultLease.current(current)) {
@@ -143,8 +152,11 @@ fun LiveLauncher() {
             Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
                 Arrangement.spacedBy(20.dp)) {
                 Text(stringResource(R.string.app_name), style = Title)
-                if (ticket != 0L) Text(stringResource(R.string.guard_busy), color = Muted, style = Body)
-                else {
+                if (ticket != 0L || lease.phase == VaultOwners.Phase.Closing) {
+                    Text(stringResource(R.string.guard_busy), color = Muted, style = Body)
+                } else if (lease.phase == VaultOwners.Phase.Open) {
+                    Text(stringResource(R.string.guard_other_window), color = Muted, style = Body)
+                } else {
                     if (failed) Text(stringResource(R.string.storage_error), style = Body, color = Red)
                     if (prefs.vaultPassword) Text(stringResource(R.string.secret_resubmit), style = Body, color = Muted)
                     else if (prefs.appLock) InfoBanner(Tone.Info, stringResource(R.string.guard_locked),

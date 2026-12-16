@@ -36,7 +36,9 @@ class VaultUnlockRoboTest {
         var prompts = 0
         var showing by mutableStateOf(true)
         val gate = DeviceAccess(Challenge { 0L }) { prompts++ }
-        val ticket = VaultLease.claim()
+        val owners = VaultLease.owners
+        val ticket = owners.claim(owners.state.value)
+        assertNotEquals(0L, ticket)
         try {
             host.setContent {
                 CompositionLocalProvider(LocalAccess provides gate) {
@@ -68,7 +70,8 @@ class VaultUnlockRoboTest {
             ui.onNodeWithText("Unlock your vault").assertIsDisplayed()
             ui.onNode(hasSetTextAction()).assertTextEquals("")
             ui.onNode(hasSetTextAction()).performTextInput(pass)
-            VaultLease.claim() // A newer owner supersedes the displayed login.
+            // This fixture never opens native storage. Retire the displayed prompt only.
+            assertTrue(owners.beginClose(ticket))
             press("Unlock")
             assertEquals(1, prompts)
             ui.runOnIdle { showing = false }
@@ -76,6 +79,8 @@ class VaultUnlockRoboTest {
             assertEquals(0, host.window.attributes.flags and FLAG_SECURE)
         } finally {
             owner.pause().stop().destroy()
+            owners.beginClose(ticket)
+            owners.closed(ticket)
         }
     }
 }
