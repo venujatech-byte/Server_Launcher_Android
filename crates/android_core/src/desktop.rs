@@ -10,6 +10,7 @@ use clipboard::Clipboard;
 mod protocol;
 #[cfg(test)]
 mod tests;
+mod xfce;
 
 use crate::{
     RUNTIME,

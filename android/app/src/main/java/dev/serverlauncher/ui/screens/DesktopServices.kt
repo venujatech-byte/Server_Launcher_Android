@@ -52,7 +52,10 @@ internal fun DesktopServices(a: Actions, protocol: ViewerProtocol, address: Stri
                                 connection.stats?.os?.takeIf { os -> os.none { it.category == CharCategory.FORMAT } }?.let {
                                     Text(s(R.string.ssh_os,it),style = Body,color = Ink)
                                 }
-                                privatePort(protocol,config.address,address,service)?.let { ListenerCheck(a,it) }
+                                privatePort(protocol,config.address,address,service)?.let { port ->
+                                    ListenerCheck(a,port)
+                                    DesktopXfceCheck(a,protocol,address,port) { open }
+                                }
                                 UnitSnapshot(a,protocol)
                                 TextButton({ go(Page.Listeners) }) { Text(s(R.string.viewer_listeners)) }
                             }

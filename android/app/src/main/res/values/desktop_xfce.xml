@@ -1,0 +1,10 @@
+<resources>
+    <string name="viewer_xfce_check">Check XFCE session files</string>
+    <string name="viewer_xfce_hint">Checks two standard XFCE X11 paths only. Other desktops or install paths may work. This does not test whether RDP or VNC will start XFCE.</string>
+    <string name="viewer_xfce_unavailable">Could not read the XFCE markers on this SSH host.</string>
+    <string name="viewer_xfce_entry">XFCE X11 session entry</string>
+    <string name="viewer_xfce_launcher">XFCE session launcher</string>
+    <string name="viewer_xfce_visible">Visible</string>
+    <string name="viewer_xfce_executable">Executable</string>
+    <string name="viewer_xfce_not_visible">Not visible to this SSH account</string>
+</resources>
