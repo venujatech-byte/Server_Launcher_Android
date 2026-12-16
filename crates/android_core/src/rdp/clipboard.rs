@@ -29,7 +29,9 @@ const TEXT: ClipboardFormatId = ClipboardFormatId::CF_UNICODETEXT;
 const OFFER_LIFETIME: Duration = Duration::from_secs(30);
 
 pub(super) fn attach(connector: &mut ClientConnector, mailbox: Arc<Clipboard>) {
-    connector.static_channels.set_max_message_size(32 * 1024);
+    connector
+        .static_channels
+        .set_max_message_size(super::SVC_LIMIT);
     connector.attach_static_channel(CliprdrClient::new(Box::new(Backend {
         mailbox,
         initialize: false,

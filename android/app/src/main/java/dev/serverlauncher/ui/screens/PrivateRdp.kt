@@ -74,6 +74,7 @@ private fun RdpLogin(
     var size by remember { mutableStateOf(RdpSize.Standard) }
     var control by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
+    var audio by remember { mutableStateOf(false) }
     var invalid by remember { mutableStateOf(false) }
     DisposableEffect(user,secret) {
         onDispose { user.forgetSecret(); secret.forgetSecret() }
@@ -88,6 +89,7 @@ private fun RdpLogin(
         VaultPasswordField(s(R.string.rdp_password),secret,true)
         ViewerInput(control) { control = it; if (!it) sharing = false }
         if (control) ClipboardOptIn(sharing) { sharing = it }
+        ToggleRow(R.drawable.ic_smartphone, s(R.string.rdp_audio), s(R.string.rdp_audio_hint), audio) { audio = it }
     }
     Text(s(R.string.rdp_account_hint),style = Body,color = if (!valid && user.text.isNotEmpty()) Orange else Muted)
     if (invalid) Text(s(R.string.rdp_secret_invalid),style = Body,color = Red)
@@ -101,7 +103,7 @@ private fun RdpLogin(
             invalid = bytes == null
             if (bytes != null) {
                 user.forgetSecret()
-                run.startRdp(pin,principal,bytes,size,control,security,sharing)
+                run.startRdp(pin,principal,bytes,size,control,security,sharing,audio)
                 if (run.started) record(ActivityResultCode.Started)
             }
         }

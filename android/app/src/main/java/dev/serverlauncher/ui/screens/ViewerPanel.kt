@@ -17,8 +17,11 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.serverlauncher.R
 import dev.serverlauncher.data.ActivityResultCode
+import dev.serverlauncher.data.AndroidRdpAudio
+import dev.serverlauncher.data.RdpAudioStop
 import dev.serverlauncher.ui.kit.SecureWindow
 import dev.serverlauncher.ui.theme.*
 
@@ -41,14 +44,28 @@ internal fun ViewerPanel(
     Dialog(onDismissRequest = close,properties = DialogProperties(
         dismissOnClickOutside = false,usePlatformDefaultWidth = false,securePolicy = SecureFlagPolicy.SecureOn,
     )) {
-        // A sharing session must not outlive its foreground window, including multi-window changes.
-        if (run.clipboardApproved) {
-            val view = LocalView.current
-            DisposableEffect(run,view) {
-                val observer = view.viewTreeObserver
-                val listener = ViewTreeObserver.OnWindowFocusChangeListener { focused -> if (!focused) close() }
-                observer.addOnWindowFocusChangeListener(listener)
-                onDispose { if (observer.isAlive) observer.removeOnWindowFocusChangeListener(listener) }
+        val sound = run.sound
+        val playing = sound?.takeIf { it.ended == null }
+        // Register before a tap can dispatch credentials. Rebinding after start would miss early loss.
+        val view = LocalView.current
+        DisposableEffect(run,view) {
+            val observer = view.viewTreeObserver
+            val listener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+                if (!focused) {
+                    run.sound?.stop(RdpAudioStop.Inactive)
+                    if (run.frame == null || run.clipboardApproved) close()
+                }
+            }
+            observer.addOnWindowFocusChangeListener(listener)
+            onDispose { if (observer.isAlive) observer.removeOnWindowFocusChangeListener(listener) }
+        }
+        if (playing != null && visible && frame != null) {
+            val lifecycle = LocalLifecycleOwner.current.lifecycle
+            DisposableEffect(playing,view,lifecycle,frame) {
+                playing.play(AndroidRdpAudio(view.context,lifecycle)) {
+                    lifecycle.currentState == Lifecycle.State.RESUMED && view.hasWindowFocus() && run.owns(frame)
+                }
+                onDispose { playing.stop(RdpAudioStop.Inactive) }
             }
         }
         Column(Modifier.fillMaxSize().background(Background).safeDrawingPadding().imePadding()
@@ -57,9 +74,18 @@ internal fun ViewerPanel(
                 Text(title,Modifier.weight(1f),style = Section,color = Ink,
                     maxLines = 1,overflow = TextOverflow.Ellipsis)
                 val running = run.started && run.failure == 0
+                if (playing != null) TextButton({ playing.stop() }) { Text(s(R.string.rdp_mute)) }
                 TextButton(close) {
                     Text(s(if (running) R.string.vnc_disconnect else R.string.back),color = if (running) Red else Blue)
                 }
+            }
+            sound?.ended?.let { reason ->
+                val notice = when (reason) {
+                    RdpAudioStop.Muted -> R.string.viewer_audio_off
+                    RdpAudioStop.Unavailable, RdpAudioStop.Format -> R.string.rdp_audio_unavailable
+                    else -> R.string.rdp_audio_stopped
+                }
+                Text(s(notice),style = Small,color = Muted)
             }
             when {
                 run.failure != 0 -> Text(s(run.failure),style = Body,color = Red)

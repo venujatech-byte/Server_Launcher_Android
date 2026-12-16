@@ -1,5 +1,6 @@
 //! RDP on the verified SSH owner's remote loopback. The caller
 //! supplies a separately verified SHA-256 certificate pin for every login.
+mod audio;
 mod bitmap;
 mod bounds;
 mod certificate;
@@ -12,7 +13,7 @@ mod screen;
 mod tests;
 
 use crate::{
-    desktop::{Controls, DesktopViewer, Route, Size, clipboard::Clipboard},
+    desktop::{Controls, DesktopViewer, Route, Size, audio::Playback, clipboard::Clipboard},
     ssh::{
         RemoteError::{self, Failed, Offline, Permission, Trust},
         Session, scoped,
@@ -24,6 +25,7 @@ use tokio::time::timeout;
 use zeroize::Zeroizing;
 
 type Result<T> = std::result::Result<T, RemoteError>;
+const SVC_LIMIT: usize = 32 * 1024;
 const LOOPBACK: &str = "127.0.0.1";
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq, uniffi::Enum)]
@@ -35,6 +37,7 @@ pub enum RdpSecurity {
 struct Login {
     security: RdpSecurity,
     clipboard: Option<Arc<Clipboard>>,
+    audio: Option<Arc<Playback>>,
     pin: [u8; 32],
     user: String,
     password: Zeroizing<Vec<u8>>,
@@ -68,6 +71,7 @@ impl Login {
         Ok(Self {
             security,
             clipboard: None,
+            audio: None,
             pin,
             user,
             password,
@@ -109,6 +113,7 @@ impl Session {
         interactive: bool,
         security: RdpSecurity,
         clipboard: bool,
+        audio: bool,
     ) -> Result<Arc<DesktopViewer>> {
         let mut login = Login::new(expected_sha256, user, password, width, height, security)?;
         if clipboard && !interactive {
@@ -119,6 +124,8 @@ impl Session {
         }
         let clipboard = clipboard.then(|| Clipboard::new(false));
         login.clipboard = clipboard.clone();
+        let audio = audio.then(Playback::new);
+        login.audio = audio.clone();
         scoped(async move {
             let open = async {
                 let channel = self
@@ -134,11 +141,20 @@ impl Session {
                 let size = Size::checked(result.desktop_size.width, result.desktop_size.height)?;
                 let controls = controls(result.input_flags, interactive)?;
                 let io_channel = result.io_channel_id;
+                if let Some(output) = &audio
+                    && result
+                        .static_channels
+                        .get_channel_id_by_type::<ironrdp::rdpsnd::client::Rdpsnd>()
+                        .is_none()
+                {
+                    output.stop();
+                }
                 let stage = screen::stage(result);
                 route.run(
                     size,
                     controls,
                     clipboard,
+                    audio,
                     async move { lease.until_retired().await },
                     move |requests| screen::serve(framed, stage, size, io_channel, requests),
                 )

@@ -77,9 +77,9 @@ class ViewerClipboardRoboTest {
 
         override suspend fun openRdp(
             expectedSha256: ByteArray, user: String, password: ByteArray, width: UShort,
-            height: UShort, interactive: Boolean, security: RdpSecurity, clipboard: Boolean,
+            height: UShort, interactive: Boolean, security: RdpSecurity, clipboard: Boolean, audio: Boolean,
         ): DesktopViewer {
-            check(interactive && clipboard && security == RdpSecurity.NLA)
+            check(interactive && clipboard && !audio && security == RdpSecurity.NLA)
             return peer
         }
     }

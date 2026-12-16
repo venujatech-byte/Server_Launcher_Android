@@ -18,7 +18,7 @@ use tokio::io::{self, AsyncReadExt, AsyncWriteExt, DuplexStream};
 // In-memory MCS packets exercise the negotiated static channel and frame owner.
 fn fixture() -> (Arc<DesktopViewer>, DuplexStream) {
     let mut connector = ClientConnector::new(
-        options::config(Size(800, 600), RdpSecurity::Nla),
+        options::config(Size(800, 600), RdpSecurity::Nla, false),
         ([127, 0, 0, 1], 0).into(),
     );
     let mailbox = Clipboard::new(false);
@@ -52,6 +52,7 @@ fn fixture() -> (Arc<DesktopViewer>, DuplexStream) {
             size,
             Controls::Keys,
             Some(mailbox),
+            None,
             std::future::pending(),
             move |requests| screen::serve(framed, stage, size, 1003, requests),
         )
@@ -167,4 +168,39 @@ fn never_import_hidden_unterminated_or_malformed_text() {
     for raw in [vec![b'A', 0], vec![b'A', 0, 0], vec![0, 0xd8, 0, 0]] {
         assert!(decode(OwnedFormatDataResponse::new_data(raw)).is_none());
     }
+}
+
+#[test]
+fn changed_owner_drains_old_response_and_expired_offer_cannot_be_read() {
+    let mut connector = ClientConnector::new(
+        options::config(Size(800, 600), RdpSecurity::Nla, false),
+        ([127, 0, 0, 1], 0).into(),
+    );
+    attach(&mut connector, Clipboard::new(true));
+    let state = connector
+        .static_channels
+        .get_by_type_mut::<CliprdrClient>()
+        .unwrap()
+        .channel_processor_downcast_mut::<CliprdrClient>()
+        .unwrap()
+        .downcast_backend_mut::<Backend>()
+        .unwrap();
+    let (send, mut reply) = oneshot::channel();
+    state.receiving = Some(ReceiptState::Active(send));
+    let advertised = [ClipboardFormat::new(TEXT)];
+    state.on_remote_copy(&advertised);
+    assert!(reply.try_recv().unwrap().is_none());
+    assert!(matches!(state.receiving, Some(ReceiptState::Drain)));
+    state.on_remote_copy(&advertised);
+    assert!(matches!(state.receiving, Some(ReceiptState::Drain)));
+    state.on_format_data_response(OwnedFormatDataResponse::new_unicode_string("earlier"));
+    assert!(state.receiving.is_none());
+
+    state.offer = Some(Offer {
+        text: Zeroizing::new("expired".into()),
+        expires: Instant::now(),
+    });
+    state.on_format_data_request(FormatDataRequest { format: TEXT });
+    assert!(state.reply.take().unwrap().is_error());
+    assert!(state.offer.is_none());
 }

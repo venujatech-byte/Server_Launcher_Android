@@ -12,7 +12,12 @@
     <string name="rdp_xrdp_label">xrdp TLS only</string>
     <string name="rdp_nla">Requires TLS and CredSSP network-level authentication. No automatic fallback.</string>
     <string name="rdp_xrdp">Only for a trusted xrdp server without NLA. The server receives your password inside pinned TLS over SSH. This choice applies once and requires a fresh certificate review.</string>
-    <string name="rdp_single_use">Your account and password are used once and not saved. Text clipboard is optional with input. Audio and file sharing are off. Leaving the app disconnects this viewer.</string>
+    <string name="rdp_single_use">Your login is not saved. Sound and text clipboard are off by default. Leaving the app disconnects this viewer.</string>
+    <string name="rdp_audio">Play remote sound</string>
+    <string name="rdp_audio_hint">This session only, while the viewer has focus. No microphone. Mute to stop until you reconnect.</string>
+    <string name="rdp_mute">Mute</string>
+    <string name="rdp_audio_unavailable">Remote sound unavailable. You can still use the desktop.</string>
+    <string name="rdp_audio_stopped">Sound stopped. Reconnect to enable it again.</string>
     <string name="rdp_principal">RDP account · hidden</string>
     <string name="rdp_password">RDP password · not saved</string>
     <string name="rdp_account_hint">Use name, DOMAIN\\name or name@domain. Account names accept ASCII letters, digits, dots, hyphens, underscores and internal spaces.</string>

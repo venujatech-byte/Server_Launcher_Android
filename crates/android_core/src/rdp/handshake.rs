@@ -121,8 +121,11 @@ pub(super) async fn connect<S: AsyncRead + AsyncWrite + Unpin + Send + Sync>(
     stream: S,
     login: Login,
 ) -> Result<(TokioFramed<TlsStream<S>>, ConnectionResult)> {
-    let config = options::config(login.size, login.security);
+    let config = options::config(login.size, login.security, login.audio.is_some());
     let mut connector = ClientConnector::new(config, ([127, 0, 0, 1], 0).into());
+    if let Some(output) = &login.audio {
+        super::audio::attach(&mut connector, output.clone());
+    }
     if let Some(mailbox) = &login.clipboard {
         super::clipboard::attach(&mut connector, mailbox.clone());
     }
@@ -191,7 +194,7 @@ fn connector_drops_the_password_before_success_or_error_continues() {
             )
             .unwrap();
             let mut c = ClientConnector::new(
-                options::config(login.size, mode),
+                options::config(login.size, mode, false),
                 ([127, 0, 0, 1], 0).into(),
             );
             let result = with_login(&mut c, login, |c| {

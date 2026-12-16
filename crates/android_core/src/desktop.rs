@@ -1,6 +1,8 @@
 //! User-selected, authenticated desktops inside an existing pinned SSH
 //! session. No arbitrary destination, local listener or unencrypted socket.
 mod actor;
+pub(crate) mod audio;
+use audio::Playback;
 pub(crate) mod clipboard;
 mod cut_text;
 pub(crate) use actor::deliver;
@@ -85,6 +87,7 @@ pub struct DesktopViewer {
     frames: mpsc::Sender<Reply<Vec<DesktopRect>>>,
     events: Mutex<mpsc::Sender<Event>>,
     clipboard: Option<Arc<Clipboard>>,
+    audio: Option<Arc<Playback>>,
 }
 
 fn permitted(port: u16, password: &[u8]) -> bool {
@@ -159,7 +162,7 @@ async fn start(
         Controls::ViewOnly
     };
     let clipboard = clipboard.then(|| Clipboard::new(true));
-    route.run(size, controls, clipboard, retired, move |requests| {
+    route.run(size, controls, clipboard, None, retired, move |requests| {
         actor::serve(guarded, size, requests)
     })
 }
@@ -182,6 +185,7 @@ impl Route {
         size: Size,
         controls: Controls,
         clipboard: Option<Arc<Clipboard>>,
+        audio: Option<Arc<Playback>>,
         retired: impl Future<Output = ()> + Send + 'static,
         serve: impl FnOnce(Requests) -> F + Send + 'static,
     ) -> Result<Arc<DesktopViewer>>
@@ -196,6 +200,7 @@ impl Route {
         }
         let mut shutdown = self.stop.subscribe();
         let mailbox = clipboard.clone();
+        let playback = audio.clone();
         let (frames, frame_rx) = mpsc::channel(1);
         let (events, event_rx) = mpsc::channel(1);
         RUNTIME.spawn(async move {
@@ -210,6 +215,9 @@ impl Route {
                 _ = retired => {}
                 _ = serve(requests) => {}
             }
+            if let Some(playback) = playback {
+                playback.stop();
+            }
             if let Some(clip) = mailbox {
                 clip.clear();
             }
@@ -221,6 +229,7 @@ impl Route {
             frames,
             events: Mutex::new(events),
             clipboard,
+            audio,
         }))
     }
 }
@@ -286,6 +295,7 @@ impl DesktopViewer {
     }
     pub fn disconnect(&self) {
         self.route.stop.send_replace(true);
+        self.stop_audio();
         if let Some(clip) = &self.clipboard {
             clip.clear();
         }

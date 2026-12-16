@@ -35,6 +35,8 @@ internal class ViewerRun(
         private set
     var clipboardApproved by mutableStateOf(false)
         private set
+    var sound by mutableStateOf<ViewerSound?>(null)
+        private set
     var typingAvailable by mutableStateOf(false)
         private set
     var inputBusy by mutableStateOf(false)
@@ -49,6 +51,7 @@ internal class ViewerRun(
     private var attached: ViewerClipboard? = null
     private var reader: Job? = null
     private var input: Job? = null
+    private var openingSecret: ByteArray? = null
 
     fun viewerAlive() = try { viewer?.connected() == true } catch (_: IllegalStateException) { false }
     fun owns(display: ViewerFrame) = !closed && frame === display && display.revision != 0 &&
@@ -81,25 +84,25 @@ internal class ViewerRun(
     }
 
     fun startRdp(pin: ByteArray, user: String, password: ByteArray, size: RdpSize, control: Boolean,
-                 security: RdpSecurity, clipboard: Boolean = false) {
+                 security: RdpSecurity, clipboard: Boolean = false, audio: Boolean = false) {
         if (port.toInt() != 3389 || pin.size != 32 || pin.all { it == 0.toByte() } ||
             !validRdpAccount(user) || password.size !in 1..512) {
             password.fill(0)
             return
         }
-        start(password,control,ViewerProtocol.RDP,clipboard) {
-            ssh.openRdp(pin,user,password,size.width,size.height,control,security,clipboard)
+        start(password,control,ViewerProtocol.RDP,clipboard,audio) {
+            ssh.openRdp(pin,user,password,size.width,size.height,control,security,clipboard,audio)
         }
     }
 
     private fun start(password: ByteArray, control: Boolean, protocol: ViewerProtocol,
-                      clipboard: Boolean, open: suspend () -> DesktopViewer) {
+                      clipboard: Boolean, audio: Boolean = false, open: suspend () -> DesktopViewer) {
         if (closed || started || !scope.isActive || clipboard && !control) {
             password.fill(0)
             return
         }
+        openingSecret = password
         if (!current()) {
-            password.fill(0)
             failure = R.string.vnc_offline
             close()
             return
@@ -107,12 +110,14 @@ internal class ViewerRun(
         started = true
         interactive = control
         clipboardApproved = clipboard
+        if (audio) sound = ViewerSound(scope)
         reader = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                val device = try { open() } finally { password.fill(0) }
+                val device = try { open() } finally { clearOpening() }
                 viewer = device
                 ensureActive()
                 if (closed || !current() || !device.connected()) throw RemoteException.Offline()
+                sound?.attach(device)
                 typingAvailable = control && device.typingAvailable()
                 val display = ViewerFrame(device.width().toInt(),device.height().toInt())
                 frame = display
@@ -185,9 +190,17 @@ internal class ViewerRun(
         release()
     }
 
+    private fun clearOpening() {
+        openingSecret?.fill(0)
+        openingSecret = null
+    }
+
     private fun release() {
+        clearOpening()
         val device = viewer
         viewer = null
+        sound?.stop(RdpAudioStop.Inactive)
+        sound = null
         attached?.close()
         attached = null
         typingAvailable = false

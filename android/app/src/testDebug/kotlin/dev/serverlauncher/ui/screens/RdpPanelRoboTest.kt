@@ -33,6 +33,9 @@ class RdpPanelRoboTest {
 
     private class Peer : DesktopViewer(NoHandle) {
         var retired = false
+        var soundStops = 0
+        override fun audioAvailable() = false // Never create a real Android speaker in a UI test.
+        override fun stopAudio() { soundStops++ }
         val pixels = CompletableDeferred<Unit>()
         private var first = true
         override fun width(): UShort = 1280u
@@ -50,13 +53,15 @@ class RdpPanelRoboTest {
     private class Owner(private val refuse: Boolean) : Session(NoHandle) {
         val peer = Peer()
         var calls = 0
+        var audioRequested = false
         var used: RdpSecurity? = null
         lateinit var input: ByteArray
         override suspend fun openRdp(
             expectedSha256: ByteArray, user: String, password: ByteArray, width: UShort,
-            height: UShort, interactive: Boolean, security: RdpSecurity, clipboard: Boolean,
+            height: UShort, interactive: Boolean, security: RdpSecurity, clipboard: Boolean, audio: Boolean,
         ): DesktopViewer {
             check(!clipboard)
+            audioRequested = audio
             calls++
             used = security
             input = password
@@ -78,6 +83,7 @@ class RdpPanelRoboTest {
     @Test fun trustRejectionIsTerminalAndDoesNotAutoRetry() = exercise(true)
     @Test fun xrdpNeedsFreshReviewAndDoesNotRetainCredentials() = exercise(false,true)
     @Test fun xrdpRefusalNeverSwitchesToAnotherMode() = exercise(true,true)
+    @Test fun soundIsIndependentOfViewOnlyAndAnUnsupportedPeerStillDisplays() = exercise(false, sound = true)
 
     @Test fun replacingTheViewerInvalidatesEvenASameModeReview() {
         val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
@@ -94,6 +100,7 @@ class RdpPanelRoboTest {
             credentials[1].performTextInput("discard")
             press("Allow input")
             press("Text clipboard")
+            press("Play remote sound")
             ui.runOnIdle { run = ViewerRun(scope,ssh,3389u) { true } }
             credentials.assertCountEquals(0)
             ui.onNode(hasSetTextAction()).assertTextEquals("")
@@ -103,6 +110,7 @@ class RdpPanelRoboTest {
             credentials[0].assertTextEquals("")
             credentials[1].assertTextEquals("")
             ui.onNodeWithText("Text clipboard").assertDoesNotExist()
+            button("Play remote sound").assertIsOff()
             button("Connect view only").assertIsNotEnabled()
             assertEquals(0,ssh.calls)
         } finally {
@@ -112,7 +120,7 @@ class RdpPanelRoboTest {
         }
     }
 
-    private fun exercise(refuse: Boolean, xrdp: Boolean = false) {
+    private fun exercise(refuse: Boolean, xrdp: Boolean = false, sound: Boolean = false) {
         val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val activity = owner.get()
         val ssh = Owner(refuse)
@@ -160,9 +168,12 @@ class RdpPanelRoboTest {
             credentials[1].assertTextEquals("")
             credentials[0].performTextInput("LAB\\demo")
             credentials[1].performTextInput("test")
+            button("Play remote sound").assertIsOff()
+            if (sound) press("Play remote sound")
             press("1280×720")
             assertEquals(0,ssh.calls)
             press("Connect view only")
+            assertEquals(sound, ssh.audioRequested)
             assertEquals(1,ssh.calls)
             assertEquals(if (xrdp) RdpSecurity.XRDP_TLS else RdpSecurity.NLA,ssh.used)
             assertTrue(ssh.input.all { it == 0.toByte() })
@@ -182,6 +193,8 @@ class RdpPanelRoboTest {
                 ui.waitUntil(10_000) { shadowOf(Looper.getMainLooper()).idle(); run.frame?.revision == 1 }
                 ui.waitForIdle()
                 ui.onNodeWithContentDescription("Remote RDP screen").assertIsDisplayed()
+                assertEquals(if (sound) 1 else 0, ssh.peer.soundStops)
+                if (sound) ui.onNodeWithText("Remote sound unavailable", substring = true).assertIsDisplayed()
                 ui.onNodeWithText("Enter").assertDoesNotExist()
                 assertEquals(listOf(ActivityResultCode.Started,ActivityResultCode.Success),events)
                 button("Disconnect").performClick()

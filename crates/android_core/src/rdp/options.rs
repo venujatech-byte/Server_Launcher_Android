@@ -1,4 +1,4 @@
-//! Desktop materaudit RDP display config, without optional channels or login data.
+//! Desktop materaudit RDP display config, with disabled-by-default playback.
 use super::{RdpSecurity, Size};
 use ironrdp::{
     connector::{self, AudioPlaybackMode, Credentials},
@@ -37,7 +37,11 @@ pub(super) fn valid_user(user: &str) -> bool {
     deprecated,
     reason = "Pinned connector still requires the legacy playback boolean in Config"
 )]
-pub(super) fn config(Size(width, height): Size, security: RdpSecurity) -> connector::Config {
+pub(super) fn config(
+    Size(width, height): Size,
+    security: RdpSecurity,
+    playback: bool,
+) -> connector::Config {
     connector::Config {
         // An empty username suppresses the pre-TLS mstshash cookie.
         credentials: Credentials::UsernamePassword {
@@ -66,9 +70,13 @@ pub(super) fn config(Size(width, height): Size, security: RdpSecurity) -> connec
         enable_server_pointer: false,
         request_data: None,
         autologon: false,
-        enable_audio_playback: false,
+        enable_audio_playback: playback,
         enable_audio_capture: false,
-        audio_playback_mode: Some(AudioPlaybackMode::Disabled),
+        audio_playback_mode: Some(if playback {
+            AudioPlaybackMode::Client
+        } else {
+            AudioPlaybackMode::Disabled
+        }),
         compression_type: None,
         pointer_software_rendering: false,
         multitransport_flags: None,
