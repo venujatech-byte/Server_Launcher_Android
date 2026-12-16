@@ -141,6 +141,7 @@ internal fun DesktopForm(
     }
     Spacer(Modifier.height(10.dp))
     PrivateViewer(a,protocol,address,port,png,copyOnly)
+    DesktopServices(a,protocol,address,port)
     Spacer(Modifier.height(12.dp))
     SectionHeader(s(R.string.viewer_external))
     Rows {

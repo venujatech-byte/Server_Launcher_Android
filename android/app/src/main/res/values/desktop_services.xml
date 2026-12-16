@@ -19,4 +19,10 @@
     <string name="viewer_other">Other state</string>
     <string name="viewer_more">Showing the first 16 matches.</string>
     <string name="viewer_activity">Review workspace activity</string>
+    <string name="viewer_check_listener">Check host TCP port %1$d</string>
+    <string name="viewer_listener_none">No matching TCP listener was reported. This does not test the connection.</string>
+    <string name="viewer_listener_loopback">A matching IPv4 loopback listener was reported. The app has not checked the protocol, certificate or login.</string>
+    <string name="viewer_listener_wildcard">A matching all-interfaces listener was reported. Do not assume it is private or reachable.</string>
+    <string name="viewer_listener_other">A matching listener was reported on a different address. The IPv4 loopback path is not confirmed.</string>
+    <string name="viewer_listener_unavailable">Could not read the host’s listening sockets. Check that the SSH connection and host tools are available.</string>
 </resources>

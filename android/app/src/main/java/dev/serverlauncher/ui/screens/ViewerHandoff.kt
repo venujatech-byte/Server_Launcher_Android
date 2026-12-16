@@ -97,7 +97,6 @@ internal fun ViewerHandoff(a: Actions, protocol: ViewerProtocol, address: String
     checked?.takeIf { it.isNotEmpty() }?.let { apps ->
         for (app in apps) Text(app.component.packageName,Modifier.padding(vertical = 4.dp),style = Mono,color = Ink)
     }
-    DesktopServices(a,protocol,address)
     if (route != null && confirmCopy) AlertDialog(onDismissRequest = { confirmCopy = false },properties = viewerDialog,
         title = { Text(s(R.string.viewer_copy)) },
         text = { Text(route.endpoint + "\n\n" + s(R.string.viewer_clip_warning)) },

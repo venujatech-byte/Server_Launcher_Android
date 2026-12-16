@@ -18,7 +18,7 @@ import dev.serverlauncher.ui.nav.Page
 import dev.serverlauncher.ui.theme.*
 
 @Composable
-internal fun DesktopServices(a: Actions, protocol: ViewerProtocol, address: String) {
+internal fun DesktopServices(a: Actions, protocol: ViewerProtocol, address: String, service: String) {
     var open by remember { mutableStateOf(false) }
     TextButton({ open = true }) { Text(s(R.string.viewer_host_review)) }
     if (!open) return
@@ -39,8 +39,9 @@ internal fun DesktopServices(a: Actions, protocol: ViewerProtocol, address: Stri
                 if (!a.preview && config != null) {
                     SectionHeader(s(R.string.viewer_ssh_status))
                     when {
-                        config.address != address -> Text(s(R.string.viewer_mismatch),style = Body,color = Orange)
-                        !hasVerifiedRoute(config.strict,address,pin) ->
+                        config.address != address && address != "127.0.0.1" ->
+                            Text(s(R.string.viewer_mismatch),style = Body,color = Orange)
+                        !hasVerifiedRoute(config.strict,config.address,pin) ->
                             TextButton({ go(Page.Overview) }) { Text(s(R.string.verify_host)) }
                         else -> {
                             Text(accountEndpoint(config.address,config.port.toInt(),config.user),style = Mono,color = Ink)
@@ -51,6 +52,7 @@ internal fun DesktopServices(a: Actions, protocol: ViewerProtocol, address: Stri
                                 connection.stats?.os?.takeIf { os -> os.none { it.category == CharCategory.FORMAT } }?.let {
                                     Text(s(R.string.ssh_os,it),style = Body,color = Ink)
                                 }
+                                privatePort(protocol,config.address,address,service)?.let { ListenerCheck(a,it) }
                                 UnitSnapshot(a,protocol)
                                 TextButton({ go(Page.Listeners) }) { Text(s(R.string.viewer_listeners)) }
                             }
