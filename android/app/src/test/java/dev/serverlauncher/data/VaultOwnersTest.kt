@@ -27,4 +27,43 @@ class VaultOwnersTest {
         assertFalse(owners.closed(ticket))
         assertTrue(owners.current(next))
     }
+
+    @Test fun nativeCloseFailureNeverFreesAnotherWindowToOpen() {
+        for (failure in listOf(UnsatisfiedLinkError("fixture"), IllegalStateException("fixture"))) {
+            val owners = VaultOwners()
+            val free = owners.state.value
+            val ticket = owners.claim(free)
+            assertTrue(owners.beginClose(ticket))
+            owners.finishClose(ticket, reusable = true) { throw failure }
+
+            val unavailable = owners.state.value
+            assertEquals(VaultOwners.Phase.Unavailable, unavailable.phase)
+            assertFalse(owners.current(ticket))
+            assertEquals(0L, owners.claim(unavailable))
+            assertEquals(0L, owners.claim(free))
+            assertFalse(owners.closed(ticket))
+        }
+    }
+
+    @Test fun knownStartupLinkageFailureStaysUnavailableEvenIfCloseReturns() {
+        val owners = VaultOwners()
+        val ticket = owners.claim(owners.state.value)
+        assertTrue(owners.beginClose(ticket))
+        var closed = false
+        owners.finishClose(ticket, reusable = false) { closed = true }
+        assertTrue(closed)
+        assertEquals(VaultOwners.Phase.Unavailable, owners.state.value.phase)
+        assertEquals(0L, owners.claim(owners.state.value))
+    }
+
+    @Test fun ordinaryConfirmedRetirementRemainsReusableAndStaleWorkCannotCloseIt() {
+        val owners = VaultOwners()
+        val ticket = owners.claim(owners.state.value)
+        assertTrue(owners.beginClose(ticket))
+        owners.finishClose(ticket, reusable = true) {}
+        assertEquals(VaultOwners.Phase.Free, owners.state.value.phase)
+        val next = owners.claim(owners.state.value)
+        owners.finishClose(ticket, reusable = false) { fail("Stale retirement reached the new owner") }
+        assertTrue(owners.current(next))
+    }
 }

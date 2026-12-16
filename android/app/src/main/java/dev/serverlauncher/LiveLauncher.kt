@@ -43,27 +43,25 @@ fun LiveLauncher() {
     var unlockedAt by remember { mutableLongStateOf(0L) }
 
     fun open() {
-        if (ticket != 0L) return
+        if (ticket != 0L || lease.phase != VaultOwners.Phase.Free) return
         failed = false
         ticket = VaultLease.owners.claim(lease)
         unlockedAt = SystemClock.elapsedRealtime()
     }
 
-    fun retire(restored: Boolean = false) {
-        if (ticket != 0L) VaultLease.retire(ticket)
+    fun retire(restored: Boolean = false, reusable: Boolean = true) {
+        if (ticket != 0L) VaultLease.retire(ticket, reusable)
         initial = null
         factorPrompt = false
         failed = false
         ticket = 0L
-        if (restored) {
-            // Never return to a stale editor or a submitted restore after a data change.
-            state.removeState("workspace")
-            afterRestore = true
-        }
+        if (restored || !reusable) state.removeState("workspace")
+        if (restored) afterRestore = true
     }
 
     val access = key(lease.id) { rememberDeviceAccess { if (prefs.requiresLock) retire() } }
-    if (prefs.requiresLock || factorPrompt || prefs.hidePreviews) SecureWindow()
+    if (prefs.requiresLock || factorPrompt || prefs.hidePreviews || lease.phase == VaultOwners.Phase.Unavailable)
+        SecureWindow()
 
     DisposableEffect(activity, prefs) {
         val observer = LifecycleEventObserver { _, event ->
@@ -79,6 +77,7 @@ fun LiveLauncher() {
         }
     }
     LaunchedEffect(lease) {
+        if (lease.phase == VaultOwners.Phase.Unavailable) state.removeState("workspace")
         if (startup && lease.phase != VaultOwners.Phase.Closing) {
             startup = false
             if (!prefs.appLock && lease.phase == VaultOwners.Phase.Free) open()
@@ -113,6 +112,9 @@ fun LiveLauncher() {
             withContext(Dispatchers.IO) { VaultLease.open(app, opening) }
         } catch (e: CancellationException) {
             throw e
+        } catch (_: LinkageError) {
+            if (ticket == opening && VaultLease.current(opening)) retire(reusable = false)
+            return@LaunchedEffect
         } catch (_: Exception) {
             null
         }
@@ -152,7 +154,9 @@ fun LiveLauncher() {
             Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
                 Arrangement.spacedBy(20.dp)) {
                 Text(stringResource(R.string.app_name), style = Title)
-                if (ticket != 0L || lease.phase == VaultOwners.Phase.Closing) {
+                if (lease.phase == VaultOwners.Phase.Unavailable) {
+                    Text(stringResource(R.string.startup_component_unavailable), color = Red, style = Body)
+                } else if (ticket != 0L || lease.phase == VaultOwners.Phase.Closing) {
                     Text(stringResource(R.string.guard_busy), color = Muted, style = Body)
                 } else if (lease.phase == VaultOwners.Phase.Open) {
                     Text(stringResource(R.string.guard_other_window), color = Muted, style = Body)

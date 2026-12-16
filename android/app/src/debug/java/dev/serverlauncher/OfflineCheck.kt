@@ -13,19 +13,22 @@ import uniffi.server_launcher_core.fingerprint
 
 @Composable
 fun Launcher() {
-    val status by produceState(R.string.app_name) {
-        val key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINdamAGCsQq31Uv+08lkBzoO4XLz2qYjJa8CGmj3B1Ea"
-        check(fingerprint(key) == "SHA256:bbXpuKG6zhzdmnxq256TlqzFBzRl2f6OOg722cYNbU8")
-        check(fingerprint("") == null)
-        value = R.string.check_passed
-        android.util.Log.i("LauncherSpike", "Offline key checks passed")
+    val intent = LocalActivity.current?.intent
+    when {
+        intent?.getBooleanExtra("gallery", false) == true -> {
+            val status by produceState(R.string.app_name) {
+                val key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINdamAGCsQq31Uv+08lkBzoO4XLz2qYjJa8CGmj3B1Ea"
+                check(fingerprint(key) == "SHA256:bbXpuKG6zhzdmnxq256TlqzFBzRl2f6OOg722cYNbU8")
+                check(fingerprint("") == null)
+                value = R.string.check_passed
+                android.util.Log.i("LauncherSpike", "Offline key checks passed")
+            }
+            Box(Modifier.safeDrawingPadding()) { Gallery(status) }
+        }
+        intent?.getBooleanExtra("capture", false) == true -> Capture()
+        intent?.getBooleanExtra("preview", false) == true -> Fixtures()
+        else -> LiveLauncher()
     }
-    if (LocalActivity.current?.intent?.getBooleanExtra("gallery", false) == true) {
-        Box(Modifier.safeDrawingPadding()) { Gallery(status) }
-     } else if (LocalActivity.current?.intent?.getBooleanExtra("capture", false) == true) {
-        Capture()
-    } else if (LocalActivity.current?.intent?.getBooleanExtra("preview", false) == true) Fixtures()
-    else LiveLauncher()
 }
 
 @Composable

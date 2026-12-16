@@ -1,4 +1,5 @@
 <resources>
+    <string name="startup_component_unavailable">Server Launcher couldn’t start a required component. Workspace access is blocked until you fully close and reopen the app.</string>
     <string name="storage_error">Cannot open encrypted storage. Check that the device is unlocked and supports hardware-backed keys. Existing data has been left in place.</string>
     <string name="retry">Retry</string>
     <string name="save_error">Could not save changes. Check your entries and device storage.</string>
