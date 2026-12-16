@@ -53,7 +53,8 @@ internal fun ViewerPanel(
             val listener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
                 if (!focused) {
                     run.sound?.stop(RdpAudioStop.Inactive)
-                    if (run.frame == null || run.clipboardApproved || run.document != null) close()
+                    val opening = (run.frame?.revision ?: 0) == 0
+                    if (opening || run.clipboardApproved || run.document != null) close()
                 }
             }
             observer.addOnWindowFocusChangeListener(listener)
