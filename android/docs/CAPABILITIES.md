@@ -11,7 +11,7 @@ Match the numbered [Android reference screens](https://github.com/venujatech-byt
 | 001–005 | Home, Workspaces, Quick launch, More | Switch targets and search saved projects or command names in the selected workspace. Opening a match starts review, not execution. |
 | 006–009 | [Local tools](LOCAL_TOOLS.md) | Run a short command in a fresh isolated Android shell (9+, device policy permitting), or link Termux and choose an installed PRoot guest. No unattended installation, Android root or bundled Linux distribution. |
 | 010–014 | SSH host, Security, Power | Verify the SSH host key, then use a one-time typed password, saved identity or explicit [Tailscale SSH](REMOTE_CONNECTIVITY.md#tailscale-ssh) check on port 22. Review restart or shutdown on that host. A socket count cannot establish project ownership or all pending jobs. Check work before disconnecting. |
-| 015–016 | Ports | Inspect the SSH host’s TCP/UDP listeners with ss, or netstat when ss is absent. A match with a saved TCP port is not proof of health or external reachability. |
+| 015–016 | Ports | Inspect the SSH host’s TCP/UDP listeners with `ss`, or `netstat` when `ss` is absent. A label is one process name visible to `ss` or a conventional name based on the port. Other socket holders may be missing. A saved TCP port match does not prove process ownership, health or external reachability. |
 | 017–025 | [Servers](PROJECTS.md) | Manage launch plans, folders, groups and links. Review a supported Node, npm or Python start. Managed remote services support lifecycle actions, status and journal. Groups are for browsing, not bulk execution. No startup hooks or arbitrary environment injection. |
 | 026–028 | HTTP, Servers → Private HTTP preview | Phone-originated HTTPS or explicit loopback HTTP. A separate reviewed host preview returns one limited, inert text response from an active managed project. It is not an embedded browser, a public link or a tunnel. |
 | 029–035 | Console, Commands, Scripts | Review one command or script and see bounded results. **Interactive SSH terminal** opens a basic foreground shell on the exact verified host after separate review; text, Enter and Ctrl+C are explicit. No full-screen emulation, clipboard access, persistence or reattachment. The one-shot phone shell and interactive Termux are separate. |
@@ -34,6 +34,8 @@ The existing account must already be authorized for the host’s Docker Engine. 
 | 098–103 | Volumes, Networks | Inspect, create or review removal of one resource. A local network can show current daemon-reported attachments without assuming container state or reachability. No generic driver/option string or forced removal. |
 | 104–107 | Jobs | Follow a reviewed job, view reported build steps and expand their captured sublogs. Raw, Copy and Save use bounded captured output. Up to eight results stay in the SSH session with a shared size limit. Leaving or timing out is not proof the remote job stopped. |
 | 108–109 | Disk usage | Inspect reported use and reclaimable figures. Remove an explicitly selected resource through its own review; no broad prune. |
+
+**Named volume attachments.** The app does not identify a named volume’s attached containers or enumerate their mount paths. Docker’s [volume filter](https://github.com/moby/moby/blob/docker-v29.3.1/daemon/list.go#L460-L488) matches names or paths without checking mount type. For example, `alpine` can match both an image mount called `alpine` and a named volume called `alpine`.
 
 ## Files, desktops and devices
 

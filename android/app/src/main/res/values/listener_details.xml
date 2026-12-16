@@ -6,6 +6,6 @@
     <string name="listener_address">Bound address</string>
     <string name="listener_transport">Transport</string>
     <string name="listener_snapshot">Listener snapshot</string>
-    <string name="listener_notice">Names can be based on the port number. A matching port does not prove process ownership or external reachability. Importing only pre-fills a project form.</string>
+    <string name="listener_notice">The label is a hint from the host tool or a name based on the port number. At most one visible process name is shown; other holders may be missing. A port match does not prove ownership or external reachability. Import only pre-fills a project form.</string>
     <string name="listener_udp_notice">Only TCP projects can be linked to a saved server.</string>
 </resources>
