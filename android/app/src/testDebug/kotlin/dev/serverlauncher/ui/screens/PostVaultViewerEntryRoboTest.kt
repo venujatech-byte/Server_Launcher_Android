@@ -208,7 +208,8 @@ class PostVaultViewerEntryRoboTest {
         val up = control(R.string.viewer_scroll_up)
         val down = control(R.string.viewer_scroll_down)
         fun target() {
-            control(R.string.viewer_scroll_target).performScrollTo().performClick()
+            control(R.string.viewer_scroll_target).performScrollTo()
+                .assertIsDisplayed().assertIsEnabled().performClick()
             canvas.performTouchInput { click(center) }
             settle()
         }

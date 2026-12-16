@@ -129,6 +129,16 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
         else Text(s(if (notice == 0) R.string.vnc_input_hint else notice),style = Body,
             color = if (notice == 0) Muted else Ink)
         Row(Modifier.horizontalScroll(rememberScrollState())) {
+            if (clip != null) TextButton({ images?.discard(); clip.open() },enabled = !run.inputBusy && !transferring) {
+                Text(s(R.string.clip_button))
+            }
+            if (images != null) TextButton({ clip?.discard(); images.openReview() },enabled = !run.inputBusy && !transferring) {
+                Text(s(R.string.rdp_image_button))
+            }
+            if (run.typingAvailable) TextButton({ typing = true },enabled = !run.inputBusy && !transferring) {
+                Text(s(R.string.viewer_type))
+            }
+            for ((label,key) in keys) TextButton({ run.key(key) }) { Text(label) }
             val eligible = window.isWindowFocused && !transferring && !run.inputBusy
             TextButton({ if (wheelAllowed()) scroll.choose() },enabled = eligible) {
                 Text(s(if (scroll.choosing) R.string.viewer_scroll_cancel else R.string.viewer_scroll_target))
@@ -140,16 +150,6 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
             TextButton({ if (wheelAllowed()) scroll.send(run,horizontal.value,vertical.value,false) },enabled = aimed) {
                 Text(s(R.string.viewer_scroll_down))
             }
-            if (clip != null) TextButton({ images?.discard(); clip.open() },enabled = !run.inputBusy && !transferring) {
-                Text(s(R.string.clip_button))
-            }
-            if (images != null) TextButton({ clip?.discard(); images.openReview() },enabled = !run.inputBusy && !transferring) {
-                Text(s(R.string.rdp_image_button))
-            }
-            if (run.typingAvailable) TextButton({ typing = true },enabled = !run.inputBusy && !transferring) {
-                Text(s(R.string.viewer_type))
-            }
-            for ((label,key) in keys) TextButton({ run.key(key) }) { Text(label) }
         }
     } else Text(s(R.string.vnc_readonly_hint),Modifier.padding(vertical = 8.dp),style = Body,color = Muted)
 }

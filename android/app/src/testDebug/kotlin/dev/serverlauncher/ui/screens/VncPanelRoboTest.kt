@@ -178,7 +178,10 @@ class VncPanelRoboTest {
             if (interactive) {
                 screen.performTouchInput { longClick(center) }
                 ui.waitForIdle()
-                press("Enter")
+                // Keep the existing named keys reachable in the compact, unscrolled row.
+                ui.onNode(hasText("Enter") and hasClickAction())
+                    .assertIsDisplayed().assertIsEnabled().performClick()
+                ui.waitForIdle()
                 assertEquals(2,ssh.peer.clicks)
                 assertEquals(1,ssh.peer.keys)
                 press("Disconnect")
