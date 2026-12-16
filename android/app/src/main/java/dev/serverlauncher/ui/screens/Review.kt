@@ -12,6 +12,7 @@ import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
 import dev.serverlauncher.data.ActivityKind
+import dev.serverlauncher.data.reviewedLine
 import dev.serverlauncher.data.ActivityLog
 import dev.serverlauncher.data.ActivityResultCode
 import uniffi.server_launcher_core.SavedServer
@@ -53,9 +54,8 @@ fun Review(a: Actions, server: Server) {
     }
     val cancel = { retire(); a.back() }
     BackHandler(enabled = !expanded && !choosing, onBack = cancel)
-    val command = spec?.let { (listOf(it.path) + it.arguments).joinToString(" ") } ?: server.command
-    val projectPath = if (alias != null && spec != null)
-        spec.arguments.zipWithNext().firstOrNull { it.first == "--work-dir" }?.second else spec?.workdir
+    val command = spec?.let { reviewedLine(it.path, it.arguments) } ?: server.command
+    val projectPath = if (alias != null && spec != null) "/root/$directory" else spec?.workdir
     val details = if (app == null) s(R.string.localhost, server.port)
         else s(R.string.port_detail, server.command.substringBefore(' '), server.port)
     val invalid = app != null && spec == null

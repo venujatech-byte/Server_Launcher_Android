@@ -8,7 +8,7 @@
     <string name="workspace">Workspace</string>
     <string name="network">Network</string>
     <string name="android_host">Android host</string>
-    <string name="proot_warn">PRoot is not a VM or security boundary. Docker Engine and systemd require a host.</string>
+    <string name="proot_warn">Project folders must exist in the guest and require /bin/sh. PRoot is not a security boundary. Docker Engine and systemd require a host.</string>
     <string name="select_linux">Select a Linux host</string>
     <string name="manage_ssh">Manage services or containers over SSH</string>
     <string name="proot_profiles">PRoot profiles</string>

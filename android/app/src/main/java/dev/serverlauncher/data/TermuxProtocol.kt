@@ -11,6 +11,17 @@ private val binary = Regex("[a-zA-Z0-9_][a-zA-Z0-9_.+-]{0,127}")
 private val profile = Regex("[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}")
 private const val MAX_BYTES = 96 * 1024
 
+// PRoot may fall back to / on a bad --work-dir. Never insert data into the guard.
+internal fun guestCommand(directory: String, program: String) =
+    listOf("--", "/bin/sh", "-c", "cd -P \"\$0\" && exec \"\$@\"", directory, program)
+
+// Project review can be copied into a POSIX terminal. Keep every argument intact.
+internal fun reviewedLine(path: String, arguments: List<String>) =
+    (listOf(path) + arguments).joinToString(" ") { part ->
+        if (part.isNotEmpty() && part.all { it.isLetterOrDigit() || it in "._/-:" }) part
+        else "'" + part.replace("'", "'\\''") + "'"
+    }
+
 /** A snapshot: mutating a caller's list after review cannot change the outgoing argv. */
 class TermuxRequest(
     val executable: String,
@@ -34,7 +45,9 @@ class TermuxRequest(
     internal val path = TERMUX_BIN + (if (distro == null) program else "proot-distro")
     internal val workdir = if (distro == null) cwd else TERMUX_HOME
     internal val argv = if (distro == null) this.arguments else buildList {
-        addAll(listOf("login", distro, "--user", "root", "--work-dir", cwd, "--", program))
+        addAll(listOf("login", distro, "--user", "root"))
+        if (workingDirectory.isNullOrEmpty()) addAll(listOf("--work-dir", cwd, "--", program))
+        else addAll(guestCommand(cwd, program))
         addAll(this@TermuxRequest.arguments)
     }
 
@@ -52,6 +65,8 @@ class TermuxRequest(
     val review: String get() = validationError ?: buildString {
         appendLine(if (interactive) "Interactive session · Check prompts and results in Termux" else "Termux command")
         appendLine("Directory: " + quote(workdir))
+        if (distro != null && !workingDirectory.isNullOrEmpty())
+            appendLine("Guest folder: " + quote(cwd) + " · requires /bin/sh")
         appendLine("Program: " + quote(path))
         argv.forEachIndexed { i, value -> appendLine("Argument " + (i + 1) + ": " + quote(value)) }
         if (stdin != null) append("Standard input:\n").append(stdin)

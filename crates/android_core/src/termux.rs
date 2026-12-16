@@ -104,10 +104,14 @@ fn launch(server: SavedServer, distro: Option<&str>) -> Option<CommandSpec> {
     let (program, args) = project_argv(&server)?;
     let mut out = if let Some(alias) = distro {
         let mut cmd = shell(alias);
+        // PRoot can fall back to / after a failed --work-dir. A constant POSIX
+        // guard enters the exact directory or aborts; all inputs stay in argv.
         cmd.arguments.extend([
-            "--work-dir".into(),
-            format!("/root/{}", server.cwd),
             "--".into(),
+            "/bin/sh".into(),
+            "-c".into(),
+            r#"cd -P "$0" && exec "$@""#.into(),
+            format!("/root/{}", server.cwd),
             program.into(),
         ]);
         cmd
@@ -150,9 +154,11 @@ fn projects_are_checked_before_becoming_argv() {
             "ubuntu-24.04",
             "--user",
             "root",
-            "--work-dir",
-            "/root/apps/docs",
             "--",
+            "/bin/sh",
+            "-c",
+            r#"cd -P "$0" && exec "$@""#,
+            "/root/apps/docs",
             "node",
             "src/app.mjs"
         ]
@@ -218,9 +224,11 @@ fn only_reviewed_argv() {
             "debian",
             "--user",
             "root",
-            "--work-dir",
-            "/root/demo/東京",
             "--",
+            "/bin/sh",
+            "-c",
+            r#"cd -P "$0" && exec "$@""#,
+            "/root/demo/東京",
             "npm",
             "run",
             "dev"

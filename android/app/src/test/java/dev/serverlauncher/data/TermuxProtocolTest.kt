@@ -29,11 +29,22 @@ class TermuxProtocolTest {
         assertNull(request.validationError)
         assertEquals(TERMUX_BIN + "proot-distro", request.path)
         assertEquals(TERMUX_HOME, request.workdir)
-        assertEquals(listOf("login", "debian-12", "--user", "root", "--work-dir", "/root/code/web", "--", "sh"), request.argv)
+        assertEquals(listOf("login", "debian-12", "--user", "root", "--", "/bin/sh", "-c",
+            "cd -P \"\$0\" && exec \"\$@\"", "/root/code/web", "sh"), request.argv)
         assertEquals(input, request.stdin)
         assertTrue(request.review.endsWith(input))
         assertFalse(request.toString().contains(input))
         assertNotNull(TermuxRequest("sh", stdin = input, interactive = true).validationError)
+    }
+
+    @Test fun directoryAndArgumentsAreNeverShellSource() {
+        val folder = "apps/it's \$(pwd)"
+        val request = TermuxRequest("printf", listOf("%s", "x;y", ""), distro = "demo", workingDirectory = folder)
+        assertNull(request.validationError)
+        assertEquals(listOf("/root/$folder", "printf", "%s", "x;y", ""), request.argv.takeLast(5))
+        assertEquals("cd -P \"\$0\" && exec \"\$@\"", request.argv[7])
+        assertEquals("sh -c 'cd -P \"\$0\" && exec \"\$@\"' '/root/apps/it'\\''s \$(pwd)' printf '%s' 'x;y' ''",
+            reviewedLine("sh", request.argv.drop(6)))
     }
 
     @Test fun malformedProgramsDirectoriesAndAliasesAreRejected() {
