@@ -154,7 +154,13 @@ fun Setup(a: Actions, previewInstalled: Boolean, onLinked: () -> Unit = { a.go(P
             }
             if (app != null) {
                 Spacer(Modifier.height(12.dp))
-                SelectionContainer { Text(s(R.string.setting_help), style = Body, color = Muted) }
+                Text(s(R.string.setting_help), style = Body, color = Muted)
+                SettingLine(s(R.string.termux_primary_editor))
+                SettingLine(s(R.string.termux_alternate_editor))
+                Text(s(R.string.termux_edit_setting), style = Body, color = Muted)
+                SettingLine(s(R.string.termux_setting_value))
+                Text(s(R.string.termux_save_setting), style = Body, color = Muted)
+                SettingLine(s(R.string.termux_apply_setting))
                 Spacer(Modifier.height(8.dp))
                 Text(s(R.string.verify_info), style = Body, color = Muted)
             }
@@ -162,4 +168,10 @@ fun Setup(a: Actions, previewInstalled: Boolean, onLinked: () -> Unit = { a.go(P
         Spacer(Modifier.height(12.dp))
         InfoBanner(Tone.Warn, s(R.string.trusted_apps), s(R.string.trusted_detail))
     }
+}
+
+// Keep Select all scoped to one command or value, never both editor alternatives.
+@Composable
+private fun SettingLine(text: String) {
+    SelectionContainer { Text(text, Modifier.padding(vertical = 6.dp), style = Mono, color = Ink) }
 }

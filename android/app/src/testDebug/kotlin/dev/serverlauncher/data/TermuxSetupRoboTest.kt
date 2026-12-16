@@ -11,12 +11,15 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.core.app.ActivityOptionsCompat
 import androidx.fragment.app.FragmentActivity
 import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.nav.LauncherPreferences
+import dev.serverlauncher.ui.screens.Proot
 import dev.serverlauncher.ui.screens.Setup
 import dev.serverlauncher.ui.theme.LauncherTheme
 import org.junit.Assert.*
@@ -28,7 +31,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Link Termux on a compact phone. Only Android's permission prompt and Termux are fakes. */
+/** Link Termux and review a PRoot guest on a compact phone. Only Android's permission prompt and Termux are fakes. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "en-rUS-w320dp-h570dp-port-mdpi")
@@ -42,6 +45,15 @@ internal class TermuxSetupRoboTest : TermuxFixture() {
         servers = emptyList(), saveServer = { _, _, _ -> }, openServer = {},
         preferences = LauncherPreferences(null), lock = {}, canRestore = false, restored = {}
     )
+
+    private fun whole(node: SemanticsNodeInteraction, minLines: Int = 2) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
+        val text = layouts.single()
+        assertTrue(text.size.width > 0 && text.lineCount >= minLines)
+        assertFalse(text.hasVisualOverflow)
+        assertFalse(text.isLineEllipsized(text.lineCount - 1))
+    }
 
     @Test fun denialInterruptedAndLateChecksNeedFreshConsent() = withHostCore {
         integration.disconnect()
@@ -94,6 +106,14 @@ internal class TermuxSetupRoboTest : TermuxFixture() {
                 }
             }
             ui.onNodeWithText("Open Termux 0.118.3").performScrollTo().assertIsDisplayed()
+            val precedence = ui.onNodeWithText("If both exist, the first takes priority", substring = true,
+                useUnmergedTree = true)
+            whole(precedence.performScrollTo().assertIsDisplayed())
+            for (literal in listOf("nano ~/.termux/termux.properties", "nano ~/.config/termux/termux.properties",
+                "allow-external-apps=true", "termux-reload-settings")) {
+                whole(ui.onNodeWithText(literal, useUnmergedTree = true).performScrollTo().assertIsDisplayed(), 1)
+            }
+            assertEquals(0, fake.starts)
             grant(false)
             ui.onNodeWithText("Additional permissions", substring = true).performScrollTo().assertIsDisplayed()
             grant(true)
@@ -125,6 +145,54 @@ internal class TermuxSetupRoboTest : TermuxFixture() {
             assertTrue(integration.linked)
             assertEquals(1, linked)
             assertEquals(5, fake.starts)
+        } finally { owner.pause().stop().destroy() }
+    }
+
+    @Test fun refreshNeverUsesACatalogAndLongGuestsAreDistinctBeforeApproval() = withHostCore {
+        val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val blocked = listOf("b".repeat(251), "c".repeat(255))
+        val common = "a".repeat(249)
+        val first = common + "0"
+        val second = common + "1"
+        fun refresh(output: String, code: Int = 0) {
+            ui.onAllNodesWithText("Refresh").onLast().performClick()
+            ui.waitForIdle()
+            val sent = fake.sent.last()
+            assertEquals(TERMUX_BIN + "proot-distro", sent.getStringExtra("com.termux.RUN_COMMAND_PATH"))
+            assertArrayEquals(arrayOf("list", "--quiet"), sent.getStringArrayExtra("com.termux.RUN_COMMAND_ARGUMENTS"))
+            respond(data(output, code))
+            ui.waitForIdle()
+        }
+        try {
+            owner.get().setContent { LauncherTheme { Proot(actions(), null) } }
+            refresh("ubuntu\n", 1)
+            assertTrue(integration.profiles.isEmpty())
+            ui.onNodeWithText("Could not read a complete list", substring = true).assertExists()
+            refresh("")
+            ui.onNodeWithText("Back up your guest", substring = true).assertExists()
+            refresh((listOf(first, second) + blocked).joinToString("\n"))
+            assertEquals(listOf(first, second), integration.profiles)
+            ui.onAllNodesWithText("Name too long to launch safely", substring = true).assertCountEquals(2)
+            for (name in blocked) {
+                val row = ui.onNodeWithText(name, useUnmergedTree = true)
+                whole(row)
+                ui.onAllNodes(hasText(name) and hasClickAction()).assertCountEquals(0)
+                integration.selectProfile(name)
+                assertNull(integration.selectedProfile)
+            }
+            whole(ui.onNodeWithText(first, useUnmergedTree = true))
+            whole(ui.onNodeWithText(second, useUnmergedTree = true))
+            ui.onNodeWithText(second).performScrollTo().performClick()
+            ui.waitForIdle()
+            integration.selectProfile(blocked.first())
+            assertEquals(second, integration.selectedProfile)
+            whole(ui.onAllNodesWithText(second, useUnmergedTree = true).onFirst())
+            ui.onNodeWithText("Open Linux shell").performClick()
+            whole(ui.onNode(hasText("login $second --user root", substring = true) and
+                hasAnyAncestor(isDialog()), useUnmergedTree = true))
+            ui.onNodeWithText("Cancel").performClick()
+            ui.waitForIdle()
+            assertEquals("Only the three requested list checks", 3, fake.starts)
         } finally { owner.pause().stop().destroy() }
     }
 }

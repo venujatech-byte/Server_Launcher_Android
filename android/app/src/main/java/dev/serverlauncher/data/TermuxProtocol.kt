@@ -8,7 +8,10 @@ import kotlinx.coroutines.CompletableDeferred
 internal const val TERMUX_HOME = "/data/data/com.termux/files/home"
 internal const val TERMUX_BIN = "/data/data/com.termux/files/usr/bin/"
 private val binary = Regex("[a-zA-Z0-9_][a-zA-Z0-9_.+-]{0,127}")
-private val profile = Regex("[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}")
+// PRoot-Distro names are ASCII; one directory component is at most 255 bytes.
+private val profile = Regex("[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}")
+// Launch also needs room for PRoot-Distro's <name>.lock on the same filesystem.
+internal const val MAX_GUEST_ALIAS = 250
 private const val MAX_BYTES = 96 * 1024
 
 // PRoot may fall back to / on a bad --work-dir. Never insert data into the guard.
@@ -51,9 +54,15 @@ class TermuxRequest(
         addAll(this@TermuxRequest.arguments)
     }
 
+    // Kotlin requests supply distro; Rust CommandSpec supplies an explicit login argv.
+    internal val guestAlias = distro ?: if (program == "proot-distro" && argv.firstOrNull() == "login")
+        argv.getOrNull(1).orEmpty() else null
+
     val validationError: String? = when {
         !binary.matches(program) -> "Use a program name, not a path or shell command."
-        distro != null && !profile.matches(distro) -> "Choose an installed PRoot profile."
+        guestAlias != null && !profile.matches(guestAlias) -> "Choose an installed PRoot profile."
+        guestAlias != null && guestAlias.length > MAX_GUEST_ALIAS ->
+            "Choose a guest with at most $MAX_GUEST_ALIAS characters."
         !validDirectory(cwd, home) -> "Choose a working directory inside $home."
         interactive && stdin != null -> "Use a noninteractive command to send standard input."
         stdin != null && stdin.isEmpty() -> "Standard input must not be empty."
@@ -145,7 +154,7 @@ internal fun TermuxResult.verifiesLink() = successful && !truncated && stderr.is
 /** A clipped result must never turn a partial container name into a selectable profile. */
 internal fun TermuxResult.installedProfiles(): List<String>? {
     if (!successful || truncated) return null
-    val names = stdout.lineSequence().filter { it.isNotEmpty() }.toList()
+    val names = stdout.lineSequence().filter { it.isNotEmpty() }.take(257).toList()
     if (names.size > 256 || names.any { !profile.matches(it) }) return null
     return names.distinct().sorted()
 }

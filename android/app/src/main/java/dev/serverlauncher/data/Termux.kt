@@ -36,8 +36,9 @@ class Termux internal constructor(private val context: Context, private val visi
         private set
     var linked by mutableStateOf(false)
         private set
-    var profiles by mutableStateOf(emptyList<String>())
+    internal var listedProfiles by mutableStateOf(emptyList<String>())
         private set
+    val profiles by derivedStateOf { listedProfiles.filter { it.length <= MAX_GUEST_ALIAS } }
     var selectedProfile by mutableStateOf<String?>(null)
         private set
     var profileError by mutableStateOf<String?>(null)
@@ -77,7 +78,7 @@ class Termux internal constructor(private val context: Context, private val visi
     /** Revoke authority first. A waiting Main.immediate coroutine may resume inside withdraw(). */
     private fun invalidate() {
         revision++
-        profiles = emptyList()
+        listedProfiles = emptyList()
         profilesChecked = false
         selectedProfile = null
         profileError = null
@@ -118,7 +119,7 @@ class Termux internal constructor(private val context: Context, private val visi
         refresh()
         if (!visible()) return TermuxResult(message = "Return to Server Launcher and review the command again.")
         if (!allowed || !probe && !linked) return TermuxResult(message = context.getString(R.string.check_failed))
-        if (request.distro != null && request.distro !in profiles)
+        if (request.guestAlias != null && request.guestAlias !in profiles)
             return TermuxResult(message = "Refresh and choose an installed PRoot profile.")
         if (timeoutMillis !in 1L..3_600_000L) return TermuxResult(message = "Invalid Termux result timeout.")
         if (!request.claim()) return TermuxResult(message = "Review the command again before another run.")
@@ -209,11 +210,11 @@ class Termux internal constructor(private val context: Context, private val visi
                 return@withContext
             }
             val names = result.installedProfiles()
-            profiles = names.orEmpty()
+            listedProfiles = names.orEmpty()
             // Discovery is not consent to use the only (or a replacement) guest.
             selectedProfile = selectedProfile?.takeIf { it in profiles }
             profilesChecked = true
-            if (names == null) profileError = result.message ?: "Could not list profiles. Check proot-distro in Termux."
+            if (names == null) profileError = result.message ?: context.getString(R.string.proot_list_failed)
         } finally { checkingProfiles = false }
     }
 

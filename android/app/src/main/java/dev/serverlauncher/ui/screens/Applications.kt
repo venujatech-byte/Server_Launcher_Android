@@ -50,7 +50,8 @@ fun Applications(a: Actions, name: String): Unit = key(a.workspace) {
                     proot = it == 1
                 }
                 if (proot) {
-                    ListRow(R.drawable.ic_box, distro.orEmpty(), "Choose another profile", Tone.Violet, { a.go(Page.Proot) })
+                    ListRow(R.drawable.ic_box, distro.orEmpty(), "Choose another profile", Tone.Violet,
+                        { a.go(Page.Proot) }, wrapTitle = true)
                     SegmentedTabs(packageManagers, packageManagers.indexOf(manager)) { manager = packageManagers[it] }
                 }
                 Spacer(Modifier.height(12.dp))

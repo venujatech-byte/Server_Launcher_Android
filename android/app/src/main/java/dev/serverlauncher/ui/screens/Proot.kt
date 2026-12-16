@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
+import dev.serverlauncher.data.MAX_GUEST_ALIAS
 import dev.serverlauncher.data.guestPath
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
@@ -20,7 +21,7 @@ fun Proot(a: Actions, project: String?) = Runtime(a, proot = true) { folder, cho
     val selected = app?.selectedProfile
     Card {
         ListRow(R.drawable.ic_box, selected ?: s(if (app == null) R.string.debian_title else R.string.proot),
-            s(R.string.proot_sub), Tone.Violet, large = true) {
+            s(R.string.proot_sub), Tone.Violet, large = true, wrapTitle = selected != null) {
             if (app == null && project != null || selected != null) StatusChip(s(R.string.installed), Tone.Violet)
         }
     }
@@ -31,11 +32,15 @@ fun Proot(a: Actions, project: String?) = Runtime(a, proot = true) { folder, cho
         }
         Text(s(R.string.proot_check), style = Body, color = Muted)
         app.profileError?.let { Text(it, style = Body, color = Red) }
-        if (app.profiles.isNotEmpty()) {
+        if (app.listedProfiles.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
             Rows {
-                app.profiles.forEach { alias ->
-                    ListRow(R.drawable.ic_box, alias, s(R.string.proot_sub), Tone.Violet, { app.selectProfile(alias) }) {
+                app.listedProfiles.forEach { alias ->
+                    if (alias.length > MAX_GUEST_ALIAS) {
+                        ListRow(R.drawable.ic_box, alias, s(R.string.proot_name_too_long, MAX_GUEST_ALIAS),
+                            Tone.Warn, wrapTitle = true)
+                    } else ListRow(R.drawable.ic_box, alias, s(R.string.proot_sub), Tone.Violet,
+                        { app.selectProfile(alias) }, wrapTitle = true) {
                         if (selected == alias) Glyph(R.drawable.ic_check, Green)
                         else Glyph(R.drawable.ic_chevron_right)
                     }

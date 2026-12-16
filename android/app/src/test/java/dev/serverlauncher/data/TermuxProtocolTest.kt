@@ -68,7 +68,7 @@ class TermuxProtocolTest {
         for (cwd in listOf(".", "/root", "/sdcard", "a//b", "a/..", "../etc", "$TERMUX_HOME/../etc", "a\nb")) {
             assertNotNull(cwd, TermuxRequest("ls", workingDirectory = cwd).validationError)
         }
-        for (alias in listOf("--foo", "", "a/b", "a b", ".user", "a".repeat(65))) {
+        for (alias in listOf("--foo", "", "a/b", "a b", ".user", "débían", "a".repeat(256))) {
             assertNotNull(alias, TermuxRequest("ls", distro = alias).validationError)
         }
         assertNull(TermuxRequest(TERMUX_BIN + "ls", workingDirectory = TERMUX_HOME).validationError)
@@ -141,6 +141,29 @@ class TermuxProtocolTest {
         val internal = result("discard me", err = 1)
         assertNotNull(internal.message)
         assertTrue(internal.stdout.isEmpty())
+    }
+
+    @Test fun installedGuestsMatchOneAsciiComponentAndKeepTheInventoryCap() {
+        val usable = listOf(64, 65, 250).map { "a".repeat(it) }
+        val blocked = listOf(251, 255).map { "a".repeat(it) }
+        val names = usable + blocked
+        assertEquals(names, result(names.joinToString("\n")).installedProfiles())
+        for (name in blocked) {
+            val typed = TermuxRequest("sh", distro = name)
+            val plan = TermuxRequest(TERMUX_BIN + "proot-distro", listOf("login", name, "--user", "root"))
+            assertFalse(typed.claim())
+            assertFalse(plan.claim())
+        }
+        for (name in usable) {
+            val request = TermuxRequest("sh", listOf("-i"), distro = name)
+            assertNull(request.validationError)
+            assertEquals(listOf("login", name, "--user", "root", "--", "sh", "-i"), request.argv)
+        }
+        assertNull(result("debian\n" + "a".repeat(256)).installedProfiles())
+        assertNull(result("debian\n..").installedProfiles())
+        val full = (1..256).joinToString("\n") { "guest-$it" }
+        assertEquals(256, result(full).installedProfiles()?.size)
+        assertNull(result("$full\nextra").installedProfiles())
     }
 
     @Test fun truncationCannotFabricateAccessOrAProfile() {

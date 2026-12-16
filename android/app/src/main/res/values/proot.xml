@@ -12,7 +12,9 @@
     <string name="select_linux">Select a Linux host</string>
     <string name="manage_ssh">Manage services or containers over SSH</string>
     <string name="proot_profiles">PRoot profiles</string>
-    <string name="proot_check">Refresh runs proot-distro list --quiet in Termux. Select an installed profile for commands. Nothing is installed automatically.</string>
+    <string name="proot_check">Refresh runs proot-distro list --quiet in Termux. This needs PRoot-Distro 5.1 or newer. Choose a guest yourself. Refresh never installs or migrates guests.</string>
+    <string name="proot_list_failed">Could not read a complete list. Check proot-distro list --quiet in Termux, then refresh.</string>
+    <string name="proot_name_too_long">Name too long to launch safely. Choose a guest with at most %1$d characters.</string>
     <string name="proot_guest">Guest root only</string>
     <string name="phone_arch">Phone architecture</string>
     <string name="proot_target">Termux / %1$s via PRoot</string>

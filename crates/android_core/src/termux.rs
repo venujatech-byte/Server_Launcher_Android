@@ -29,7 +29,8 @@ pub fn list_distros() -> CommandSpec {
 }
 
 fn alias_valid(alias: &str) -> bool {
-    alias.len() <= 64
+    // Leave five bytes of the ASCII filename for PRoot-Distro's <name>.lock.
+    alias.len() <= 250
         && alias
             .as_bytes()
             .first()
@@ -166,6 +167,13 @@ fn projects_are_checked_before_becoming_argv() {
     let local = termux_spec(server.clone(), false).unwrap();
     assert_eq!(local.path, format!("{BIN}/node"));
     assert_eq!(local.arguments, ["src/app.mjs"]);
+    for length in [64, 65, 250] {
+        let alias = "a".repeat(length);
+        let shell = distro_shell(alias.clone()).unwrap();
+        let project = distro_spec(server.clone(), alias.clone()).unwrap();
+        assert_eq!(shell.arguments[1], alias);
+        assert_eq!(project.arguments[1], alias);
+    }
     for alias in [
         "",
         "..",
@@ -174,7 +182,10 @@ fn projects_are_checked_before_becoming_argv() {
         "_debian",
         "x\n",
         "x;ls",
-        &"a".repeat(65),
+        "débían",
+        &"a".repeat(251),
+        &"a".repeat(255),
+        &"a".repeat(256),
     ] {
         assert!(distro_shell(alias.into()).is_none());
         assert!(distro_spec(server.clone(), alias.into()).is_none());

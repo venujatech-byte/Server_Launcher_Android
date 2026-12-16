@@ -14,12 +14,18 @@
     <string name="open">Open</string>
     <string name="trusted_apps">Only connect apps you trust</string>
     <string name="trusted_detail">Commands run with Termux’s access. Disconnect forgets the link. To revoke access, also remove the Android command permission.</string>
-    <string name="setting_help">In Termux, run:\nnano ~/.termux/termux.properties\nEdit or add this line without a leading #:\nallow-external-apps=true\nSave with Ctrl+O, Enter, then Ctrl+X. Run:\ntermux-reload-settings</string>
+    <string name="setting_help">In Termux, edit one file. Use the first command unless only the second file exists. If both exist, the first takes priority.</string>
+    <string name="termux_primary_editor" translatable="false">nano ~/.termux/termux.properties</string>
+    <string name="termux_alternate_editor" translatable="false">nano ~/.config/termux/termux.properties</string>
+    <string name="termux_edit_setting">Keep one active line for this setting, with no leading #:</string>
+    <string name="termux_setting_value" translatable="false">allow-external-apps=true</string>
+    <string name="termux_save_setting">Save with Ctrl+O, Enter, then Ctrl+X. Run:</string>
+    <string name="termux_apply_setting" translatable="false">termux-reload-settings</string>
     <string name="check_failed">Link Termux and grant command permission before running local tools.</string>
     <string name="termux_probe_mismatch">Termux did not return the expected reply. Check the app and command access before retrying.</string>
     <string name="checking">Checking access…</string>
     <string name="last_verified">Verified during the last access check</string>
-    <string name="not_installed">No installed profiles found. Set up a distribution in Termux, then refresh.</string>
+    <string name="not_installed">No guests were listed. Upgraded from v4? Back up your guest before opening it in Termux. Its first login can move files. Refresh here after migration.</string>
     <string name="verify_info">Check access runs echo launcher-ok. Stay here until the check finishes.</string>
     <string name="termux_failed">Could not start Termux. Open it once, check its permissions and return here.</string>
     <string name="termux_permission_help">Open Server Launcher settings → Permissions → Additional permissions. Allow “Run commands in Termux environment”, then return here.</string>

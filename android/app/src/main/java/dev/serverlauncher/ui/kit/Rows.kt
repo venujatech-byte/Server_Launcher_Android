@@ -50,7 +50,7 @@ fun StatusChip(text: String, tone: Tone, dot: Boolean = true) {
 
 @Composable
 fun ListRow(icon: Int, title: String, subtitle: String, tone: Tone = Tone.Info,
-            onClick: (() -> Unit)? = null, large: Boolean = false,
+            onClick: (() -> Unit)? = null, large: Boolean = false, wrapTitle: Boolean = false,
             trailing: @Composable () -> Unit = { if (onClick != null) Glyph(R.drawable.ic_chevron_right, Dim, 16) }) {
     Row(Modifier.fillMaxWidth().heightIn(min = if (large) 86.dp else 64.dp).tap(onClick)
         .padding(horizontal = if (large) 19.dp else 16.dp, vertical = 6.dp),
@@ -58,7 +58,7 @@ fun ListRow(icon: Int, title: String, subtitle: String, tone: Tone = Tone.Info,
         Badge(icon, tone, if (large) 48 else 36)
         Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
             Text(title, Modifier.offset(y = if (large) (-3).dp else 0.dp), style = if (large) type(17, 700) else Label, color = Ink,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                maxLines = if (wrapTitle) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
             Text(subtitle, style = Body, color = if (large) Muted else Dim,
                 // Help and security controls must not hide their implications behind an ellipsis.
                 maxLines = if (onClick == null) 12 else 4, overflow = TextOverflow.Ellipsis)

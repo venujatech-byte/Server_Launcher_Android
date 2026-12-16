@@ -196,15 +196,13 @@ private fun RuntimeSelector(a: Actions, profile: String?, set: (String?) -> Unit
             app.profiles.isEmpty() -> ListRow(R.drawable.ic_terminal, s(R.string.termux), s(R.string.console_proot_hint),
                 Tone.Good, { a.go(Page.Proot) })
             else -> {
-                val choices = listOf(s(R.string.termux)) + app.profiles
-                val index = if (profile == null) 0 else app.profiles.indexOf(profile).let { if (it >= 0) it + 1 else -1 }
-                FieldRow(s(R.string.run_with), choices.getOrNull(index) ?: s(R.string.console_profile_changed),
-                    last = true, onClick = {
-                        val next = (index + 1) % choices.size
-                        val alias = app.profiles.getOrNull(next - 1)
-                        if (alias != null) app.selectProfile(alias)
-                        set(alias)
-                    }) { Glyph(R.drawable.ic_arrow_right_left, Blue) }
+                val target = if (profile == null) s(R.string.termux) else s(R.string.console_profile, profile)
+                FieldRow(s(R.string.run_with), target, last = true, onClick = {
+                    val next = if (profile == null) 0 else app.profiles.indexOf(profile) + 1
+                    val alias = app.profiles.getOrNull(next)
+                    if (alias != null) app.selectProfile(alias)
+                    set(alias)
+                }) { Glyph(R.drawable.ic_arrow_right_left, Blue) }
             }
         }
     }

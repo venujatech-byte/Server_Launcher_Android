@@ -44,7 +44,7 @@ fun Phone(a: Actions, linked: Boolean, runtime: Boolean) {
                 if (linked) StatusChip(s(R.string.linked), Tone.Good) else Glyph(R.drawable.ic_chevron_right)
             }
             ListRow(R.drawable.ic_box, a.integration?.selectedProfile ?: s(if (a.preview) R.string.debian else R.string.proot), s(R.string.user_space), Tone.Violet,
-                { a.go(if (linked) Page.Proot else Page.Setup) })
+                { a.go(if (linked) Page.Proot else Page.Setup) }, wrapTitle = a.integration?.selectedProfile != null)
         }
         Spacer(Modifier.height(18.dp))
         InfoBanner(Tone.Info,s(R.string.host_tools),s(R.string.host_tools_body),R.drawable.ic_server)
