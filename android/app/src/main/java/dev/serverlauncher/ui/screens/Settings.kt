@@ -42,7 +42,7 @@ fun Settings(a: Actions) {
     }
     val options = a.preferences.appearance
     val summary = stringArrayResource(R.array.opt_themes)[options.theme] +
-        " · " + stringArrayResource(R.array.opt_accents)[options.accent]
+        " · " + (options.customAccent?.accentHex() ?: stringArrayResource(R.array.opt_accents)[options.accent])
     ScreenScaffold(s(R.string.settings), s(R.string.opt_device), a.back) {
         SearchField(query, s(R.string.opt_find), { query = it.take(80) })
         var matches = false
@@ -83,9 +83,10 @@ fun AppearanceSettings(a: Actions) {
         val accents = stringArrayResource(R.array.opt_accents).toList()
         val available = if (Build.VERSION.SDK_INT >= 31) accents else accents.take(3)
         val labels = if (choice.theme > FOLLOW_ANDROID_THEME) listOf(s(R.string.opt_theme_accent)) + available.drop(1) else available
-        SegmentedTabs(labels,choice.accent) {
-            apply(choice.copy(accent = it))
+        SegmentedTabs(labels,if (choice.customAccent == null) choice.accent else -1) {
+            apply(choice.copy(accent = it,customAccent = null))
         }
+        CustomAccentEditor(choice.customAccent) { apply(choice.copy(customAccent = it)) }
         SectionHeader(s(R.string.opt_size))
         SegmentedTabs(stringArrayResource(R.array.opt_sizes).toList(), choice.size) { apply(choice.copy(size = it)) }
         Text(s(R.string.opt_size_detail), Modifier.padding(vertical = 12.dp), color = Dim, style = Body)

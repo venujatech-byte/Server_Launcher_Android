@@ -185,6 +185,30 @@ class LauncherUiRoboTest {
         check(prefs.appearance == Appearance())
     }
 
+    @Test @Config(qualifiers = "en-rUS-w320dp-h480dp-port-mdpi")
+    fun customAccentPreviewIsNotSavedAndResetRestoresPreviousPreset() {
+        val saved = host.getSharedPreferences("accent-fixture",android.content.Context.MODE_PRIVATE)
+        saved.edit().putInt("theme",5).putInt("accent",1).putString("accentRgb","invalid type").commit()
+        val prefs = LauncherPreferences(saved)
+        check(prefs.appearance == Appearance(theme = 5,accent = 1))
+        host.setContent { Shell(emptyList(),linked = false,start = Page.Appearance,preferences = prefs) }
+        val entry = ui.onNodeWithContentDescription("Hex color")
+        entry.performScrollTo().performTextReplacement("#ff102030")
+        val use = ui.onNode(hasText("Use custom accent") and hasClickAction())
+        use.performScrollTo().assertIsNotEnabled()
+        entry.performScrollTo().performTextReplacement("#102030")
+        ui.onNodeWithText("Preview #102030").performScrollTo().assertIsDisplayed()
+        check(prefs.appearance.customAccent == null)
+        check(LauncherPreferences(saved).appearance == Appearance(theme = 5,accent = 1))
+        use.performScrollTo().assertIsEnabled().performClick()
+        ui.waitForIdle()
+        check(LauncherPreferences(saved).appearance == Appearance(theme = 5,accent = 1,customAccent = 0x102030))
+        ui.onNode(hasText("Use preset accent") and hasClickAction()).performScrollTo().performClick()
+        ui.onNodeWithText("Jade").performScrollTo().assertIsSelected()
+        check(!saved.contains("accentRgb"))
+        check(LauncherPreferences(saved).appearance == Appearance(theme = 5,accent = 1))
+    }
+
     @Test @Config(qualifiers = "en-rUS-w940dp-h500dp-land-mdpi")
     fun landscapeShowsBothColumnsAndClosesTheDrawer() {
         host.setContent { Fixtures() }

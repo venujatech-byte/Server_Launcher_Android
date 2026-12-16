@@ -3,6 +3,13 @@
     <string name="opt_theme">Base theme</string>
     <string name="opt_accent">Accent colour</string>
     <string name="opt_theme_accent">Theme accent</string>
+    <string name="opt_custom_accent">Custom accent</string>
+    <string name="opt_accent_hex">Hex color</string>
+    <string name="opt_accent_hint">Use six hex digits with an optional #. Previewing does not apply the color.</string>
+    <string name="opt_accent_preview">Preview %1$s</string>
+    <string name="opt_accent_link">Link and focus preview</string>
+    <string name="opt_accent_use">Use custom accent</string>
+    <string name="opt_accent_restore">Use preset accent</string>
     <string name="opt_size">Text size</string>
     <string name="opt_size_detail">Relative to your Android font size</string>
     <string name="opt_reset">Reset defaults</string>

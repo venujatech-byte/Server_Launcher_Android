@@ -30,10 +30,18 @@ internal fun validatedShortcuts(names: List<String>) =
 
 internal const val FOLLOW_ANDROID_THEME = 3
 private val themeChoices = 0..8
+private const val CUSTOM_ACCENT_KEY = "accentRgb"
 
-data class Appearance(val theme: Int = 0, val accent: Int = 0, val size: Int = 0) {
-    init { require(theme in themeChoices && accent in 0..3 && size in 0..2) }
+data class Appearance(val theme: Int = 0, val accent: Int = 0, val size: Int = 0, val customAccent: Int? = null) {
+    init {
+        require(theme in themeChoices && accent in 0..3 && size in 0..2)
+        require(customAccent == null || customAccent in 0..0xFFFFFF)
+    }
 }
+
+private fun SharedPreferences.customAccent(): Int? = try {
+    getInt(CUSTOM_ACCENT_KEY,-1).takeIf { it in 0..0xFFFFFF }
+} catch (_: ClassCastException) { null }
 
 /** Local display and navigation choices only. No workspace IDs, command text or secrets. */
 @Stable
@@ -50,13 +58,17 @@ class LauncherPreferences internal constructor(private val prefs: SharedPreferen
     var appearance by mutableStateOf(Appearance(
         prefs?.getInt("theme", 0)?.takeIf { it in themeChoices } ?: 0,
         prefs?.getInt("accent", 0)?.takeIf { it in 0..3 } ?: 0,
-        prefs?.getInt("scale", 0)?.takeIf { it in 0..2 } ?: 0
+        prefs?.getInt("scale", 0)?.takeIf { it in 0..2 } ?: 0,
+        prefs?.customAccent()
     ))
         private set
 
     fun appearance(next: Appearance) {
-        prefs?.edit()?.putInt("theme", next.theme)?.putInt("accent", next.accent)
-            ?.putInt("scale", next.size)?.apply()
+        prefs?.edit()?.putInt("theme",next.theme)?.putInt("accent",next.accent)
+            ?.putInt("scale",next.size)?.also { edit ->
+                val rgb = next.customAccent
+                if (rgb == null) edit.remove(CUSTOM_ACCENT_KEY) else edit.putInt(CUSTOM_ACCENT_KEY,rgb)
+            }?.apply()
         appearance = next
     }
 

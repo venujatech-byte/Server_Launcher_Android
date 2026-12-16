@@ -13,16 +13,18 @@ import androidx.core.view.WindowCompat
 import dev.serverlauncher.ui.nav.Appearance
 import dev.serverlauncher.ui.nav.FOLLOW_ANDROID_THEME
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.sp
 import dev.serverlauncher.R
 
 private data class Palette(val mode: Int, val action: Color, val link: Color,
-                           val desktop: DesktopPalette? = null, val onAction: Color = Color.White)
+                           val desktop: DesktopPalette? = null, val onAction: Color = Color.White,
+                           val customized: Boolean = false)
 private val LocalPalette = staticCompositionLocalOf { Palette(0, Color(0xFF205EC5), Color(0xFF75B4FF)) }
 
-private fun Int.rgb() = Color(this or 0xFF000000.toInt())
+internal fun Int.rgb() = Color(this or 0xFF000000.toInt())
 
 @Composable
 @ReadOnlyComposable
@@ -47,7 +49,7 @@ val Neutral @Composable get() = shade(DesktopPalette::neutral,0xFF272E3F,0xFFDFE
 val Primary @Composable get() = LocalPalette.current.action
 val OnPrimary @Composable get() = LocalPalette.current.onAction
 // Follow the legible link tone for carets and focus indicators in desktop presets.
-val Accent @Composable get() = if (LocalPalette.current.desktop == null) Primary else Blue
+val Accent @Composable get() = LocalPalette.current.let { if (it.desktop == null && !it.customized) it.action else it.link }
 val Ink @Composable get() = shade(DesktopPalette::ink,0xFFF4F6FC,0xFF151B2B,0xFFF5F1FF)
 val Muted @Composable get() = shade(DesktopPalette::muted,0xFFBEC9DC,0xFF46566D,0xFFCDD6F4)
 val Dim @Composable get() = shade(DesktopPalette::dim,0xFF9CAAC2,0xFF4B5C75,0xFFB4B8D3)
@@ -88,6 +90,15 @@ val Small = type(12, 600)
 val Mono = Body.copy(fontFamily = FontFamily.Monospace)
 
 @Composable
+internal fun rememberAccentRoles(rgb: Int): AccentRoles? {
+    val palette = LocalPalette.current
+    val light = palette.desktop?.light ?: (palette.mode == 1)
+    val surfaces = listOf(Background.toArgb(),SurfaceColor.toArgb(),Nav.toArgb(),Secondary.toArgb(),
+        Inset.toArgb(),Neutral.toArgb())
+    return remember(rgb,surfaces,light) { accentRoles(rgb,light,surfaces) }
+}
+
+@Composable
 fun LauncherTheme(options: Appearance = Appearance(), content: @Composable () -> Unit) {
     val mode = if (options.theme != FOLLOW_ANDROID_THEME) options.theme else if (isSystemInDarkTheme()) 0 else 1
     val desktop = desktopPalette(mode)
@@ -122,10 +133,18 @@ fun LauncherTheme(options: Appearance = Appearance(), content: @Composable () ->
     val density = LocalDensity.current
     CompositionLocalProvider(LocalPalette provides Palette(mode, action, link, desktop, onAction),
         LocalDensity provides Density(density.density, density.fontScale * (1f + options.size / 10f))) {
-        val colors = if (light) lightColorScheme() else darkColorScheme()
-        MaterialTheme(colors.copy(background = Background, surface = SurfaceColor, primary = Blue,
-            onSurface = Ink, onBackground = Ink, error = Red)) {
-            Surface(color = Background, contentColor = Ink, content = content)
-        }
+        val custom = options.customAccent?.let { rememberAccentRoles(it) }
+        if (custom == null) LauncherSurface(light,content)
+        else CompositionLocalProvider(LocalPalette provides Palette(mode,custom.action.rgb(),custom.link.rgb(),
+            desktop,custom.onAction.rgb(),customized = true)) { LauncherSurface(light,content) }
+    }
+}
+
+@Composable
+private fun LauncherSurface(light: Boolean, content: @Composable () -> Unit) {
+    val colors = if (light) lightColorScheme() else darkColorScheme()
+    MaterialTheme(colors.copy(background = Background,surface = SurfaceColor,primary = Blue,
+        onSurface = Ink,onBackground = Ink,error = Red)) {
+        Surface(color = Background,contentColor = Ink,content = content)
     }
 }
