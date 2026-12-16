@@ -52,9 +52,10 @@ class Actions(val go: (Page) -> Unit, val back: () -> Unit, val panel: () -> Uni
 }
 
 @Composable
-fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start: Page? = null, panel: Boolean = false, initial: Workspaces? = null,
+internal fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start: Page? = null, panel: Boolean = false, initial: Workspaces? = null,
           lock: () -> Unit = {}, restored: () -> Unit = {},
-          preferences: LauncherPreferences = rememberLauncherPreferences(preview = initial == null)) = LauncherTheme(preferences.appearance) {
+          preferences: LauncherPreferences = rememberLauncherPreferences(preview = initial == null),
+          observeConnection: ((Connection?) -> Unit)? = null) = LauncherTheme(preferences.appearance) {
     val nav = rememberNavController()
     val integration = if (initial != null) rememberTermux(stopWhenLocked = { preferences.requiresLock }) else null
     val isLinked = integration?.linked ?: linked
@@ -78,6 +79,8 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
     }
     val saved = hosts.find { it.id == active }
     val connection = rememberConnection(saved)
+    // An offline fixture can observe the real owner without replacing its lifecycle or routing.
+    if (observeConnection != null) SideEffect { observeConnection(connection) }
     val close = { scope.launch { drawer.close() }; Unit }
     fun tabFor(page: Page) = when (page) {
             Page.More, Page.Termux, Page.Android, Page.Proot, Page.Setup, Page.Settings,
