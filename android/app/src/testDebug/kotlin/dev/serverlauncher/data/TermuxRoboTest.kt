@@ -19,7 +19,7 @@ import org.robolectric.shadows.ShadowLooper
 private const val PKG = "com.termux"
 private const val RUN = PKG + ".RUN_COMMAND"
 private val SERVICE = ComponentName(PKG, "com.termux.app.RunCommandService")
-internal class CapturingTermuxContext(app: Application) : ContextWrapper(app) {
+internal class CapturingTermuxContext(app: Context) : ContextWrapper(app) {
     var granted = true
     var reject = false
     var denyForeground = false
