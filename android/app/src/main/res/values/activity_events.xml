@@ -15,6 +15,13 @@
     <string name="activity_all">All</string>
     <string name="activity_warnings">Warnings</string>
     <string name="activity_errors">Errors</string>
+    <string name="activity_source_menu">Source: %1$s</string>
+    <string name="activity_time_menu">Time: %1$s</string>
+    <string name="activity_all_sources">All sources</string>
+    <string name="activity_any_time">Any time</string>
+    <string name="activity_last_hour">Last hour</string>
+    <string name="activity_last_day">Last 24 hours</string>
+    <string name="activity_last_week">Last 7 days</string>
     <string name="activity_empty">No events to show</string>
     <string name="activity_empty_hint">Activity appears here when enabled sources report a result.</string>
     <string name="activity_filter_hint">Try another filter or clear the search.</string>

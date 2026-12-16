@@ -79,20 +79,15 @@ fun ActivityLogs(a: Actions, name: String) {
     }
     LogScreen(a, name, s(R.string.logs), a.back) { journal, dropped ->
         val scope = rememberCoroutineScope()
-        var query by remember { mutableStateOf("") }
-        var filter by remember { mutableIntStateOf(0) }
+        var query by remember { mutableStateOf(ActivityQuery()) }
         var clear by remember { mutableStateOf(false) }
         var busy by remember { mutableStateOf(false) }
         val export = rememberTextExport("text/plain", "server-launcher-activity.txt")
         val names = ActivityKind.entries.associateWith { s(it.label()) }
         val results = ActivityResultCode.entries.associateWith { s(it.presentation().first) }
-        val matching = remember(journal, query, filter, names, results) {
-            val search = query.trim()
-            journal.events.asReversed().filter { entry ->
-                (filter == 0 || filter == 1 && entry.result == ActivityResultCode.Warning ||
-                    filter == 2 && entry.result == ActivityResultCode.Failed) &&
-                    (names.getValue(entry.kind).contains(search, true) || results.getValue(entry.result).contains(search, true))
-            }
+        val resultFilters = listOf(null, ActivityResultCode.Warning, ActivityResultCode.Failed)
+        val matching = remember(journal.events, query, names, results) {
+            query.select(journal.events,System.currentTimeMillis(),names::getValue,results::getValue)
         }
         val zone = ZoneId.systemDefault()
         val date = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
@@ -109,10 +104,13 @@ fun ActivityLogs(a: Actions, name: String) {
         }) {
             LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 item {
-                    ProjectSearch(query, s(R.string.activity_search)) { query = it }
+                    ProjectSearch(query.text,s(R.string.activity_search)) { query = query.copy(text = it.take(120)) }
                     Spacer(Modifier.height(14.dp))
                     SegmentedTabs(listOf(s(R.string.activity_all), s(R.string.activity_warnings),
-                        s(R.string.activity_errors)), filter) { filter = it }
+                        s(R.string.activity_errors)),resultFilters.indexOf(query.result)) {
+                        query = query.copy(result = resultFilters[it])
+                    }
+                    ActivityFilters(query,names) { query = it }
                     Spacer(Modifier.height(12.dp))
                     Text(s(when {
                         !journal.options.enabled -> R.string.activity_paused
