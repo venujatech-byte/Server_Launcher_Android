@@ -258,6 +258,10 @@ class TermuxRoboTest {
     private fun verifyGuestFolder() {
         val project = uniffi.server_launcher_core.SavedServer("Example", 8080u, "apps/web", "npm start")
         val current = listOf(project)
+        val alternate = project.copy(port = 8081u, cwd = "apps/other")
+        assertEquals(alternate, (current + alternate).savedProjectIn(alternate.cwd))
+        assertNull(current.savedProjectIn(alternate.cwd))
+        assertNull(current.savedProjectIn("apps/Web"))
         assertNull(guestPath(""))
         assertEquals("/root/apps/web", guestPath(project.cwd))
         val spec = requireNotNull(guestShell("ubuntu", project.cwd, current))

@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
 import dev.serverlauncher.data.ActivityKind
 import dev.serverlauncher.data.reviewedLine
+import dev.serverlauncher.data.savedProjectIn
 import dev.serverlauncher.data.ActivityLog
 import dev.serverlauncher.data.ActivityResultCode
 import uniffi.server_launcher_core.SavedServer
@@ -31,10 +32,11 @@ fun Review(a: Actions, server: Server) {
     var profile by remember(server) { mutableStateOf(if (a.preview) "Debian" else app?.selectedProfile) }
     if (choosing) ProjectPicker(a, false, { choosing = false }) { directory = it }
     val alias = profile
-    val spec = remember(server, directory, alias, app?.profiles) {
+    val listed = directory == server.directory || a.servers.savedProjectIn(directory) != null
+    val spec = remember(server, directory, alias, app?.profiles, listed) {
         val project = SavedServer(server.name, server.port.toUShort(), directory, server.command)
         when {
-            app == null -> null
+            app == null || !listed -> null
             alias == null -> termuxSpec(project, false)
             alias in app.profiles -> distroSpec(project, alias)
             else -> null // Never fall back to a direct Termux launch after a profile disappears.
