@@ -23,4 +23,20 @@ class DockerBrowseTest {
         assertTrue(matchingRows(rows, "running", true).isEmpty())
         assertEquals(2, matchingRows(rows, row.id, false).size)
     }
+
+    @Test fun attachmentViewUsesOnlyTheSelectedFullNetworkIdAndHasNoActions() {
+        val net = checkNotNull(EngineLocation(EnginePage.Networks).child(row))
+        val entry = checkNotNull(net.attachments())
+        assertEquals(EnginePage.NetworkAttachments,entry.page)
+        assertEquals(row.id,entry.id)
+        assertEquals(row.title,entry.label)
+        assertEquals("",entry.project)
+        assertTrue(entry.page.changes().isEmpty())
+        assertNull(entry.child(row))
+        assertNull(entry.attachments())
+        assertNull(net.copy(id = row.id.take(12)).attachments())
+        assertNull(net.copy(id = row.id.uppercase()).attachments())
+        assertNull(net.copy(project = "other").attachments())
+        assertNull(net.copy(page = EnginePage.Image).attachments())
+    }
 }

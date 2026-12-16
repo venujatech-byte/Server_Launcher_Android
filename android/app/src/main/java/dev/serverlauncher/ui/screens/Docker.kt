@@ -40,6 +40,7 @@ internal val EnginePage.title: Int get() = when (this) {
     EnginePage.Layers -> R.string.engine_layers
     EnginePage.History -> R.string.engine_history
     EnginePage.Network -> R.string.engine_network
+    EnginePage.NetworkAttachments -> R.string.engine_network_attachments
     EnginePage.Volume -> R.string.engine_volume
     EnginePage.Services -> R.string.engine_services
     EnginePage.Dependencies -> R.string.engine_dependencies
@@ -163,6 +164,10 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
                                 onClick = { visit(current.copy(page = target)) })
                         }
                     }
+                    current.attachments()?.let { target ->
+                        Rows { ListRow(R.drawable.ic_network,s(R.string.engine_view_attachments),
+                            s(R.string.engine_attachments_scope),onClick = { visit(target) }) }
+                    }
                     if (page == EnginePage.Statistics || page == EnginePage.Logs) {
                         Rows { ToggleRow(R.drawable.ic_refresh_cw, s(R.string.service_follow),
                             s(R.string.service_follow_hint), follow) { follow = it } }
@@ -174,13 +179,20 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
                         }
                     }
                     if (page == EnginePage.Disk) WorkspaceNotice(s(page.title), s(R.string.engine_disk_note))
-                    RemoteReadStatus(a, status)
-                    if (status.error != 0) Text(s(R.string.engine_client), style = Body, color = Dim)
+                    if (page == EnginePage.NetworkAttachments) {
+                        Text(s(R.string.engine_attachments_scope),style = Body,color = Dim)
+                        if (status.error == 0) RemoteReadStatus(a,status)
+                        else WorkspaceNotice(s(R.string.engine_attachments_unavailable),s(status.error),true)
+                    } else {
+                        RemoteReadStatus(a,status)
+                        if (status.error != 0) Text(s(R.string.engine_client),style = Body,color = Dim)
+                    }
                     if (status.value != null) {
                         SectionHeader(if (page == EnginePage.Containers && query.isEmpty() && !filtered)
                             s(R.string.engine_running, rows.count { it.state == "running" }, rows.size)
                         else s(R.string.engine_summary, visible.size, rows.size))
-                        if (visible.isEmpty()) Text(s(R.string.engine_empty), style = Body, color = Dim)
+                        if (visible.isEmpty()) Text(s(if (page == EnginePage.NetworkAttachments && rows.isEmpty())
+                            R.string.engine_attachments_empty else R.string.engine_empty),style = Body,color = Dim)
                     }
                 }
                 itemsIndexed(visible) { _, row ->
@@ -210,6 +222,9 @@ private fun EngineRow(page: EnginePage, row: PanelRow, select: (() -> Unit)?) {
             }
             if (row.subtitle.isNotBlank()) Text(readableOutput(row.subtitle), color = Muted, style = Mono)
             if (row.detail.isNotBlank()) Text(readableOutput(row.detail), color = Dim, style = Body)
+            if (page == EnginePage.NetworkAttachments) SelectionContainer {
+                Text(readableOutput(row.id),color = Dim,style = Mono)
+            }
             if (page == EnginePage.Disk) Text(s(R.string.engine_own, row.state), color = Orange, style = Small)
             else if (row.state.isNotBlank()) StatusChip(readableOutput(row.state), tone)
         }

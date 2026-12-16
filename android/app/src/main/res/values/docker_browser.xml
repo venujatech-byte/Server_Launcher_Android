@@ -13,6 +13,11 @@
     <string name="engine_layers">Layers</string>
     <string name="engine_history">Layer history</string>
     <string name="engine_network">Network details</string>
+    <string name="engine_network_attachments">Network attachments</string>
+    <string name="engine_view_attachments">View attachments</string>
+    <string name="engine_attachments_scope">Read-only snapshot from this Docker Engine for the selected local network.</string>
+    <string name="engine_attachments_unavailable">Network attachments unavailable</string>
+    <string name="engine_attachments_empty">This Docker Engine reports no attached containers for this network.</string>
     <string name="engine_volume">Volume details</string>
     <string name="engine_services">Compose services</string>
     <string name="engine_dependencies">Compose images</string>

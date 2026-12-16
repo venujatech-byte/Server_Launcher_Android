@@ -24,7 +24,8 @@ internal enum class EnginePage(val panel: RemotePanel? = null, val view: DockerV
     Volume(view = DockerView.VOLUME_INFO),
     Services(view = DockerView.COMPOSE_SERVICES),
     Dependencies(view = DockerView.COMPOSE_IMAGES),
-    Mounts(view = DockerView.COMPOSE_VOLUMES)
+    Mounts(view = DockerView.COMPOSE_VOLUMES),
+    NetworkAttachments(view = DockerView.NETWORK_ATTACHMENTS)
 }
 
 internal val engineLists = listOf(EnginePage.Containers, EnginePage.Images, EnginePage.Networks,
@@ -48,6 +49,11 @@ internal data class EngineLocation(
         }
         return EngineLocation(next, row.id, row.title, state = row.state)
     }
+
+    fun attachments(): EngineLocation? =
+        if (page == EnginePage.Network && project.isEmpty() && id.length == 64 &&
+            id.all { it in '0'..'9' || it in 'a'..'f' }) EngineLocation(EnginePage.NetworkAttachments,id,label)
+        else null
 
     suspend fun read(session: Session): List<PanelRow> {
         val panel = page.panel

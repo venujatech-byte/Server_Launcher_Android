@@ -1,3 +1,5 @@
+mod attachments;
+
 use super::{
     ENGINE, PanelRow, full_id, image_id, literal, plans, reference, row, scalar, template,
 };
@@ -18,6 +20,7 @@ pub enum DockerView {
     ComposeServices,
     ComposeImages,
     ComposeVolumes,
+    NetworkAttachments,
 }
 use DockerView::*;
 
@@ -57,14 +60,14 @@ fn query(view: DockerView, target: &str, project: &str) -> Option<String> {
     }
     let kind = match view {
         ImageInfo | ImageLayers if image_id(target) => "image",
-        NetworkInfo if full_id(target) => "network",
+        NetworkInfo | NetworkAttachments if full_id(target) => "network",
         VolumeInfo if plans::resource(target) => "volume",
         _ => return None,
     };
-    let format = if view == ImageLayers {
-        "'{{json .RootFS.Layers}}'".to_owned()
-    } else {
-        template(properties(view))
+    let format = match view {
+        ImageLayers => "'{{json .RootFS.Layers}}'".to_owned(),
+        NetworkAttachments => literal(&attachments::projection(target)),
+        _ => template(properties(view)),
     };
     Some(format!(
         "{ENGINE} {kind} inspect --format {format} -- {}",
@@ -73,6 +76,9 @@ fn query(view: DockerView, target: &str, project: &str) -> Option<String> {
 }
 
 fn parse(view: DockerView, target: &str, output: &str) -> Result<Vec<PanelRow>, RemoteError> {
+    if view == NetworkAttachments {
+        return attachments::parse(target, output);
+    }
     if view == ImageLayers {
         let layers: Option<Vec<String>> = serde_json::from_str(output).map_err(|_| Failed)?;
         return layers
@@ -140,8 +146,12 @@ impl Session {
         project: String,
     ) -> Result<Vec<PanelRow>, RemoteError> {
         let command = query(view, &target, &project).ok_or(Failed)?;
-        let output = self.exec(command).await?;
-        parse(view, &target, &output)
+        let output = self.clone().exec(command).await?;
+        let rows = parse(view, &target, &output)?;
+        if view == NetworkAttachments && !self.connected() {
+            return Err(RemoteError::Offline);
+        }
+        Ok(rows)
     }
 }
 
