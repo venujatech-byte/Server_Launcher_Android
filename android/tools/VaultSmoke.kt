@@ -32,8 +32,10 @@ private const val notes = """[{"name":"fixture-notebook-marker"}]"""
 private fun checkPlans(server: SavedServer) {
     check(distroShell("--bad") == null)
     val guest = checkNotNull(distroSpec(server, "ubuntu-24.04"))
-    check(guest.arguments.take(2) == listOf("login", "ubuntu-24.04"))
-    check(guest.arguments.takeLast(4) == listOf("--", "npm", "run", "dev"))
+    check(guest.arguments == listOf(
+        "login", "ubuntu-24.04", "--user", "root", "--", "/bin/sh", "-c",
+        "cd -P \"\$0\" && exec \"\$@\"", "/root/projects/demo", "npm", "run", "dev"
+    ))
     check(distroSpec(server.copy(cwd = "../outside"), "debian") == null)
     check(termuxSpec(server.copy(command = "node src/api.js"), false)?.arguments == listOf("src/api.js"))
     val python = server.copy(command = "python3 -m http.server 5173 --bind 127.0.0.1")
@@ -59,6 +61,47 @@ private fun checkLocked(file: File) {
     check(runCatching { readNotebook("phone", "commands") }.exceptionOrNull() is VaultException.Locked)
     check(runCatching { saveNotebook("phone", "commands", notes, "[]") }.exceptionOrNull() is VaultException.Locked)
     check(file.readBytes().contentEquals(original))
+}
+
+// This disposable profile has no SSH host pin. Admission must fail before
+// resolution or transport, and the Tailscale callback must never be invoked.
+private fun checkLoginAdmission(file: File, keyHost: HostConfig) = runBlocking {
+    val target = keyHost.copy(passwordAuth = true)
+    saveHost(target)
+    val hosts = workspaces()
+    check(hosts.active == target.id && hosts.hosts.single() == target && target.id !in hosts.pins)
+    val original = file.readBytes()
+    val notified = java.util.concurrent.atomic.AtomicBoolean()
+    val checkMode = object : TailscaleCheck {
+        override fun requireLogin(token: String) { notified.set(true) }
+    }
+    suspend fun rejects(expected: Class<out RemoteException>, start: suspend () -> Session) {
+        try {
+            val opened = start()
+            try { opened.retire() } finally { opened.close() }
+            error("SSH smoke unexpectedly established a transport")
+        } catch (e: RemoteException) {
+            check(expected.isInstance(e)) {
+                "SSH smoke: expected ${expected.simpleName} before transport, got ${e.javaClass.simpleName}"
+            }
+        }
+        check(!notified.get()) { "SSH smoke received an unexpected browser challenge" }
+        check(file.readBytes().contentEquals(original)) { "SSH admission mutated the vault" }
+    }
+    val oneUse = byteArrayOf(32, 65, 32)
+    try {
+        rejects(RemoteException.Denied::class.java) { connectWithPassword(target, "unknown", byteArrayOf(10)) }
+        rejects(RemoteException.Trust::class.java) { connectWithPassword(keyHost, "unknown", oneUse) }
+        rejects(RemoteException.Trust::class.java) { connectWithPassword(target, "unknown", oneUse) }
+        rejects(RemoteException.Trust::class.java) { connectTailscale(target, "unknown", checkMode) }
+        closeVault()
+        rejects(RemoteException.Locked::class.java) { connectWithPassword(target, "unknown", oneUse) }
+        rejects(RemoteException.Locked::class.java) { connectTailscale(target, "unknown", checkMode) }
+    } finally {
+        oneUse.fill(0)
+    }
+    Storage.open(file, false)
+    check(workspaces().identities == hosts.identities)
 }
 
 fun main(args: Array<String>) {
@@ -121,6 +164,7 @@ fun main(args: Array<String>) {
         Storage.denied = false
         saveHost(unlocked)
         check(workspaces().identities[host.id] == identity)
+        checkLoginAdmission(file, unlocked)
         deleteHost(host.id)
         check(workspaces().servers.single() == project)
         check(termuxSpec(project, false)?.arguments == listOf("run", "dev"))

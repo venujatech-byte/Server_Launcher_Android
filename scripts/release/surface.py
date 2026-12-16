@@ -2,18 +2,44 @@
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 NAME = ANDROID + "name"
 REQUIRED = {"android.permission.INTERNET", "com.termux.permission.RUN_COMMAND"}
-BROAD_STORAGE = {"android.permission." + item for item in (
-    "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "MANAGE_EXTERNAL_STORAGE"
+BROAD = {"android.permission." + item for item in (
+    "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "MANAGE_EXTERNAL_STORAGE", "QUERY_ALL_PACKAGES"
 )}
+
+
+def check_private_components(root, app):
+    if not any(node.get(NAME) == "com.termux" for node in root.findall("queries/package")):
+        raise SystemExit("Missing Termux package visibility")
+
+    def matching(kind, suffix):
+        return [node for node in app.findall(kind)
+                if node.get(NAME) in (suffix, "dev.serverlauncher" + suffix)]
+
+    def private(node):
+        return node.get(ANDROID + "exported") == "false" and node.get(ANDROID + "enabled", "true") == "true"
+
+    receivers = matching("receiver", ".data.CommandResult")
+    if len(receivers) != 1 or not private(receivers[0]):
+        raise SystemExit("Missing enabled private Termux result receiver")
+
+    services = matching("service", ".data.IsolatedShellService")
+    if len(services) > 1 or any(not private(s) or s.get(ANDROID + "isolatedProcess") != "true"
+                                or s.get(ANDROID + "process") != ":basic_shell"
+                                or s.get(ANDROID + "permission") is not None
+                                or s.get(ANDROID + "allowSharedIsolatedProcess", "false") != "false"
+                                or s.get(ANDROID + "externalService", "false") != "false" for s in services):
+        raise SystemExit("Basic shell must run in a dedicated private isolated process")
 
 
 def check_surface(root):
     permissions = {node.get(NAME) for node in root if node.tag.startswith("uses-permission")}
-    if not REQUIRED <= permissions or permissions & BROAD_STORAGE:
-        raise SystemExit("Missing network/Termux permission or unexpected broad storage access")
+    if (not REQUIRED <= permissions or permissions & BROAD
+            or any((name or "").startswith("android.permission.FOREGROUND_SERVICE") for name in permissions)):
+        raise SystemExit("Missing network/Termux permission or unexpected broad or foreground access")
     app = root.find("application")
     if app is None or app.get(ANDROID + "enabled", "true") != "true":
         raise SystemExit("Missing or disabled application")
+    check_private_components(root, app)
     exported = []
     for node in app:
         if node.tag not in ("activity", "activity-alias", "provider", "service", "receiver"):

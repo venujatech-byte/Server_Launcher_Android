@@ -5,6 +5,9 @@ use russh::keys::{PrivateKey, PrivateKeyWithHashAlg};
 use tailscale::TailscaleCheck;
 use zeroize::Zeroizing;
 
+#[cfg(test)]
+mod lab;
+
 enum Login {
     Saved(String),
     Password(HostConfig, String, Zeroizing<String>),
