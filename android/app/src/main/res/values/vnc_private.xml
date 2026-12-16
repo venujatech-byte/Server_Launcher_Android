@@ -1,10 +1,8 @@
 <resources>
     <string name="vnc_private">VNC over SSH</string>
-    <string name="vnc_external">External viewer</string>
     <string name="vnc_scope">For private viewing, use the saved SSH host or 127.0.0.1 and a port from 5900 to 5999. Only the server’s loopback service can be reached.</string>
-    <string name="vnc_need_ssh">Connect to the saved SSH host first</string>
+    <string name="vnc_need_ssh">Verify and connect to this SSH host</string>
     <string name="vnc_path">%1$s\nRemote loopback · 127.0.0.1:%2$d</string>
-    <string name="vnc_review">Review private connection</string>
     <string name="vnc_explain">Use a trusted RFB 3.8 service with VNC password authentication. SSH protects the connection to this host. No phone port opens. Leaving the app disconnects this viewer.</string>
     <string name="vnc_password">VNC password · not saved</string>
     <string name="vnc_password_hint">Use a separate VNC password with 1–8 printable ASCII characters. Longer values are rejected, never shortened.</string>

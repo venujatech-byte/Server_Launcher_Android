@@ -1,14 +1,20 @@
 <resources>
     <string name="remote_viewer">Remote desktop</string>
     <string name="viewer_endpoint">One-time connection</string>
-    <string name="viewer_security">Check the connection in your viewer</string>
+    <string name="viewer_builtin">Built-in %1$s over SSH</string>
+    <string name="viewer_builtin_open">Open built-in %1$s</string>
+    <string name="viewer_builtin_host">Connect to a verified SSH host to use the built-in viewer. No separate app is needed.</string>
+    <string name="viewer_pick_host">Choose an SSH host</string>
+    <string name="viewer_builtin_manual">Turn off Copy address only below to use the built-in viewer.</string>
+    <string name="viewer_external">Optional external viewer</string>
+    <string name="viewer_security">Check the connection in the external viewer</string>
     <string name="viewer_rdp_security">Verify the RDP certificate with the host administrator before signing in. SSH trust does not verify this certificate.</string>
     <string name="viewer_vnc_security">VNC may be unencrypted. Use a trusted VPN or an encrypted connection configured in your viewer.</string>
     <string name="viewer_privacy">The viewer receives the address, port and selected RDP preferences, never saved credentials or an SSH tunnel. Check authentication and sharing settings in the viewer.</string>
-    <string name="viewer_choose">Choose a viewer</string>
+    <string name="viewer_choose">Choose an external viewer</string>
     <string name="viewer_preview">Viewer launch is unavailable in previews.</string>
     <string name="viewer_invalid">Enter a hostname or IP address and a port from 1 to 65535.</string>
-    <string name="viewer_missing">No compatible viewer found. Install a trusted viewer that supports this protocol’s Android links, then try again.</string>
+    <string name="viewer_missing">No compatible external viewer found. A separate app is not needed for the built-in viewer over SSH.</string>
     <string name="viewer_confirm">Open %1$s in a viewer?</string>
     <string name="viewer_disclose">Select a trusted app by package name. Check the endpoint and security settings there before signing in. Some viewers ignore link options.</string>
     <string name="viewer_changed">The viewer is no longer available. Choose an app again.</string>

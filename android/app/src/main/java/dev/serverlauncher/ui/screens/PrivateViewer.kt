@@ -13,18 +13,28 @@ import dev.serverlauncher.ui.nav.Page
 import dev.serverlauncher.ui.theme.*
 
 @Composable
-internal fun PrivateViewer(a: Actions, protocol: ViewerProtocol, address: String, service: String, png: FramePicker?) {
-    if (a.preview || a.deviceWorkspace) return
-    val route = a.connection ?: return
-    val host = route.host
-    val config = host.config?.copy() ?: return // UniFFI records are mutable; compare against the reviewed snapshot.
-    if (host.id != a.workspace) return
+internal fun PrivateViewer(a: Actions, protocol: ViewerProtocol, address: String, service: String, png: FramePicker?,
+                           copyOnly: Boolean) {
+    if (a.preview) return
+    SectionHeader(s(R.string.viewer_builtin,protocol.name))
+    if (copyOnly) {
+        Text(s(R.string.viewer_builtin_manual),style = Body,color = Muted)
+        return
+    }
+    val route = a.connection
+    val host = route?.host
+    // UniFFI records are mutable; compare against the reviewed snapshot.
+    val config = host?.config?.copy()
+    if (a.deviceWorkspace || route == null || host == null || config == null || host.id != a.workspace) {
+        Text(s(R.string.viewer_builtin_host),style = Body,color = Muted)
+        TextButton(a.panel, enabled = !a.covered) { Text(s(R.string.viewer_pick_host)) }
+        return
+    }
     val session = a.verifiedSession
     val port = privatePort(protocol,config.address,address,service)
     val rdp = protocol == ViewerProtocol.RDP
     val sshPin = host.info?.fingerprint.orEmpty()
     var active by remember(protocol,session,port,address,config,sshPin,a.covered) { mutableStateOf<ViewerRun?>(null) }
-    SectionHeader(s(if (rdp) R.string.rdp_private else R.string.vnc_private))
     val account = accountEndpoint(config.address,config.port.toInt(),config.user)
     if (port != null && (png != null || session != null)) {
         Text(s(R.string.vnc_path,account,port.toInt()),style = Mono,color = Ink)
@@ -45,13 +55,13 @@ internal fun PrivateViewer(a: Actions, protocol: ViewerProtocol, address: String
             val current = { !latest.covered && !latest.preview && latest.workspace == host.id &&
                 latest.connection === route && host.config == config && host.info?.fingerprint == sshPin &&
                 route.liveSession === session }
-            TextButton({
+            BottomActions(s(R.string.viewer_builtin_open,protocol.name),{
                 if (active == null && current() && latestChoice?.busy != true &&
                     latestChoice?.document === selected &&
                     (selected == null || selected.available(session,SystemClock.elapsedRealtime()))) {
                     active = ViewerRun(owner,session,port,png?.take?.invoke(),selected,current)
                 }
-            },enabled = png?.loading != true && choice?.busy != true) { Text(s(R.string.vnc_review)) }
+            },icon = R.drawable.ic_monitor,enabled = !a.covered && png?.loading != true && choice?.busy != true)
             active?.let { run ->
                 val record: (ActivityResultCode) -> Unit = { ActivityLog.record(a.workspace,ActivityKind.Desktop,it) }
                 val dismiss = { if (active === run) active = null }
@@ -60,7 +70,6 @@ internal fun PrivateViewer(a: Actions, protocol: ViewerProtocol, address: String
             }
         }
     }
-    SectionHeader(s(R.string.vnc_external))
 }
 
 @Composable

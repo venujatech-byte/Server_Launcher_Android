@@ -29,40 +29,63 @@ class VncEntryRoboTest {
         ui.waitForIdle()
     }
 
+    private fun actions(workspace: String, connection: Connection?, go: (Page) -> Unit = {}, panel: () -> Unit = {}) =
+        Actions(go = go,back = {},panel = panel,review = {},workspace = workspace,
+            save = {},delete = {},unlock = { error("unexpected unlock") },trust = { _,_,_ -> },
+            preview = false,identity = {},connection = connection,covered = false,recent = emptyList(),
+            record = {},integration = null,servers = emptyList(),saveServer = { _,_,_ -> },openServer = {},
+            preferences = LauncherPreferences(null),lock = {},canRestore = false,restored = {})
+
     @Test fun manualAndUnverifiedProfilesCannotOpenThePrivateViewer() {
         val activity = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val cfg = HostConfig("id","Demo","host.test",22u,"user","",true,true,30u,false)
         val host = Host(cfg.id,cfg.name,"","",false,config = cfg)
         val navigation = mutableListOf<Page>()
-        val a = Actions(go = { navigation += it },back = {},panel = {},review = {},workspace = cfg.id,
-            save = {},delete = {},unlock = { error("unexpected unlock") },trust = { _,_,_ -> },
-            preview = false, identity = {},connection = Connection(host),covered = false,recent = emptyList(),
-            record = {},integration = null,servers = emptyList(),saveServer = { _,_,_ -> },openServer = {},
-            preferences = LauncherPreferences(null),lock = {},canRestore = false,restored = {})
+        val a = actions(cfg.id,Connection(host),go = { navigation += it })
         try {
             activity.get().setContent { LauncherTheme { Desktop(a,cfg.name) } }
             ui.waitForIdle()
-            ui.onNodeWithText("VNC over SSH").assertDoesNotExist()
-            ui.onNodeWithText("RDP over SSH").performScrollTo().assertIsDisplayed()
-            ui.onNodeWithText("Review private connection").assertDoesNotExist()
+            ui.onNodeWithText("Built-in VNC over SSH").assertDoesNotExist()
+            ui.onNodeWithText("Built-in RDP over SSH").performScrollTo().assertIsDisplayed()
+            ui.onNodeWithText("Open built-in RDP").assertDoesNotExist()
             press("VNC")
-            ui.onNodeWithText("RDP over SSH").assertDoesNotExist()
-            ui.onNodeWithText("VNC over SSH").performScrollTo().assertIsDisplayed()
-            ui.onNodeWithText("Review private connection").assertDoesNotExist()
+            ui.onNodeWithText("Built-in RDP over SSH").assertDoesNotExist()
+            ui.onNodeWithText("Built-in VNC over SSH").performScrollTo().assertIsDisplayed()
+            ui.onNodeWithText("Open built-in VNC").assertDoesNotExist()
             assertTrue(navigation.isEmpty())
-            press("Connect to the saved SSH host first")
+            press("Verify and connect to this SSH host")
             assertEquals(listOf(Page.Overview),navigation)
-            press("Manual connection")
-            ui.onNodeWithText("VNC over SSH").assertDoesNotExist()
+            press("Copy address only")
+            ui.onNodeWithText("Turn off Copy address only below",substring = true).performScrollTo().assertIsDisplayed()
+            ui.onNodeWithText("Open built-in VNC").assertDoesNotExist()
+            ui.onNodeWithText("Choose an external viewer").assertDoesNotExist()
             ui.onNodeWithText("Copy address").performScrollTo().assertIsDisplayed()
-            press("Manual connection")
+            press("Copy address only")
+            ui.onNodeWithText("Choose an external viewer").performScrollTo().assertIsDisplayed()
             ui.onAllNodes(hasSetTextAction()).assertCountEquals(2)[0].performTextReplacement("other.test")
             ui.waitForIdle()
             ui.onNodeWithText("For private viewing",substring = true).performScrollTo().assertIsDisplayed()
-            ui.onNodeWithText("Review private connection").assertDoesNotExist()
-            ui.onNodeWithText("Connect to the saved SSH host first").assertDoesNotExist()
+            ui.onNodeWithText("Open built-in VNC").assertDoesNotExist()
+            ui.onNodeWithText("Verify and connect to this SSH host").assertDoesNotExist()
             assertNull(a.connection?.session)
             assertEquals(listOf(Page.Overview),navigation)
+        } finally { activity.pause().stop().destroy() }
+    }
+
+    @Test fun phoneWorkspaceShowsBuiltInPrerequisiteBeforeOptionalExternalViewer() {
+        val activity = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        var picker = 0
+        val a = actions("phone",null,panel = { picker++ })
+        try {
+            activity.get().setContent { LauncherTheme { Desktop(a,"This phone") } }
+            ui.onNodeWithText("Built-in RDP over SSH").performScrollTo().assertIsDisplayed()
+            ui.onNodeWithText("No separate app is needed.",substring = true).performScrollTo().assertIsDisplayed()
+            ui.onNodeWithText("Open built-in RDP").assertDoesNotExist()
+            assertEquals(0,picker)
+            press("Choose an SSH host")
+            assertEquals(1,picker)
+            ui.onNodeWithText("Optional external viewer").performScrollTo().assertIsDisplayed()
+            ui.onNodeWithText("Choose an external viewer").performScrollTo().assertIsDisplayed()
         } finally { activity.pause().stop().destroy() }
     }
 }

@@ -185,7 +185,7 @@ class RdpPanelRoboTest {
                 assertEquals(R.string.rdp_untrusted,run.failure)
                 assertEquals(listOf(ActivityResultCode.Started,ActivityResultCode.Failed),events)
                 ui.onNodeWithText("Connect view only").assertDoesNotExist()
-                ui.onNodeWithText("Choose a viewer").assertDoesNotExist()
+                ui.onNodeWithText("Choose an external viewer").assertDoesNotExist()
                 assertNull(run.frame)
             } else {
                 assertEquals(listOf(ActivityResultCode.Started),events)

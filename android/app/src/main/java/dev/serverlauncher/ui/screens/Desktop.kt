@@ -140,6 +140,9 @@ internal fun DesktopForm(
         FieldRow(s(R.string.port),port,last = true,onValue = { port = it; error = 0 })
     }
     Spacer(Modifier.height(10.dp))
+    PrivateViewer(a,protocol,address,port,png,copyOnly)
+    Spacer(Modifier.height(12.dp))
+    SectionHeader(s(R.string.viewer_external))
     Rows {
         if (protocol == ViewerProtocol.RDP) {
             val modes = listOf(R.string.viewer_audio_phone,R.string.viewer_audio_host,R.string.viewer_audio_off)
@@ -167,6 +170,5 @@ internal fun DesktopForm(
         dismissButton = { TextButton({ remove = false }) { Text(s(R.string.cancel_run)) } },
         confirmButton = { TextButton({ remove = false; save(null) }) { Text(s(R.string.viewer_remove),color = Red) } })
     if (error != 0) Text(s(error),style = Body,color = Red)
-    if (!copyOnly) PrivateViewer(a,protocol,address,port,png)
     ViewerHandoff(a,protocol,address,route,copyOnly)
 }

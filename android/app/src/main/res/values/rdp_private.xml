@@ -1,5 +1,4 @@
 <resources>
-    <string name="rdp_private">RDP over SSH</string>
     <string name="rdp_scope">Use the saved SSH host or 127.0.0.1 and port 3389. The private viewer can reach only the RDP service on this server’s loopback interface.</string>
     <string name="rdp_identity">Get the SHA-256 fingerprint of the complete DER-encoded RDP certificate from the trusted server owner outside this connection. Compare it below before signing in. Check again after any renewal. This is not the SSH fingerprint or a SHA-1 thumbprint.</string>
     <string name="rdp_sha256">RDP SHA-256</string>
