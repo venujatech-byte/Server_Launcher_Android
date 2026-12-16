@@ -39,7 +39,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
-fun Setup(a: Actions, previewInstalled: Boolean, onLinked: () -> Unit = { a.go(Page.Termux) }) {
+fun Setup(a: Actions, previewInstalled: Boolean, initialFailure: String? = null,
+          onLinked: () -> Unit = { a.go(Page.Termux) }) {
     val pending = a.back
     val app = a.integration
     val installed = app?.installed ?: previewInstalled
@@ -53,7 +54,7 @@ fun Setup(a: Actions, previewInstalled: Boolean, onLinked: () -> Unit = { a.go(P
     val busy = probe != null
     val leave = { probe?.cancel(); a.back() }
     BackHandler(enabled = busy, onBack = leave)
-    var failure by remember(state, allowed) { mutableStateOf<String?>(null) }
+    var failure by remember(app, state, allowed) { mutableStateOf(initialFailure) }
     fun interruptCheck() {
         if (probe != null) failure = context.getString(R.string.termux_probe_interrupted)
         probe?.cancel()

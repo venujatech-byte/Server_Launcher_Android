@@ -1,6 +1,7 @@
 package dev.serverlauncher.ui.nav
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource as s
 import dev.serverlauncher.R
 import dev.serverlauncher.ui.kit.*
@@ -34,7 +35,16 @@ internal fun Destination(route: Route, a: Actions, host: Host?, linked: Boolean,
         Page.Phone, Page.Android -> Phone(a, linked, route.page == Page.Android)
         Page.Termux -> if (!linked) Setup(a, false)
             else Runtime(a, samples?.servers?.firstOrNull()?.let { "Projects / " + it.name } ?: "–")
-        Page.Proot -> if (!linked) Setup(a, false) else Proot(a, samples?.servers?.firstOrNull()?.name)
+        Page.Proot -> {
+            val app = a.integration
+            val enteredLinked = remember(app) { linked }
+            if (linked) Proot(a, samples?.servers?.firstOrNull()?.name)
+            else {
+                // Carry this refresh denial across the swap, never into a later visit.
+                val denial = app?.linkError?.takeIf { enteredLinked && it == app.profileError }
+                Setup(a, false, initialFailure = denial)
+            }
+        }
         Page.Setup -> Setup(a, linked)
         Page.Review -> ProjectReview(a, name, project, samples, linked)
         Page.Add -> General(a, null, false)

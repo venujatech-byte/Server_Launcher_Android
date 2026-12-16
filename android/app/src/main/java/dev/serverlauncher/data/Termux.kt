@@ -180,6 +180,7 @@ class Termux internal constructor(private val context: Context, private val visi
             if (generation != revision || !visible() || !current()) return@withContext false
             if (result.verifiesLink() && allowed && binding != null) {
                 prefs.edit().putString("linkedInstall", binding).remove("linked").apply()
+                if (!linked) profileError = null // Relinking retires the previous guest access error.
                 approval++
                 linked = true
             } else {

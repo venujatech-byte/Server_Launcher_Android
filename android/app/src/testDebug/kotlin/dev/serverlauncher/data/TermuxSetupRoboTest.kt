@@ -11,6 +11,7 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -19,6 +20,9 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.core.app.ActivityOptionsCompat
 import androidx.fragment.app.FragmentActivity
 import dev.serverlauncher.ui.nav.Actions
+import dev.serverlauncher.ui.nav.Destination
+import dev.serverlauncher.ui.nav.Page
+import dev.serverlauncher.ui.nav.Route
 import dev.serverlauncher.ui.nav.LauncherPreferences
 import dev.serverlauncher.ui.screens.Proot
 import dev.serverlauncher.ui.screens.Setup
@@ -46,6 +50,42 @@ internal class TermuxSetupRoboTest : TermuxFixture() {
         servers = emptyList(), saveServer = { _, _, _ -> }, openServer = {},
         preferences = LauncherPreferences(null), lock = {}, canRestore = false, restored = {}
     )
+
+    @Test fun aDeniedGuestRefreshExplainsThisTransitionOnly() = withHostCore {
+        val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val show = mutableStateOf(true)
+        val reason = "Termux blocked external commands"
+        try {
+            owner.get().setContent {
+                LauncherTheme {
+                    if (show.value) Destination(Route(Page.Proot, Page.More), actions(), null, integration.linked, 0, null)
+                }
+            }
+            ui.onAllNodesWithText("Refresh").onLast().performClick()
+            ui.waitForIdle()
+            assertEquals(1, fake.starts)
+            respond(refusal().apply { putString("errmsg", "Error: $policy\nPrivate file path") })
+            ui.waitForIdle()
+            assertFalse(integration.linked)
+            ui.onNodeWithText("Check access").assertIsDisplayed()
+            ui.onNodeWithText(reason, substring = true).assertIsDisplayed()
+            ui.onNodeWithText("Private file path", substring = true).assertDoesNotExist()
+            ui.runOnIdle { show.value = false }
+            ui.waitForIdle()
+            ui.runOnIdle { show.value = true }
+            ui.onNodeWithText(reason, substring = true).assertDoesNotExist()
+            assertEquals(1, fake.starts)
+            ui.onNodeWithText("Check access").performClick()
+            ui.waitForIdle()
+            assertEquals(2, fake.starts)
+            respond(data("launcher-ok\n"))
+            ui.waitForIdle()
+            assertTrue(integration.linked)
+            assertNull(integration.profileError)
+            ui.onNodeWithText(reason, substring = true).assertDoesNotExist()
+            assertEquals(2, fake.starts)
+        } finally { owner.pause().stop().destroy() }
+    }
 
     @Test @Config(fontScale = 1.5f, qualifiers = "en-rUS-w320dp-h480dp-port-mdpi")
     fun checkAccessShowsTheFailureFromTheBottomWithoutAnotherGesture() = withHostCore {
