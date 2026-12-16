@@ -94,14 +94,15 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
         val page = start ?: preferences.startPage
         Route(page, tabFor(page))
     }
-    fun go(page: Page, project: String? = null) {
+    fun go(page: Page, project: String? = null, resetStack: Boolean = false) {
         if (drawer.isOpen) close()
         val destination = Route(page, tabFor(page), project)
-        if (nav.currentBackStackEntry?.toRoute<Route>() == destination) return
-        val tab = page in tabs && project == null
-        if (tab && destination == startRoute && nav.popBackStack(startRoute, inclusive = false)) return
+        if (nav.currentBackStackEntry?.toRoute<Route>() == destination &&
+            (!resetStack || destination == startRoute)) return
+        val reset = resetStack || page in tabs && project == null
+        if (reset && destination == startRoute && nav.popBackStack(startRoute, inclusive = false)) return
         nav.navigate(destination) {
-            if (tab) popUpTo(startRoute)
+            if (reset) popUpTo(startRoute)
         }
     }
     var busy by remember { mutableStateOf(false) }
@@ -182,11 +183,13 @@ fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = null, start
                 windowInsets = WindowInsets(0)) {
                 Workspaces(preferences.checkHosts && drawer.isOpen && drawer.targetValue == DrawerValue.Open, hosts.map { if (it.id == active && host != null) host else it }, active, isLinked, samples?.devices.orEmpty(), { go(Page.Devices) }, close, { go(Page.Add) }) { id ->
                     fun selected() {
-                        when (id) {
-                            "phone" -> go(Page.Phone)
-                            "termux" -> go(if (isLinked) Page.Termux else Page.Setup)
-                            else -> go(Page.Home)
+                        val page = when (id) {
+                            "phone" -> Page.Phone
+                            "termux" -> if (isLinked) Page.Termux else Page.Setup
+                            else -> Page.Home
                         }
+                        // A detail can have the same route arguments under a different owner.
+                        go(page, resetStack = id != active)
                     }
                     if (data == null) { previewId = id; selected() }
                     else commit({ setActive(id) }, kind = ActivityKind.Workspace, done = ::selected)

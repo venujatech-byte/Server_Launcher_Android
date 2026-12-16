@@ -4,11 +4,13 @@ import android.os.Looper
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.fragment.app.FragmentActivity
 import dev.serverlauncher.ui.nav.LauncherPreferences
+import dev.serverlauncher.ui.nav.Host
 import dev.serverlauncher.ui.nav.Page
 import dev.serverlauncher.ui.nav.Shell
 import java.io.File
@@ -77,9 +79,10 @@ class PostVaultShellRoboTest {
             recent = emptyList(), servers = emptyList(), identities = emptyMap(),
             pins = if (host == null) emptyMap() else mapOf(host.id to "SHA256:" + "A".repeat(43)))
         val preferences = LauncherPreferences(null).apply { startup(Page.Home, connect = false, check = false) }
-        activity.setContent {
-            Shell(emptyList(), linked = false, initial = fixture, preferences = preferences)
-        }
+        render { Shell(emptyList(), linked = false, initial = fixture, preferences = preferences) }
+    }
+    private fun render(content: @Composable () -> Unit) {
+        activity.setContent(content = content)
         settle()
         val root = checkNotNull(activity.window.decorView.parent)
         Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true)
@@ -116,6 +119,28 @@ class PostVaultShellRoboTest {
         ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)).assertDoesNotExist()
         back()
         heading(R.string.app_name)
+    }
+
+    @Test fun switchingOwnerFromTheSamePhonePageReturnsToTheNonHomeStart() {
+        val preferences = LauncherPreferences(null).apply {
+            startup(Page.More, connect = false, check = false)
+            updateShortcuts(listOf(Page.Phone.name))
+        }
+        render { Shell(listOf(Host("preview-host", "Preview host", "Linux", "", false)),
+            linked = false, preferences = preferences) }
+        heading(R.string.more)
+        ui.onNode(hasText("Home") and hasClickAction() and visible).assertIsDisplayed().performClick()
+        settle()
+        press(R.string.phone) // Home shortcut shows This phone without switching the workspace.
+        heading(R.string.phone)
+        press(R.string.switch_workspace)
+        // Both the shortcut and drawer can be composed during the transition. Choose the drawer row.
+        ui.onNode(hasText(text(R.string.phone)) and hasText(text(R.string.space)) and hasClickAction())
+            .assertIsDisplayed().performClick()
+        settle()
+        heading(R.string.phone)
+        back()
+        heading(R.string.more)
     }
 
     @Test fun pinnedHostOpensProtectedPasswordAndTailscaleReviewFromHome() {
