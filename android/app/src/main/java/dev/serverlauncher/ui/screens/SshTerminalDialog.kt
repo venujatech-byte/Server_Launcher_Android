@@ -12,6 +12,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.contextmenu.modifier.filterTextContextMenuComponents
 import androidx.compose.foundation.text.input.*
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -119,7 +120,17 @@ private fun SshTerminalDialog(config: HostConfig, pin: String, session: Session,
         val account = accountEndpoint(config.address,config.port.toInt(),config.user)
         Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
             ScreenScaffold(s(R.string.terminal_interactive),account,leave,
-                trailing = { TextButton(leave) { Text(s(R.string.terminal_close)) } },scroll = false,actions = {
+                trailing = {
+                    if (reviewing) TextButton(leave) { Text(s(R.string.terminal_close)) }
+                    else Row {
+                        val canClear = focused && run.output.isNotEmpty()
+                        IconButton(run::clearOutput,enabled = canClear) {
+                            Glyph(R.drawable.ic_eraser,if (canClear) Ink else Dim,
+                                description = s(R.string.terminal_clear_output))
+                        }
+                        IconButton(leave) { Glyph(R.drawable.ic_x,Ink,description = s(R.string.terminal_close)) }
+                    }
+                },scroll = false,actions = {
                     if (reviewing) BottomActions(
                         s(if (run.phase == TerminalPhase.Opening) R.string.terminal_opening else R.string.terminal_open),
                         { if (current()) run.open() else close() },

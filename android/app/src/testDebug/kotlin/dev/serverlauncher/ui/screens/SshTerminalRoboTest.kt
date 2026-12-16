@@ -2,10 +2,14 @@ package dev.serverlauncher.ui.screens
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.fragment.app.FragmentActivity
@@ -13,6 +17,7 @@ import dev.serverlauncher.R
 import dev.serverlauncher.data.Connection
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.LauncherTheme
+import java.io.File
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
@@ -24,6 +29,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadow.api.Shadow
@@ -63,6 +69,10 @@ class SshTerminalRoboTest {
         override fun connected() = live
         override fun retire() { live = false }
         override suspend fun summary() = Summary("Test",0uL,null,null,1uL)
+        override fun metrics(listener: MetricListener): MetricsStream {
+            listener.ended()
+            return MetricsStream(NoHandle)
+        }
         override suspend fun openTerminal(): SshTerminal { opens++; return created() }
     }
 
@@ -154,6 +164,96 @@ class SshTerminalRoboTest {
         }
     }
 
+    @Test @Config(fontScale = 1.5f)
+    fun shellConsoleClearsOnlyTheVisibleTailAndKeepsTheDraftAndStream() {
+        val key = "uniffi.component.server_launcher_core.libraryOverride"
+        val path = System.getenv("LAUNCHER_HOST_CORE")
+        org.junit.Assume.assumeTrue("Optional host library for the Shell's activity journal", !path.isNullOrBlank())
+        val library = File(requireNotNull(path))
+        require(library.isAbsolute && library.isFile && library.name == System.mapLibraryName("server_launcher_core"))
+        val previous = System.getProperty(key)
+        System.setProperty(key,library.absolutePath)
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val activity = controller.get()
+        val config = HostConfig("terminal-clear","Test host","host.invalid",22u,"tester","",true,false,30u,true)
+        val pin = "SHA256:" + "A".repeat(43)
+        val workspaces = Workspaces(hosts = listOf(config),active = config.id,recent = emptyList(),
+            servers = emptyList(),identities = emptyMap(),pins = mapOf(config.id to pin))
+        val transport = Owner()
+        val auth = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        var route: Connection? = null
+        fun settle() {
+            shadowOf(Looper.getMainLooper()).idle()
+            ui.mainClock.advanceTimeBy(800)
+            ui.waitForIdle()
+        }
+        val clearLabel = activity.getString(R.string.terminal_clear_output)
+        val clear = ui.onNodeWithContentDescription(clearLabel)
+        try {
+            activity.enableEdgeToEdge()
+            val preferences = LauncherPreferences(null).apply { startup(Page.Home,connect = false,check = false) }
+            activity.setContent { Shell(emptyList(),linked = false,initial = workspaces,
+                preferences = preferences,observeConnection = { route = it }) }
+            settle()
+            val root = checkNotNull(activity.window.decorView.parent)
+            Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true)
+            ui.runOnIdle {
+                val owner = checkNotNull(route)
+                auth.launch {
+                    owner.load(unlocked = true) { reviewed, fingerprint ->
+                        assertEquals(config,reviewed)
+                        assertEquals(pin,fingerprint)
+                        transport
+                    }
+                }
+            }
+            ui.waitUntil(5_000) { route?.session === transport }
+            val consoleTab = activity.resources.getStringArray(R.array.nav)[2]
+            ui.onNode(hasText(consoleTab) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+                .assertIsDisplayed().performClick()
+            settle()
+            action("Interactive SSH terminal").assertIsDisplayed().performClick()
+            settle()
+            assertEquals(0,transport.opens)
+            clear.assertDoesNotExist()
+            focus(true)
+            action("Open terminal").assertIsEnabled().performClick()
+            ui.waitForIdle()
+            clear.assertIsNotEnabled()
+            val draft = ui.onNodeWithContentDescription("Text to send")
+            draft.performTextInput("unsent draft")
+            assertTrue(transport.terminal.reply.trySend("old output").isSuccess)
+            ui.waitUntil(5_000) {
+                ui.onAllNodesWithText("old output").fetchSemanticsNodes().isNotEmpty()
+            }
+            clear.assertIsDisplayed().assertIsEnabled().performClick()
+            ui.onNodeWithText("old output").assertDoesNotExist()
+            clear.assertIsNotEnabled()
+            draft.assertTextEquals("unsent draft",includeEditableText = true)
+            assertEquals(1,transport.opens)
+            assertEquals(0,transport.terminal.retired)
+            assertNull(transport.terminal.sent)
+            assertTrue(transport.terminal.keys.isEmpty())
+            assertSame(transport,route?.session)
+            assertTrue(transport.terminal.reply.trySend("subsequent output").isSuccess)
+            ui.waitUntil(5_000) {
+                ui.onAllNodesWithText("subsequent output").fetchSemanticsNodes().isNotEmpty()
+            }
+            clear.assertIsEnabled()
+            focus(false)
+            ui.waitForIdle()
+            clear.assertDoesNotExist()
+            ui.onNodeWithText("subsequent output").assertDoesNotExist()
+            assertEquals(1,transport.terminal.retired)
+            assertEquals(1,transport.opens)
+            assertSame(transport,route?.session)
+        } finally {
+            auth.cancel()
+            try { controller.pause().stop().destroy() }
+            finally { previous?.let { System.setProperty(key,it) } ?: System.clearProperty(key) }
+        }
+    }
+
     @Test fun boundedTailAndPendingWriteAreRetiredWithoutASecondOpen() = runBlocking {
         val owner = Owner()
         var allowed = false
@@ -177,6 +277,8 @@ class SshTerminalRoboTest {
             await { owner.terminal.bytes != null }
             assertFalse(run.key(TerminalKey.ENTER))
             allowed = false
+            run.clearOutput()
+            assertEquals((7L..21L).toList(),run.output.map { it.index })
             run.retire()
             await { checkNotNull(owner.terminal.bytes).all { it == 0.toByte() } }
             assertTrue(run.output.isEmpty())
@@ -224,6 +326,9 @@ class SshTerminalRoboTest {
             await { run.phase == TerminalPhase.Ended }
             assertEquals(R.string.terminal_ended,run.notice)
             assertEquals(listOf("done"),run.output.map { it.text })
+            run.clearOutput()
+            assertTrue(run.output.isEmpty())
+            assertEquals(R.string.terminal_ended,run.notice)
             assertFalse(run.key(TerminalKey.ENTER))
             assertEquals(1,owner.terminal.retired)
         } finally { run.retire(); owner.close() }

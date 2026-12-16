@@ -81,6 +81,12 @@ internal class SshTerminalRun(
 
     fun key(value: TerminalKey): Boolean = dispatch { it.press(value) }
 
+    /** Only the local display; queued native output and unsent input are unaffected. */
+    fun clearOutput() {
+        if (chunks.isNotEmpty() && (phase == TerminalPhase.Open || phase == TerminalPhase.Ended) && eligible())
+            chunks.clear()
+    }
+
     private fun dispatch(send: suspend (SshTerminal) -> Unit): Boolean {
         val target = peer ?: return false
         if (write != null || !owns(target)) return false
