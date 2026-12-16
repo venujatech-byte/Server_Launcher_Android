@@ -236,6 +236,7 @@ class TermuxRoboTest {
         assertEquals(listOf("login", "ubuntu", "--user", "root"),
             fake.sent.last().getStringArrayExtra(RUN + "_ARGUMENTS")!!.toList())
         assertFalse(fake.sent.last().getBooleanExtra(RUN + "_BACKGROUND", true))
+        verifyGuestFolder()
         integration.disconnect()
         val hidden = async(start = CoroutineStart.UNDISPATCHED) { integration.verify() }
         visible = false
@@ -254,6 +255,25 @@ class TermuxRoboTest {
         integration.refresh()
         assertFalse(integration.linked)
     }
+    private fun verifyGuestFolder() {
+        val project = uniffi.server_launcher_core.SavedServer("Example", 8080u, "apps/web", "npm start")
+        val current = listOf(project)
+        assertNull(guestPath(""))
+        assertEquals("/root/apps/web", guestPath(project.cwd))
+        val spec = requireNotNull(guestShell("ubuntu", project.cwd, current))
+        assertNull(guestShell("ubuntu", project.cwd, emptyList()))
+        assertNull(guestShell("ubuntu", "../outside", listOf(project.copy(cwd = "../outside"))))
+        assertNull(guestShell("-invalid", project.cwd, current))
+        assertEquals(guestShell("ubuntu", "", current), uniffi.server_launcher_core.distroShell("ubuntu"))
+        assertTrue(integration.foreground(spec))
+        val call = fake.sent.last()
+        assertEquals(listOf("login", "ubuntu", "--user", "root", "--", "/bin/sh", "-c",
+            "cd -P \"\$0\" && exec \"\$@\"", "/root/apps/web", "/bin/sh", "-i"),
+            call.getStringArrayExtra(RUN + "_ARGUMENTS")!!.toList())
+        assertFalse(call.hasExtra(RUN + "_PENDING_INTENT"))
+        assertFalse(call.getBooleanExtra(RUN + "_BACKGROUND", true))
+    }
+
     @Test fun changingPackagesOrRevokingPermissionRetiresResults() = runBlocking {
         val first = run(TermuxRequest("echo"))
         fake.granted = false

@@ -46,7 +46,7 @@ class TermuxRequest(
     internal val workdir = if (distro == null) cwd else TERMUX_HOME
     internal val argv = if (distro == null) this.arguments else buildList {
         addAll(listOf("login", distro, "--user", "root"))
-        if (workingDirectory.isNullOrEmpty()) addAll(listOf("--work-dir", cwd, "--", program))
+        if (workingDirectory.isNullOrEmpty()) addAll(listOf("--", program))
         else addAll(guestCommand(cwd, program))
         addAll(this@TermuxRequest.arguments)
     }
@@ -65,8 +65,10 @@ class TermuxRequest(
     val review: String get() = validationError ?: buildString {
         appendLine(if (interactive) "Interactive session · Check prompts and results in Termux" else "Termux command")
         appendLine("Directory: " + quote(workdir))
-        if (distro != null && !workingDirectory.isNullOrEmpty())
-            appendLine("Guest folder: " + quote(cwd) + " · requires /bin/sh")
+        if (distro != null) {
+            val folder = if (workingDirectory.isNullOrEmpty()) "Guest home" else quote(cwd) + " · requires /bin/sh"
+            appendLine("Guest folder: $folder")
+        }
         appendLine("Program: " + quote(path))
         argv.forEachIndexed { i, value -> appendLine("Argument " + (i + 1) + ": " + quote(value)) }
         if (stdin != null) append("Standard input:\n").append(stdin)

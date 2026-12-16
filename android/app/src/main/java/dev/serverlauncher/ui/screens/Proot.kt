@@ -7,13 +7,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
+import dev.serverlauncher.data.guestPath
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
 import kotlinx.coroutines.launch
 
 @Composable
-fun Proot(a: Actions, project: String?) = Runtime(a, proot = true) {
+fun Proot(a: Actions, project: String?) = Runtime(a, proot = true) { folder, choose ->
     val app = a.integration
     val scope = rememberCoroutineScope()
     val selected = app?.selectedProfile
@@ -49,8 +50,15 @@ fun Proot(a: Actions, project: String?) = Runtime(a, proot = true) {
         KeyValueCard(s(if (app == null) R.string.arch else R.string.phone_arch) to
             android.os.Build.SUPPORTED_ABIS.firstOrNull().orEmpty().uppercase(),
             s(R.string.account) to s(if (app == null) R.string.project_user else R.string.proot_guest),
-            s(R.string.workspace) to (if (app != null) "/root" else project?.let { "/home/dev/" + it.lowercase() } ?: "–"),
             s(R.string.network) to s(R.string.android_host))
+        val path = if (app != null) guestPath(folder) ?: s(R.string.proot_home)
+            else project?.let { "/home/dev/" + it.lowercase() } ?: "–"
+        Rows {
+            val editable = app != null && a.deviceWorkspace && (a.servers.isNotEmpty() || folder.isNotEmpty())
+            ListRow(R.drawable.ic_folder, s(R.string.workspace), path, onClick = if (editable) choose else null)
+        }
+        if (folder.isNotEmpty() && a.servers.none { it.cwd == folder })
+            Text(s(R.string.termux_invalid_spec), color = Red, style = Body)
         Spacer(Modifier.height(18.dp))
     }
     InfoBanner(Tone.Warn, s(R.string.user_space), s(R.string.proot_warn), R.drawable.ic_info)

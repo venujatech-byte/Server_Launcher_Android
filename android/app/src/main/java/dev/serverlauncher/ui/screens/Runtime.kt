@@ -13,7 +13,9 @@ import dev.serverlauncher.data.ActivityKind
 import dev.serverlauncher.data.ActivityLog
 import dev.serverlauncher.data.ActivityResultCode
 import dev.serverlauncher.data.Termux
-import uniffi.server_launcher_core.distroShell
+import dev.serverlauncher.data.guestPath
+import dev.serverlauncher.data.guestShell
+import dev.serverlauncher.data.reviewedLine
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import kotlinx.coroutines.launch
@@ -31,16 +33,20 @@ internal suspend fun Termux.checkProfiles(workspace: String) {
 }
 
 @Composable
-fun Runtime(a: Actions, project: String = "–", proot: Boolean = false, content: @Composable ColumnScope.() -> Unit = {}) {
+fun Runtime(a: Actions, project: String = "–", proot: Boolean = false,
+            content: @Composable (String, () -> Unit) -> Unit = { _, _ -> }) {
     val pending = a.back
     val app = a.integration
     val recheck = { a.go(Page.Setup) }
     val scope = rememberCoroutineScope()
-    var choosing by remember { mutableStateOf(false) }
     val selected = app?.selectedProfile
-    val shell = remember(selected, proot) { selected?.takeIf { proot }?.let { distroShell(it) } }
+    var choosing by remember(a.workspace, app, selected) { mutableStateOf(false) }
+    var folder by remember(a.workspace, app, selected) { mutableStateOf("") }
+    val shell = remember(selected, proot, folder, a.servers, a.deviceWorkspace) {
+        selected?.takeIf { proot && a.deviceWorkspace }?.let { guestShell(it, folder, a.servers) }
+    }
     val needsRefresh = app?.profiles?.isEmpty() == true
-    var reviewShell by remember(selected) { mutableStateOf(false) }
+    var reviewShell by remember(a.workspace, app, shell) { mutableStateOf(false) }
     val runShell: () -> Unit = {
         if (app == null) pending()
         else if (!app.checkingProfiles && !a.covered) {
@@ -49,7 +55,7 @@ fun Runtime(a: Actions, project: String = "–", proot: Boolean = false, content
         }
     }
     if (reviewShell && app != null && shell != null) {
-        val preview = (listOf(shell.path) + shell.arguments).joinToString(" ") + "\n\n" + s(R.string.proot_warn)
+        val preview = reviewedLine(shell.path, shell.arguments) + "\n\n" + s(R.string.proot_warn)
         ConfirmOnce(s(R.string.linux_shell), preview, s(R.string.once), { reviewShell = false },
             enabled = !a.covered && app.linked && !app.checkingProfiles && app.selectedProfile == selected) {
             reviewShell = false
@@ -81,7 +87,7 @@ fun Runtime(a: Actions, project: String = "–", proot: Boolean = false, content
             a.go(listOf(Page.Android,Page.Termux,Page.Proot)[it])
         }
         Spacer(Modifier.height(18.dp))
-        if (proot) content() else {
+        if (proot) content(folder) { choosing = true } else {
             Card {
                 ListRow(R.drawable.ic_terminal, s(R.string.termux), s(R.string.separate), Tone.Violet, large = true) {
                     StatusChip(s(R.string.ready), Tone.Violet)
@@ -103,18 +109,20 @@ fun Runtime(a: Actions, project: String = "–", proot: Boolean = false, content
             InfoBanner(Tone.Info, s(R.string.review_each), s(R.string.review_detail))
         }
     }
-    if (choosing && app != null) ProjectPicker(a, true, { choosing = false }) { app.directory = it }
+    if (choosing && app != null) ProjectPicker(a, true, { choosing = false }, guest = proot) {
+        if (proot) folder = it else app.directory = it
+    }
 }
 
 @Composable
-fun ProjectPicker(a: Actions, home: Boolean, close: () -> Unit, select: (String) -> Unit) {
+fun ProjectPicker(a: Actions, home: Boolean, close: () -> Unit, guest: Boolean = false, select: (String) -> Unit) {
     val projects = if (a.deviceWorkspace) a.servers.map { it.cwd } else emptyList()
     val paths = ((if (home) listOf("") else emptyList()) + projects).distinct()
     AlertDialog(onDismissRequest = close, containerColor = SurfaceColor,
         title = { Text(s(R.string.workdir),color = Ink) },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) {
             paths.forEach { path ->
-                TextButton({ select(path); close() }) { Text(path.ifEmpty { "~" },color = Blue) }
+                TextButton({ select(path); close() }) { Text(if (guest) guestPath(path) ?: s(R.string.proot_home) else path.ifEmpty { "~" }, color = Blue) }
             }
         } },
         confirmButton = { TextButton(close) { Text(s(R.string.cancel_run)) } })

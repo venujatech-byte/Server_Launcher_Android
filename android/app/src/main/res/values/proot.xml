@@ -18,4 +18,5 @@
     <string name="proot_target">Termux / %1$s via PRoot</string>
     <string name="termux_recheck">Review setup</string>
     <string name="termux_invalid_spec">This runtime or project is unavailable. Check the profile and project settings before running.</string>
+    <string name="proot_home">Guest home</string>
 </resources>

@@ -47,6 +47,20 @@ class TermuxProtocolTest {
             reviewedLine("sh", request.argv.drop(6)))
     }
 
+    @Test fun onlyAnExplicitGuestFolderOverridesGuestHome() {
+        for (choice in listOf(null, "")) {
+            val guest = TermuxRequest("pwd", distro = "alpine", workingDirectory = choice)
+            assertEquals(listOf("login", "alpine", "--user", "root", "--", "pwd"), guest.argv)
+            assertTrue(guest.review.contains("Guest folder: Guest home"))
+            val direct = TermuxRequest("pwd", workingDirectory = choice)
+            assertEquals(TERMUX_HOME, direct.workdir)
+            assertTrue(direct.argv.isEmpty())
+        }
+        val explicit = TermuxRequest("pwd", distro = "alpine", workingDirectory = "/root")
+        assertEquals(listOf("/root", "pwd"), explicit.argv.takeLast(2))
+        assertTrue(explicit.argv.contains("/bin/sh"))
+    }
+
     @Test fun malformedProgramsDirectoriesAndAliasesAreRejected() {
         for (program in listOf("", "-x", "sh -c", "../sh", "/bin/ls", TERMUX_BIN + "../bin/sh")) {
             assertNotNull(program, TermuxRequest(program).validationError)
