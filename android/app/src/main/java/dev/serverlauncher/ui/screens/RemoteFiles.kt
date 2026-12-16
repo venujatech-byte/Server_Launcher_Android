@@ -1,6 +1,7 @@
 package dev.serverlauncher.ui.screens
 
 import android.text.format.Formatter
+import android.view.ViewTreeObserver
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -10,10 +11,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.serverlauncher.R
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
@@ -33,15 +37,37 @@ internal fun fileSize(size: ULong?): String =
 
 @Composable
 internal fun RemoteFiles(
-    state: FileWorkspace, initial: String, upload: () -> Unit, download: (ReviewedFile) -> Unit,
+    state: FileWorkspace, owner: Session, initial: String, upload: () -> Unit, download: (ReviewedFile) -> Unit,
 ) {
+    val view = LocalView.current
+    val trail = remember(state,owner,view) { SftpFolderHistory() }
+    var focused by remember(trail) { mutableStateOf(view.hasWindowFocus()) }
+    fun ownsWindow() = focused && view.isAttachedToWindow && view.hasWindowFocus()
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { trail.clear() }
+    DisposableEffect(trail,view) {
+        val tree = view.viewTreeObserver
+        val listener = ViewTreeObserver.OnWindowFocusChangeListener {
+            focused = it
+            if (!it) trail.clear()
+        }
+        tree.addOnWindowFocusChangeListener(listener)
+        focused = view.hasWindowFocus()
+        onDispose {
+            if (tree.isAlive) tree.removeOnWindowFocusChangeListener(listener)
+            trail.retire()
+        }
+    }
     val folder = state.directory
+    fun browse(path: String) {
+        if (ownsWindow() && state.directory === folder)
+            trail.browse(path,folder?.path)?.let { state.browse(owner,it,::ownsWindow) }
+    }
     if (folder == null) {
         if (!state.busy) {
             InfoBanner(Tone.Info,s(R.string.file_home),s(R.string.file_browse_help),R.drawable.ic_folder)
             Spacer(Modifier.height(16.dp))
-            BottomActions(s(R.string.file_browse),{ state.browse("") },icon = R.drawable.ic_folder)
-            if (initial.startsWith('/')) TextButton({ state.browse(initial.trimEnd('/').ifEmpty { "/" }) }) {
+            BottomActions(s(R.string.file_browse),{ browse("") },icon = R.drawable.ic_folder,enabled = focused)
+            if (initial.startsWith('/')) TextButton({ browse(initial.trimEnd('/').ifEmpty { "/" }) },enabled = focused) {
                 Text(s(R.string.start_directory) + ": " + initial)
             }
         }
@@ -62,14 +88,24 @@ internal fun RemoteFiles(
         }
     }
     SearchField(query,s(R.string.file_search),{ query = it }) {
-        IconButton({ state.browse(folder.path) },enabled = !state.busy) {
+        IconButton({ browse(folder.path) },enabled = focused && !state.busy) {
             Glyph(R.drawable.ic_refresh_cw,description = s(R.string.refresh))
         }
     }
     val parent = parentFolder(folder.path)
+    fun step(forward: Boolean) {
+        if (ownsWindow() && state.directory === folder && selected == null && !create)
+            trail.step(folder.path,forward)?.let { state.browse(owner,it,::ownsWindow) }
+    }
     Row(Modifier.fillMaxWidth(),verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        IconButton({ step(false) },enabled = focused && !state.busy && trail.hasStep(folder.path,false)) {
+            Glyph(R.drawable.ic_arrow_left,description = s(R.string.file_previous_folder))
+        }
+        IconButton({ step(true) },enabled = focused && !state.busy && trail.hasStep(folder.path,true)) {
+            Glyph(R.drawable.ic_chevron_right,description = s(R.string.file_next_folder))
+        }
         Text(folder.path,Modifier.weight(1f).padding(6.dp),style = Mono,color = Muted,maxLines = 2)
-        if (parent != null) TextButton({ state.browse(parent) }, enabled = !state.busy) { Text(s(R.string.file_up)) }
+        if (parent != null) TextButton({ browse(parent) }, enabled = focused && !state.busy) { Text(s(R.string.file_up)) }
     }
     if (folder.partial) Text(s(R.string.file_partial),Modifier.padding(6.dp),style = Body,color = Orange)
     if (!state.busy) BottomActions(s(R.string.file_upload),upload,s(R.string.file_new_folder),{ create = true },
@@ -89,7 +125,7 @@ internal fun RemoteFiles(
                 ListRow(if (directory) R.drawable.ic_folder else R.drawable.ic_file_text, entry.name,detail,
                     if (directory) Tone.Warn else Tone.Info, {
                         if (!state.busy) {
-                            if (directory) state.browse(childPath(folder.path,entry.name))
+                            if (directory) browse(childPath(folder.path,entry.name))
                             else selected = entry
                         }
                     })

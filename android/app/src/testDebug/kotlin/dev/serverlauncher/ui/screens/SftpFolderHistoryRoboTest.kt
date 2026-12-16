@@ -1,0 +1,256 @@
+package dev.serverlauncher.ui.screens
+
+import android.os.Looper
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import dev.serverlauncher.R
+import dev.serverlauncher.data.Connection
+import dev.serverlauncher.ui.nav.LauncherPreferences
+import dev.serverlauncher.ui.nav.Page
+import dev.serverlauncher.ui.nav.Shell
+import java.io.File
+import kotlinx.coroutines.*
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowViewRootImpl
+import uniffi.server_launcher_core.*
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "en-rUS-w390dp-h820dp-port-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class SftpFolderHistoryRoboTest {
+    @get:Rule val ui = createEmptyComposeRule()
+
+    @Test fun onlySuccessfulCanonicalVisitsAdvanceAndTheNewestSixteenRemain() {
+        val history = SftpFolderHistory()
+        repeat(20) { index ->
+            val shown = if (index == 0) null else "/item-" + (index - 1)
+            val visit = history.browse("/requested-$index",shown)!!
+            assertEquals(SftpFolderHistory.Result.Listed,visit.finish("/item-$index"))
+        }
+        var shown = "/item-19"
+        val back = history.step(shown,false)!!
+        assertEquals("/item-18",back.path)
+        assertEquals(SftpFolderHistory.Result.Changed,back.finish("/relocated"))
+        assertEquals(back.path,history.step(shown,false)?.path)
+        assertFalse(history.hasStep(shown,true))
+        repeat(15) {
+            val visit = history.step(shown,false)!!
+            shown = visit.path
+            assertEquals(SftpFolderHistory.Result.Listed,visit.finish(shown))
+        }
+        assertEquals("/item-4",shown)
+        assertFalse(history.hasStep(shown,false))
+        assertTrue(history.hasStep(shown,true))
+        val refresh = history.browse(shown,shown)!!
+        assertEquals(SftpFolderHistory.Result.Listed,refresh.finish(shown))
+        assertTrue(history.hasStep(shown,true))
+        val forward = history.step(shown,true)!!
+        val branch = history.browse("/branch",shown)!!
+        assertEquals(SftpFolderHistory.Result.Listed,branch.finish("/branch"))
+        assertEquals(SftpFolderHistory.Result.Stale,forward.finish(forward.path))
+        assertFalse(history.hasStep("/branch",true))
+    }
+
+    @Test fun clearingOrRetiringDisqualifiesAnAlreadyStartedVisit() {
+        val history = SftpFolderHistory()
+        val first = history.browse("",null)!!
+        history.clear()
+        assertFalse(first.current())
+        assertEquals(SftpFolderHistory.Result.Stale,first.finish("/home/demo"))
+        history.browse("",null)!!.finish("/home/demo")
+        val second = history.browse("/home/demo/elsewhere","/home/demo")!!
+        history.retire()
+        history.clear() // The departed pane must not become eligible again.
+        assertNull(history.browse("",null))
+        assertEquals(SftpFolderHistory.Result.Stale,second.finish("/home/demo/elsewhere"))
+    }
+
+    private class HostPeer : Session(NoHandle) {
+        var retired = false
+        val requests = mutableListOf<String>()
+        var missing = false
+        var relocated = false
+        var slow: CompletableDeferred<Unit>? = null
+        override fun connected() = !retired
+        override fun retire() { retired = true }
+        override suspend fun summary() = Summary("Linux",null,null,null,1uL)
+        override fun metrics(listener: MetricListener): MetricsStream {
+            listener.ended()
+            return MetricsStream(NoHandle)
+        }
+
+        override suspend fun listRemoteDirectory(path: String): RemoteDirectory {
+            requests += path
+            return when (path) {
+                "" -> listing("/srv/demo","inside",EntryKind.DIRECTORY)
+                "/srv/demo/inside" -> listing(path,"inside-" + requests.count { it == path })
+                "/srv/demo" -> {
+                    val held = slow
+                    if (held != null) {
+                        withContext(NonCancellable) { held.await() }
+                        listing(path,"stale result")
+                    } else {
+                        if (missing) throw RemoteFileException.Missing()
+                        if (relocated) listing("/srv/elsewhere","unreviewed listing")
+                        else RemoteDirectory(path,listOf(RemoteEntry("fresh home",EntryKind.FILE,null,null,null,null,null),
+                            RemoteEntry("inside",EntryKind.DIRECTORY,null,null,null,null,null)),false)
+                    }
+                }
+                else -> error("Unexpected listing: $path")
+            }
+        }
+
+        private fun listing(path: String, name: String, kind: EntryKind = EntryKind.FILE) =
+            RemoteDirectory(path,listOf(RemoteEntry(name,kind,null,null,null,null,null)),false)
+    }
+
+    @Test fun postVaultFilesReloadPriorFoldersAndDiscardLateFocusAndOwnerResults() {
+        val property = "uniffi.component.server_launcher_core.libraryOverride"
+        val path = System.getenv("LAUNCHER_HOST_CORE")
+        assumeTrue("Optional host library for the Shell activity journal", !path.isNullOrBlank())
+        val library = File(requireNotNull(path))
+        require(library.isAbsolute && library.isFile && library.name == System.mapLibraryName("server_launcher_core"))
+        val previous = System.getProperty(property)
+        System.setProperty(property,library.absolutePath)
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val activity = controller.get()
+        val cfg = HostConfig("sftp-fixture","SFTP test host","host.test.invalid",22u,"demo","",true,true,30u,true)
+        val pin = "SHA256:" + "A".repeat(43)
+        val workspaces = Workspaces(hosts = listOf(cfg),active = cfg.id,recent = emptyList(),
+            servers = emptyList(),identities = emptyMap(),pins = mapOf(cfg.id to pin))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val peer = HostPeer()
+        val replacement = HostPeer()
+        val pending = CompletableDeferred<Unit>()
+        val focusPending = CompletableDeferred<Unit>()
+        var connection: Connection? = null
+        fun settle() {
+            shadowOf(Looper.getMainLooper()).idle()
+            ui.mainClock.advanceTimeBy(800)
+            ui.waitForIdle()
+        }
+        fun action(text: String) = ui.onNode(hasText(text) and hasClickAction())
+        fun edge(id: Int) = ui.onNode(hasContentDescription(activity.getString(id)) and hasClickAction())
+        fun click(node: SemanticsNodeInteraction) { node.assertIsEnabled().performClick(); settle() }
+        fun windowFocus(value: Boolean) {
+            val root = checkNotNull(activity.window.decorView.parent)
+            Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(value)
+            settle()
+            assertEquals(value,activity.window.decorView.hasWindowFocus())
+            assertEquals(Lifecycle.State.RESUMED,activity.lifecycle.currentState)
+        }
+        fun signIn(session: HostPeer) {
+            ui.runOnIdle {
+                val route = checkNotNull(connection)
+                scope.launch {
+                    route.load(unlocked = true) { reviewed,fingerprint ->
+                        assertEquals(cfg,reviewed)
+                        assertEquals(pin,fingerprint)
+                        session
+                    }
+                }
+            }
+            ui.waitUntil(5_000) { connection?.session === session }
+            settle()
+        }
+
+        try {
+            activity.enableEdgeToEdge()
+            val preferences = LauncherPreferences(null).apply { updateShortcuts(listOf(Page.Files.name)) }
+            activity.setContent {
+                Shell(emptyList(),linked = false,initial = workspaces,preferences = preferences,
+                    observeConnection = { connection = it })
+            }
+            settle()
+            val shown = SemanticsMatcher("visible bounds") { !it.boundsInRoot.isEmpty }
+            ui.onNode(hasText(cfg.name) and hasClickAction() and shown).assertIsDisplayed().performClick()
+            settle()
+            ui.onNode(hasText(cfg.name) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertIsDisplayed()
+            signIn(peer)
+            action(activity.getString(R.string.files)).performScrollTo().performClick()
+            settle()
+            windowFocus(true)
+            click(action(activity.getString(R.string.file_browse)))
+            val back = edge(R.string.file_previous_folder)
+            val forward = edge(R.string.file_next_folder)
+            back.assertIsNotEnabled()
+            click(action("inside"))
+            ui.onNodeWithText("inside-1").assertIsDisplayed()
+            forward.assertIsNotEnabled()
+
+            ui.runOnIdle { peer.missing = true }
+            click(back)
+            ui.onNodeWithText(activity.getString(R.string.file_missing)).assertIsDisplayed()
+            ui.onNodeWithText("inside-1").assertIsDisplayed()
+            forward.assertIsNotEnabled()
+
+            ui.runOnIdle { peer.missing = false; peer.relocated = true }
+            click(back)
+            ui.onNodeWithText(activity.getString(R.string.file_changed)).assertIsDisplayed()
+            ui.onNodeWithText("unreviewed listing").assertDoesNotExist()
+            forward.assertIsNotEnabled()
+
+            ui.runOnIdle { peer.relocated = false }
+            click(back)
+            ui.onNodeWithText("fresh home").assertIsDisplayed()
+            click(forward)
+            ui.onNodeWithText("inside-2").assertIsDisplayed()
+            assertEquals(listOf("","/srv/demo/inside","/srv/demo","/srv/demo","/srv/demo","/srv/demo/inside"),peer.requests)
+
+            val beforeLoss = back.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+            ui.runOnIdle { peer.slow = focusPending }
+            click(back)
+            windowFocus(false)
+            windowFocus(true)
+            ui.runOnIdle { peer.slow = null; focusPending.complete(Unit) }
+            settle()
+            ui.onNodeWithText("stale result").assertDoesNotExist()
+            ui.onNodeWithText("inside-2").assertIsDisplayed()
+            back.assertIsNotEnabled()
+            forward.assertIsNotEnabled()
+            // Even an already captured activation cannot recover a removed location.
+            ui.runOnIdle { beforeLoss() }
+            assertEquals(7,peer.requests.size)
+            // Only new deliberate visits reconstruct a trail.
+            click(action(activity.getString(R.string.file_up)))
+            click(action("inside"))
+            ui.runOnIdle { peer.slow = pending }
+            click(back)
+            ui.runOnIdle {
+                assertEquals(10,peer.requests.size)
+                checkNotNull(connection).close()
+            }
+            settle()
+            signIn(replacement)
+            ui.runOnIdle { pending.complete(Unit) }
+            settle()
+            ui.onNodeWithText("stale result").assertDoesNotExist()
+            back.assertIsNotEnabled()
+            forward.assertIsNotEnabled()
+            assertTrue(replacement.requests.isEmpty())
+            assertNull(shadowOf(activity).nextStartedActivity)
+        } finally {
+            focusPending.complete(Unit)
+            pending.complete(Unit)
+            scope.cancel()
+            try { controller.pause().stop().destroy() }
+            finally { previous?.let { System.setProperty(property,it) } ?: System.clearProperty(property) }
+        }
+    }
+}

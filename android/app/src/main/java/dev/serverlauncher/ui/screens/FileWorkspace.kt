@@ -147,8 +147,25 @@ internal class FileWorkspace(
         }
     }
 
-    fun browse(path: String) = runRemote { session ->
-        directory = session.listRemoteDirectory(path)
+    fun browse(owner: Session, visit: SftpFolderHistory.Visit, ownsWindow: () -> Boolean) {
+        fun current() = ownsWindow() && visit.current() && owns(owner)
+        if (!current()) return
+        runRemote { session ->
+            if (session !== owner || !current()) return@runRemote
+            val fresh = try { session.listRemoteDirectory(visit.path) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (current()) throw e
+                return@runRemote
+            }
+            currentCoroutineContext().ensureActive()
+            if (!current()) return@runRemote
+            when (visit.finish(fresh.path)) {
+                SftpFolderHistory.Result.Listed -> directory = fresh
+                SftpFolderHistory.Result.Changed -> throw RemoteFileException.Changed()
+                SftpFolderHistory.Result.Stale -> Unit
+            }
+        }
     }
 
     fun newFolder(parent: String, name: String) = runRemote(log = true) { session ->

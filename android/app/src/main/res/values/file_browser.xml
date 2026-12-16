@@ -7,6 +7,8 @@
     <string name="file_search">Search this folder</string>
     <string name="file_home">Home directory</string>
     <string name="file_up">Go up</string>
+    <string name="file_previous_folder">Previous remote folder</string>
+    <string name="file_next_folder">Next remote folder</string>
     <string name="file_new_folder">New folder</string>
     <string name="file_create">Create</string>
     <string name="file_name">Name</string>

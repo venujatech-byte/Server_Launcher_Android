@@ -34,6 +34,8 @@ With App Lock off, **Open Tailscale login** can hold the unconsumed SFTP or PNG 
 
 SFTP retires the previous session even if the picker stayed in split screen. After signing in, review both endpoints and confirm the transfer. Selecting a destination does not start a download. Android may already have created an empty document; cancelling leaves that document alone.
 
+**Previous remote folder** and **Next remote folder** reopen a previously visited directory with a fresh SFTP listing. They are separate from **Go up** and the screen’s Back button. The remote pane remembers up to 16 successful folder locations while its window is focused in this SSH session. Losing focus clears that trail; a listing started before the loss cannot repopulate it. It does not save paths or folder contents for later visits. A failed navigation or changed destination leaves the cursor in place.
+
 ### Reviewed file actions
 
 Tap a regular file to see the SSH address, account and path. **Preview text** reads up to 32 KiB of plain UTF-8 text without rendering markup. It verifies EOF and metadata, rejects binary data and directional overrides, and discards the preview when the app goes into the background.

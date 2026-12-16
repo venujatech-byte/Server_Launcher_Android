@@ -77,7 +77,7 @@ fun Files(a: Actions, name: String, reconnect: @Composable (Actions) -> Unit = {
                     BottomActions(s(R.string.verify_host),{ a.go(Page.Overview) })
                 }
                 session == null -> Unit
-                else -> RemoteFiles(state,config.directory,upload,download)
+                else -> RemoteFiles(state,session,config.directory,upload,download)
             }
             1 -> PhoneFiles(state,a.preview,upload,{ pick(FileChoice.Folder) },{ a.go(Page.Devices) })
             else -> Transfers(state)
