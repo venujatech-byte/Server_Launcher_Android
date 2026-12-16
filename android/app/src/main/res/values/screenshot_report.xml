@@ -1,0 +1,8 @@
+<resources>
+    <string name="screenshot_report_title">Screenshot-safe report</string>
+    <string name="screenshot_report_open">Open screenshot-safe report</string>
+    <string name="screenshot_report_open_detail">Capture app and Android versions without sharing workspace details.</string>
+    <string name="screenshot_report_hint">You can screenshot this page</string>
+    <string name="screenshot_report_detail">Take a screenshot with the usual phone controls. This page shows only the app and Android versions. It does not change screenshot protection elsewhere. Review the screenshot before sharing.</string>
+    <string name="screenshot_report_close">Close report</string>
+</resources>

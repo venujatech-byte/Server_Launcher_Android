@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.fragment.app.FragmentActivity
+import dev.serverlauncher.ui.kit.SecureWindow
 import dev.serverlauncher.ui.nav.LauncherPreferences
 import dev.serverlauncher.ui.nav.Host
 import dev.serverlauncher.ui.nav.Page
@@ -141,6 +142,53 @@ class PostVaultShellRoboTest {
         heading(R.string.phone)
         back()
         heading(R.string.more)
+    }
+
+    @Test fun diagnosticsOpensAnIndependentSafeReportWithoutChangingMainProtection() {
+        val config = HostConfig("private-fixture","Private fixture","private-fixture.invalid",22u,
+            "demo","/private-fixture-dir",true,false,30u,true)
+        val fixture = Workspaces(hosts = listOf(config),active = config.id,recent = emptyList(),
+            servers = emptyList(),identities = emptyMap(),pins = emptyMap())
+        val preferences = LauncherPreferences(null).apply { startup(Page.Home,connect = false,check = false) }
+        render {
+            SecureWindow() // Same default capture policy as the real post-vault launcher.
+            Shell(emptyList(),linked = false,initial = fixture,preferences = preferences)
+        }
+        fun mainSecure() = activity.window.attributes.flags and FLAG_SECURE != 0
+        assertTrue(mainSecure())
+        press(R.string.more)
+        ui.onNodeWithContentDescription(text(R.string.settings)).assertIsDisplayed().performClick()
+        settle()
+        val diagnostic = ui.onNode(hasText(text(R.string.opt_diagnostics)) and hasClickAction())
+        diagnostic.performScrollTo().assertIsDisplayed().performClick()
+        settle()
+        heading(R.string.opt_diagnostics)
+        assertNull(shadowOf(activity).nextStartedActivity)
+        val launch = ui.onNode(hasText(text(R.string.screenshot_report_open)) and hasClickAction())
+        launch.performScrollTo().assertIsDisplayed().performClick()
+        settle()
+        val intent = checkNotNull(shadowOf(activity).nextStartedActivity)
+        assertEquals(ScreenshotReportActivity::class.java.name,intent.component?.className)
+        assertNull(intent.data)
+        assertNull(intent.extras)
+        assertTrue(mainSecure())
+
+        owner.pause().stop()
+        val report = Robolectric.buildActivity(ScreenshotReportActivity::class.java,intent).setup().visible()
+        try {
+            settle()
+            heading(R.string.screenshot_report_title)
+            ui.onNodeWithText(text(R.string.screenshot_report_hint)).assertIsDisplayed()
+            ui.onNodeWithText(config.address,substring = true).assertDoesNotExist()
+            assertEquals(0,report.get().window.attributes.flags and FLAG_SECURE)
+            assertTrue(mainSecure())
+            press(R.string.screenshot_report_close)
+            assertTrue(report.get().isFinishing)
+        } finally { report.pause().stop().destroy() }
+        owner.restart().start().resume().visible()
+        settle()
+        heading(R.string.opt_diagnostics)
+        assertTrue(mainSecure())
     }
 
     @Test fun pinnedHostOpensProtectedPasswordAndTailscaleReviewFromHome() {

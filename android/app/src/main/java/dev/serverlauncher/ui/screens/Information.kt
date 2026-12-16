@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
+import dev.serverlauncher.ScreenshotReportActivity
 import dev.serverlauncher.data.TermuxBinding
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
@@ -24,7 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Suppress("DEPRECATION")
-private fun Context.version(): String {
+internal fun Context.appVersion(): String {
     val info = packageManager.getPackageInfo(packageName, 0)
     return "${info.versionName} (${info.versionCode})"
 }
@@ -57,7 +58,7 @@ fun About(a: Actions) {
     ScreenScaffold(s(R.string.opt_about), s(R.string.opt_device), a.back) {
         Card { ListRow(R.drawable.ic_server, s(R.string.app_name), s(R.string.opt_edition), large = true) }
         Spacer(Modifier.height(12.dp))
-        KeyValueCard(s(R.string.opt_version) to remember(context) { context.version() },
+        KeyValueCard(s(R.string.opt_version) to remember(context) { context.appVersion() },
             s(R.string.opt_device) to s(R.string.opt_platform, Build.VERSION.RELEASE, Build.VERSION.SDK_INT))
         SectionHeader(s(R.string.opt_help))
         Rows {
@@ -74,6 +75,16 @@ fun About(a: Actions) {
     }
 }
 
+/** The non-identifying part of Diagnostics is also safe to display in a capture-only window. */
+@Composable
+internal fun diagnosticVersionRows(): List<Pair<String,String>> {
+    val context = LocalContext.current
+    return listOf(
+        s(R.string.opt_version) to remember(context) { context.appVersion() },
+        s(R.string.opt_device) to s(R.string.opt_platform,Build.VERSION.RELEASE,Build.VERSION.SDK_INT)
+    )
+}
+
 @Composable
 fun Diagnostics(a: Actions) {
     val context = LocalContext.current
@@ -88,9 +99,7 @@ fun Diagnostics(a: Actions) {
         else -> R.string.opt_runtime_yes
     })
     val ssh = s(if (a.verifiedSession != null) R.string.opt_connected else R.string.opt_disconnected)
-    val rows = listOf(
-        s(R.string.opt_version) to remember(context) { context.version() },
-        s(R.string.opt_device) to s(R.string.opt_platform, Build.VERSION.RELEASE, Build.VERSION.SDK_INT),
+    val rows = diagnosticVersionRows() + listOf(
         s(R.string.termux) to linked,
         s(R.string.opt_ssh) to ssh,
         s(R.string.opt_device_files) to s(R.string.opt_scoped)
@@ -102,6 +111,15 @@ fun Diagnostics(a: Actions) {
         SectionHeader(s(R.string.opt_tools), s(R.string.opt_check_again)) { integration?.refresh() }
         KeyValueCard(*rows.toTypedArray())
         Spacer(Modifier.height(16.dp))
+        if (!a.preview && !a.covered) {
+            Rows {
+                ListRow(R.drawable.ic_file_text,s(R.string.screenshot_report_open),
+                    s(R.string.screenshot_report_open_detail),onClick = {
+                        context.show(Intent(context,ScreenshotReportActivity::class.java))
+                    })
+            }
+            Spacer(Modifier.height(16.dp))
+        }
         InfoBanner(Tone.Info, s(R.string.opt_review), s(R.string.opt_private_report))
     }
 }
