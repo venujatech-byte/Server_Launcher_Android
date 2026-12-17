@@ -85,12 +85,17 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
     private fun receiveKey(event: KeyEvent, draft: TerminalImeText?): Boolean {
         if (!canType()) return false
         val code = event.keyCode
-        val ctrl = event.isCtrlPressed
-        if (code == KeyEvent.KEYCODE_PASTE || code == KeyEvent.KEYCODE_INSERT && event.isShiftPressed ||
-            (ctrl || event.isMetaPressed) && code == KeyEvent.KEYCODE_V) return true
-        val key = if (ctrl && !event.isAltPressed && !event.isMetaPressed && code == KeyEvent.KEYCODE_C) {
+        // Events injected by some keyboards provide only the left/right modifier bit.
+        val meta = KeyEvent.normalizeMetaState(event.metaState)
+        val ctrl = meta and KeyEvent.META_CTRL_ON != 0
+        val command = meta and KeyEvent.META_META_ON != 0
+        val shift = meta and KeyEvent.META_SHIFT_ON != 0
+        val alt = meta and KeyEvent.META_ALT_ON != 0
+        if (code == KeyEvent.KEYCODE_PASTE || code == KeyEvent.KEYCODE_INSERT && shift ||
+            (ctrl || command) && code == KeyEvent.KEYCODE_V) return true
+        val key = if (ctrl && !alt && !command && code == KeyEvent.KEYCODE_C) {
             TerminalKey.INTERRUPT
-        } else if (ctrl || event.isMetaPressed) return true else when (code) {
+        } else if (ctrl || command) return true else when (code) {
             KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> TerminalKey.ENTER
             KeyEvent.KEYCODE_DEL -> TerminalKey.ERASE
             KeyEvent.KEYCODE_TAB -> TerminalKey.TAB
@@ -112,7 +117,7 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
             }
             return true
         }
-        val char = event.unicodeChar
+        val char = event.getUnicodeChar(meta)
         if (char == 0) return false
         if (event.action == KeyEvent.ACTION_DOWN) {
             if (char and KeyCharacterMap.COMBINING_ACCENT != 0) {

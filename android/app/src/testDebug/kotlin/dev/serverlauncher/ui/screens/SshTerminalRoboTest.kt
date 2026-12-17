@@ -124,11 +124,23 @@ class SshTerminalRoboTest {
                 val editor = window.editor()
                 ime = editor.ime()
                 val now = SystemClock.uptimeMillis()
-                for ((key,meta) in listOf(KeyEvent.KEYCODE_V to KeyEvent.META_CTRL_LEFT_ON,
+                val blocked = listOf(
+                    KeyEvent.KEYCODE_V to KeyEvent.META_CTRL_LEFT_ON,
+                    KeyEvent.KEYCODE_V to KeyEvent.META_CTRL_RIGHT_ON,
+                    KeyEvent.KEYCODE_V to KeyEvent.META_META_LEFT_ON,
                     KeyEvent.KEYCODE_V to KeyEvent.META_META_RIGHT_ON,
-                    KeyEvent.KEYCODE_INSERT to KeyEvent.META_SHIFT_LEFT_ON, KeyEvent.KEYCODE_PASTE to 0)) {
-                    for (press in listOf(KeyEvent.ACTION_DOWN,KeyEvent.ACTION_UP))
-                        assertTrue(editor.dispatchKeyEvent(KeyEvent(now,now,press,key,0,meta)))
+                    KeyEvent.KEYCODE_INSERT to KeyEvent.META_SHIFT_LEFT_ON,
+                    KeyEvent.KEYCODE_INSERT to KeyEvent.META_SHIFT_RIGHT_ON,
+                    KeyEvent.KEYCODE_PASTE to 0,
+                    KeyEvent.KEYCODE_C to (KeyEvent.META_CTRL_LEFT_ON or KeyEvent.META_ALT_RIGHT_ON),
+                    KeyEvent.KEYCODE_C to (KeyEvent.META_CTRL_RIGHT_ON or KeyEvent.META_META_LEFT_ON),
+                )
+                for ((key,meta) in blocked) for (press in listOf(KeyEvent.ACTION_DOWN,KeyEvent.ACTION_UP)) {
+                    val event = KeyEvent(now,now,press,key,0,meta)
+                    val label = KeyEvent.keyCodeToString(key) + " " + KeyEvent.metaStateToString(meta) + " " +
+                        KeyEvent.actionToString(press)
+                    assertTrue("Hardware: $label",editor.dispatchKeyEvent(event))
+                    assertTrue("IME-forwarded: $label",ime.sendKeyEvent(event))
                 }
                 assertFalse(ime.performContextMenuAction(android.R.id.paste))
                 assertFalse(ime.commitText("Do not type\n",1))
@@ -136,17 +148,19 @@ class SshTerminalRoboTest {
                 assertNull(peer.terminal.sent)
                 assertTrue(ime.commitText("print status λ",1))
                 assertTrue(ime.performEditorAction(EditorInfo.IME_ACTION_NONE))
-                for (action in listOf(KeyEvent.ACTION_DOWN,KeyEvent.ACTION_UP))
+                for (action in listOf(KeyEvent.ACTION_DOWN,KeyEvent.ACTION_UP)) {
                     assertTrue(editor.dispatchKeyEvent(KeyEvent(now,now,action,KeyEvent.KEYCODE_ESCAPE,0)))
+                    assertTrue(editor.dispatchKeyEvent(KeyEvent(now,now,action,KeyEvent.KEYCODE_C,0,KeyEvent.META_CTRL_RIGHT_ON)))
+                }
             }
             ui.waitForIdle()
             assertEquals("print status λ",peer.terminal.sent)
             assertTrue(checkNotNull(peer.terminal.bytes).all { it == 0.toByte() })
-            assertEquals(listOf("text:print status λ","ENTER","ESCAPE"),peer.terminal.sentOrder)
+            assertEquals(listOf("text:print status λ","ENTER","ESCAPE","INTERRUPT"),peer.terminal.sentOrder)
             action("Tab").assertIsDisplayed().performClick()
             ui.onNodeWithContentDescription("Up arrow").assertIsDisplayed().performClick()
             ui.waitForIdle()
-            assertEquals(listOf(TerminalKey.ENTER,TerminalKey.ESCAPE,TerminalKey.TAB,TerminalKey.UP),peer.terminal.keys)
+            assertEquals(listOf(TerminalKey.ENTER,TerminalKey.ESCAPE,TerminalKey.INTERRUPT,TerminalKey.TAB,TerminalKey.UP),peer.terminal.keys)
             assertTrue(peer.terminal.reply.trySend("previous line\nsample ").isSuccess)
             ui.waitUntil(5_000) {
                 ui.onAllNodesWithText("sample ").fetchSemanticsNodes().isNotEmpty()
@@ -167,7 +181,7 @@ class SshTerminalRoboTest {
                 assertFalse(ime.commitText("Retired input",1))
                 assertFalse(ime.performEditorAction(EditorInfo.IME_ACTION_NONE))
             }
-            assertEquals(listOf("text:print status λ","ENTER","ESCAPE","TAB","UP"),peer.terminal.sentOrder)
+            assertEquals(listOf("text:print status λ","ENTER","ESCAPE","INTERRUPT","TAB","UP"),peer.terminal.sentOrder)
             ui.onNodeWithText("sample output").assertDoesNotExist()
             assertEquals(1,peer.opens)
         } finally {
