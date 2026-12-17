@@ -226,16 +226,26 @@ class LauncherUiRoboTest {
     }
 
     @Test @Config(qualifiers = "en-rUS-w940dp-h500dp-land-mdpi")
-    fun landscapeShowsBothColumnsAndClosesTheDrawer() {
+    fun landscapeRemoteHomeOpensToolsDrawerAndProjects() {
         host.setContent { Fixtures() }
-        expect("Storefront")
-        expect("Server Launcher")
-        ui.onNode(hasContentDescription("Workspaces") and visible).performClick()
-        expect("Choose where actions run")
-        ui.onNode(hasContentDescription("Back") and visible).performClick()
-        expect("Server Launcher")
+        val remoteHome = ui.onNode(hasText("Atlas") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        remoteHome.assertIsDisplayed()
+        ui.onNode(hasText("Listeners") and hasClickAction()).performScrollTo().assertIsDisplayed().performClick()
+        expect("Listening ports")
+        press("Home")
+        remoteHome.assertIsDisplayed()
+
+        ui.onNode(hasContentDescription("Workspaces") and visible).assertIsDisplayed().performClick()
+        val drawer = ui.onNodeWithText("Choose where actions run")
+        drawer.assertIsDisplayed()
+        ui.onNode(hasContentDescription("Back") and visible).assertIsDisplayed().performClick()
+        drawer.assertIsNotDisplayed()
+        remoteHome.assertIsDisplayed()
+
         press("Servers")
         expect("Add server")
+        ui.onNode(hasText("Storefront") and hasClickAction()).performScrollTo().assertIsDisplayed().performClick()
+        expect("Overview")
     }
 
     private fun reviewActions(
