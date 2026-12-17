@@ -137,8 +137,8 @@ class SshTerminalRoboTest {
                 )
                 for ((key,meta) in blocked) for (press in listOf(KeyEvent.ACTION_DOWN,KeyEvent.ACTION_UP)) {
                     val event = KeyEvent(now,now,press,key,0,meta)
-                    val label = KeyEvent.keyCodeToString(key) + " " + KeyEvent.metaStateToString(meta) + " " +
-                        KeyEvent.actionToString(press)
+                    val action = if (press == KeyEvent.ACTION_DOWN) "DOWN" else "UP"
+                    val label = "${KeyEvent.keyCodeToString(key)} meta=0x${meta.toString(16)} $action"
                     assertTrue("Hardware: $label",editor.dispatchKeyEvent(event))
                     assertTrue("IME-forwarded: $label",ime.sendKeyEvent(event))
                 }
