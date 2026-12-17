@@ -42,6 +42,26 @@ internal fun basicOutput(input: InputStream): String {
         if (bytes.size() > SHELL_LIMIT) "\n[Output limited to 16 KiB]" else ""
 }
 
+/** Only the admitted ID operation reads the service's own IDs. It never starts a process. */
+internal suspend fun executeLocalConsole(
+    tool: ConsoleTool, start: (List<String>) -> Process,
+    identity: () -> ShellResult, report: (ShellResult) -> Unit,
+) {
+    if (tool == ConsoleTool.Id) {
+        currentCoroutineContext().ensureActive()
+        val result = identity()
+        currentCoroutineContext().ensureActive()
+        report(result)
+    } else executeFixedShell(start = { start(checkNotNull(tool.argv)) }, report = report)
+}
+
+internal fun isolatedId(expectedUid: Int, uid: Int, effectiveUid: Int, gid: Int, effectiveGid: Int): ShellResult {
+    if (expectedUid <= 0 || uid != expectedUid || effectiveUid != expectedUid || gid < 0 || effectiveGid < 0)
+        return ShellResult(ShellState.ToolUnavailable)
+    val group = if (effectiveGid == gid) "" else " egid=$effectiveGid"
+    return ShellResult(ShellState.Finished, "uid=$uid gid=$gid$group", 0)
+}
+
 /**
  * The fixed Toybox applets do not launch other commands. Wait for the direct process before
  * reading its small output, so a full or silent pipe cannot hold the controller past its deadline.

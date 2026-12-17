@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.*
 import android.os.Process
+import android.system.Os
 import java.io.File
 import kotlinx.coroutines.*
 
@@ -37,14 +38,18 @@ class IsolatedShellService : Service() {
             val recipient = request.replyTo
             if (recipient != null && binding === owner && isolated() && request.sendingUid == applicationInfo.uid) {
                 val line = request.data.getString(SHELL_COMMAND).orEmpty()
-                admission.claim(request.what, line)?.let { argv ->
-                    owner.work.launch {
-                        executeFixedShell(start = { startProcess(argv) }) { send(recipient, it) }
-                    }
+                admission.claim(request.what, line)?.let { tool ->
+                    owner.work.launch { executeLocalConsole(tool, ::startProcess, ::identity) { send(recipient, it) } }
                 }
             }
             true
         }).binder
+    }
+
+    private fun identity(): ShellResult {
+        if (!isolated()) return ShellResult(ShellState.ToolUnavailable)
+        return try { isolatedId(Process.myUid(), Os.getuid(), Os.geteuid(), Os.getgid(), Os.getegid()) }
+        catch (_: SecurityException) { ShellResult(ShellState.ToolUnavailable) }
     }
 
     private fun startProcess(argv: List<String>) = ProcessBuilder(argv)

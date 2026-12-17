@@ -6,7 +6,6 @@ import org.junit.Test
 class LocalConsoleTest {
     @Test fun eachCommandIsAnExactFixedToyboxInvocationWithoutStdin() {
         val expected = mapOf(
-            "id" to listOf("id"),
             "pwd" to listOf("pwd"),
             "uname" to listOf("uname"),
             "uname -a" to listOf("uname", "-a"),
@@ -14,7 +13,7 @@ class LocalConsoleTest {
         )
         for ((line, args) in expected) {
             assertTrue(validLocalConsoleCommand(line))
-            assertEquals(listOf("/system/bin/toybox") + args, ShellAdmission().claim(SHELL_CONSOLE, line))
+            assertEquals(listOf("/system/bin/toybox") + args, ShellAdmission().claim(SHELL_CONSOLE, line)?.argv)
         }
     }
 
@@ -27,7 +26,9 @@ class LocalConsoleTest {
         }
         assertNull(console.claim(0, "id"))
         assertNull(console.claim(99, "id"))
-        assertEquals(listOf("/system/bin/toybox", "id"), console.claim(SHELL_CONSOLE, "id"))
+        val id = console.claim(SHELL_CONSOLE, "id")
+        assertEquals(ConsoleTool.Id,id)
+        assertNull(id?.argv)
     }
 
     @Test fun eachBindingCanAdmitOnlyOneFixedCommand() {

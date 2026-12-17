@@ -13,7 +13,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FixedShellRunTest {
-    @Test(timeout = 4_000) fun completedIdReturnsOutputAndExitOnce() = runBlocking {
+    @Test(timeout = 4_000) fun completedChildReturnsOutputAndExitOnce() = runBlocking {
         val tool = FakeTool("uid=99001 gid=99001")
         val shown = mutableListOf<ShellResult>()
         executeFixedShell({ tool },report = shown::add)
@@ -21,6 +21,27 @@ class FixedShellRunTest {
         assertTrue(tool.stdinClosed)
         assertEquals(1,tool.reads)
         assertEquals(0,tool.stops)
+    }
+
+    @Test(timeout = 4_000) fun reviewedIdReadsNumericIsolatedIdentityWithoutAnExecutable() = runBlocking {
+        val command = checkNotNull(ShellAdmission().claim(SHELL_CONSOLE,"id"))
+        val shown = mutableListOf<ShellResult>()
+        executeLocalConsole(command,{ error("id must not start a process, even if Toybox is available") },
+            { isolatedId(99042,99042,99042,99042,99042) },shown::add)
+        assertEquals(listOf(ShellResult(ShellState.Finished,"uid=99042 gid=99042",0)),shown)
+        assertEquals(ShellResult(ShellState.ToolUnavailable),isolatedId(99042,10001,10001,10001,10001))
+        assertEquals(ShellResult(ShellState.ToolUnavailable),isolatedId(99042,99042,0,99042,99042))
+        assertEquals("uid=99042 gid=99042 egid=99043",isolatedId(99042,99042,99042,99042,99043).text)
+    }
+
+    @Test(timeout = 4_000) fun otherCommandsDoNotFallBackToAnIdReadWhenExecutionIsDenied() = runBlocking {
+        val command = checkNotNull(ShellAdmission().claim(SHELL_CONSOLE,"pwd"))
+        val shown = mutableListOf<ShellResult>()
+        executeLocalConsole(command,{ argv ->
+            assertEquals(listOf("/system/bin/toybox","pwd"),argv)
+            throw IOException("synthetic isolated execution denial")
+        },{ error("A different command must not be substituted") },shown::add)
+        assertEquals(listOf(ShellResult(ShellState.ToolUnavailable)),shown)
     }
 
     @Test(timeout = 4_000) fun brokenInstallationDoesNotTryAnotherExecutable() = runBlocking {

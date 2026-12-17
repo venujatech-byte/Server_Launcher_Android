@@ -5,8 +5,8 @@ internal const val SHELL_CONSOLE_ACTION = "dev.serverlauncher.action.LOCAL_CONSO
 internal const val SHELL_BIND_SCHEME = "dev.serverlauncher.console"
 internal val consoleInstance = Regex("console_[0-9a-f]{32}")
 
-private enum class ConsoleTool(val line: String, val argv: List<String>) {
-    Id("id", listOf("/system/bin/toybox", "id")),
+internal enum class ConsoleTool(val line: String, val argv: List<String>?) {
+    Id("id", null),
     Directory("pwd", listOf("/system/bin/toybox", "pwd")),
     Kernel("uname", listOf("/system/bin/toybox", "uname")),
     KernelDetails("uname -a", listOf("/system/bin/toybox", "uname", "-a")),
@@ -21,10 +21,10 @@ internal fun validLocalConsoleCommand(line: String) = consoleTool(line) != null
 internal class ShellAdmission {
     private var used = false
 
-    fun claim(requestMode: Int, line: String): List<String>? {
+    fun claim(requestMode: Int, line: String): ConsoleTool? {
         if (used || requestMode != SHELL_CONSOLE) return null
-        val argv = consoleTool(line)?.argv ?: return null
+        val tool = consoleTool(line) ?: return null
         used = true
-        return argv
+        return tool
     }
 }
