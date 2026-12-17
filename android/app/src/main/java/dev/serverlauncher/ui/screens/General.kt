@@ -119,7 +119,7 @@ fun General(a: Actions, host: Host?, startSsh: Boolean, check: Check = rememberC
         } }) {
         SegmentedTabs(listOf(s(R.string.general),s(R.string.ssh),s(R.string.rdp),s(R.string.vnc)),tab) { tab = it }
         if (tab >= 2) {
-            DesktopForm(a, if (tab == 2) ViewerProtocol.RDP else ViewerProtocol.VNC, address,
+            HostDesktopForm(a, if (tab == 2) ViewerProtocol.RDP else ViewerProtocol.VNC, address,
                 png = rememberFramePicker(a))
             return@ScreenScaffold
         }

@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ViewerRouteTest {
+    @Test fun privateVncEditorKeepsDisplayAndPortInTheSameBoundedLoopbackRange() {
+        for (display in 0..99) {
+            assertEquals(5900 + display,vncEditorPort(display.toString()))
+            assertEquals(5900 + display,vncEditorPort((5900 + display).toString()))
+        }
+        for (value in listOf("", "-1", "100", "05900", " 5901", "5901 ", "５９０１", ":1", "6000", "5899", "443"))
+            assertNull(vncEditorPort(value))
+    }
+
     @Test fun onlyEndpointAndApprovedOptionsReachTheViewer() {
         val rdp = ViewerRoute.from(ViewerProtocol.RDP, "host.test", "3389")!!
         assertEquals("rdp://full%20address=s:host.test:3389&authentication%20level=i:1&audiomode=i:2", rdp.uri)

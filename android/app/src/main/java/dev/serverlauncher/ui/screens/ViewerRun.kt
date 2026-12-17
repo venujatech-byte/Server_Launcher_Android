@@ -30,6 +30,7 @@ internal class ViewerRun(
     val destination: AndroidDocument? = null,
     val document: RdpDocument? = null,
     private val selectedImage: RdpOfferSelection? = null,
+    val defaults: ViewerEditorDefaults = ViewerEditorDefaults(),
     private val current: () -> Boolean,
 ) {
     var pendingFileLogin by mutableStateOf<RdpAttempt?>(null)

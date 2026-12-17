@@ -26,3 +26,14 @@ internal class ViewerRoute private constructor(
         }
     }
 }
+
+/** An Android private viewer can reach only the bounded VNC range on the verified SSH host. */
+internal fun vncEditorPort(value: String): Int? {
+    if (value.isEmpty() || value.any { it !in '0'..'9' }) return null
+    val number = value.toIntOrNull() ?: return null
+    return when {
+        value.length <= 2 && number in 0..99 -> 5900 + number
+        value.length == 4 && number in 5900..5999 -> number
+        else -> null
+    }
+}

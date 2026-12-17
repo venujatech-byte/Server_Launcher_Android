@@ -14,7 +14,7 @@ import dev.serverlauncher.ui.theme.*
 
 @Composable
 internal fun PrivateViewer(a: Actions, protocol: ViewerProtocol, address: String, service: String, png: FramePicker?,
-                           copyOnly: Boolean) {
+                           copyOnly: Boolean, defaults: ViewerEditorDefaults = ViewerEditorDefaults()) {
     if (a.preview) return
     SectionHeader(s(R.string.viewer_builtin,protocol.name))
     if (copyOnly) {
@@ -34,7 +34,7 @@ internal fun PrivateViewer(a: Actions, protocol: ViewerProtocol, address: String
     val port = privatePort(protocol,config.address,address,service)
     val rdp = protocol == ViewerProtocol.RDP
     val sshPin = host.info?.fingerprint.orEmpty()
-    var active by remember(protocol,session,port,address,config,sshPin,a.covered) { mutableStateOf<ViewerRun?>(null) }
+    var active by remember(protocol,session,port,address,config,sshPin,a.covered,defaults) { mutableStateOf<ViewerRun?>(null) }
     val account = accountEndpoint(config.address,config.port.toInt(),config.user)
     val offer = if (rdp && port != null) key(address,port,sshPin) { rememberRdpOfferPicker(a,address,port) } else null
     val selectingImage = offer?.busy == true || offer?.image != null
@@ -53,6 +53,7 @@ internal fun PrivateViewer(a: Actions, protocol: ViewerProtocol, address: String
         else -> {
             val owner = rememberCoroutineScope()
             val latest by rememberUpdatedState(a)
+            val latestDefaults by rememberUpdatedState(defaults)
             val latestChoice by rememberUpdatedState(choice)
             val latestOffer by rememberUpdatedState(offer)
             val latestPng by rememberUpdatedState(png)
@@ -61,7 +62,7 @@ internal fun PrivateViewer(a: Actions, protocol: ViewerProtocol, address: String
             // Compare the exact verified snapshot instead of reparsing the address and pin on every frame.
             val current = { !latest.covered && !latest.preview && latest.workspace == host.id &&
                 latest.connection === route && host.config == config && host.info?.fingerprint == sshPin &&
-                route.liveSession === session }
+                route.liveSession === session && latestDefaults == defaults }
             BottomActions(s(R.string.viewer_builtin_open,protocol.name),{
                 if (active == null && current() && latestChoice?.busy != true && latestOffer?.busy != true &&
                     latestChoice?.document === selected && latestOffer?.image === image &&
@@ -70,7 +71,7 @@ internal fun PrivateViewer(a: Actions, protocol: ViewerProtocol, address: String
                         if (selected == null && latestPng?.document == null && latestPng?.loading != true &&
                             latestOffer?.take?.invoke(image) === image)
                             active = ViewerRun(owner,session,port,selectedImage = image,current = current)
-                    } else active = ViewerRun(owner,session,port,latestPng?.take?.invoke(),selected,current = current)
+                    } else active = ViewerRun(owner,session,port,latestPng?.take?.invoke(),selected,defaults = defaults,current = current)
                 }
             },icon = R.drawable.ic_monitor,enabled = !a.covered && png?.loading != true &&
                 choice?.busy != true && offer?.busy != true)

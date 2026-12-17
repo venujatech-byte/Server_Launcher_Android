@@ -89,6 +89,33 @@ class RdpPanelRoboTest {
     @Test fun nlaBeforeCertificateRejectionIsDistinct() = exercise(RemoteException.RdpNegotiation())
     @Test fun xrdpBeforeCertificateRejectionIsDistinct() = exercise(RemoteException.RdpNegotiation(), xrdp = true)
 
+    @Test fun editorDefaultsStillNeedCertificateAndFreshPasswordBeforeOneViewOnlyLogin() {
+        val activity = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val ssh = Owner()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val run = ViewerRun(scope,ssh,3389u,defaults = ViewerEditorDefaults(
+            RdpSecurity.XRDP_TLS,RdpSize.Wide,"LAB\\demo")) { true }
+        try {
+            activity.get().setContent { LauncherTheme { RdpPanel(run,"same host",{}) {} } }
+            button("xrdp TLS only").assertIsSelected()
+            val credentials = ui.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+            credentials.assertCountEquals(0)
+            assertEquals(0,ssh.calls)
+            ui.onNode(hasSetTextAction()).performTextReplacement("12".repeat(32))
+            press("I verified this RDP fingerprint")
+            button("Connect view only").assertIsNotEnabled()
+            credentials[1].performScrollTo().performTextInput("demo")
+            press("Connect view only")
+            ui.waitUntil(5000) { ssh.calls == 1 }
+            assertEquals(RdpSecurity.XRDP_TLS,ssh.used)
+            assertFalse(ssh.audioRequested)
+        } finally {
+            run.close()
+            scope.cancel()
+            activity.pause().stop().destroy()
+        }
+    }
+
     @Test fun replacingTheViewerInvalidatesEvenASameModeReview() {
         val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val ssh = Owner()

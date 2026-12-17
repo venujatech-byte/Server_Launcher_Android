@@ -25,7 +25,7 @@ internal fun RdpPanel(
     run: ViewerRun, account: String, record: (ActivityResultCode) -> Unit,
     sshPin: String = "", dismiss: () -> Unit,
 ) {
-    var security by remember(run) { mutableStateOf(RdpSecurity.NLA) }
+    var security by remember(run) { mutableStateOf(if (run.hasImageOffer) RdpSecurity.NLA else run.defaults.security) }
     val mode = security
     val nla = mode == RdpSecurity.NLA
     val title = s(if (nla) R.string.rdp_nla_title else R.string.rdp_xrdp_title)
@@ -81,9 +81,9 @@ private fun RdpLogin(
     run: ViewerRun, pin: ByteArray, security: RdpSecurity, change: () -> Unit,
     record: (ActivityResultCode) -> Unit, stillApproved: () -> Boolean,
 ) {
-    val user = remember { TextFieldState() }
+    val user = remember { TextFieldState(run.defaults.account.orEmpty()) }
     val secret = remember { TextFieldState() }
-    var size by remember { mutableStateOf(RdpSize.Standard) }
+    var size by remember { mutableStateOf(run.defaults.size) }
     var control by remember { mutableStateOf(false) }
     var images by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
