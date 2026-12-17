@@ -126,20 +126,23 @@ fun General(a: Actions, host: Host?, startSsh: Boolean, check: Check = rememberC
         Spacer(Modifier.height(18.dp))
         if (moved) Text(s(R.string.recheck_identity),style = Body,color = Muted)
         else if (!config.strict) Text(s(R.string.trust_needed),style = Body,color = Muted)
-        SshMethod(method, adding, number) { method = it }
-        if (adding && tailscale) {
-            val context = LocalContext.current
-            val lifecycle = LocalLifecycleOwner.current.lifecycle
-            if (a.preferences.requiresLock) Text(s(R.string.tail_add_lock), style = Body, color = Orange)
-            TextButton({
-                if (!a.covered && method == SshLogin.Tailscale && lifecycle.currentState == Lifecycle.State.RESUMED) {
-                    focus.clearFocus()
-                    openTailscaleApp(context)
-                }
-            }, enabled = !a.covered) { Text(s(R.string.tail_app)) }
-        }
-        Spacer(Modifier.height(14.dp))
-        if (tab == 1) Ssh(a,host.takeUnless { targetChanged },config,method) { config = it } else {
+        if (tab == 1) {
+            SshMethod(method, adding, number) { method = it }
+            if (adding && tailscale) {
+                val context = LocalContext.current
+                val lifecycle = LocalLifecycleOwner.current.lifecycle
+                if (a.preferences.requiresLock) Text(s(R.string.tail_add_lock), style = Body, color = Orange)
+                TextButton({
+                    if (!a.covered && method == SshLogin.Tailscale && lifecycle.currentState == Lifecycle.State.RESUMED) {
+                        focus.clearFocus()
+                        openTailscaleApp(context)
+                    }
+                }, enabled = !a.covered) { Text(s(R.string.tail_app)) }
+            }
+            Spacer(Modifier.height(14.dp))
+            Ssh(a,host.takeUnless { targetChanged },config,method) { config = it }
+        } else {
+            Spacer(Modifier.height(14.dp))
             Card {
                 Spacer(Modifier.height(1.dp))
                 FieldRow(s(R.string.display_name),name,onValue = { name = it })

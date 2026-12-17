@@ -64,10 +64,14 @@ class AddTailscaleAppRoboTest {
                 }
             } }
             button(R.string.tail_app).assertDoesNotExist()
-            press(R.string.tail_method)
-            ui.runOnIdle { keyboard = true }
+            button(R.string.tail_method).assertDoesNotExist()
+            button(R.string.ssh_key).assertDoesNotExist()
+            button(R.string.password).assertDoesNotExist()
             ui.onNode(hasContentDescription(activity.getString(R.string.hostname)) and hasSetTextAction())
                 .performScrollTo().performTextReplacement("tail-fixture.invalid")
+            press(R.string.ssh)
+            press(R.string.tail_method)
+            ui.runOnIdle { keyboard = true }
             ui.onNodeWithText(activity.getString(R.string.tail_add_lock)).performScrollTo().assertIsDisplayed()
             ui.runOnIdle { assertTrue(launches.isEmpty()) }
             press(R.string.tail_app)
@@ -81,8 +85,12 @@ class AddTailscaleAppRoboTest {
             button(R.string.verify_host).assertIsDisplayed()
             button(R.string.tail_open).assertDoesNotExist()
             ui.runOnIdle { keyboard = false }
-            press(R.string.ssh)
             ui.onNodeWithText(activity.getString(R.string.keep_private)).assertDoesNotExist()
+            press(R.string.general)
+            button(R.string.tail_method).assertDoesNotExist()
+            button(R.string.verify_host).assertIsDisplayed()
+            press(R.string.ssh)
+            button(R.string.tail_method).assertIsSelected()
             press(R.string.password)
             button(R.string.tail_app).assertDoesNotExist()
             ui.runOnIdle { assertEquals(1, launches.size) }
