@@ -50,6 +50,11 @@ internal fun rememberFilePicker(a: Actions, state: FileWorkspace): ScopedPicker 
     }
 }
 
+private object OpenPasswordDocument : OpenDocument() {
+    override fun createIntent(context: Context, input: Array<String>) =
+        super.createIntent(context,input).addCategory(Intent.CATEGORY_OPENABLE)
+}
+
 internal object CreateFramePng : CreateDocument("image/png") {
     override fun createIntent(context: Context, input: String) =
         super.createIntent(context,input).addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_LOCAL_ONLY,true)
@@ -87,7 +92,8 @@ private fun rememberDocumentLaunch(gate: SftpHandoff, id: String, choice: FileCh
             return { picker.launch(null) }
         }
         is FileChoice.Identity -> {
-            val picker = rememberLauncherForActivityResult(OpenDocument()) { gate.receive(id,SftpPick.Identity,listOfNotNull(it)) }
+            val contract = if (choice.method == IdentityFile.Password) OpenPasswordDocument else OpenDocument()
+            val picker = rememberLauncherForActivityResult(contract) { gate.receive(id,SftpPick.Identity,listOfNotNull(it)) }
             return { picker.launch(arrayOf("*/*")) }
         }
     }
@@ -167,6 +173,10 @@ internal fun rememberScopedPicker(
                     return@LaunchedEffect
                 } catch (_: ActivityNotFoundException) { fail(R.string.file_pick_failed) }
                 catch (_: SecurityException) { fail(R.string.file_provider_error) }
+                catch (e: IllegalStateException) {
+                    if ((pending.source as? FileChoice.Identity)?.method != IdentityFile.Password) throw e
+                    fail(R.string.file_pick_failed)
+                }
                 gate.clear(id)
                 token = null
                 return@LaunchedEffect

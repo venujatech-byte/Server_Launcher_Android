@@ -24,6 +24,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.core.app.ActivityOptionsCompat
 import androidx.fragment.app.FragmentActivity
+import dev.serverlauncher.R
 import dev.serverlauncher.data.Connection
 import dev.serverlauncher.ui.nav.*
 import org.junit.Assert.*
@@ -66,11 +67,16 @@ class FilePickerUiRoboTest {
     @Test fun aChangedAccountCannotAcceptTheLockedPickerResult() = pickerReturn(true,IdentityFile.EncryptedKey,changed = true)
     @Test @Config(fontScale = 1.5f, qualifiers = "en-rUS-w320dp-h480dp-port-mdpi")
     fun passwordImportCanScrollToTheAccountAndWarning() = pickerReturn(true,IdentityFile.Password)
+    @Test fun passwordChooserReportsAWithdrawnLauncher() =
+        pickerReturn(false,IdentityFile.Password,launchError = IllegalStateException())
+    @Test fun passwordChooserReportsAnAndroidRefusal() =
+        pickerReturn(false,IdentityFile.Password,launchError = SecurityException())
     @Test fun aPngSetupOnlyReturnsAnEmptyFileAfterUnlock() = pickerReturn(true,png = true)
     @Test fun aChangedHostRejectsPngSetup() = pickerReturn(false,png = true,changed = true)
 
     private fun pickerReturn(
         vaultPassword: Boolean, enroll: IdentityFile? = null, changed: Boolean = false, png: Boolean = false,
+        launchError: RuntimeException? = null,
     ) {
         val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val host = owner.get()
@@ -99,9 +105,13 @@ class FilePickerUiRoboTest {
                     check(intent.hasCategory(Intent.CATEGORY_OPENABLE))
                     check(intent.getBooleanExtra(Intent.EXTRA_LOCAL_ONLY,false))
                     check(intent.getStringExtra(Intent.EXTRA_TITLE) == "remote-frame.png")
-                } else check(intent.action == Intent.ACTION_OPEN_DOCUMENT)
+                } else {
+                    check(intent.action == Intent.ACTION_OPEN_DOCUMENT)
+                    if (enroll == IdentityFile.Password) check(intent.hasCategory(Intent.CATEGORY_OPENABLE))
+                }
                 code = requestCode
                 launches++
+                if (launchError != null) throw launchError
             }
         }
         val caller = object : ActivityResultRegistryOwner { override val activityResultRegistry = registry }
@@ -121,7 +131,7 @@ class FilePickerUiRoboTest {
                                 else -> "demo.test"
                             }
                             val cfg = HostConfig("id","Demo",address,22u,"demo","",true,false,30u,enroll != IdentityFile.EncryptedKey)
-                            val pin = if (enroll != null) "" else "SHA256:" + "A".repeat(43)
+                            val pin = if (enroll == IdentityFile.EncryptedKey) "" else "SHA256:" + "A".repeat(43)
                             val remote = Remote(cfg.address,22,"demo","","","",true,"",pin)
                             val connection = Connection(Host("id","Demo","","",false,remote,cfg,Identity(null,null,enroll == null)))
                             Actions(go = {},back = {},panel = {},review = {},workspace = "id",save = {},delete = {},
@@ -137,6 +147,9 @@ class FilePickerUiRoboTest {
                         if (png) {
                             val ready = checkNotNull(rememberFramePicker(a))
                             SideEffect { pick = ready.choose; screen = state; setup = ready }
+                        } else if (enroll == IdentityFile.Password) {
+                            General(a,a.connection?.host,startSsh = true)
+                            SideEffect { screen = state }
                         } else if (enroll != null) {
                             val launch = rememberIdentityPicker(a,a.connection?.host)
                             SideEffect { pick = { launch(enroll) }; screen = state }
@@ -149,9 +162,26 @@ class FilePickerUiRoboTest {
                 }
             }
             ui.waitForIdle()
-            ui.runOnIdle { checkNotNull(pick)() }
+            if (enroll == IdentityFile.Password) {
+                val label = host.getString(R.string.import_password)
+                val row = ui.onNode(hasClickAction() and hasText(label))
+                if (!row.isDisplayed()) row.performScrollTo()
+                row.assertIsDisplayed().performClick()
+                ui.onNode(hasClickAction() and hasText(label) and hasAnyAncestor(isDialog())).performClick()
+            } else ui.runOnIdle { checkNotNull(pick)() }
             ui.waitForIdle()
             assertEquals(1,launches)
+            if (launchError != null) {
+                val message = if (launchError is SecurityException) R.string.identity_picker_denied
+                    else R.string.identity_picker_unavailable
+                val failure = ui.onNodeWithText(host.getString(message))
+                if (!failure.isDisplayed()) failure.performScrollTo()
+                failure.assertIsDisplayed()
+                ui.onNodeWithText("Import",useUnmergedTree = true).assertDoesNotExist()
+                assertEquals(0,confirmations)
+                assertEquals(1,launches)
+                return
+            }
             ui.runOnIdle { unlocked = false }
             ui.waitForIdle()
             assertNull(screen)

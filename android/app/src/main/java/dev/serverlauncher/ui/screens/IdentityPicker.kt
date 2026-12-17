@@ -35,13 +35,19 @@ internal fun rememberIdentityPicker(a: Actions, host: Host?): (IdentityFile) -> 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val resolver = LocalContext.current.contentResolver
     var review by remember(target) { mutableStateOf<Selection?>(null) }
-    var failed by remember(target) { mutableStateOf(false) }
-    val pick = rememberScopedPicker(a,target,false,{ failed = true }) { choice,documents ->
+    var failure by remember(target) { mutableIntStateOf(0) }
+    val pick = rememberScopedPicker(a,target,false,{ error ->
+        failure = when (error) {
+            R.string.file_pick_failed -> R.string.identity_picker_unavailable
+            R.string.file_provider_error -> R.string.identity_picker_denied
+            else -> R.string.identity_pick_expired
+        }
+    }) { choice,documents ->
         if (choice is FileChoice.Identity && target.permits(choice)) review = Selection(choice,documents.single())
-        else failed = true
+        else failure = R.string.identity_pick_expired
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { review = null }
-    if (failed) Text(s(R.string.identity_pick_expired),style = Body,color = Red)
+    if (failure != 0) Text(s(failure),style = Body,color = Red)
     val selected = review
     val config = host?.config
     if (selected != null && config != null) {
@@ -57,7 +63,7 @@ internal fun rememberIdentityPicker(a: Actions, host: Host?): (IdentityFile) -> 
             if (review !== selected) return@confirm
             review = null
             if (a.preview || a.covered || current != target || lifecycle.currentState != Lifecycle.State.RESUMED) {
-                failed = true
+                failure = R.string.identity_pick_expired
             } else if (next) {
                 pick(FileChoice.Identity(IdentityFile.Passphrase,selected.uri))
             } else a.identity {
@@ -79,5 +85,5 @@ internal fun rememberIdentityPicker(a: Actions, host: Host?): (IdentityFile) -> 
             dismissButton = { TextButton({ review = null }) { Text(s(R.string.cancel_run)) } },
             confirmButton = { TextButton(confirm) { Text(s(if (next) R.string.open else R.string.identity_import)) } })
     }
-    return { method -> failed = false; pick(FileChoice.Identity(method)) }
+    return { method -> failure = 0; pick(FileChoice.Identity(method)) }
 }
