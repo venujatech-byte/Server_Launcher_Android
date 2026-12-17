@@ -46,7 +46,8 @@ class Actions(val go: (Page) -> Unit, val back: () -> Unit, val panel: () -> Uni
               val unlock: (() -> Unit) -> Unit, val trust: (Inspection,Boolean,Boolean) -> Unit, val preview: Boolean, val identity: (() -> Unit) -> Unit, val connection: Connection?, val covered: Boolean, val recent: List<String>, val record: (String) -> Unit, val integration: Termux?, val servers: List<SavedServer>,
               val saveServer: (UShort, SavedServer?, () -> Unit) -> Unit,
               val openServer: (Int) -> Unit, val preferences: LauncherPreferences,
-              val lock: () -> Unit, val canRestore: Boolean, val restored: () -> Unit) {
+              val lock: () -> Unit, val canRestore: Boolean, val restored: () -> Unit,
+              internal val writeCredential: (suspend (() -> Unit) -> Boolean)? = null) {
     val shortcuts: List<Shortcut> get() = preferences.shortcuts.mapNotNull { shortcutByName[it] }
     fun project(port: Int) = projectId(workspace,port)
 }
@@ -109,13 +110,26 @@ internal fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = nu
         }
     }
     var busy by remember { mutableStateOf(false) }
+    suspend fun refreshAfter(change: () -> Unit) {
+        data = withContext(Dispatchers.IO) { change(); workspaces() }
+    }
+    // Await the caller-owned secret operation, without deferring it behind another unlock prompt.
+    suspend fun writeCredential(change: () -> Unit): Boolean {
+        if (busy || data == null) return false
+        busy = true
+        try {
+            refreshAfter(change)
+            ActivityLog.record(active,ActivityKind.Security)
+            return true
+        } finally { busy = false }
+    }
     fun commit(change: () -> Unit, error: Int = R.string.save_error, kind: ActivityKind? = null, done: () -> Unit) {
         if (busy) return
         if (data == null) return go(Page.Placeholder)
         busy = true
         scope.launch {
             try {
-                data = withContext(Dispatchers.IO) { change(); workspaces() }
+                refreshAfter(change)
                 kind?.let { ActivityLog.record(active, it) }
                 done()
             } catch (e: Exception) {
@@ -164,7 +178,7 @@ internal fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = nu
         data?.recent.orEmpty(), { id -> commit({ recordAction(id) }) {} }, integration, data?.servers.orEmpty(),
         { port, server, done -> commit({ saveServer(active,port,server) }, kind = ActivityKind.Project, done = done) },
         { port -> go(Page.Servers, projectId(active,port)) }, preferences, lock,
-        !busy && initial != null && active == "phone" && connection == null, restored)
+        !busy && initial != null && active == "phone" && connection == null, restored, ::writeCredential)
     val host = actions.displayHost(saved)
     Scaffold(modifier = Modifier.imePadding(), containerColor = Background, contentWindowInsets = if (start == null) WindowInsets.safeDrawing else WindowInsets(top = 40.dp), bottomBar = {
         val labels = androidx.compose.ui.res.stringArrayResource(R.array.nav)

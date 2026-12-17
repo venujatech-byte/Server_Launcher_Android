@@ -28,7 +28,7 @@ mod tests;
 
 use hosts::save;
 pub(crate) use hosts::{login, saved_key, trust};
-use identity::{decode, generate, read_descriptor};
+use identity::{decode, generate, read_descriptor, read_password_descriptor};
 pub(crate) use projects::saved_project;
 use projects::set_server;
 
@@ -425,6 +425,68 @@ fn single_line(bytes: &[u8]) -> Result<&str, VaultError> {
     Ok(value)
 }
 
+pub(crate) const SSH_PASSWORD_LIMIT: usize = 4096;
+
+pub(crate) fn typed_ssh_password(bytes: &[u8]) -> Result<&str, VaultError> {
+    if !(1..=SSH_PASSWORD_LIMIT).contains(&bytes.len()) {
+        return Err(Invalid);
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| Invalid)?;
+    (!text.contains(char::is_control))
+        .then_some(text)
+        .ok_or(Invalid)
+}
+
+#[uniffi::export]
+pub fn set_ssh_password(
+    config: HostConfig,
+    expected_pin: Option<String>,
+    password: Option<Vec<u8>>,
+) -> Result<(), VaultError> {
+    let epoch = vault_epoch();
+    let bytes = password.map(Zeroizing::new);
+    let value = bytes
+        .as_ref()
+        .map(|bytes| typed_ssh_password(bytes).map(|text| Zeroizing::new(text.to_owned())))
+        .transpose()?;
+    write_password(epoch, &config, expected_pin.as_deref(), value)
+}
+
+#[uniffi::export]
+pub fn import_ssh_password(
+    config: HostConfig,
+    expected_pin: String,
+    fd: i32,
+) -> Result<(), VaultError> {
+    let epoch = vault_epoch();
+    {
+        // Do not read a password document if the scope or device gate is stale.
+        let guard = VAULT.lock().map_err(|_| Locked)?;
+        let data = guard.as_ref().ok_or(Locked)?.read()?;
+        if epoch != vault_epoch() {
+            return Err(Locked);
+        }
+        let index = hosts::password_target(&data, &config, Some(&expected_pin), true)?;
+        drop(data.hosts[index].open_identity()?);
+    }
+    let value = read_password_descriptor(fd)?;
+    write_password(epoch, &config, Some(&expected_pin), Some(value))
+}
+
+fn write_password(
+    epoch: u64,
+    config: &HostConfig,
+    expected_pin: Option<&str>,
+    password: Option<Zeroizing<String>>,
+) -> Result<(), VaultError> {
+    update_routes(|data| {
+        if epoch != vault_epoch() {
+            return Err(Locked);
+        }
+        hosts::set_password(data, config, expected_pin, password)
+    })
+}
+
 #[uniffi::export]
 pub fn import_identity(
     id: String,
@@ -432,14 +494,14 @@ pub fn import_identity(
     password: bool,
     passphrase_fd: Option<i32>,
 ) -> Result<(), VaultError> {
+    if password {
+        // Password documents require the exact reviewed host/account/pin import.
+        return Err(Invalid);
+    }
     let epoch = vault_epoch();
     let bytes = read_descriptor(fd)?;
-    let key = if password {
-        None
-    } else {
-        let pass = passphrase_fd.map(read_descriptor).transpose()?;
-        Some(decode(&bytes, pass.as_ref().map(|v| v.as_slice()))?)
-    };
+    let pass = passphrase_fd.map(read_descriptor).transpose()?;
+    let key = decode(&bytes, pass.as_ref().map(|v| v.as_slice()))?;
     update_routes(|data| {
         if epoch != vault_epoch() {
             return Err(Locked);
@@ -450,14 +512,7 @@ pub fn import_identity(
             .find(|h| h.config.id == id)
             .ok_or(Invalid)?;
         entry.reveal()?;
-        if let Some(key) = key {
-            entry.put_key(key)?;
-        } else {
-            if entry.password.is_some() {
-                return Err(Invalid);
-            }
-            entry.password = Some(Zeroizing::new(single_line(&bytes)?.to_owned()));
-        }
+        entry.put_key(key)?;
         entry.protect()
     })
 }

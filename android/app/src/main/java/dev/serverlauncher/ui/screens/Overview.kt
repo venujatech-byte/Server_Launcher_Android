@@ -20,6 +20,7 @@ import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
 import uniffi.server_launcher_core.connectWithPassword
+import uniffi.server_launcher_core.setSshPassword
 import uniffi.server_launcher_core.HostConfig
 import uniffi.server_launcher_core.Session
 import uniffi.server_launcher_core.TailscaleCheck
@@ -51,7 +52,7 @@ fun Overview(a: Actions, host: Host, info: Remote,
     val checking = check.message == R.string.testing
     val prompt = rememberSshPassword(a, password && !verify && !connected && !checking &&
         host.config == connection?.host?.config && info.fingerprint == connection?.host?.info?.fingerprint,
-        ::connectWithPassword)
+        save = { target, pin, bytes -> setSshPassword(target,pin,bytes) }, authenticate = ::connectWithPassword)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val autoConnect = a.preferences.autoConnect
     LaunchedEffect(connection,lifecycle,autoConnect,a.covered) {
@@ -81,8 +82,9 @@ fun Overview(a: Actions, host: Host, info: Remote,
             if (!a.preview && !connection.busy && !connected && !checking) {
                 when {
                     verify -> BottomActions(s(R.string.verify_host), test, icon = R.drawable.ic_shield)
-                    password -> BottomActions(s(R.string.ssh_enter_password), prompt,
-                        if (configured) s(R.string.ssh_use_saved) else null, ::connect, icon = R.drawable.ic_key)
+                    password && configured -> BottomActions(s(R.string.ssh_use_saved), ::connect,
+                        s(R.string.ssh_enter_password), prompt, icon = R.drawable.ic_key)
+                    password -> BottomActions(s(R.string.ssh_enter_password), prompt, icon = R.drawable.ic_key)
                     else -> BottomActions(s(if (configured) R.string.ssh_connect else R.string.authentication), refresh)
                 }
                 Spacer(Modifier.height(12.dp))

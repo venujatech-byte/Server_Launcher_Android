@@ -32,10 +32,11 @@ internal data class FileScope(
         if (choice == FileChoice.Folder) return true
         if (workspace.isBlank() || id != workspace || strict != true || address == null ||
             port == null || port == 0.toUShort() || user.isNullOrBlank() || unlock == null || passwordAuth == null) return false
-        // First-time local enrollment needs a saved account, not an existing key, pin or session.
+        // Keys can be enrolled before verification; password files require the reviewed host key.
         if (choice is FileChoice.Identity) {
             val needsKey = choice.method == IdentityFile.Passphrase
             return validRemoteAddress(address) && passwordAuth == (choice.method == IdentityFile.Password) &&
+                (!passwordAuth || hasVerifiedRoute(strict,address,pin)) &&
                 (if (passwordAuth) !hasPassword else accountFingerprint == null) &&
                 (if (needsKey) choice.encryptedKey?.let(::validGrantUri) == true else choice.encryptedKey == null)
         }

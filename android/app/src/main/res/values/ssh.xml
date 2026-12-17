@@ -18,15 +18,22 @@
     <string name="ssh_authentication">SSH authentication</string>
     <string name="ssh_connect">Connect to SSH</string>
     <string name="ssh_connect_home">SSH · Tap to connect</string>
-    <string name="ssh_password_hint">Verify the host key first. Then enter your SSH password on the host overview. A typed password is never saved.</string>
+    <string name="ssh_password_hint">Verify the host key first. Then enter your SSH password on the host overview. Connect once does not save it.</string>
     <string name="ssh_saved_optional">Saved password · Optional</string>
     <string name="ssh_use_saved">Use saved password</string>
     <string name="ssh_enter_password">Enter SSH password</string>
     <string name="ssh_password_field">SSH password</string>
-    <string name="ssh_once">Only for this connection. Your password will not be saved.</string>
-    <string name="ssh_once_locked">Not saved. Connect within 15 seconds of device unlock or unlock again.</string>
+    <string name="ssh_once">Connect once does not save this password.</string>
+    <string name="ssh_once_locked">Connect once does not save this password. Use the device unlock within 15 seconds.</string>
     <string name="ssh_once_connect">Connect once</string>
     <string name="ssh_password_invalid">Enter a single line of up to 4096 UTF-8 bytes without control characters.</string>
     <string name="keep_private">Keep private keys on this device</string>
     <string name="trusted_channel">Confirm the fingerprint through a trusted channel before the first connection.</string>
+    <string name="ssh_vault_save">Save in encrypted vault</string>
+    <string name="ssh_vault_save_notice">Saving stores this password without connecting. Use the saved password to sign in afterward.</string>
+    <string name="ssh_vault_save_failed">Could not confirm the password was saved. Check the saved host and vault before trying again.</string>
+    <string name="ssh_password_file_hint">Open a small on-device text file with one password line. The original file is not changed or deleted.</string>
+    <string name="ssh_password_forget">Forget saved SSH password</string>
+    <string name="ssh_password_forget_notice">Remove this password from this host in the encrypted vault. Existing encrypted backups are not changed.</string>
+    <string name="ssh_password_forget_confirm">Forget password</string>
 </resources>

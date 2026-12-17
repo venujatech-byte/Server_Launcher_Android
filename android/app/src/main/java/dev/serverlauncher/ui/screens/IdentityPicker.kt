@@ -22,6 +22,7 @@ import dev.serverlauncher.ui.nav.Host
 import dev.serverlauncher.ui.theme.*
 import kotlinx.coroutines.isActive
 import uniffi.server_launcher_core.importIdentity
+import uniffi.server_launcher_core.importSshPassword
 
 internal val identityDialog = DialogProperties(securePolicy = protectedDialogPolicy)
 private class Selection(val choice: FileChoice.Identity, val uri: Uri)
@@ -73,15 +74,19 @@ internal fun rememberIdentityPicker(a: Actions, host: Host?): (IdentityFile) -> 
                 checkNotNull(resolver.openFileDescriptor(key ?: selected.uri,"r")).use { file ->
                     key?.let { checkNotNull(resolver.openFileDescriptor(selected.uri,"r")) }.use { pass ->
                         check(lifetime.isActive && current == target)
-                        importIdentity(config.id,file.fd,config.passwordAuth,pass?.fd)
+                        if (method == IdentityFile.Password) importSshPassword(config,checkNotNull(target.pin),file.fd)
+                        else importIdentity(config.id,file.fd,false,pass?.fd)
                     }
                 }
             }
         }
         AlertDialog(onDismissRequest = { review = null },properties = identityDialog,containerColor = SurfaceColor,
             title = { Text(s(title)) },
-            text = { Text(accountEndpoint(config.address,config.port.toInt(),config.user) + "\n\n" + s(R.string.import_notice),
-                Modifier.verticalScroll(rememberScrollState())) },
+            text = {
+                val account = accountEndpoint(config.address,config.port.toInt(),config.user)
+                Text(if (method == IdentityFile.Password) account + "\n" + target.pin + "\n\n" + s(R.string.ssh_password_file_hint)
+                    else account + "\n\n" + s(R.string.import_notice),Modifier.verticalScroll(rememberScrollState()))
+            },
             dismissButton = { TextButton({ review = null }) { Text(s(R.string.cancel_run)) } },
             confirmButton = { TextButton(confirm) { Text(s(if (next) R.string.open else R.string.identity_import)) } })
     }

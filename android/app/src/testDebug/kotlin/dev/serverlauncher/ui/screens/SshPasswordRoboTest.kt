@@ -57,15 +57,17 @@ class SshPasswordRoboTest {
     @Before fun setup() { owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible() }
     @After fun close() { owner.pause().stop().destroy() }
 
-    private fun actions(connection: Connection?, saveTrust: (Inspection,Boolean,Boolean) -> Unit =
-        { _, _, _ -> error("Unexpected trust") }) = Actions(
+    private fun actions(connection: Connection?,
+                        writeCredential: (suspend (() -> Unit) -> Boolean)? = null,
+                        identity: (() -> Unit) -> Unit = { error("Unexpected import") },
+                        saveTrust: (Inspection,Boolean,Boolean) -> Unit = { _,_,_ -> error("Unexpected trust") }) = Actions(
         go = {}, back = {}, panel = {}, review = {}, workspace = config.id,
         save = { error("Unexpected save") }, delete = {}, unlock = { unlock = it },
         trust = saveTrust, preview = false,
-        identity = { error("Unexpected import") }, connection = connection, covered = false,
+        identity = identity, connection = connection, covered = false,
         recent = emptyList(), record = {}, integration = null, servers = emptyList(),
         saveServer = { _, _, _ -> error("Unexpected save") }, openServer = {},
-        preferences = LauncherPreferences(null), lock = {}, canRestore = false, restored = {}
+        preferences = LauncherPreferences(null), lock = {}, canRestore = false, restored = {}, writeCredential = writeCredential
     )
 
     private fun press(label: String) {
@@ -278,6 +280,61 @@ class SshPasswordRoboTest {
         assertNull(route.session)
         press("Prompt")
         field.assertTextEquals("")
+    }
+
+    @Test fun onlyExplicitVaultSaveSubmitsAndItWipesThePasswordWithoutConnecting() {
+        val target = host.copy(config = config.copy(unlock = false))
+        val route = Connection(target)
+        val a = actions(route,writeCredential = { action -> action(); true })
+        var writes = 0
+        var submitted = byteArrayOf()
+        owner.get().setContent { LauncherTheme {
+            val ask = rememberSshPassword(a,true,save = { profile, fingerprint, bytes ->
+                assertEquals(target.config,profile)
+                assertEquals(pin,fingerprint)
+                assertArrayEquals(" fixture ".toByteArray(),bytes)
+                submitted = bytes
+                writes++
+            }) { _,_,_ -> error("Saving must not connect") }
+            TextButton(ask) { Text("Prompt") }
+        } }
+        press("Prompt")
+        field.performTextInput("discard this")
+        press("Cancel")
+        assertEquals(0,writes)
+        press("Prompt")
+        field.assertTextEquals("")
+        field.performTextInput(" fixture ")
+        press("Save in encrypted vault")
+        field.assertDoesNotExist()
+        assertEquals(1,writes)
+        assertNull(route.session)
+        assertTrue(submitted.isNotEmpty() && submitted.all { it == 0.toByte() })
+    }
+
+    @Test fun forgettingLegacyPasswordIsExplicitEvenWithoutAPinAndDoesNotOpenThePicker() {
+        val legacy = host.copy(config = config.copy(strict = false,passwordAuth = false),
+            info = info.copy(fingerprint = ""),identity = uniffi.server_launcher_core.Identity(null,null,true))
+        var approvals = 0
+        val a = actions(Connection(legacy),identity = { approvals++ })
+        owner.get().setContent { LauncherTheme { General(a,legacy,startSsh = true) } }
+        press("Forget saved SSH password")
+        assertEquals(0,approvals)
+        press("Cancel")
+        assertEquals(0,approvals)
+        press("Forget saved SSH password")
+        press("Forget password")
+        assertEquals(1,approvals)
+        ui.onNodeWithText("Import a single-line password file").assertDoesNotExist()
+    }
+
+    @Test fun aSavedPasswordIsAnExplicitChoiceAlongsideConnectOnce() {
+        val target = host.copy(identity = uniffi.server_launcher_core.Identity(null,null,true))
+        val a = actions(Connection(target))
+        owner.get().setContent { LauncherTheme { Overview(a,target,info) } }
+        ui.onNodeWithText("Use saved password").assertIsDisplayed()
+        ui.onNodeWithText("Enter SSH password").assertIsDisplayed()
+        field.assertDoesNotExist()
     }
 
     @Test fun verifiedSessionWithoutOverviewShowsOnlineUntilRetired() {

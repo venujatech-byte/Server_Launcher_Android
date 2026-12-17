@@ -46,13 +46,7 @@ pub async fn connect_tailscale(
 
 fn typed_password(bytes: Vec<u8>) -> Result<Zeroizing<String>, RemoteError> {
     let bytes = Zeroizing::new(bytes);
-    if !(1..=4096).contains(&bytes.len()) {
-        return Err(Denied);
-    }
-    let text = std::str::from_utf8(&bytes).map_err(|_| Denied)?;
-    if text.contains(char::is_control) {
-        return Err(Denied);
-    }
+    let text = store::typed_ssh_password(&bytes).map_err(|_| Denied)?;
     Ok(Zeroizing::new(text.to_owned()))
 }
 

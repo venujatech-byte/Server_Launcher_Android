@@ -13,6 +13,8 @@ import uniffi.server_launcher_core.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
+import dev.serverlauncher.data.accountEndpoint
+import dev.serverlauncher.data.hasVerifiedRoute
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
@@ -40,12 +42,19 @@ internal fun Ssh(a: Actions, host: Host?, config: HostConfig, method: SshLogin, 
     val intervals = listOf(0,15,30,60,120)
     val index = intervals.indexOf(config.keepalive.toInt())
     Rows {
-        val saved = host?.takeIf {
+        val scoped = host?.takeIf {
             val target = it.config
-            a.preview || it.id == a.workspace && target == a.connection?.host?.config &&
-                target?.strict == true && target.unlock == config.unlock && target.passwordAuth == password
+            a.preview || it.id == a.workspace && target != null && target == a.connection?.host?.config &&
+                target.unlock == config.unlock
         }
-        if (method != SshLogin.Tailscale && (!password || saved != null)) IdentityField(a,saved,password)
+        val saved = scoped?.takeIf {
+            val target = it.config
+            a.preview || target?.strict == true && target.passwordAuth == password &&
+                (!password || hasVerifiedRoute(true,target.address,it.info?.fingerprint))
+        }
+        if (method != SshLogin.Tailscale && (!password || saved != null && saved.identity?.hasPassword != true))
+            IdentityField(a,saved,password)
+        if (!a.preview) scoped?.takeIf { it.identity?.hasPassword == true }?.let { ForgetSshPassword(a,it) }
         FieldRow(s(R.string.keepalive),if (index == 0) s(R.string.off) else s(R.string.seconds,intervals[index]),
             last = true,onClick = { update(config.copy(keepalive = intervals[(index + 1) % intervals.size].toUShort())) }) { Glyph(R.drawable.ic_chevron_down,Blue) }
     }
@@ -102,9 +111,34 @@ private fun IdentityField(a: Actions, host: Host?, password: Boolean) {
                     if (!password) TextButton({ show = false; pick(IdentityFile.EncryptedKey) }) {
                         Text(s(R.string.encrypted_key))
                     }
-                    Text(s(R.string.import_notice),style = Body)
+                    Text(s(if (password) R.string.ssh_password_file_hint else R.string.import_notice),style = Body)
                 }
             }
         },
         confirmButton = { TextButton({ show = false }) { Text(s(R.string.cancel_run)) } })
+}
+
+@Composable
+private fun ForgetSshPassword(a: Actions, host: Host) {
+    val config = host.config ?: return
+    val pin = host.info?.fingerprint?.takeIf(String::isNotEmpty)
+    var review by remember(config,pin) { mutableStateOf(false) }
+    val latest by rememberUpdatedState(a)
+    fun current() = !latest.preview && !latest.covered && latest.workspace == config.id &&
+        latest.connection?.host?.config == config && latest.connection?.host?.identity?.hasPassword == true &&
+        latest.connection?.host?.info?.fingerprint?.takeIf(String::isNotEmpty) == pin
+    FieldRow(s(R.string.password_saved),s(R.string.ssh_password_forget),onClick = {
+        if (current()) review = true
+    }) { Glyph(R.drawable.ic_lock,Blue) }
+    if (review && current()) AlertDialog(onDismissRequest = { review = false },properties = identityDialog,
+        title = { Text(s(R.string.ssh_password_forget)) },
+        text = { Text(accountEndpoint(config.address,config.port.toInt(),config.user) + "\n\n" +
+            s(R.string.ssh_password_forget_notice),Modifier.verticalScroll(rememberScrollState())) },
+        confirmButton = {
+            TextButton({
+                review = false
+                if (current()) a.identity { setSshPassword(config,pin,null) }
+            }) { Text(s(R.string.ssh_password_forget_confirm)) }
+        },
+        dismissButton = { TextButton({ review = false }) { Text(s(R.string.cancel_run)) } })
 }

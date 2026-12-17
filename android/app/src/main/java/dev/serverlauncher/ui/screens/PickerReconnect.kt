@@ -32,7 +32,7 @@ internal fun FrameReconnect(
         when (route.login) {
             SshReauth.Tailscale -> TailscaleSsh(a,owner,tailscale)
             SshReauth.PasswordOnce -> {
-                val prompt = rememberSshPassword(a,true,password)
+                val prompt = rememberSshPassword(a,true,authenticate = password)
                 TextButton(prompt,enabled = !owner.busy) { Text(s(R.string.ssh_enter_password)) }
             }
             SshReauth.Saved -> {

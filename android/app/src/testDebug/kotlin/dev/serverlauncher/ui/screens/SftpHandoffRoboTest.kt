@@ -126,7 +126,7 @@ class SftpHandoffRoboTest {
         assertNull(gate.current)
     }
 
-    @Test fun firstEnrollmentNeedsTheExactSavedAccountButNoExistingKeyPinOrSession() {
+    @Test fun keyEnrollmentCanPrecedeTrustButPasswordImportNeedsTheExactPin() {
         val first = route.copy(pin = null,accountFingerprint = null)
         val key = FileChoice.Identity(IdentityFile.Key)
         val password = FileChoice.Identity(IdentityFile.Password)
@@ -138,8 +138,10 @@ class SftpHandoffRoboTest {
         assertFalse(first.copy(id = null).permits(key))
         assertFalse(first.copy(strict = false).permits(key))
         assertFalse(first.copy(address = "host.test:22").permits(key))
-        val account = first.copy(passwordAuth = true)
+        val account = first.copy(passwordAuth = true,pin = route.pin)
         assertTrue(account.permits(password))
+        assertFalse(account.copy(pin = null).permits(password))
+        assertFalse(account.copy(pin = "unchecked").permits(password))
         assertFalse(account.copy(hasPassword = true).permits(password))
         val id = gate.begin(first,key)
         assertTrue(gate.start(id,first))
