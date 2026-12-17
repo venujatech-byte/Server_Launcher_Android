@@ -118,7 +118,7 @@ private fun ConnectedPhones(a: Actions, local: Boolean, target: String, tabs: @C
             Rows {
                 ListRow(R.drawable.ic_link, if (local) "Link Termux" else "Connect a verified SSH host",
                     "ADB must already be installed on the selected runtime.", Tone.Warn,
-                    { a.go(if (local) Page.Setup else Page.Overview) })
+                    { a.go(if (local) Page.DeviceTermuxSetup else Page.Overview) })
             }
         } else if (phone == null) {
             WorkspaceNotice("ADB bridge on $target", "List only already connected devices. ADB may start its own local service. No pairing or network discovery is requested.")

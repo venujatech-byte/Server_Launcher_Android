@@ -11,7 +11,7 @@ import kotlinx.serialization.Serializable
 enum class Page { Home, Servers, Console, Docker, More, Quick, Phone, Android, Termux, Setup,
     Proot, Review, Overview, Add, General, Ssh, Trust, Power, Listeners,
     Files, PhoneFiles, Desktop, Scripts, Commands, Services, Logs, LogSettings, Apps, System, Http, Devices,
-    Settings, Appearance, Keyboard, Shortcuts, Startup, Security, Protection, Backups, About, Diagnostics, Placeholder }
+    Settings, Appearance, Keyboard, Shortcuts, Startup, Security, Protection, Backups, About, Diagnostics, Placeholder, DeviceTermuxSetup }
 
 @Serializable
 data class Route(val page: Page, val tab: Page, val project: String? = null)
@@ -46,6 +46,8 @@ internal fun Destination(route: Route, a: Actions, host: Host?, linked: Boolean,
             }
         }
         Page.Setup -> Setup(a, linked)
+        Page.DeviceTermuxSetup -> if (a.deviceWorkspace && !a.preview) Setup(a, false, onLinked = a.back)
+            else MissingTarget(a, name)
         Page.Review -> ProjectReview(a, name, project, samples, linked)
         Page.Add -> General(a, null, false)
         Page.General, Page.Ssh -> if (host != null) General(a, host, route.page == Page.Ssh)
