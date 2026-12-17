@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.navigation.NavBackStackEntry
 import dev.serverlauncher.R
 import dev.serverlauncher.data.hasVerifiedRoute
 import dev.serverlauncher.ui.kit.*
@@ -19,14 +20,23 @@ import dev.serverlauncher.ui.nav.Page
 import dev.serverlauncher.ui.theme.*
 
 @Composable
-fun Files(a: Actions, name: String, reconnect: @Composable (Actions) -> Unit = { FrameReconnect(it) }) = key(a.workspace) {
+fun Files(
+    a: Actions, name: String, reconnect: @Composable (Actions) -> Unit = { FrameReconnect(it) },
+    startOnPhone: Boolean = false,
+) = key(a.workspace,startOnPhone) {
     val scope = rememberCoroutineScope()
     val resolver = LocalContext.current.contentResolver
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val owner = LocalLifecycleOwner.current
+    val lifecycle = owner.lifecycle
+    val entry = owner as? NavBackStackEntry
+    val navigation = LocalPickerNavigation.current
     val latest by rememberUpdatedState(a)
-    val state = remember(a.connection,FileScope.current(a),lifecycle) {
-        FileWorkspace(a, scope, resolver) {
-            latest.connection === a.connection && !latest.covered && lifecycle.currentState == Lifecycle.State.RESUMED
+    val route = FileScope.current(a)
+    val state = remember(a.connection,route,lifecycle,startOnPhone) {
+        FileWorkspace(a, scope, resolver, startOnPhone) {
+            latest.connection === a.connection && FileScope.current(latest) == route && !latest.covered &&
+                lifecycle.currentState == Lifecycle.State.RESUMED &&
+                (navigation == null || entry != null && navigation.currentBackStackEntry === entry)
         }
     }
     DisposableEffect(state, lifecycle) {
@@ -48,7 +58,8 @@ fun Files(a: Actions, name: String, reconnect: @Composable (Actions) -> Unit = {
     state.preview?.let { SftpTextPreview(state.endpoint ?: name,it) { state.preview = null } }
     val host = a.connection?.host
     val config = host?.config
-    val subtitle = state.endpoint?.let { s(R.string.file_workspace,it) } ?: name
+    val subtitle = if (state.tab == 1) s(R.string.phone)
+        else state.endpoint?.let { s(R.string.file_workspace,it) } ?: name
     ScreenScaffold(s(R.string.files), subtitle, a.back, scroll = false) {
         SegmentedTabs(listOf(s(R.string.file_remote),s(R.string.phone),s(R.string.file_transfers)),state.tab) {
             state.tab = it
@@ -79,7 +90,7 @@ fun Files(a: Actions, name: String, reconnect: @Composable (Actions) -> Unit = {
                 session == null -> Unit
                 else -> RemoteFiles(state,session,config.directory,upload,download)
             }
-            1 -> PhoneFiles(state,a.preview,upload,{ pick(FileChoice.Folder) },{ a.go(Page.Devices) })
+            1 -> PhoneFiles(state,a.preview,session,upload,{ pick(FileChoice.Folder) },{ a.go(Page.Devices) })
             else -> Transfers(state)
         }
     }

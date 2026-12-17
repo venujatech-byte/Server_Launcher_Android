@@ -32,7 +32,7 @@ private fun DocumentTransfer.row() = TransferRow(name,when (this) {
 /** Scoped to this workspace screen. A document picker result never changes the selected host. */
 internal class FileWorkspace(
     private val actions: Actions, private val scope: CoroutineScope, private val resolver: ContentResolver,
-    private val foreground: () -> Boolean = { true },
+    startOnPhone: Boolean = false, private val foreground: () -> Boolean = { true },
 ) {
     private val connection = actions.connection
     private val route = FileScope.current(actions)
@@ -41,7 +41,7 @@ internal class FileWorkspace(
     val endpoint = connection?.host?.config?.let { accountEndpoint(it.address,it.port.toInt(),it.user) }
     private var pending: Job? = null
     private var retired = false
-    var tab by mutableIntStateOf(if (connection == null) 1 else 0)
+    var tab by mutableIntStateOf(if (startOnPhone || connection == null) 1 else 0)
     var directory by mutableStateOf<RemoteDirectory?>(null)
         private set
     var busy by mutableStateOf(false)
@@ -60,9 +60,12 @@ internal class FileWorkspace(
     var phone by mutableStateOf<PhoneGrant?>(null)
     var review by mutableStateOf<List<DocumentTransfer.Upload>?>(null)
 
+    fun ownsPhoneGrant(grant: PhoneGrant) = phone === grant && tab == 1 && !busy &&
+        !retired && scope.isActive && !actions.preview && foreground() && FileScope.current(actions) == route
+
     fun clearHistory() { history = emptyList() }
     fun cancel() { pending?.cancel() }
-    fun dispose() { retired = true; onStop() }
+    fun dispose() { retired = true; phone = null; onStop() }
 
     fun onStop() {
         cancel()

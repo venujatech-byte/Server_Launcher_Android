@@ -24,9 +24,16 @@ import dev.serverlauncher.ui.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
+import uniffi.server_launcher_core.RemoteDirectory
+import uniffi.server_launcher_core.Session
 
 /** Held only by the current Files screen. No persisted grant and no filesystem path conversion. */
 internal data class PhoneGrant(val tree: Uri, val trail: PhoneTrail) {
+    fun file(entry: PhoneItem): Uri? {
+        if (entry.directory || !trail.accepts(entry.id)) return null
+        return DocumentsContract.buildDocumentUriUsingTree(tree,entry.id).takeIf(::validGrantUri)
+    }
+
     fun children(resolver: ContentResolver): Pair<List<PhoneItem>,Boolean> {
         val childUri = DocumentsContract.buildChildDocumentsUriUsingTree(tree,trail.current.id)
         val projection = arrayOf(Document.COLUMN_DOCUMENT_ID,Document.COLUMN_DISPLAY_NAME,Document.COLUMN_MIME_TYPE,
@@ -48,20 +55,28 @@ internal data class PhoneGrant(val tree: Uri, val trail: PhoneTrail) {
     }
 }
 
+private class PhoneSelection(
+    val item: PhoneItem, val uri: Uri, val owner: Session?, val remote: RemoteDirectory?,
+)
+
 @Composable
-internal fun PhoneFiles(state: FileWorkspace, preview: Boolean, pick: () -> Unit, choose: () -> Unit, deviceFiles: () -> Unit) {
+internal fun PhoneFiles(
+    state: FileWorkspace, preview: Boolean, session: Session?,
+    pick: () -> Unit, choose: () -> Unit, deviceFiles: () -> Unit,
+) {
     val resolver = LocalContext.current.contentResolver
     val grant = state.phone
     if (grant == null) {
         InfoBanner(Tone.Info,s(R.string.file_phone_grant),s(R.string.file_phone_help),R.drawable.ic_smartphone)
         Spacer(Modifier.height(16.dp))
         if (!preview && !state.busy) BottomActions(s(R.string.file_choose_folder),choose,icon = R.drawable.ic_folder)
-        if (state.endpoint == null && !preview) TextButton(deviceFiles) { Text(s(R.string.file_device_preview)) }
+        if (!preview) TextButton(deviceFiles) { Text(s(R.string.file_device_preview)) }
         if (state.directory == null) TextButton({ state.tab = 0 }) { Text(s(R.string.file_browse)) }
         else if (!state.busy) TextButton(pick) { Text(s(R.string.file_phone_select)) }
         return
     }
     var query by remember(grant) { mutableStateOf("") }
+    var selection by remember(grant) { mutableStateOf<PhoneSelection?>(null) }
     var listing by remember(grant) { mutableStateOf<Pair<List<PhoneItem>,Boolean>?>(null) }
     var failed by remember(grant) { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -77,6 +92,20 @@ internal fun PhoneFiles(state: FileWorkspace, preview: Boolean, pick: () -> Unit
     val shown = remember(query,listing) {
         listing?.first?.let { rows -> if (query.isEmpty()) rows else rows.filter { it.label.contains(query,true) } }
     }
+    selection?.let { chosen ->
+        fun current() = selection === chosen && state.ownsPhoneGrant(grant) &&
+            listing?.first?.any { it === chosen.item } == true
+        fun mayUpload() = current() && chosen.remote != null && state.directory === chosen.remote &&
+            chosen.owner?.let(state::owns) == true
+        val upload: (() -> Unit)? = if (mayUpload()) ({
+            if (mayUpload()) {
+                selection = null
+                state.reviewUpload(requireNotNull(chosen.remote).path,listOf(chosen.uri))
+            }
+        }) else null
+        PhoneFileReview(chosen.item,chosen.uri,::current,upload,
+            { if (selection === chosen) selection = null },{ state.error = it })
+    }
     SectionHeader(grant.trail.current.label.ifEmpty { s(R.string.file_granted_folder) },s(R.string.file_choose_folder),choose)
     SearchField(query,s(R.string.file_search),{ query = it })
     Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceBetween) {
@@ -89,7 +118,6 @@ internal fun PhoneFiles(state: FileWorkspace, preview: Boolean, pick: () -> Unit
     else if (shown == null) Text(s(R.string.file_busy),color = Muted,style = Body)
     else {
         if (listing?.second == true) Text(s(R.string.file_phone_partial),color = Orange,style = Body)
-        if (state.directory == null) Text(s(R.string.file_ssh_first),color = Muted,style = Body)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             if (shown.isEmpty()) item { Text(s(R.string.file_empty),style = Body,color = Muted) }
             items(shown,key = { it.id }) { entry ->
@@ -97,15 +125,17 @@ internal fun PhoneFiles(state: FileWorkspace, preview: Boolean, pick: () -> Unit
                     ListRow(if (entry.directory) R.drawable.ic_folder else R.drawable.ic_file_text,entry.label,
                         if (entry.directory) s(R.string.file_folder) else fileSize(entry.size),
                         if (entry.directory) Tone.Warn else Tone.Info, {
-                            val remote = state.directory
-                            when {
-                                state.busy -> Unit
-                                entry.directory -> {
-                                    val next = grant.trail.enter(entry)
-                                    if (next == null) state.error = R.string.file_invalid else state.phone = grant.copy(trail = next)
+                            if (!state.ownsPhoneGrant(grant)) return@ListRow
+                            if (entry.directory) {
+                                val next = grant.trail.enter(entry)
+                                if (next == null) state.error = R.string.file_invalid else state.phone = grant.copy(trail = next)
+                            } else {
+                                val uri = grant.file(entry)
+                                if (uri == null) state.error = R.string.file_invalid else {
+                                    val owner = session?.takeIf(state::owns)
+                                    state.error = 0
+                                    selection = PhoneSelection(entry,uri,owner,state.directory.takeIf { owner != null })
                                 }
-                                remote == null -> state.tab = 0
-                                else -> state.reviewUpload(remote.path,listOf(DocumentsContract.buildDocumentUriUsingTree(grant.tree,entry.id)))
                             }
                         })
                 }

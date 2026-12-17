@@ -85,7 +85,7 @@ internal fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = nu
     fun tabFor(page: Page) = when (page) {
             Page.More, Page.Termux, Page.Android, Page.Proot, Page.Setup, Page.Settings,
             Page.Appearance, Page.Keyboard, Page.Startup, Page.Security, Page.Protection, Page.Backups, Page.About, Page.Diagnostics,
-            Page.Shortcuts, Page.Files, Page.Desktop, Page.Logs, Page.LogSettings, Page.Devices,
+            Page.Shortcuts, Page.Files, Page.PhoneFiles, Page.Desktop, Page.Logs, Page.LogSettings, Page.Devices,
             Page.Services, Page.System, Page.Http, Page.Apps -> Page.More
             Page.Review, Page.Console, Page.Commands, Page.Scripts -> Page.Console
             Page.Placeholder, Page.Listeners -> current.tab

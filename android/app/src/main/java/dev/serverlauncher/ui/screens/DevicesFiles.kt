@@ -165,8 +165,8 @@ internal fun DeviceFiles(a: Actions) {
             onClick = { launch(DevicePick.DOCUMENT) { file.launch(arrayOf("*/*")) } })
         ListRow(R.drawable.ic_smartphone, "Choose photos", "Up to nine images · tap the preview to zoom",
             onClick = { launch(DevicePick.PHOTO) { photo.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) } })
-        ListRow(R.drawable.ic_folder, "Browse a folder", "Open Files and select This phone",
-            onClick = { if (!busy && !a.covered) a.go(Page.Files) })
+        ListRow(R.drawable.ic_folder, "Browse a folder", "Choose a phone folder with Android",
+            onClick = { if (!busy && !a.covered) a.go(Page.PhoneFiles) })
     }
     Spacer(Modifier.height(16.dp))
     if (busy) Text("Working…", style = Body, color = Blue)

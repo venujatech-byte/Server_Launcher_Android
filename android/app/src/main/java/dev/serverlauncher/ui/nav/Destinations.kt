@@ -10,7 +10,7 @@ import kotlinx.serialization.Serializable
 
 enum class Page { Home, Servers, Console, Docker, More, Quick, Phone, Android, Termux, Setup,
     Proot, Review, Overview, Add, General, Ssh, Trust, Power, Listeners,
-    Files, Desktop, Scripts, Commands, Services, Logs, LogSettings, Apps, System, Http, Devices,
+    Files, PhoneFiles, Desktop, Scripts, Commands, Services, Logs, LogSettings, Apps, System, Http, Devices,
     Settings, Appearance, Keyboard, Shortcuts, Startup, Security, Protection, Backups, About, Diagnostics, Placeholder }
 
 @Serializable
@@ -59,6 +59,7 @@ internal fun Destination(route: Route, a: Actions, host: Host?, linked: Boolean,
             else MissingTarget(a, name)
         Page.Listeners -> Listeners(a, name, samples)
         Page.Files -> Files(a, name)
+        Page.PhoneFiles -> Files(a, name, startOnPhone = true)
         Page.Desktop -> Desktop(a, name)
         Page.Services -> Services(a, name)
         Page.Logs -> ActivityLogs(a, name)
