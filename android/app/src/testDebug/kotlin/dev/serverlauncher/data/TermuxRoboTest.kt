@@ -23,6 +23,7 @@ internal class CapturingTermuxContext(app: Context) : ContextWrapper(app) {
     var granted = true
     var reject = false
     var denyForeground = false
+    var startReply: ((Intent) -> ComponentName?)? = null
     var starts = 0
     val sent = mutableListOf<Intent>()
     val activityStarts = mutableListOf<ComponentName>()
@@ -32,12 +33,15 @@ internal class CapturingTermuxContext(app: Context) : ContextWrapper(app) {
         return if (granted) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED
     }
     override fun startService(service: Intent): ComponentName = throw AssertionError("No background fallback")
-    override fun startForegroundService(service: Intent): ComponentName {
+    override fun startForegroundService(service: Intent): ComponentName? {
         starts++
         if (denyForeground) throw IllegalStateException("Synthetic foreground service denial")
         if (reject) throw SecurityException("Synthetic denied")
-        sent.add(service)
-        return requireNotNull(service.component)
+        val expected = requireNotNull(service.component)
+        val reply = startReply
+        val result = if (reply != null) reply(service) else expected
+        if (result == expected) sent.add(service)
+        return result
     }
 }
 internal abstract class TermuxFixture {
@@ -49,7 +53,7 @@ internal abstract class TermuxFixture {
                         permission: Int = PermissionInfo.PROTECTION_DANGEROUS, suspended: Boolean = false) {
         val manager = shadowOf(fake.packageManager)
         val ai = ApplicationInfo().also {
-            it.name = PKG; it.packageName = PKG; it.uid = 20123; it.enabled = true; it.targetSdkVersion = 35
+            it.name = PKG; it.packageName = PKG; it.uid = 20123; it.enabled = true; it.targetSdkVersion = 28
             if (suspended) it.flags = it.flags or ApplicationInfo.FLAG_SUSPENDED
         }
         manager.installPackage(PackageInfo().apply {

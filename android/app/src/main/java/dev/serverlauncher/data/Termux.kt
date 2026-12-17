@@ -16,6 +16,16 @@ import uniffi.server_launcher_core.checkAccess
 import uniffi.server_launcher_core.listDistros
 import java.util.UUID
 
+private enum class TermuxStart(val failure: Int = 0) {
+    Accepted,
+    Interrupted(R.string.termux_probe_interrupted),
+    PermissionChanged(R.string.termux_start_permission_changed),
+    InstallChanged(R.string.termux_start_install_changed),
+    Denied(R.string.termux_start_denied),
+    Unavailable(R.string.termux_start_unavailable),
+    Blocked(R.string.termux_start_blocked)
+}
+
 private fun CommandSpec.request(interactive: Boolean = false) =
     TermuxRequest(path, arguments, workingDirectory = workdir, interactive = interactive)
 
@@ -105,14 +115,35 @@ class Termux internal constructor(private val context: Context, private val visi
         catch (_: RuntimeException) { failed() }
     }
 
-    private fun failed() = Toast.makeText(context, R.string.termux_failed, Toast.LENGTH_LONG).show()
+    private fun failed(message: Int = R.string.termux_failed) =
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
 
-    private fun send(request: TermuxRequest, callback: PendingIntent?, userOpensTerminal: Boolean = false): Boolean = try {
+    private fun send(request: TermuxRequest, callback: PendingIntent?,
+                     userOpensTerminal: Boolean = false): TermuxStart {
+        if (retired || !visible()) return TermuxStart.Interrupted
+        if (!allowed) return TermuxStart.PermissionChanged
         val intent = request.termuxIntent(callback, userOpensTerminal)
+        val target = requireNotNull(intent.component)
         // RunCommandService promotes itself in onCreate/onStartCommand on API 26+.
-        // Request it once while resumed. An OS denial must not trigger a second dispatch.
-        !retired && visible() && allowed && context.startForegroundService(intent) == intent.component
-    } catch (_: RuntimeException) { false }
+        // Request it once while resumed. Never retry with a different API.
+        val started = try {
+            if (context.startForegroundService(intent) == target) return TermuxStart.Accepted
+            TermuxStart.Unavailable
+        } catch (_: SecurityException) {
+            TermuxStart.Denied
+        } catch (_: IllegalStateException) {
+            TermuxStart.Blocked
+        } catch (_: RuntimeException) {
+            TermuxStart.Unavailable
+        }
+        // Android may revoke permission or replace the package between check and dispatch.
+        val live = context.termuxBinding() as? TermuxBinding.Ready ?: return TermuxStart.Unavailable
+        return when {
+            live.identity != binding -> TermuxStart.InstallChanged
+            context.checkSelfPermission(PERMISSION) != PackageManager.PERMISSION_GRANTED -> TermuxStart.PermissionChanged
+            else -> started
+        }
+    }
 
     private suspend fun dispatch(request: TermuxRequest, timeoutMillis: Long, probe: Boolean = false): TermuxResult {
         request.validationError?.let { return TermuxResult(message = it) }
@@ -126,19 +157,22 @@ class Termux internal constructor(private val context: Context, private val visi
         // A foreground receipt can contain the terminal transcript. Prompts and results stay in Termux.
         if (request.interactive) {
             currentCoroutineContext().ensureActive()
-            val status = if (send(request, null)) "Sent to Termux. Open Termux to finish and check the result."
-                else context.getString(R.string.termux_failed)
+            val started = send(request, null)
+            val status = if (started == TermuxStart.Accepted) "Sent to Termux. Open Termux to finish and check the result."
+                else context.getString(started.failure)
             return TermuxResult(message = status)
         }
         val generation = revision
         val approved = approval
         val id = UUID.randomUUID().toString()
-        val callback = context.termuxReceipt(id) ?: return TermuxResult(message = context.getString(R.string.termux_failed))
+        val callback = context.termuxReceipt(id)
+            ?: return TermuxResult(message = context.getString(R.string.termux_reply_unavailable))
         val response = TermuxCallbacks.register(id)
         pending[id] = callback
         return try {
             currentCoroutineContext().ensureActive()
-            if (!send(request, callback)) return TermuxResult(message = context.getString(R.string.termux_failed))
+            val started = send(request, callback)
+            if (started != TermuxStart.Accepted) return TermuxResult(message = context.getString(started.failure))
             val result = try {
                 withTimeoutOrNull(timeoutMillis) { response.await() }
             } catch (cancelled: CancellationException) {
@@ -177,7 +211,15 @@ class Termux internal constructor(private val context: Context, private val visi
         try {
             val result = dispatch(checkAccess().request(), 15_000L, probe = true)
             // An echo arriving after the user leaves setup is not ongoing consent.
-            if (generation != revision || !visible() || !current()) return@withContext false
+            if (retired || !visible() || !current()) return@withContext false
+            if (generation != revision) {
+                linkError = context.getString(when {
+                    !installed -> R.string.termux_start_unavailable
+                    !allowed -> R.string.termux_start_permission_changed
+                    else -> R.string.termux_start_install_changed
+                })
+                return@withContext false
+            }
             if (result.verifiesLink() && allowed && binding != null) {
                 prefs.edit().putString("linkedInstall", binding).remove("linked").apply()
                 if (!linked) profileError = null // Relinking retires the previous guest access error.
@@ -185,6 +227,7 @@ class Termux internal constructor(private val context: Context, private val visi
                 linked = true
             } else {
                 disconnect()
+                refresh()
                 linkError = when {
                     result.fileMissing -> context.getString(R.string.termux_probe_missing)
                     result.message != null -> result.message
@@ -232,10 +275,13 @@ class Termux internal constructor(private val context: Context, private val visi
         val validProfile = request.path != TERMUX_BIN + "proot-distro" ||
             (!checkingProfiles && request.argv.firstOrNull() == "login" &&
                 request.argv.getOrNull(1)?.let { it == selectedProfile && it in profiles } == true)
-        val accepted = visible() && linked && validProfile && request.validationError == null &&
-            send(request, null, userOpensTerminal = true)
-        if (!accepted) failed()
-        return accepted
+        if (!visible() || !linked || !validProfile || request.validationError != null) {
+            failed()
+            return false
+        }
+        val started = send(request, null, userOpensTerminal = true)
+        if (started != TermuxStart.Accepted) failed(started.failure)
+        return started == TermuxStart.Accepted
     }
 }
 

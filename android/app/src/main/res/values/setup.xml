@@ -43,7 +43,13 @@
     <string name="termux_disabled">Termux is installed but disabled or suspended. Check its Android app settings, then open Termux.</string>
     <string name="termux_unsupported_short">RUN_COMMAND unavailable</string>
     <string name="termux_unsupported">Termux is installed, but this build does not expose a usable RUN_COMMAND service. Check compatible builds. Back up your Termux files before switching sources.</string>
-    <string name="termux_probe_timeout">Termux did not reply within 15 seconds. Open Termux, finish first setup and return here to check again.</string>
+    <string name="termux_start_permission_changed">Android command permission changed. Grant command access for this Server Launcher app, then check again.</string>
+    <string name="termux_start_install_changed">Termux access changed. Return to Link Termux and check access again.</string>
+    <string name="termux_start_denied">Android denied the Termux request. Check the command permission and that Termux is enabled, then try once more.</string>
+    <string name="termux_start_unavailable">The Termux command service is unavailable. Open Termux to confirm it runs, then return here to check again.</string>
+    <string name="termux_start_blocked">Android blocked starting the Termux command service. Return here with Server Launcher open and check again.</string>
+    <string name="termux_reply_unavailable">Could not prepare a reply from Termux. No command was sent.</string>
+    <string name="termux_probe_timeout">The request was sent, but Termux did not reply within 15 seconds. Open Termux, finish first setup if needed, then return here to check again.</string>
     <string name="termux_probe_interrupted">Check interrupted. Stay on this screen while Termux replies.</string>
     <string name="termux_probe_missing">Termux may still need first-time setup. Open Termux and wait for the shell prompt. Run:\n\&quot;$PREFIX/bin/echo\&quot; launcher-ok\nIf it prints launcher-ok, return here and tap Check access.</string>
     <string name="termux_probe_exit">The test failed. In Termux, run:\n\&quot;$PREFIX/bin/echo\&quot; launcher-ok\nIt should print launcher-ok.</string>

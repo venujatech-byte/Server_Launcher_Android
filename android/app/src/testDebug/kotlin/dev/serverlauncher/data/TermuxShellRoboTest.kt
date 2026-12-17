@@ -1,6 +1,8 @@
 package dev.serverlauncher.data
 
+import android.content.ComponentName
 import android.os.Looper
+import java.time.Duration
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -42,8 +44,10 @@ internal class TermuxShellRoboTest : TermuxFixture() {
     // Do not pause a pre-authorized activity: a resume can hide a broken route transition.
     @Test fun authorizedRouteChecksAccessWithoutLeavingTheActivity() = link(grant = false)
     @Test fun freshRouteChecksAccessOnlyAfterPermissionReturns() = link(grant = true)
+    @Test fun dispatchRefusalsAndLateReplyAreDistinctOnTheActualSetupRoute() =
+        link(grant = false, refusals = true)
 
-    private fun link(grant: Boolean) = withHostCore {
+    private fun link(grant: Boolean, refusals: Boolean = false) = withHostCore {
         integration.disconnect()
         integration.retire()
         val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
@@ -90,7 +94,7 @@ internal class TermuxShellRoboTest : TermuxFixture() {
             ui.onNodeWithContentDescription(title).assertIsDisplayed().performClick()
             settle()
             ui.onNode(hasText(title) and heading).assertIsDisplayed()
-            if (grant) {
+            fun grantCommandAccess() {
                 ui.onNode(hasText(activity.getString(R.string.grant)) and hasText(activity.getString(R.string.only_app)))
                     .performScrollTo().assertIsDisplayed().performClick()
                 owner.pause()
@@ -100,13 +104,72 @@ internal class TermuxShellRoboTest : TermuxFixture() {
                 owner.resume()
                 settle()
             }
+            if (grant) grantCommandAccess()
             val settings = fake.getSharedPreferences("integration", 0)
             assertFalse(settings.contains("linkedInstall"))
             assertEquals(0, fake.starts)
-            ui.onNodeWithText(activity.getString(R.string.check_access)).assertIsDisplayed().assertIsEnabled().performClick()
-            ui.waitForIdle()
-            assertEquals("A fully resumed route must reach the service once", 1, fake.starts)
-            val sent = fake.sent.single()
+            fun checkAccess() {
+                val previous = fake.starts
+                ui.onNodeWithText(activity.getString(R.string.check_access))
+                    .assertIsDisplayed().assertIsEnabled().performClick()
+                ui.waitForIdle()
+                assertEquals("One explicit service dispatch", previous + 1, fake.starts)
+            }
+            fun expectFailure(reason: Int) {
+                settle()
+                ui.onNodeWithText(activity.getString(reason)).performScrollTo().assertIsDisplayed()
+                ui.onNodeWithText("Synthetic", substring = true).assertDoesNotExist()
+                assertFalse(settings.contains("linkedInstall"))
+            }
+            if (refusals) {
+                fake.reject = true
+                checkAccess()
+                expectFailure(R.string.termux_start_denied)
+                fake.reject = false
+
+                fake.denyForeground = true
+                checkAccess()
+                expectFailure(R.string.termux_start_blocked)
+                fake.denyForeground = false
+
+                fake.startReply = { null }
+                checkAccess()
+                expectFailure(R.string.termux_start_unavailable)
+                fake.startReply = { ComponentName("dev.synthetic.other", "dev.synthetic.OtherService") }
+                checkAccess()
+                expectFailure(R.string.termux_start_unavailable)
+
+                fake.startReply = {
+                    fake.granted = false
+                    throw SecurityException("Synthetic permission loss")
+                }
+                checkAccess()
+                expectFailure(R.string.termux_start_permission_changed)
+                assertTrue(fake.sent.isEmpty())
+                assertEquals(5, fake.starts)
+                fake.startReply = null
+                grantCommandAccess()
+                assertEquals(5, fake.starts)
+                ui.onNodeWithText(activity.getString(R.string.termux_start_permission_changed)).assertDoesNotExist()
+
+                checkAccess()
+                ui.onNodeWithText(activity.getString(R.string.checking)).assertIsDisplayed()
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(16))
+                expectFailure(R.string.termux_probe_timeout)
+                deliver(data("launcher-ok\n"))
+                expectFailure(R.string.termux_probe_timeout)
+                assertEquals(6, fake.starts)
+
+                checkAccess()
+                fake.granted = false
+                respond(data("launcher-ok\n"))
+                expectFailure(R.string.termux_start_permission_changed)
+                grantCommandAccess()
+                assertEquals(7, fake.starts)
+            }
+
+            checkAccess()
+            val sent = fake.sent.last()
             assertEquals(TERMUX_BIN + "echo", sent.getStringExtra("com.termux.RUN_COMMAND_PATH"))
             assertArrayEquals(arrayOf("launcher-ok"), sent.getStringArrayExtra("com.termux.RUN_COMMAND_ARGUMENTS"))
             assertTrue(sent.getBooleanExtra("com.termux.RUN_COMMAND_BACKGROUND", false))
@@ -115,7 +178,7 @@ internal class TermuxShellRoboTest : TermuxFixture() {
             settle()
             ui.onNode(hasText(activity.getString(R.string.runtime_title)) and heading).assertIsDisplayed()
             assertEquals("20123:11:22", settings.getString("linkedInstall", null))
-            assertEquals(1, fake.starts)
+            assertEquals(if (refusals) 8 else 1, fake.starts)
             assertNull(pending)
             assertNull(shadowOf(activity).nextStartedActivity)
         } finally { owner.pause().stop().destroy() }

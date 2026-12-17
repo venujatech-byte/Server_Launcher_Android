@@ -41,6 +41,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+private data class SetupFailure(val reason: String, val service: TermuxBinding?, val allowed: Boolean)
+
 @Composable
 fun Setup(a: Actions, previewInstalled: Boolean, initialFailure: String? = null,
           onLinked: () -> Unit = { a.go(Page.Termux) }) {
@@ -59,21 +61,30 @@ fun Setup(a: Actions, previewInstalled: Boolean, initialFailure: String? = null,
     val busy = probe != null
     val leave = { probe?.cancel(); a.back() }
     BackHandler(enabled = busy, onBack = leave)
-    var failure by remember(app, state, allowed) { mutableStateOf(initialFailure) }
+    // Bind each visible message to the state it actually describes, including a failed start
+    // that revealed a permission or package change. A later change must clear that message.
+    var issue by remember(app) { mutableStateOf(initialFailure?.let { SetupFailure(it,state,allowed) }) }
+    fun showFailure(reason: String?) {
+        issue = reason?.let { SetupFailure(it,app?.serviceState,app?.allowed == true) }
+    }
+    val failure = issue?.takeIf { it.service == state && it.allowed == allowed }?.reason
+    LaunchedEffect(state,allowed) {
+        if (issue?.let { it.service != state || it.allowed != allowed } == true) issue = null
+    }
     fun interruptCheck() {
-        if (probe != null) failure = context.getString(R.string.termux_probe_interrupted)
+        if (probe != null) showFailure(context.getString(R.string.termux_probe_interrupted))
         probe?.cancel()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { interruptCheck() }
     LaunchedEffect(a.covered) { if (a.covered) interruptCheck() }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         app?.refresh()
-        failure = if (it && app?.allowed == true) null else context.getString(R.string.termux_permission_help)
+        showFailure(if (it && app?.allowed == true) null else context.getString(R.string.termux_permission_help))
     }
     fun open(intent: Intent) {
         if (app == null) pending()
         else try { context.startActivity(intent) }
-        catch (_: RuntimeException) { failure = context.getString(R.string.termux_settings_missing) }
+        catch (_: RuntimeException) { showFailure(context.getString(R.string.termux_settings_missing)) }
     }
     fun details(id: String) = open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$id")))
     val settings = { details(context.packageName) }
@@ -91,10 +102,10 @@ fun Setup(a: Actions, previewInstalled: Boolean, initialFailure: String? = null,
         app?.refresh()
         when {
             app == null -> pending()
-            !app.installed -> failure = context.getString(R.string.termux_not_found)
+            !app.installed -> showFailure(context.getString(R.string.termux_not_found))
             app.allowed -> settings()
             else -> try { permission.launch(PERMISSION) }
-            catch (_: RuntimeException) { failure = context.getString(R.string.termux_permission_help) }
+            catch (_: RuntimeException) { showFailure(context.getString(R.string.termux_permission_help)) }
         }
     }
     val primary = when {
@@ -110,17 +121,17 @@ fun Setup(a: Actions, previewInstalled: Boolean, initialFailure: String? = null,
         if (app == null) pending() else if (probe == null && !covered) {
             app.refresh()
             when {
-                !app.installed -> failure = context.getString(R.string.termux_not_found)
-                !app.allowed -> failure = context.getString(R.string.termux_permission_help)
+                !app.installed -> showFailure(context.getString(R.string.termux_not_found))
+                !app.allowed -> showFailure(context.getString(R.string.termux_permission_help))
                 else -> {
-                    failure = null
+                    showFailure(null)
                     probe = scope.launch(start = CoroutineStart.LAZY) {
                         try {
                             val verified = app.verify { !covered && lifecycle.currentState == Lifecycle.State.RESUMED }
                             ActivityLog.record(a.workspace, ActivityKind.Runtime,
                                 if (verified) ActivityResultCode.Success else ActivityResultCode.Failed)
                             if (verified) onLinked()
-                            else failure = app.linkError ?: context.getString(R.string.termux_probe_interrupted)
+                            else showFailure(app.linkError ?: context.getString(R.string.termux_probe_interrupted))
                         } finally { probe = null }
                     }
                     probe?.start()
