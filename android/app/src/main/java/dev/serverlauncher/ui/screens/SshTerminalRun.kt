@@ -19,11 +19,12 @@ internal class SshTerminalRun(
 ) {
     private var peer: SshTerminal? = null
     private var stream: Job? = null
-    private var write: Job? by mutableStateOf(null)
+    private var write: Job? = null
+    private val pending = TerminalInputQueue()
     private val chunks = mutableStateListOf<TerminalChunk>()
     private var index = 0L
     val output: List<TerminalChunk> get() = chunks
-    val sending get() = write != null
+    fun acceptsInput() = peer?.let(::owns) == true
     var phase by mutableStateOf(TerminalPhase.Review)
         private set
     var notice by mutableIntStateOf(0)
@@ -72,14 +73,11 @@ internal class SshTerminalRun(
     }
 
     fun text(value: String): Boolean {
-        if (value.reviewedUtf8Size() !in 1..1024) return false
-        return dispatch { target ->
-            val bytes = value.encodeToByteArray()
-            try { target.sendText(bytes) } finally { bytes.fill(0) }
-        }
+        if (!acceptsInput() || value.reviewedUtf8Size() !in 1..1024) return false
+        return dispatch(TerminalWrite.Text(value.encodeToByteArray()))
     }
 
-    fun key(value: TerminalKey): Boolean = dispatch { it.press(value) }
+    fun key(value: TerminalKey): Boolean = dispatch(TerminalWrite.Key(value))
 
     /** Only the local display; queued native output and unsent input are unaffected. */
     fun clearOutput() {
@@ -87,18 +85,35 @@ internal class SshTerminalRun(
             chunks.clear()
     }
 
-    private fun dispatch(send: suspend (SshTerminal) -> Unit): Boolean {
-        val target = peer ?: return false
-        if (write != null || !owns(target)) return false
+    private fun dispatch(value: TerminalWrite): Boolean {
+        val target = peer
+        if (target == null || !owns(target)) { value.discard(); return false }
+        if (!pending.offer(value)) {
+            // Never skip a keystroke then send the remainder (possibly ending with Enter).
+            finish(R.string.terminal_input_overflow)
+            return false
+        }
+        if (write != null) return true
         val task = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                if (owns(target)) send(target)
+                while (isActive && owns(target) && pending.isNotEmpty) {
+                    val next = pending.take() ?: break
+                    try {
+                        when (next) {
+                            is TerminalWrite.Text -> target.sendText(next.bytes)
+                            is TerminalWrite.Key -> target.press(next.key)
+                        }
+                    } finally { next.discard() }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (isActive && owns(target)) finish(errorLabel(e))
             } finally {
-                if (write === coroutineContext[Job]) write = null
+                if (write === coroutineContext[Job]) {
+                    pending.clear()
+                    write = null
+                }
             }
         }
         write = task
@@ -129,8 +144,9 @@ internal class SshTerminalRun(
     private fun shutdown() {
         val target = peer
         peer = null
-        target?.release()
+        pending.clear()
         write?.cancel()
+        target?.release()
         write = null
         stream?.cancel()
         stream = null

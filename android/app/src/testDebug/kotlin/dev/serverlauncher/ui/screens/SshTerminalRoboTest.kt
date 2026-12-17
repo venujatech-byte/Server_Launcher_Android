@@ -5,6 +5,11 @@ import android.content.ClipboardManager
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.Window
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -48,14 +53,16 @@ class SshTerminalRoboTest {
     private class Peer : SshTerminal(NoHandle) {
         val reply = Channel<String>(32)
         val keys = mutableListOf<TerminalKey>()
+        val sentOrder = mutableListOf<String>()
         var holdWrite: CompletableDeferred<Unit>? = null
         var sent: String? = null
         var bytes: ByteArray? = null
         var retired = 0
         override suspend fun nextOutput(): String? = reply.receiveCatching().getOrNull()
-        override suspend fun press(key: TerminalKey) { keys += key }
+        override suspend fun press(key: TerminalKey) { keys += key; sentOrder += key.name }
         override suspend fun sendText(text: ByteArray) {
             sent = text.decodeToString()
+            sentOrder += "text:" + sent
             bytes = text
             holdWrite?.await()
         }
@@ -83,7 +90,7 @@ class SshTerminalRoboTest {
         Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(value)
     }
 
-    @Test fun consoleRequiresFocusedReviewAndSendsTextAndEnterSeparately() {
+    @Test fun consoleRequiresFocusedReviewAndForwardsDirectImeAndManualKeys() {
         val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val peer = Owner()
         val config = HostConfig("terminal-fixture","Test host","host.invalid",22u,"tester","",true,false,30u,true)
@@ -110,36 +117,36 @@ class SshTerminalRoboTest {
             action("Open terminal").assertIsEnabled().performClick()
             ui.waitForIdle()
             assertEquals(1,peer.opens)
-            val text = ui.onNodeWithContentDescription("Text to send")
+            lateinit var ime: InputConnection
             ui.runOnIdle {
                 checkNotNull(controller.get().getSystemService(ClipboardManager::class.java))
                     .setPrimaryClip(ClipData.newPlainText("Fixture","Not typed"))
-            }
-            text.performClick()
-            ui.runOnIdle {
+                val editor = window.editor()
+                ime = editor.ime()
                 val now = SystemClock.uptimeMillis()
                 for ((key,meta) in listOf(KeyEvent.KEYCODE_V to KeyEvent.META_CTRL_LEFT_ON,
                     KeyEvent.KEYCODE_V to KeyEvent.META_META_RIGHT_ON,
                     KeyEvent.KEYCODE_INSERT to KeyEvent.META_SHIFT_LEFT_ON, KeyEvent.KEYCODE_PASTE to 0)) {
-                    // Send real modifier bits; the Compose test injector can deliver an ordinary 'v'.
                     for (press in listOf(KeyEvent.ACTION_DOWN,KeyEvent.ACTION_UP))
-                        assertTrue(window.decorView.dispatchKeyEvent(KeyEvent(now,now,press,key,0,meta)))
+                        assertTrue(editor.dispatchKeyEvent(KeyEvent(now,now,press,key,0,meta)))
                 }
+                assertFalse(ime.performContextMenuAction(android.R.id.paste))
+                assertFalse(ime.commitText("Do not type\n",1))
+                assertTrue(ime.setComposingText("initial",1))
+                assertNull(peer.terminal.sent)
+                assertTrue(ime.commitText("print status λ",1))
+                assertTrue(ime.performEditorAction(EditorInfo.IME_ACTION_NONE))
+                for (action in listOf(KeyEvent.ACTION_DOWN,KeyEvent.ACTION_UP))
+                    assertTrue(editor.dispatchKeyEvent(KeyEvent(now,now,action,KeyEvent.KEYCODE_ESCAPE,0)))
             }
-            action("Send text").assertIsNotEnabled()
-            assertNull(peer.terminal.sent)
-            text.performTextInput("Keyboard-provided draft")
-            action("Send text").assertIsEnabled()
-            assertNull(peer.terminal.sent)
-            text.performTextReplacement("print status")
-            action("Send text").assertIsEnabled().performClick()
             ui.waitForIdle()
-            assertEquals("print status",peer.terminal.sent)
+            assertEquals("print status λ",peer.terminal.sent)
             assertTrue(checkNotNull(peer.terminal.bytes).all { it == 0.toByte() })
-            assertTrue(peer.terminal.keys.isEmpty())
-            action("Enter").performClick()
+            assertEquals(listOf("text:print status λ","ENTER","ESCAPE"),peer.terminal.sentOrder)
+            action("Tab").assertIsDisplayed().performClick()
+            ui.onNodeWithContentDescription("Up arrow").assertIsDisplayed().performClick()
             ui.waitForIdle()
-            assertEquals(listOf(TerminalKey.ENTER),peer.terminal.keys)
+            assertEquals(listOf(TerminalKey.ENTER,TerminalKey.ESCAPE,TerminalKey.TAB,TerminalKey.UP),peer.terminal.keys)
             assertTrue(peer.terminal.reply.trySend("previous line\nsample ").isSuccess)
             ui.waitUntil(5_000) {
                 ui.onAllNodesWithText("sample ").fetchSemanticsNodes().isNotEmpty()
@@ -156,6 +163,11 @@ class SshTerminalRoboTest {
             ui.waitForIdle()
             assertEquals(1,peer.terminal.retired)
             assertTrue(peer.terminal.uniffiIsDestroyed)
+            ui.runOnIdle {
+                assertFalse(ime.commitText("Retired input",1))
+                assertFalse(ime.performEditorAction(EditorInfo.IME_ACTION_NONE))
+            }
+            assertEquals(listOf("text:print status λ","ENTER","ESCAPE","TAB","UP"),peer.terminal.sentOrder)
             ui.onNodeWithText("sample output").assertDoesNotExist()
             assertEquals(1,peer.opens)
         } finally {
@@ -165,7 +177,7 @@ class SshTerminalRoboTest {
     }
 
     @Test @Config(fontScale = 1.5f)
-    fun shellConsoleClearsOnlyTheVisibleTailAndKeepsTheDraftAndStream() {
+    fun shellConsoleClearsOnlyTheVisibleTailAndKeepsTheUncommittedInputAndStream() {
         val key = "uniffi.component.server_launcher_core.libraryOverride"
         val path = System.getenv("LAUNCHER_HOST_CORE")
         org.junit.Assume.assumeTrue("Optional host library for the Shell's activity journal", !path.isNullOrBlank())
@@ -220,8 +232,11 @@ class SshTerminalRoboTest {
             action("Open terminal").assertIsEnabled().performClick()
             ui.waitForIdle()
             clear.assertIsNotEnabled()
-            val draft = ui.onNodeWithContentDescription("Text to send")
-            draft.performTextInput("unsent draft")
+            lateinit var ime: InputConnection
+            ui.runOnIdle {
+                ime = checkNotNull(ShadowDialog.getLatestDialog()?.window).editor().ime()
+                assertTrue(ime.setComposingText("unsent composition",1))
+            }
             assertTrue(transport.terminal.reply.trySend("old output").isSuccess)
             ui.waitUntil(5_000) {
                 ui.onAllNodesWithText("old output").fetchSemanticsNodes().isNotEmpty()
@@ -229,11 +244,13 @@ class SshTerminalRoboTest {
             clear.assertIsDisplayed().assertIsEnabled().performClick()
             ui.onNodeWithText("old output").assertDoesNotExist()
             clear.assertIsNotEnabled()
-            draft.assertTextEquals("unsent draft",includeEditableText = true)
             assertEquals(1,transport.opens)
             assertEquals(0,transport.terminal.retired)
             assertNull(transport.terminal.sent)
             assertTrue(transport.terminal.keys.isEmpty())
+            ui.runOnIdle { assertTrue(ime.finishComposingText()) }
+            ui.waitForIdle()
+            assertEquals("unsent composition",transport.terminal.sent)
             assertSame(transport,route?.session)
             assertTrue(transport.terminal.reply.trySend("subsequent output").isSuccess)
             ui.waitUntil(5_000) {
@@ -275,7 +292,7 @@ class SshTerminalRoboTest {
             owner.terminal.holdWrite = CompletableDeferred()
             assertTrue(run.text(" note "))
             await { owner.terminal.bytes != null }
-            assertFalse(run.key(TerminalKey.ENTER))
+            assertTrue(run.key(TerminalKey.ENTER))
             allowed = false
             run.clearOutput()
             assertEquals((7L..21L).toList(),run.output.map { it.index })
@@ -288,6 +305,26 @@ class SshTerminalRoboTest {
             assertFalse(run.text("late input"))
             run.open()
             assertEquals(1,owner.opens)
+        } finally { run.retire(); owner.close() }
+    }
+
+    @Test fun overflowClosesTheCurrentShellWithoutDroppingEarlierTextThenSubmitting() = runBlocking {
+        val owner = Owner()
+        val run = SshTerminalRun(this,owner) { true }
+        try {
+            run.open()
+            await { run.phase == TerminalPhase.Open }
+            owner.terminal.holdWrite = CompletableDeferred()
+            assertTrue(run.text("first"))
+            await { owner.terminal.bytes != null }
+            repeat(64) { assertTrue(run.key(TerminalKey.LEFT)) }
+            assertFalse(run.key(TerminalKey.ENTER))
+            assertEquals(TerminalPhase.Ended,run.phase)
+            assertEquals(R.string.terminal_input_overflow,run.notice)
+            await { requireNotNull(owner.terminal.bytes).all { it == 0.toByte() } }
+            assertEquals(listOf("text:first"),owner.terminal.sentOrder)
+            assertFalse(run.text("late input"))
+            assertEquals(1,owner.terminal.retired)
         } finally { run.retire(); owner.close() }
     }
 
@@ -333,6 +370,24 @@ class SshTerminalRoboTest {
             assertEquals(1,owner.terminal.retired)
         } finally { run.retire(); owner.close() }
         assertTrue(run.output.isEmpty())
+    }
+
+    private fun Window.editor() = checkNotNull(decorView.terminalInput())
+
+    private fun View.terminalInput(): TerminalKeyboard? {
+        if (this is TerminalKeyboard) return this
+        if (this is ViewGroup) for (i in 0 until childCount) getChildAt(i).terminalInput()?.let { return it }
+        return null
+    }
+
+    private fun TerminalKeyboard.ime(): InputConnection {
+        assertTrue(requestFocus())
+        val info = EditorInfo()
+        val result = checkNotNull(onCreateInputConnection(info))
+        assertTrue(info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0)
+        assertTrue(info.imeOptions and EditorInfo.IME_FLAG_NO_EXTRACT_UI != 0)
+        assertEquals("",result.getTextBeforeCursor(64,0))
+        return result
     }
 
     private suspend fun await(predicate: () -> Boolean) = withTimeout(5_000) {
