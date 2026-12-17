@@ -7,6 +7,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -27,8 +28,11 @@ fun Devices(a: Actions, name: String): Unit = key(a.workspace) {
         SegmentedTabs(listOf("This phone", "Connected", "Files"), tab) { tab = it }
         Spacer(Modifier.height(16.dp))
     }
-    if (tab == 1) key(a.connection?.session, a.integration?.linked) {
-        ConnectedPhones(a, local, target, tabs)
+    if (tab == 1) {
+        val notice = if (local) rememberDeviceTermuxNotice(a) else null
+        key(a.connection?.session, a.integration?.linked) {
+            ConnectedPhones(a, local, target, tabs, notice)
+        }
     } else ScreenScaffold("Devices", "This phone / Android", a.back) {
         tabs()
         if (!a.preview) {
@@ -37,7 +41,8 @@ fun Devices(a: Actions, name: String): Unit = key(a.workspace) {
     }
 }
 
-private fun phoneRequest(a: Actions, local: Boolean, selected: ListedPhone?, probe: PhoneProbe): WorkRequest {
+private fun phoneRequest(a: Actions, local: Boolean, selected: ListedPhone?, probe: PhoneProbe,
+                         blocked: (() -> Unit)?): WorkRequest {
     if (!local) return remoteRequest(a, ActivityKind.Device, R.string.device_read) {
         it.prepareDevice(selected?.serial.orEmpty(), DeviceAction.valueOf(probe.name))
     }
@@ -47,7 +52,7 @@ private fun phoneRequest(a: Actions, local: Boolean, selected: ListedPhone?, pro
         it.integration === integration && integration.linked
     }) {
         PreparedWork(plan.review) {
-            val reply = integration.executeReviewed(plan, 20_000L)
+            val reply = integration.executeReviewed(plan, 20_000L, blocked)
             ExecutionOutput(reply.stdout, reply.stderr, reply.exitCode?.toLong(), reply.truncated, reply.message)
         }
     }
@@ -60,7 +65,8 @@ internal fun WorkRequest.forInventory(captured: Long) = WorkRequest(workspace, k
     { inventoryCurrent(captured) && matches(it) }, prepare)
 
 @Composable
-private fun ConnectedPhones(a: Actions, local: Boolean, target: String, tabs: @Composable () -> Unit) {
+private fun ConnectedPhones(a: Actions, local: Boolean, target: String, tabs: @Composable () -> Unit,
+                            notice: DeviceTermuxNotice?) {
     val available = !a.preview && if (local) a.integration?.linked == true
         else a.verifiedSession != null
     var devices by remember { mutableStateOf<List<ListedPhone>?>(null) }
@@ -81,12 +87,13 @@ private fun ConnectedPhones(a: Actions, local: Boolean, target: String, tabs: @C
             return
         }
         issue = null
-        val request = phoneRequest(a, local, selected, probe)
+        val request = phoneRequest(a, local, selected, probe, notice?.capture())
         review = probe to if (probe == PhoneProbe.DEVICES) request else request.forInventory(captured)
     }
     review?.let { (probe, request) ->
         WorkReview(a, target, request) { result ->
             review = null
+            notice?.finishReview()
             if (result != null) {
                 if (result.outcome != ActivityResultCode.Success) {
                     clear()
@@ -115,8 +122,10 @@ private fun ConnectedPhones(a: Actions, local: Boolean, target: String, tabs: @C
         if (phone == null) tabs()
         issue?.let { WorkspaceNotice("Status unavailable", it, true) }
         if (!available) {
+            if (notice?.shown == true)
+                WorkspaceNotice(s(R.string.link_termux), s(R.string.device_termux_opt_out), true)
             Rows {
-                ListRow(R.drawable.ic_link, if (local) "Link Termux" else "Connect a verified SSH host",
+                ListRow(R.drawable.ic_link, if (local) s(R.string.link_termux) else "Connect a verified SSH host",
                     "ADB must already be installed on the selected runtime.", Tone.Warn,
                     { a.go(if (local) Page.DeviceTermuxSetup else Page.Overview) })
             }

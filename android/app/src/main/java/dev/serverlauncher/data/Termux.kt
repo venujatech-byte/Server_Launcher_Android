@@ -145,7 +145,8 @@ class Termux internal constructor(private val context: Context, private val visi
         }
     }
 
-    private suspend fun dispatch(request: TermuxRequest, timeoutMillis: Long, probe: Boolean = false): TermuxResult {
+    private suspend fun dispatch(request: TermuxRequest, timeoutMillis: Long, probe: Boolean = false,
+                                 onExternalAppsDenied: (() -> Unit)? = null): TermuxResult {
         request.validationError?.let { return TermuxResult(message = it) }
         refresh()
         if (!visible()) return TermuxResult(message = "Return to Server Launcher and review the command again.")
@@ -189,6 +190,7 @@ class Termux internal constructor(private val context: Context, private val visi
                 prefs.edit().remove("linkedInstall").apply()
                 linked = false
                 linkError = result.message
+                onExternalAppsDenied?.invoke()
                 result
             } else result ?: TermuxResult(message = if (probe) context.getString(R.string.termux_probe_timeout)
                 else "No result in time. The process may still be running in Termux.")
@@ -200,7 +202,13 @@ class Termux internal constructor(private val context: Context, private val visi
 
     /** Call only from a user-confirmed review of this exact immutable request. */
     suspend fun executeReviewed(request: TermuxRequest, timeoutMillis: Long = 60_000L): TermuxResult =
-        withContext(Dispatchers.Main.immediate) { dispatch(request, timeoutMillis) }
+        executeReviewed(request, timeoutMillis, null)
+
+    internal suspend fun executeReviewed(request: TermuxRequest, timeoutMillis: Long,
+                                         onExternalAppsDenied: (() -> Unit)?): TermuxResult =
+        withContext(Dispatchers.Main.immediate) {
+            dispatch(request, timeoutMillis, onExternalAppsDenied = onExternalAppsDenied)
+        }
 
     suspend fun verify(current: () -> Boolean = { true }): Boolean = withContext(Dispatchers.Main.immediate) {
         if (retired || verifying || !visible() || !current()) return@withContext false

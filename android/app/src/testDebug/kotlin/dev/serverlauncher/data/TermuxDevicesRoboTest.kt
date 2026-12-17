@@ -37,6 +37,53 @@ internal class TermuxDevicesRoboTest : TermuxFixture() {
         assertNull(shadowOf(activity).nextStartedActivity)
     }
 
+    @Test fun showsOnlyThisReviewedBridgeRefusalAndRetiresItOnFocusOrNavigation() = withConnected {
+        val optOut = activity.getString(R.string.device_termux_opt_out)
+        link()
+
+        beginRead()
+        val unrelated = "allow-external-apps: PRIVATE"
+        respond(data("", 1).apply {
+            putString("stderr", unrelated)
+            putString("stderr_original_length", unrelated.length.toString())
+        })
+        settle()
+        ui.onNodeWithText(optOut).assertDoesNotExist()
+        ui.onNodeWithText("PRIVATE", substring = true).assertDoesNotExist()
+        assertTrue(storage.contains("linkedInstall"))
+
+        beginRead()
+        respond(refusal().apply { putString("errmsg", "Error: $policy\nPRIVATE") })
+        settle()
+        ui.onNodeWithText(optOut).assertIsDisplayed()
+        ui.onNodeWithText("PRIVATE", substring = true).assertDoesNotExist()
+        assertFalse(storage.contains("linkedInstall"))
+        assertEquals(3, fake.starts)
+        link()
+        ui.onNodeWithText(optOut).assertDoesNotExist()
+
+        beginRead()
+        focus(false)
+        focus(true)
+        respond(refusal())
+        settle()
+        ui.onNode(hasText(label) and hasClickAction()).assertIsDisplayed()
+        ui.onNodeWithText(optOut).assertDoesNotExist()
+        assertFalse(storage.contains("linkedInstall"))
+        assertEquals(5, fake.starts)
+        link()
+
+        beginRead()
+        openMore()
+        ui.onNode(hasText(activity.getString(R.string.devices)) and hasClickAction()).assertIsDisplayed()
+        deliver(refusal()) // Retired review: the late reply must not change this route.
+        openConnectedFromMore()
+        ui.onNodeWithText("Review connected devices").assertIsDisplayed()
+        ui.onNodeWithText(optOut).assertDoesNotExist()
+        assertTrue(storage.contains("linkedInstall"))
+        assertEquals(7, fake.starts)
+    }
+
     private fun withConnected(block: Scene.() -> Unit) = withHostCore {
         integration.disconnect()
         integration.retire()
@@ -49,6 +96,8 @@ internal class TermuxDevicesRoboTest : TermuxFixture() {
     }
 
     private inner class Scene : Closeable {
+        private val vault = VaultLease.owners
+        private val ticket = vault.claim(vault.state.value).also { check(it != 0L) }
         private val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val activity = owner.get()
         val label = activity.getString(R.string.link_termux)
@@ -80,9 +129,15 @@ internal class TermuxDevicesRoboTest : TermuxFixture() {
             Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(value)
             settle()
         }
-        fun openConnected() {
-            ui.onNodeWithText(activity.getString(R.string.more)).performClick()
+        fun openMore() {
+            ui.onNode(hasText(activity.getString(R.string.more)) and hasClickAction()).performClick()
             settle()
+        }
+        fun openConnected() {
+            openMore()
+            openConnectedFromMore()
+        }
+        fun openConnectedFromMore() {
             ui.onNode(hasText(activity.getString(R.string.devices)) and hasClickAction()).performClick()
             settle()
             ui.onNodeWithText("Connected").performClick()
@@ -104,6 +159,24 @@ internal class TermuxDevicesRoboTest : TermuxFixture() {
             assertTrue(storage.contains("linkedInstall"))
             assertEquals(before + 1, fake.starts)
         }
-        override fun close() { owner.pause().stop().destroy() }
+        fun beginRead() {
+            val before = fake.starts
+            ui.onNodeWithText("Review connected devices").performClick()
+            settle()
+            val run = ui.onNodeWithText(activity.getString(R.string.once))
+            ui.waitUntil(5_000) { runCatching { run.assertIsEnabled() }.isSuccess }
+            run.performClick()
+            settle()
+            assertEquals(before + 1, fake.starts)
+            val sent = fake.sent.last()
+            assertEquals(TERMUX_BIN + "env", sent.getStringExtra("com.termux.RUN_COMMAND_PATH"))
+            assertEquals(listOf(TERMUX_BIN + "adb", "devices", "-l"),
+                sent.getStringArrayExtra("com.termux.RUN_COMMAND_ARGUMENTS")!!.toList().takeLast(3))
+        }
+        override fun close() {
+            owner.pause().stop().destroy()
+            if (vault.current(ticket)) check(vault.beginClose(ticket))
+            if (vault.state.value.phase == VaultOwners.Phase.Closing) check(vault.closed(ticket))
+        }
     }
 }
