@@ -93,6 +93,53 @@ fn only_tailnet_device_addresses_are_eligible() {
     }
 }
 
+#[test]
+fn eligible_endpoints_keep_order_and_cap_distinct_results() {
+    let endpoints = |addresses: &[&str]| {
+        device_endpoints(addresses.iter().map(|address| address.parse().unwrap()))
+    };
+    let v6 = "[fd7a:115c:a1e0::42]:22";
+    let v4 = "100.64.0.1:22";
+    let second_v4 = "100.64.0.2:22";
+    let second_v6 = "[fd7a:115c:a1e0::43]:22";
+    let rejected = ["127.0.0.1:22", "100.100.100.100:22", "100.64.0.1:2222"];
+    assert!(endpoints(&rejected).is_empty());
+    assert_eq!(endpoints(&[v4]), [v4.parse::<SocketAddr>().unwrap()]);
+    assert_eq!(endpoints(&[v6]), [v6.parse::<SocketAddr>().unwrap()]);
+    assert_eq!(
+        endpoints(&[
+            rejected[0],
+            v6,
+            v6,
+            rejected[1],
+            v4,
+            rejected[2],
+            second_v4,
+            second_v6,
+            "100.64.0.3:22",
+        ]),
+        [v6, v4, second_v4, second_v6].map(|address| address.parse::<SocketAddr>().unwrap())
+    );
+}
+
+#[tokio::test]
+async fn socket_connector_can_pass_a_refusal_before_ssh() {
+    use tokio::net::{TcpListener, TcpSocket, TcpStream};
+
+    // Hold a bound but non-listening loopback port to make refusal deterministic.
+    let refused = TcpSocket::new_v4().unwrap();
+    refused.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let available = listener.local_addr().unwrap();
+    let candidates = [refused.local_addr().unwrap(), available];
+    let stream = tokio::time::timeout(Duration::from_secs(2), TcpStream::connect(&candidates[..]))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stream.peer_addr().unwrap(), available);
+    // No SSH handshake, authentication, external address, or tailnet is involved.
+}
+
 struct Notice(tokio::sync::mpsc::UnboundedSender<String>);
 
 impl TailscaleCheck for Notice {

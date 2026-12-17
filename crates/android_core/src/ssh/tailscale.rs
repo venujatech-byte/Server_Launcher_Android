@@ -15,14 +15,29 @@ pub trait TailscaleCheck: Send + Sync {
 
 type Token = Zeroizing<String>;
 
-// MagicDNS is allowed. Resolve once and connect to the very same address.
+const MAX_DEVICE_ENDPOINTS: usize = 4;
+
+// Resolve once. Only eligible device addresses from this answer can be dialed.
 // CGNAT membership is not an identity check: Verify still requires the pin.
-pub(super) async fn resolve(address: &str) -> Result<SocketAddr, RemoteError> {
-    tokio::net::lookup_host((address, 22))
+pub(super) async fn resolve(address: &str) -> Result<Vec<SocketAddr>, RemoteError> {
+    let resolved = tokio::net::lookup_host((address, 22))
         .await
-        .map_err(|_| Offline)?
-        .find(|endpoint| device(endpoint.ip()))
-        .ok_or(Offline)
+        .map_err(|_| Offline)?;
+    let endpoints = device_endpoints(resolved);
+    (!endpoints.is_empty()).then_some(endpoints).ok_or(Offline)
+}
+
+fn device_endpoints(addrs: impl IntoIterator<Item = SocketAddr>) -> Vec<SocketAddr> {
+    let mut endpoints = Vec::new();
+    for endpoint in addrs {
+        if endpoint.port() == 22 && device(endpoint.ip()) && !endpoints.contains(&endpoint) {
+            endpoints.push(endpoint);
+            if endpoints.len() == MAX_DEVICE_ENDPOINTS {
+                break;
+            }
+        }
+    }
+    endpoints
 }
 
 fn device(ip: IpAddr) -> bool {

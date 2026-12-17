@@ -108,8 +108,10 @@ async fn establish(
     let open = async {
         let options = Arc::new(options);
         let connection = if check.is_some() {
-            let endpoint = tailscale::resolve(&cfg.address).await?;
-            client::connect(options, endpoint, verify).await
+            let endpoints = tailscale::resolve(&cfg.address).await?;
+            // The connector tries another endpoint only on a TCP connect error,
+            // before SSH verification or authentication starts.
+            client::connect(options, endpoints.as_slice(), verify).await
         } else {
             client::connect(options, (cfg.address.as_str(), cfg.port), verify).await
         };
