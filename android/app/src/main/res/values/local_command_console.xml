@@ -13,5 +13,17 @@
     <string name="local_console_stop">Stop waiting</string>
     <string name="local_console_output">Last output</string>
     <string name="local_console_clear">Clear output</string>
-    <string name="local_console_failed">Isolated console unavailable or timed out. No other shell was used.</string>
+    <string name="local_console_failed">Isolated console unavailable. No other shell was used.</string>
+    <string name="local_console_waiting">Waiting for the isolated command. This screen stops waiting after eight seconds.</string>
+    <string name="local_console_bind_refused">Android refused to open the isolated service. No command was sent.</string>
+    <string name="local_console_connection_lost">The isolated service disconnected before returning a result.</string>
+    <string name="local_console_bind_timeout">The isolated service did not connect in time. No command was sent.</string>
+    <string name="local_console_reply_timeout">No result arrived from the isolated service. Cleanup was requested.</string>
+    <string name="local_console_tool_unavailable">Android could not start this command in isolation. No other shell was used.</string>
+    <string name="local_console_tool_failed">The isolated service could not return the command output.</string>
+    <string name="local_console_tool_timeout">The command took too long. Stopping it was requested.</string>
+    <string name="local_console_stopped">Stopped waiting. Cleanup was requested.</string>
+    <string name="local_console_exit">Exit %1$d</string>
+    <string name="local_console_no_exit">Exit status unavailable</string>
+    <string name="local_console_empty">This command returned no output.</string>
 </resources>

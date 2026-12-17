@@ -19,9 +19,13 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource as s
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.pasteText
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -45,10 +49,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 // A synthetic entry test may intercept the runner, never the route, manifest or review gates.
-internal val LocalLocalConsoleRunner = staticCompositionLocalOf<(suspend (String) -> String?)?> { null }
+internal val LocalLocalConsoleRunner = staticCompositionLocalOf<(suspend (String) -> ShellResult)?> { null }
 
 private class LocalLine(val text: String)
-private class LocalOutcome(val text: String?)
 
 @Composable
 internal fun LocalCommandConsoleRow(a: Actions) {
@@ -76,7 +79,7 @@ internal fun LocalCommandConsoleRow(a: Actions) {
         return
     }
     val fake = LocalLocalConsoleRunner.current
-    val runner: suspend (String, () -> Boolean) -> String? = { line, eligible ->
+    val runner: suspend (String, () -> Boolean) -> ShellResult = { line, eligible ->
         if (fake == null) app.runLocalConsole(line,eligible) else fake(line)
     }
     LocalCommandConsole(entry,navigation,{ dialog === token && visible() },runner) {
@@ -87,13 +90,13 @@ internal fun LocalCommandConsoleRow(a: Actions) {
 @Composable
 private fun LocalCommandConsole(
     entry: NavBackStackEntry?, navigation: NavController?, active: () -> Boolean,
-    run: suspend (String, () -> Boolean) -> String?, dismiss: () -> Unit,
+    run: suspend (String, () -> Boolean) -> ShellResult, dismiss: () -> Unit,
 ) {
     val current by rememberUpdatedState(active)
     val scope = rememberCoroutineScope()
     val draft = remember { TextFieldState() }
     var review by remember { mutableStateOf<LocalLine?>(null) }
-    var result by remember { mutableStateOf<LocalOutcome?>(null) }
+    var result by remember { mutableStateOf<ShellResult?>(null) }
     var task by remember { mutableStateOf<Job?>(null) }
     var retired by remember { mutableStateOf(false) }
     fun retire() {
@@ -122,6 +125,8 @@ private fun LocalCommandConsole(
         dismissOnClickOutside = false,usePlatformDefaultWidth = false,securePolicy = protectedDialogPolicy
     )) {
         val view = LocalView.current
+        val keyboard = LocalSoftwareKeyboardController.current
+        val focus = LocalFocusManager.current
         var focused by remember(view) { mutableStateOf(view.hasWindowFocus()) }
         DisposableEffect(view) {
             var sawFocus = view.hasWindowFocus()
@@ -135,6 +140,13 @@ private fun LocalCommandConsole(
             onDispose { if (tree.isAlive) tree.removeOnWindowFocusChangeListener(listen) }
         }
         fun eligible() = !retired && current() && view.isAttachedToWindow && view.hasWindowFocus()
+        fun stop() {
+            if (!eligible()) return
+            val waiting = task ?: return
+            task = null
+            waiting.cancel()
+            result = ShellResult(ShellState.Stopped)
+        }
         fun submit(approved: LocalLine) {
             if (!eligible() || review !== approved || task != null ||
                 draft.text.toString() != approved.text || !validLocalConsoleCommand(approved.text)) return
@@ -146,9 +158,10 @@ private fun LocalCommandConsole(
                     if (!eligible()) return@launch
                     val answer = try { run(approved.text,::eligible) }
                     catch (e: CancellationException) { throw e }
-                    catch (_: RuntimeException) { null }
+                    catch (_: RuntimeException) { ShellResult(ShellState.Unavailable) }
                     if (isActive && task === coroutineContext[Job] && eligible())
-                        result = LocalOutcome(answer?.takeIf { it.length <= 6 * (SHELL_LIMIT + 64) + 32 })
+                        result = answer.takeIf { it.text.length <= SHELL_LIMIT + 64 }
+                            ?: ShellResult(ShellState.ToolFailed)
                 } finally {
                     if (task === coroutineContext[Job]) task = null
                 }
@@ -177,9 +190,13 @@ private fun LocalCommandConsole(
                         }
                         BottomActions(s(if (running) R.string.local_console_running else R.string.review),{
                             val value = draft.text.toString()
-                            if (eligible() && review == null && task == null && validLocalConsoleCommand(value))
+                            if (eligible() && review == null && task == null && validLocalConsoleCommand(value)) {
+                                focus.clearFocus()
+                                keyboard?.hide()
                                 review = LocalLine(value)
-                        },s(if (running) R.string.local_console_stop else R.string.local_console_close),leave,
+                            }
+                        },s(if (running) R.string.local_console_stop else R.string.local_console_close),
+                            if (running) ::stop else leave,
                             enabled = focused && valid && !running)
                     }
                 }) {
@@ -189,13 +206,15 @@ private fun LocalCommandConsole(
                 LazyColumn(Modifier.fillMaxSize(),state = list,verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (reviewed != null) item {
                         Text(reviewed.text,style = Mono,color = Ink,modifier = Modifier.fillMaxWidth())
+                    } else if (running) item {
+                        Text(s(R.string.local_console_waiting),style = Body,color = Ink,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     } else if (outcome != null) {
                         item {
                             SectionHeader(s(R.string.local_console_output),s(R.string.local_console_clear)) {
                                 if (eligible() && task == null && result === outcome) result = null
                             }
-                            if (outcome.text == null)
-                                Text(s(R.string.local_console_failed),style = Body,color = Orange)
+                            LocalConsoleStatus(outcome)
                         }
                         itemsIndexed(chunks) { index, chunk ->
                             Text(readableOutput(if (index == chunks.lastIndex) chunk else chunk.removeSuffix("\n")),
@@ -211,6 +230,27 @@ private fun LocalCommandConsole(
             }
         }
     }
+}
+
+@Composable
+private fun LocalConsoleStatus(result: ShellResult) {
+    val text = when (result.state) {
+        ShellState.Finished -> result.exitCode?.let { s(R.string.local_console_exit,it) }
+            ?: s(R.string.local_console_no_exit)
+        ShellState.Unavailable -> s(R.string.local_console_failed)
+        ShellState.BindRefused -> s(R.string.local_console_bind_refused)
+        ShellState.ServiceLost -> s(R.string.local_console_connection_lost)
+        ShellState.BindDeadline -> s(R.string.local_console_bind_timeout)
+        ShellState.ResponseDeadline -> s(R.string.local_console_reply_timeout)
+        ShellState.ToolUnavailable -> s(R.string.local_console_tool_unavailable)
+        ShellState.ToolFailed -> s(R.string.local_console_tool_failed)
+        ShellState.ToolDeadline -> s(R.string.local_console_tool_timeout)
+        ShellState.Stopped -> s(R.string.local_console_stopped)
+    }
+    Text(text,style = Body,color = if (result.exitCode == 0) Ink else Orange,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    if (result.state == ShellState.Finished && result.text.isEmpty())
+        Text(s(R.string.local_console_empty),style = Body,color = Muted)
 }
 
 @Composable

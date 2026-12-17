@@ -4,31 +4,15 @@ import android.app.Service
 import android.content.Intent
 import android.os.*
 import android.os.Process
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.io.InputStream
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
 
 internal const val SHELL_COMMAND = "line"
 internal const val SHELL_TEXT = "text"
-internal const val SHELL_LIMIT = 16 * 1024
 
 internal fun validShellLine(value: String) = value.length <= 1024 && value.isNotBlank() && value.reviewedUtf8Size() in 1..4096
-
-internal fun basicOutput(input: InputStream): String {
-    val bytes = ByteArrayOutputStream()
-    val part = ByteArray(2048)
-    while (bytes.size() <= SHELL_LIMIT) {
-        val n = input.read(part, 0, minOf(part.size, SHELL_LIMIT + 1 - bytes.size()))
-        if (n < 0) break
-        if (n == 0) throw IOException("Empty read")
-        bytes.write(part, 0, n)
-    }
-    return bytes.toByteArray().decodeToString(0, minOf(bytes.size(), SHELL_LIMIT)) +
-        if (bytes.size() > SHELL_LIMIT) "\n[Output limited to 16 KiB]" else ""
-}
 
 /** This class runs under a disposable Android isolated UID, never the launcher UID. */
 class IsolatedShellService : Service() {
@@ -54,28 +38,34 @@ class IsolatedShellService : Service() {
             if (recipient != null && isolated() && request.sendingUid == applicationInfo.uid) {
                 val line = request.data.getString(SHELL_COMMAND).orEmpty()
                 admission.claim(request.what, line)?.let { plan ->
-                    work.launch { execute(plan, recipient, mode) }
+                    work.launch {
+                        if (mode == SHELL_CONSOLE) {
+                            executeFixedShell(start = { startProcess(plan) }) { send(recipient, mode, it) }
+                        } else executeLegacy(plan, recipient, mode)
+                    }
                 }
             }
             true
         }).binder
     }
 
-    private suspend fun execute(plan: ShellInvocation, recipient: Messenger, mode: Int) {
+    private fun startProcess(plan: ShellInvocation) = ProcessBuilder(plan.argv)
+        .directory(File("/")).redirectErrorStream(true).apply {
+            environment().clear()
+            environment()["PATH"] = "/system/bin"
+            environment()["HOME"] = "/"
+        }.start()
+
+    private suspend fun executeLegacy(plan: ShellInvocation, recipient: Messenger, mode: Int) {
         try {
             currentCoroutineContext().ensureActive()
-            val process = ProcessBuilder(plan.argv)
-                .directory(File("/")).redirectErrorStream(true).apply {
-                    environment().clear()
-                    environment()["PATH"] = "/system/bin"
-                    environment()["HOME"] = "/"
-                }.start()
+            val process = startProcess(plan)
             child.set(process)
             // An unconditional deadline, independent of the UI and a possibly blocked read.
             deadline = work.launch {
                 delay(6_000)
                 if (child.compareAndSet(process, null)) {
-                    failed(recipient, mode)
+                    send(recipient, mode, ShellResult(ShellState.ToolDeadline))
                     process.destroyForcibly()
                 }
             }
@@ -89,26 +79,28 @@ class IsolatedShellService : Service() {
             }
             currentCoroutineContext().ensureActive()
             if (!child.compareAndSet(process, null)) return
-            recipient.send(Message.obtain().apply {
-                what = mode
-                arg1 = if (process.isAlive) -1 else process.exitValue()
-                data = Bundle().apply { putString(SHELL_TEXT, output) }
-            })
-        } catch (_: RemoteException) {
-            // The caller closed before the result arrived.
+            val exit = if (process.isAlive) null else process.exitValue()
+            send(recipient, mode, ShellResult(ShellState.Finished, output, exit))
         } catch (_: IOException) {
-            failed(recipient, mode)
+            send(recipient, mode, ShellResult(ShellState.ToolFailed))
         } catch (_: SecurityException) {
-            failed(recipient, mode)
+            send(recipient, mode, ShellResult(ShellState.ToolFailed))
         } finally {
             deadline?.cancel()
             child.getAndSet(null)?.destroyForcibly()
         }
     }
 
-    private fun failed(recipient: Messenger, mode: Int) {
-        try { recipient.send(Message.obtain().apply { what = mode }) }
-        catch (_: RemoteException) { /* Caller retired. */ }
+    private fun send(recipient: Messenger, mode: Int, result: ShellResult) {
+        try {
+            recipient.send(Message.obtain().apply {
+                what = mode
+                arg1 = result.exitCode ?: -1
+                arg2 = result.state.replyCode
+                if (result.state == ShellState.Finished)
+                    data = Bundle().apply { putString(SHELL_TEXT, result.text) }
+            })
+        } catch (_: RemoteException) { /* Caller retired. */ }
     }
 
     private fun close() {

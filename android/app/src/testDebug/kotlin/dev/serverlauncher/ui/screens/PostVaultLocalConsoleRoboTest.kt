@@ -21,6 +21,8 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import dev.serverlauncher.R
+import dev.serverlauncher.data.ShellResult
+import dev.serverlauncher.data.ShellState
 import dev.serverlauncher.data.VaultLease
 import dev.serverlauncher.data.VaultOwners
 import dev.serverlauncher.ui.nav.LauncherPreferences
@@ -82,7 +84,7 @@ class PostVaultLocalConsoleRoboTest {
     private val owners = VaultLease.owners
     private var ticket = 0L
     private val lines = mutableListOf<String>()
-    private val held = mutableListOf<Continuation<String?>?>()
+    private val held = mutableListOf<Continuation<ShellResult>?>()
     private val visible = SemanticsMatcher("visible bounds") { !it.boundsInRoot.isEmpty }
     private val clipboard get() = checkNotNull(activity.getSystemService(ClipboardManager::class.java))
     private val output = "isolated fixture result"
@@ -103,7 +105,7 @@ class PostVaultLocalConsoleRoboTest {
         val initial = Workspaces(hosts = emptyList(),active = "phone",recent = emptyList(),
             servers = emptyList(),identities = emptyMap(),pins = emptyMap())
         val preferences = LauncherPreferences(null).apply { startup(Page.Home,connect = false,check = false) }
-        val fake: suspend (String) -> String? = { line ->
+        val fake: suspend (String) -> ShellResult = { line ->
             // Do not cooperate with cancellation: a closed owner can still receive a late callback.
             suspendCoroutine { continuation -> lines += line; held += continuation }
         }
@@ -186,7 +188,10 @@ class PostVaultLocalConsoleRoboTest {
         assertEquals("id",lines.last())
         return approved
     }
-    private fun finish(index: Int, result: String?) {
+    private fun finish(index: Int, output: String?) = finish(index,
+        if (output == null) ShellResult(ShellState.Unavailable) else ShellResult(ShellState.Finished,output,0))
+
+    private fun finish(index: Int, result: ShellResult) {
         val pending = checkNotNull(held[index])
         held[index] = null
         pending.resume(result)
@@ -232,6 +237,30 @@ class PostVaultLocalConsoleRoboTest {
         settle()
         ui.onNodeWithText("unavailable",substring = true,ignoreCase = true).assertIsDisplayed()
         assertEquals(listOf("id","id"),lines)
+        verifyNoShareOrFallback()
+    }
+
+    @Test fun waitingTimedOutStoppedAndEmptyResultAreDistinctAfterIdReview() {
+        openConsole()
+        start()
+        marker("Waiting for the isolated command").assertIsDisplayed()
+        ui.runOnIdle { finish(0,ShellResult(ShellState.ToolDeadline)) }
+        settle()
+        marker("Stopping it was requested").assertIsDisplayed()
+
+        start()
+        tapDialog("Stop waiting")
+        marker("Stopped waiting. Cleanup was requested.").assertIsDisplayed()
+        ui.runOnIdle { finish(1,output) }
+        settle()
+        marker(output).assertDoesNotExist()
+
+        start()
+        ui.runOnIdle { finish(2,ShellResult(ShellState.Finished,exitCode = 0)) }
+        settle()
+        ui.onNodeWithText("Exit 0").assertIsDisplayed()
+        ui.onNodeWithText("This command returned no output.").assertIsDisplayed()
+        assertEquals(3,lines.size)
         verifyNoShareOrFallback()
     }
 

@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -32,13 +33,13 @@ import org.robolectric.shadows.ShadowLooper
 class LocalConsoleBindingRoboTest {
     @Test fun invalidOrUnfocusedInputNeverBindsAndRefusalNeverFallsBack() = runTest {
         val shell = NamedBinding(RuntimeEnvironment.getApplication())
-        assertNull(shell.runLocalConsole("id; pwd") { true })
-        assertNull(shell.runLocalConsole("fixture-unknown") { true })
-        assertNull(shell.runLocalConsole("id") { false })
+        assertEquals(ShellState.Unavailable,shell.runLocalConsole("id; pwd") { true }.state)
+        assertEquals(ShellState.Unavailable,shell.runLocalConsole("fixture-unknown") { true }.state)
+        assertEquals(ShellState.Stopped,shell.runLocalConsole("id") { false }.state)
         assertTrue(shell.calls.isEmpty())
 
         shell.allow = false
-        assertNull(shell.runLocalConsole("id") { true })
+        assertEquals(ShellState.BindRefused,shell.runLocalConsole("id") { true }.state)
         val refused = shell.calls.single()
         assertFalse(refused.bound)
         assertTrue(refused.sent.isEmpty())
@@ -68,7 +69,7 @@ class LocalConsoleBindingRoboTest {
         runCurrent()
         assertTrue("Matching mode and well-formed text cannot make a same-app reply trusted",first.isActive)
         original.connection.onBindingDied(original.component)
-        assertNull(first.await())
+        assertEquals(ShellState.ServiceLost,first.await().state)
         assertTrue(original.unbound)
 
         val second = async(start = CoroutineStart.UNDISPATCHED) { shell.runLocalConsole("uname -a") { true } }
@@ -94,7 +95,7 @@ class LocalConsoleBindingRoboTest {
         eligible = false
         old.connect()
         ShadowLooper.idleMainLooper()
-        assertNull(left.await())
+        assertEquals(ShellState.Stopped,left.await().state)
         assertTrue(old.sent.isEmpty())
         assertTrue(old.unbound)
 
@@ -107,6 +108,42 @@ class LocalConsoleBindingRoboTest {
         cancelled.join()
         assertTrue(queued.sent.isEmpty())
         assertTrue(queued.unbound)
+        assertEquals(0,shell.legacyBinds)
+    }
+
+    @Test fun refusalBindDeadlineAndLateResponseHaveDifferentOutcomes() = runTest {
+        val shell = NamedBinding(RuntimeEnvironment.getApplication())
+        fun begin() = async(start = CoroutineStart.UNDISPATCHED) { shell.runLocalConsole("id") { true } }
+
+        val denied = begin()
+        val first = shell.calls.last()
+        first.connection.onNullBinding(ComponentName(shell,"fixture.NotTheService"))
+        runCurrent()
+        assertTrue(denied.isActive)
+        first.connection.onNullBinding(first.component)
+        assertEquals(ShellState.BindRefused,denied.await().state)
+        assertTrue(first.unbound)
+
+        val noConnection = begin()
+        val binding = shell.calls.last()
+        advanceTimeBy(8_001)
+        assertEquals(ShellState.BindDeadline,noConnection.await().state)
+        assertTrue(binding.unbound)
+        binding.connect()
+        ShadowLooper.idleMainLooper()
+        assertTrue(binding.sent.isEmpty())
+
+        val noReply = begin()
+        val connected = shell.calls.last()
+        connected.connect()
+        ShadowLooper.idleMainLooper()
+        advanceTimeBy(8_001)
+        assertEquals(ShellState.ResponseDeadline,noReply.await().state)
+        assertEquals(listOf(SHELL_CONSOLE to "id"),connected.sent)
+        assertTrue(connected.unbound)
+        connected.sameAppReply()
+        ShadowLooper.idleMainLooper()
+        assertEquals(ShellState.ResponseDeadline,noReply.await().state)
         assertEquals(0,shell.legacyBinds)
     }
 
