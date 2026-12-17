@@ -87,14 +87,17 @@ internal class TailscaleSignIn(
             ownPrompt && step == TailscaleStep.Continue && check.current && devicePrompt()
     }
 
+    private fun deadlineMessage(check: TailscaleTicket) =
+        if (check.challenged) R.string.tail_expired else R.string.tail_no_approval
+
     fun resumed() {
         val check = ticket
         check?.resumed()
         promptStop = false
         openedBrowser = false
         // The elapsed deadline can pass during sleep before the coroutine timer runs.
-        if (!retired && error == 0 && running?.isActive == true && check?.current == false && sameOwner()) {
-            stop(R.string.tail_expired)
+        if (!retired && error == 0 && running?.isActive == true && check != null && !check.current && sameOwner()) {
+            stop(deadlineMessage(check))
         }
     }
 
@@ -135,12 +138,12 @@ internal class TailscaleSignIn(
             parked = null
             return result
         } catch (_: TimeoutCancellationException) {
-            error = R.string.tail_expired
+            error = deadlineMessage(check)
             step = TailscaleStep.Failed
             throw RemoteException.Offline()
         } catch (e: RemoteException) {
             error = when {
-                !check.current -> R.string.tail_expired
+                !check.current -> deadlineMessage(check)
                 e is RemoteException.Denied || e is RemoteException.Permission -> R.string.tail_denied
                 e is RemoteException.Trust || e is RemoteException.Locked -> e.messageId()
                 else -> R.string.tail_unreachable

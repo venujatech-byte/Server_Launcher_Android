@@ -112,11 +112,28 @@ fun Overview(a: Actions, host: Host, info: Remote,
             QuickTile(R.drawable.ic_box,s(R.string.docker),Blue,Modifier.weight(1f)) { a.go(Page.Docker) }
         }
         Spacer(Modifier.height(18.dp))
+        val savedKey = !a.preview && !verify
+        val keyTitle = when {
+            info.verified -> R.string.verified
+            savedKey -> R.string.saved_ssh_host_key
+            else -> R.string.unchecked
+        }
+        val keyTone = when (keyTitle) {
+            R.string.verified -> Tone.Good
+            R.string.saved_ssh_host_key -> Tone.Info
+            else -> Tone.Danger
+        }
         Rows {
-            ListRow(R.drawable.ic_shield,s(if (info.verified) R.string.verified else R.string.unchecked),
-                if (info.verified) s(if (a.preview) R.string.saved_key else R.string.saved_fingerprint) else if (info.fingerprint.isNotEmpty()) s(R.string.saved_fingerprint) else "–",if (info.verified) Tone.Good else Tone.Danger,
-                test) { Glyph(if (info.verified) R.drawable.ic_check else R.drawable.ic_triangle_alert,
-                    if (info.verified) Green else Red) }
+            ListRow(R.drawable.ic_shield,s(keyTitle),
+                if (a.preview && info.verified) s(R.string.saved_key)
+                else if (info.verified || info.fingerprint.isNotEmpty()) s(R.string.saved_fingerprint) else "–",
+                keyTone,test) {
+                Glyph(when (keyTone) {
+                    Tone.Good -> R.drawable.ic_check
+                    Tone.Info -> R.drawable.ic_key
+                    else -> R.drawable.ic_triangle_alert
+                },keyTone.fg)
+            }
             ListRow(R.drawable.ic_settings,s(R.string.edit_remote),s(R.string.edit_detail),onClick = { a.go(Page.General) })
             ListRow(R.drawable.ic_power,s(R.string.power),s(R.string.power_sub),Tone.Danger,{ a.go(Page.Power) })
         }

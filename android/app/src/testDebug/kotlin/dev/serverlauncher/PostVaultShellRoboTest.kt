@@ -1,14 +1,20 @@
 package dev.serverlauncher
 
 import android.os.Looper
+import android.os.SystemClock
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.fragment.app.FragmentActivity
+import dev.serverlauncher.data.Challenge
+import dev.serverlauncher.data.Connection
+import dev.serverlauncher.data.DeviceAccess
+import dev.serverlauncher.data.LocalAccess
 import dev.serverlauncher.ui.kit.SecureWindow
 import dev.serverlauncher.ui.nav.LauncherPreferences
 import dev.serverlauncher.ui.nav.Host
@@ -189,6 +195,49 @@ class PostVaultShellRoboTest {
         settle()
         heading(R.string.opt_diagnostics)
         assertTrue(mainSecure())
+    }
+
+    @Test fun tailscaleConnectFromHomeReviewsThePinnedHostAndDiscardsALateDeviceApproval() {
+        val host = HostConfig("protected-tailscale-fixture","Tailscale fixture","tailnet-fixture.invalid",
+            22u,"demo","",true,true,30u,false)
+        val pin = "SHA256:" + "A".repeat(43)
+        val data = Workspaces(hosts = listOf(host),active = host.id,recent = emptyList(),
+            servers = emptyList(),identities = emptyMap(),pins = mapOf(host.id to pin))
+        val gate = Challenge(SystemClock::elapsedRealtime)
+        var requests = 0
+        val access = DeviceAccess(gate) { requests++; assertTrue(gate.begin(it)) }
+        var connection: Connection? = null
+        val preferences = LauncherPreferences(null)
+        render {
+            CompositionLocalProvider(LocalAccess provides access) {
+                Shell(emptyList(),linked = false,initial = data,preferences = preferences,
+                    observeConnection = { connection = it })
+            }
+        }
+        ui.onNode(hasText(host.name) and hasClickAction() and visible).assertIsDisplayed().performClick()
+        settle()
+        press(R.string.tail_use)
+        fun dialogText(value: String) = ui.onNode(hasText(value) and hasAnyAncestor(isDialog()))
+        dialogText("${host.address}:22 · ${host.user}").assertIsDisplayed()
+        dialogText(pin).assertIsDisplayed()
+        assertEquals(0,requests)
+        assertTrue(checkNotNull(ShadowDialog.getLatestDialog()?.window).attributes.flags and FLAG_SECURE != 0)
+        press(R.string.tail_connect)
+        assertEquals(1,requests)
+        assertTrue(gate.current)
+        assertFalse(checkNotNull(connection).busy)
+        press(R.string.cancel_run)
+        // This is Android's result arriving after the real review left composition.
+        ui.runOnIdle { assertEquals(true,gate.result(true,true) { fail("Unexpected relock") }) }
+        settle()
+        assertEquals(1,requests)
+        assertFalse(checkNotNull(connection).busy)
+        assertNull(checkNotNull(connection).session)
+        assertNull(shadowOf(activity).nextStartedActivity)
+        ui.onNodeWithText(text(R.string.tail_open)).assertDoesNotExist()
+        ui.onNodeWithText(text(R.string.saved_ssh_host_key)).performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText(text(R.string.unchecked)).assertDoesNotExist()
+        ui.onNodeWithText(text(R.string.verified)).assertDoesNotExist()
     }
 
     @Test fun pinnedHostOpensProtectedPasswordAndTailscaleReviewFromHome() {

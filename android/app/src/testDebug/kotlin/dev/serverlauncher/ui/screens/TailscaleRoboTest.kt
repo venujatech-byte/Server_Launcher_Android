@@ -266,6 +266,31 @@ class TailscaleRoboTest {
         press("Cancel")
     }
 
+    @Test fun deadlineWithoutAnApprovalRequestDoesNotSayTheBrowserCheckExpired() {
+        show(check = null)
+        start()
+        noBrowser()
+        val uptime = SystemClock.uptimeMillis()
+        ShadowSystemClock.simulateDeepSleep(Duration.ofMillis(TAILSCALE_WAIT_MS))
+        assertEquals(uptime,SystemClock.uptimeMillis())
+
+        // No Stop: this is the same attempt returning from a pause, not a browser handoff.
+        activity.pause().resume().visible()
+        shadowOf(Looper.getMainLooper()).idle()
+        ui.waitForIdle()
+
+        val context = activity.get()
+        ui.onNode(hasText(context.getString(R.string.tail_no_approval)) and hasAnyAncestor(isDialog()))
+            .performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText(context.getString(R.string.tail_expired)).assertDoesNotExist()
+        ui.onNodeWithText(context.getString(R.string.tail_open)).assertDoesNotExist()
+        assertFalse(route.busy)
+        assertNull(route.session)
+        assertEquals(1,calls)
+        assertEquals(0,summaries)
+        noBrowser()
+    }
+
     @Test fun explicitAppSetupDoesNotConnectOrAuthorize() {
         show()
         press("Use Tailscale SSH")
@@ -327,8 +352,10 @@ class TailscaleRoboTest {
         pending.complete(Unit)
         ui.waitForIdle()
         assertSame(peer,route.session)
+        assertEquals(1,calls)
         assertEquals(1,summaries)
-        assertNull(shadowOf(activity.get()).nextStartedActivity)
+        ui.onNodeWithText(activity.get().getString(R.string.tail_continue)).assertDoesNotExist()
+        noBrowser()
     }
 
     @Test fun plainSshActionDoesNotRequestTailscaleOrOpenABrowser() {

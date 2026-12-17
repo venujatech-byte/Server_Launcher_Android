@@ -7,6 +7,7 @@
     <string name="listeners">Listeners</string>
     <string name="docker">Docker</string>
     <string name="verified">Host key verified</string>
+    <string name="saved_ssh_host_key">Saved SSH host key</string>
     <string name="unchecked">Host key not checked</string>
     <string name="saved_key">ED25519&#160; ·&#160; Saved fingerprint</string>
     <string name="edit_remote">Edit remote host</string>
