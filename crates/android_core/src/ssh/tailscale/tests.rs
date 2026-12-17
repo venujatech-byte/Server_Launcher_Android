@@ -15,9 +15,9 @@ fn only_canonical_check_can_trigger_a_login() {
         (".com/", ".com@other.example/"),
         (".com/", ".com:443/"),
         ("/a/", "/login/"),
-        ("000000000000", "authorize"),
-        ("000000000000", "123456789"),
-        ("000000000000", "0123456789aB"),
+        ("000000000000", ""),
+        ("000000000000", "."),
+        ("000000000000", "token- with space"),
         ("000000000000", "000000000000/next"),
         ("000000000000", "000000000000?more"),
         ("000000000000", "000000000000#"),
@@ -32,8 +32,49 @@ fn only_canonical_check_can_trigger_a_login() {
         assert!(standalone(&RECORD.replace(from, to)).is_none());
     }
     assert!(standalone(&RECORD.repeat(2)).is_none());
-    assert!(standalone(&RECORD.replace("000000000000", &"a".repeat(65))).is_none());
-    assert!(standalone(&format!("{}{}", "\n".repeat(513), RECORD)).is_none());
+    assert!(standalone(&RECORD.replace("000000000000", &"a".repeat(129))).is_none());
+    assert!(standalone(&format!("{}{}", "\n".repeat(MAX_BANNER_BYTES + 1), RECORD)).is_none());
+    assert!(
+        standalone(&format!(
+            "{}\n{RECORD}",
+            "N".repeat(MAX_BANNER_LINE_BYTES + 1)
+        ))
+        .is_none()
+    );
+}
+
+#[test]
+fn desktop_compatible_id_and_adjacent_lines_within_an_ordinary_banner() {
+    const ID: &str = "Server_check-2026";
+    let record = RECORD.replace("000000000000", ID);
+    let preface = "This is a routine authorized-use SSH service notice.\r\n".repeat(11);
+    assert!(preface.len() > 512);
+    let full = format!("{preface}{record}\r\nApproval returns to this session.\r\n");
+    assert_eq!(login_token(&mut false, &full), Some(ID));
+    assert_eq!(
+        login_token(&mut false, &record.replace("visit: ", "visit:\t  ")),
+        Some(ID)
+    );
+    let limit = "Aa_0-".repeat(25) + "123";
+    assert_eq!(limit.len(), 128);
+    for id in [ID, "a", limit.as_str()] {
+        assert_eq!(login_token(&mut false, &record.replace(ID, id)), Some(id));
+    }
+    let prompt = record.lines().nth(1).unwrap();
+    let marker = record.lines().next().unwrap();
+    for invalid in [
+        format!("{prompt}\r\n{record}"),
+        format!("{record}{prompt}\r\n"),
+        format!("{record}{marker}\r\n"),
+        format!("{record}{record}"),
+        format!("{marker}\r\nDifferent message\r\n{prompt}\r\n"),
+        format!("Notice\u{202e}\r\n{record}"),
+        format!("Notice\rwith a bare CR\r\n{record}"),
+        record.replace("To authenticate", "Sign in"),
+        record.replace("https://login.", "https://LOGIN."),
+    ] {
+        assert_eq!(login_token(&mut false, &invalid), None);
+    }
 }
 
 #[test]

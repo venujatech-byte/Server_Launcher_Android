@@ -14,8 +14,10 @@ internal class TailscaleTicket(private val now: () -> Long) {
     val current get() = !closed && now() - started in 0L until TAILSCALE_WAIT_MS
 
     fun offer(value: String): Boolean {
-        if (!current || challenged || value.length !in 10..64 ||
-            value.any { it !in '0'..'9' && it !in 'a'..'f' }) return false
+        // This ID is opaque. Accept only ASCII characters safe in one fixed HTTPS path segment.
+        if (!current || challenged || value.length !in 1..128 ||
+            value.any { it !in '0'..'9' && it !in 'a'..'z' && it !in 'A'..'Z' && it != '-' && it != '_' }
+        ) return false
         token = value
         challenged = true
         return true

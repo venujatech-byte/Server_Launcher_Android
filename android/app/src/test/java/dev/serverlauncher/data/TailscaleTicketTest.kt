@@ -8,7 +8,7 @@ class TailscaleTicketTest {
     private val token = "0123456789ab"
 
     @Test fun fixedHttpsDestinationWithOnlyOneBoundedSegment() {
-        for (valid in listOf(token, "1".repeat(10), "f".repeat(64))) {
+        for (valid in listOf(token, "1", "Server_check-2026", "f".repeat(128))) {
             val check = TailscaleTicket { 1 }
             assertTrue(check.offer(valid))
             var target: String? = null
@@ -27,11 +27,11 @@ class TailscaleTicketTest {
     }
 
     @Test fun rejectsUrlsDelimitersControlCharactersAndOtherHandlers() {
-        for (bad in listOf("", "f".repeat(9), "f".repeat(65), "authorize", "é" + token,
+        for (bad in listOf("", "f".repeat(129), ".", "..", "é" + token,
             "https://login.tailscale.com/a/" + token, "https://login.tailscale.com.evil.test/a/" + token,
             "intent://" + token, "evil@" + token, token + ".evil.test", token + "?next=1",
             token + "/more", token + "#fragment", token + "%2f", token + "\\", " " + token,
-            token + "\n", token + "\u0000", token + "\u202e", token + "１")) {
+            token + "\n", token + "\u0000", token + "\u202e", token + "１", token + "+", token + "=")) {
             val check = TailscaleTicket { 9 }
             assertFalse(check.offer(bad))
             assertFalse(check.openLogin { error("Unexpected browser launch") })

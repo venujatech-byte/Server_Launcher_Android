@@ -10,7 +10,13 @@ use tokio::sync::{Notify, oneshot, watch};
 
 const USER: &str = "fixture";
 const SAMPLE: &str = "  Café 東京  ";
-const BANNER: &str = "# Tailscale SSH requires an additional check.\r\n# To authenticate, visit: https://login.tailscale.com/a/000000000000\r\n";
+const CHECK_ID: &str = "Server_check-2026";
+const BANNER: &str = concat!(
+    "Authorized-use SSH service notice.\r\n",
+    "# Tailscale SSH requires an additional check.\r\n",
+    "# To authenticate, visit:\t https://login.tailscale.com/a/Server_check-2026\r\n",
+    "Approval returns to this session.\r\n",
+);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Method {
@@ -60,7 +66,7 @@ struct Prompt(Arc<Notify>);
 
 impl TailscaleCheck for Prompt {
     fn require_login(&self, token: String) {
-        assert!(token == "000000000000");
+        assert!(token == CHECK_ID);
         self.0.notify_one();
     }
 }
@@ -107,7 +113,7 @@ async fn exchange(method: Method, allow: bool, correct_pin: bool, wire_banner: b
                 // russh queues its static wire banner and auth verdict together.
                 // Observe the verified Handler separately from the held fixture below.
                 let (reply, token) = attempt.wire_token(client.authenticate_none(USER)).await;
-                assert!(token.is_some_and(|token| token.as_str() == "000000000000"));
+                assert!(token.is_some_and(|token| token.as_str() == CHECK_ID));
                 reply
             }
             Method::Tailscale => {
@@ -199,7 +205,7 @@ async fn held_tailnet(allow: bool) {
     // public banner hook cannot flush until then; feed complete messages at
     // the same parser used by Verify. The earlier test covers the wire hook.
     banners.receive(" \t# Tailscale SSH requires an additional check. \r\n");
-    banners.receive("To authenticate, visit: https://login.tailscale.com/a/000000000000 \n");
+    banners.receive("To authenticate, visit: https://login.tailscale.com/a/Server_check-2026 \n");
     callback.notified().await;
     assert!(!checking.is_finished());
     banners.receive(BANNER);

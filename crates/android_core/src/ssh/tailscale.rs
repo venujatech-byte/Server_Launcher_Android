@@ -58,11 +58,33 @@ fn device(ip: IpAddr) -> bool {
     }
 }
 
+const MAX_BANNER_BYTES: usize = 2048;
+const MAX_BANNER_LINE_BYTES: usize = 512;
 const CHECK: &str = "Tailscale SSH requires an additional check.";
-const PROMPT: &str = "To authenticate, visit: https://login.tailscale.com/a/";
+const PROMPT: &str = "To authenticate, visit:";
+const LOGIN_PREFIX: &str = "https://login.tailscale.com/a/";
+
+fn prompt_token(line: &str) -> Option<&str> {
+    let token = line
+        .strip_prefix(PROMPT)?
+        .trim_start_matches([' ', '\t'])
+        .strip_prefix(LOGIN_PREFIX)?;
+    // The approval ID is opaque. Only the exact official HTTPS origin and one
+    // ASCII path segment may enter the one-use callback.
+    ((1..=128).contains(&token.len())
+        && token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')))
+    .then_some(token)
+}
 
 fn login_token<'a>(waiting: &mut bool, banner: &'a str) -> Option<&'a str> {
-    if banner.len() > 512 {
+    if banner.len() > MAX_BANNER_BYTES
+        || banner.lines().any(|line| {
+            line.len() > MAX_BANNER_LINE_BYTES
+                || line.chars().any(|c| c != '\t' && crate::tasks::hidden(c))
+        })
+    {
         *waiting = false;
         return None;
     }
@@ -74,24 +96,32 @@ fn login_token<'a>(waiting: &mut bool, banner: &'a str) -> Option<&'a str> {
             line.strip_prefix('#')
                 .unwrap_or(line)
                 .trim_start_matches([' ', '\t'])
-        });
+        })
+        .peekable();
     let first = lines.next()?;
     let had_marker = std::mem::take(waiting);
-    let line = match (had_marker, first, lines.next()) {
-        (true, first, None) => first,
-        (_, CHECK, Some(prompt)) if lines.next().is_none() => prompt,
-        (false, CHECK, None) => {
-            *waiting = true;
+    // Spanning two banners is allowed only for two otherwise isolated lines.
+    if lines.peek().is_none() {
+        *waiting = !had_marker && first == CHECK;
+        return if had_marker {
+            prompt_token(first)
+        } else {
+            None
+        };
+    }
+
+    // A complete, adjacent pair may be surrounded by ordinary notices in one
+    // record. Reject ambiguous, incomplete, duplicated or unpaired prompts.
+    let mut lines = std::iter::once(first).chain(lines);
+    let mut token = None;
+    while let Some(line) = lines.next() {
+        if line == CHECK && token.is_none() {
+            token = Some(prompt_token(lines.next()?)?);
+        } else if line == CHECK || line.starts_with(PROMPT) {
             return None;
         }
-        _ => return None,
-    };
-    let token = line.strip_prefix(PROMPT)?;
-    ((10..=64).contains(&token.len())
-        && token
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
-    .then_some(token)
+    }
+    token
 }
 
 pub(super) struct Banners {

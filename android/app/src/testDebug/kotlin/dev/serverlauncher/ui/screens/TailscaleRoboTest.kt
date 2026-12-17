@@ -127,11 +127,11 @@ class TailscaleRoboTest {
 
     private fun noBrowser() { assertNull(shadowOf(activity.get()).nextStartedActivity) }
 
-    private fun browserOpened() {
+    private fun browserOpened(token: String = "0123456789ab") {
         val intent = checkNotNull(shadowOf(activity.get()).nextStartedActivity)
         assertEquals(Intent.ACTION_VIEW,intent.action)
         assertTrue(intent.hasCategory(Intent.CATEGORY_BROWSABLE))
-        assertEquals("https://login.tailscale.com/a/0123456789ab",intent.dataString)
+        assertEquals("https://login.tailscale.com/a/$token",intent.dataString)
         assertNull(intent.extras)
         noBrowser()
     }
@@ -214,10 +214,11 @@ class TailscaleRoboTest {
     }
 
     @Test fun checkedOverviewLaunchesOneBrowserAndLoadsOnlyAfterConfirmation() {
-        show()
+        val check = "Server_check-2026"
+        show(check = check)
         start()
-        ui.onNodeWithText("0123456789ab",substring = true).assertDoesNotExist()
-        browserOpened()
+        ui.onNodeWithText(check,substring = true).assertDoesNotExist()
+        browserOpened(check)
         viewerWindowFocus(false)
         viewerWindowFocus(true)
         ui.waitForIdle()
