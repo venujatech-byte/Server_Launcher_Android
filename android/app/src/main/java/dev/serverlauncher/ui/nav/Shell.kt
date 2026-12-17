@@ -35,7 +35,8 @@ private val tabs = initialPages
 private val icons = listOf(R.drawable.ic_house, R.drawable.ic_server, R.drawable.ic_terminal,
     R.drawable.ic_box, R.drawable.ic_chart_line, R.drawable.ic_layout_grid)
 
-data class Host(val id: String, val name: String, val os: String, val detail: String, val online: Boolean, val info: Remote? = null, val config: HostConfig? = null, val identity: Identity? = null)
+data class Host(val id: String, val name: String, val os: String, val detail: String, val online: Boolean, val info: Remote? = null, val config: HostConfig? = null, val identity: Identity? = null,
+    val autoMode: HostAutoMode? = null)
 
 private fun projectId(workspace: String, port: Int) = "run_${workspace}_$port"
 
@@ -77,7 +78,7 @@ internal fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = nu
     val hosts = remember(data, fixtures) {
         data?.hosts?.map { config ->
             Host(config.id, config.name, config.address, "–", false, Remote(config.address, config.port.toInt(),
-                config.user, config.directory, "–", "–", false, "", data?.pins?.get(config.id).orEmpty()), config, data?.identities?.get(config.id))
+                config.user, config.directory, "–", "–", false, "", data?.pins?.get(config.id).orEmpty()), config, data?.identities?.get(config.id), data?.autoModes?.get(config.id))
         } ?: fixtures
     }
     val saved = hosts.find { it.id == active }

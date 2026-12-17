@@ -36,4 +36,11 @@
     <string name="ssh_password_forget">Forget saved SSH password</string>
     <string name="ssh_password_forget_notice">Remove this password from this host in the encrypted vault. Existing encrypted backups are not changed.</string>
     <string name="ssh_password_forget_confirm">Forget password</string>
+    <string name="host_auto_title">Automatic sign-in</string>
+    <string name="host_auto_off">Manual sign-in</string>
+    <string name="host_auto_saved_ssh">Use the saved SSH identity</string>
+    <string name="host_auto_tailscale">Use Tailscale SSH automatically</string>
+    <string name="host_auto_explanation">Opening this saved server tries the chosen sign-in once. Tailscale may open its official browser approval when your lock settings allow it.</string>
+    <string name="host_auto_requirements">Automatic sign-in requires a verified host key and no separate device unlock for this host.</string>
+    <string name="host_auto_retry">Retry sign-in</string>
 </resources>

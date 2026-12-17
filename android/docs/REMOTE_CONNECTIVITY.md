@@ -10,6 +10,12 @@
 
 File transfers use [Storage Access Framework](https://developer.android.com/training/data-storage/shared/documents-files) grants, not direct storage paths or a broad storage permission. Names and document URIs do not go into the activity journal. Uploads use exclusive staging and SFTP v3 rename, not the overwrite extension. The server must implement standard rename semantics. Changed metadata, missing acknowledgements and short reads are rejected; metadata comparisons do **not** establish cryptographic identity or prevent every server-side race. Listings are bounded to 2,048 entries and 256 response batches. Unsupported or duplicate names and oversized listings produce a partial-listing warning. Links and special files are not downloaded.
 
+### Automatic sign-in for a saved host
+
+After independently verifying the host key, choose **Edit remote host → SSH → Automatic sign-in**. Select the saved SSH identity or Tailscale SSH. Opening that saved host starts at most one sign-in for the current workspace owner while the app is visible and focused. Existing global automatic sign-in can still use an eligible saved SSH key or password; it never chooses Tailscale on your behalf.
+
+Tailscale can open one official approval page automatically when your lock settings allow it. It may instead connect without a browser, or show **Open Tailscale login** if manual approval is required. A failed or stopped sign-in does not try a different credential. **Retry sign-in** is explicit. A changed SSH key still needs independent verification, and a changed endpoint, account, authentication method or protection policy clears the saved automatic choice. Archive restoration never restores this automatic sign-in consent.
+
 ### Authentication and overview limits
 
 **Password** uses [standard SSH password authentication](https://www.rfc-editor.org/rfc/rfc4252#section-8). A server that only offers keyboard-interactive cannot use this field even if its prompt looks like a password. Keyboard-interactive prompts, OTP challenges and required multi-method sequences are not supported. Use an authentication method the server already permits or a client that supports its policy.

@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -15,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -28,6 +31,7 @@ import dev.serverlauncher.ui.kit.ListRow
 import dev.serverlauncher.ui.kit.protectedDialogPolicy
 import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.theme.*
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import uniffi.server_launcher_core.*
 
@@ -36,6 +40,7 @@ internal fun TailscaleSsh(
     a: Actions, owner: Connection,
     open: suspend (HostConfig,String,TailscaleCheck) -> Session,
     autoBrowser: Boolean = false,
+    automatic: TailscaleArrival? = null,
 ) {
     val host = owner.host
     val config = host.config?.copy() ?: return
@@ -43,16 +48,28 @@ internal fun TailscaleSsh(
     val latest by rememberUpdatedState(a)
     fun current() = !latest.preview && !latest.covered && latest.connection === owner &&
         latest.workspace == host.id && config.id == host.id && owner.host.config == config &&
-        owner.host.info?.fingerprint == pin
+        owner.host.info?.fingerprint == pin && (automatic == null || automatic.sameOwner())
     if (!current() || config.port.toInt() != 22 || !hasVerifiedRoute(config.strict,config.address,pin)) return
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val activity = LocalActivity.current as? ComponentActivity
     val device = LocalAccess.current
     val scope = rememberCoroutineScope()
     var modal by remember(owner,config,pin) { mutableStateOf<TailscaleSignIn?>(null) }
+    var authWindow by remember(owner,config,pin) { mutableStateOf<WindowInfo?>(null) }
     fun review() = TailscaleSignIn(scope,::current,
-        { lifecycle.currentState == Lifecycle.State.RESUMED },{ latest.preferences.requiresLock },
-        { config.unlock && device?.challenge?.current == true },open)
-    if (!owner.busy && a.verifiedSession == null) {
+        { lifecycle.currentState == Lifecycle.State.RESUMED && (automatic == null ||
+            activity?.lifecycle?.currentState == Lifecycle.State.RESUMED && authWindow?.isWindowFocused == true) },
+        { latest.preferences.requiresLock },{ config.unlock && device?.challenge?.current == true },open)
+    if (automatic != null) {
+        var usedRetry by remember(owner) { mutableIntStateOf(0) }
+        LaunchedEffect(owner,automatic.ready,automatic.retries) {
+            val requested = automatic.retries != usedRetry
+            usedRetry = automatic.retries
+            if (!automatic.ready || !automatic.admit() || !current() || config.unlock || modal != null || owner.busy ||
+                a.verifiedSession != null || owner.error == R.string.trust_needed) return@LaunchedEffect
+            if (requested || owner.claimAutomatic()) { authWindow = null; modal = review() }
+        }
+    } else if (!owner.busy && a.verifiedSession == null) {
         val begin = { if (modal == null && current()) modal = review() }
         if (autoBrowser) Card {
             ListRow(R.drawable.ic_shield,s(R.string.tail_use),s(R.string.tail_overview),onClick = begin)
@@ -70,29 +87,31 @@ internal fun TailscaleSsh(
     val context = LocalContext.current
     val stage = check.step
     val confirm = when (stage) {
-        TailscaleStep.Review -> R.string.tail_connect
+        TailscaleStep.Review -> if (automatic == null) R.string.tail_connect else null
         TailscaleStep.Continue -> R.string.tail_continue
         TailscaleStep.Failed -> R.string.tail_retry
         else -> null
+    }
+    fun beginLogin() {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            if (modal !== check || check.step != TailscaleStep.Review || !check.ready()) return@launch
+            try { owner.signInTailscale(check) }
+            finally { if (modal === check && check.error == 0) modal = null }
+        }
     }
     fun confirmStep() {
         if (modal !== check || stage != check.step) return
         if (stage == TailscaleStep.Failed) {
             if (!owner.busy && current() && lifecycle.currentState == Lifecycle.State.RESUMED) {
                 check.stop()
+                authWindow = null
                 modal = review()
             }
             return
         }
         if (!check.ready()) return
         when (stage) {
-            TailscaleStep.Review -> gated {
-                scope.launch {
-                    if (modal !== check || stage != check.step || !check.ready()) return@launch
-                    try { owner.signInTailscale(check) }
-                    finally { if (modal === check && check.error == 0) modal = null }
-                }
-            }
+            TailscaleStep.Review -> if (automatic == null) gated(::beginLogin)
             TailscaleStep.Continue -> gated(check::approve)
             else -> Unit
         }
@@ -105,7 +124,7 @@ internal fun TailscaleSsh(
                 Text(accountEndpoint(config.address,22,config.user),style = Mono,color = Ink)
                 Text(pin,style = Mono,color = Muted)
                 val message = when (stage) {
-                    TailscaleStep.Review -> R.string.tail_review
+                    TailscaleStep.Review -> if (automatic == null) R.string.tail_review else R.string.tail_wait
                     TailscaleStep.Connecting -> R.string.tail_wait
                     TailscaleStep.Verify -> R.string.tail_verify
                     TailscaleStep.Browser -> R.string.tail_browser
@@ -125,9 +144,18 @@ internal fun TailscaleSsh(
             }
         },
         confirmButton = {
+            // The security dialog owns focus after admission, not the underlying host screen.
+            val window = LocalWindowInfo.current
+            if (automatic != null) {
+                val focused = window.isWindowFocused
+                val resumed = lifecycle.currentStateAsState().value == Lifecycle.State.RESUMED
+                val attached = authWindow === window
+                SideEffect { authWindow = window }
+                LaunchedEffect(check,stage,window,focused,resumed,attached) {
+                    if (stage == TailscaleStep.Review && focused && resumed && attached && check.ready()) beginLogin()
+                }
+            }
             if (stage == TailscaleStep.Verify) {
-                // This must be the dialog's window, not the covered Activity underneath it.
-                val window = LocalWindowInfo.current
                 fun browser(automatic: Boolean) {
                     if (modal !== check || !window.isWindowFocused) return
                     check.launchBrowser(automatic) { url ->

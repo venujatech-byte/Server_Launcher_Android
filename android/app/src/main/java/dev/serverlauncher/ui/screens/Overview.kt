@@ -6,16 +6,12 @@ import androidx.compose.material3.IconButton
 import kotlinx.coroutines.launch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
 import dev.serverlauncher.data.hasVerifiedRoute
-import dev.serverlauncher.data.mayConnectAutomatically
 import dev.serverlauncher.data.validRemoteAddress
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.*
@@ -26,6 +22,7 @@ import uniffi.server_launcher_core.HostConfig
 import uniffi.server_launcher_core.Session
 import uniffi.server_launcher_core.TailscaleCheck
 import uniffi.server_launcher_core.connectTailscale
+import uniffi.server_launcher_core.connectTailscaleAutomatically
 
 data class Remote(val address: String, val port: Int, val user: String, val directory: String,
     val uptime: String, val services: String, val verified: Boolean, val lastVerified: String, val fingerprint: String)
@@ -37,6 +34,7 @@ fun Overview(a: Actions, host: Host, info: Remote,
 
 @Composable
 internal fun RemoteOverview(a: Actions, host: Host, info: Remote, home: Boolean, linked: Boolean,
+                            automaticTailscale: suspend (HostConfig,String,TailscaleCheck) -> Session = ::connectTailscaleAutomatically,
                             tailscale: suspend (HostConfig, String, TailscaleCheck) -> Session = ::connectTailscale) {
     val check = rememberCheck(host.id)
     if (check.review != null) return check.Result(a)
@@ -54,17 +52,14 @@ internal fun RemoteOverview(a: Actions, host: Host, info: Remote, home: Boolean,
     val configured = if (password) host.identity?.hasPassword == true else host.identity?.publicKey != null
     val pinned = hasVerifiedRoute(host.config?.strict == true, info.address, info.fingerprint)
     val verify = !pinned || connection?.error == R.string.trust_needed
-    val connected = a.verifiedSession != null
+    val adopted = a.verifiedSession
+    val connected = adopted != null
     val checking = check.message == R.string.testing
     val prompt = rememberSshPassword(a, password && !verify && !connected && !checking &&
         host.config == connection?.host?.config && info.fingerprint == connection?.host?.info?.fingerprint,
         save = { target, pin, bytes -> setSshPassword(target,pin,bytes) }, authenticate = ::connectWithPassword)
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val autoConnect = a.preferences.autoConnect
-    LaunchedEffect(connection,lifecycle,autoConnect,a.covered) {
-        if (!a.covered && mayConnectAutomatically(autoConnect, configured, pinned, host.config?.unlock != false))
-            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { if (connection?.error == 0) connection.load(true) }
-    }
+    val auto = HostAutoConnect(a,connection,!verify && !checking &&
+        host.config == connection?.host?.config && info.fingerprint == connection?.host?.info?.fingerprint,automaticTailscale)
     fun connect() {
         val run: () -> Unit = { scope.launch { connection?.load(true,unlocked = true) } }
         if (host.config?.unlock == true) a.unlock(run) else run()
@@ -73,6 +68,11 @@ internal fun RemoteOverview(a: Actions, host: Host, info: Remote, home: Boolean,
         when {
             checking || connection?.busy == true -> Unit
             connection == null || verify -> test()
+            auto.managed -> {
+                if (adopted != null) scope.launch { connection.refreshAdopted(adopted) }
+                else auto.retry?.invoke()
+                Unit
+            }
             !connected && !configured -> if (password) prompt() else a.go(Page.Ssh)
             else -> connect()
         }
@@ -89,6 +89,10 @@ internal fun RemoteOverview(a: Actions, host: Host, info: Remote, home: Boolean,
             if (!a.preview && !connection.busy && !connected && !checking) {
                 when {
                     verify -> BottomActions(s(R.string.verify_host), test, icon = R.drawable.ic_shield)
+                    auto.managed -> {
+                        if (auto.blocked != 0) Text(s(auto.blocked),style = Body,color = Muted)
+                        auto.retry?.let { BottomActions(s(R.string.host_auto_retry),it) }
+                    }
                     password && configured -> BottomActions(s(R.string.ssh_use_saved), ::connect,
                         s(R.string.ssh_enter_password), prompt, icon = R.drawable.ic_key)
                     password -> BottomActions(s(R.string.ssh_enter_password), prompt, icon = R.drawable.ic_key)
@@ -96,7 +100,7 @@ internal fun RemoteOverview(a: Actions, host: Host, info: Remote, home: Boolean,
                 }
                 Spacer(Modifier.height(12.dp))
             }
-            if (!verify && !checking && host.config == connection.host.config &&
+            if (!auto.managed && !verify && !checking && host.config == connection.host.config &&
                 info.fingerprint == connection.host.info?.fingerprint)
                 TailscaleSsh(a,connection,tailscale,autoBrowser = true)
         }

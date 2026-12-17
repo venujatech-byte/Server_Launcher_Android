@@ -65,6 +65,7 @@ internal fun Ssh(a: Actions, host: Host?, config: HostConfig, method: SshLogin, 
         }
         ToggleRow(R.drawable.ic_lock,s(R.string.require_unlock),s(R.string.before_loading),config.unlock) { update(config.copy(unlock = it)) }
     }
+    if (!a.preview && host != null) HostAutoSettings(a,host)
     if (method != SshLogin.Tailscale) {
         Spacer(Modifier.height(18.dp))
         InfoBanner(Tone.Good,s(if (password) R.string.verify_before else R.string.keep_private),s(R.string.trusted_channel))

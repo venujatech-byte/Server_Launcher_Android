@@ -24,11 +24,15 @@ private fun Session.retireAndClose() {
 /** Remember only how to ask again, never the credential or a browser ticket. */
 internal enum class SshReauth { Saved, PasswordOnce, Tailscale }
 
-class Connection(val host: Host) {
+class Connection(val host: Host,
+    private val openAutomatic: suspend (HostConfig,String,HostAutoMode?) -> Session = ::connectSavedAutomatically,
+) {
     private val lock = Mutex()
     private var generation = 0
     private var pending: Job? = null
     private var tailscale: TailscaleSignIn? = null
+    internal var automaticStarted by mutableStateOf(false)
+        private set
     internal var login by mutableStateOf(SshReauth.Saved)
         private set
     private val manualOnly get() = login != SshReauth.Saved
@@ -61,6 +65,13 @@ class Connection(val host: Host) {
         tailscale = null
         pending?.cancel()
         reset()
+    }
+
+    // Per Connection owner, not per composition, resume, dialog or foreground callback.
+    internal fun claimAutomatic(): Boolean {
+        if (automaticStarted || busy || lock.isLocked || session != null || error != 0) return false
+        automaticStarted = true
+        return true
     }
 
     internal suspend fun signInTailscale(check: TailscaleSignIn) {
@@ -96,9 +107,22 @@ class Connection(val host: Host) {
         acceptedStats = null
     }
 
+    /** A Refresh for an adopted peer never starts authentication if that peer is gone. */
+    internal suspend fun refreshAdopted(peer: Session) = load(refresh = true,only = peer)
+
+    private fun ownsLive(peer: Session): Boolean {
+        if (session !== peer) return false
+        val live = try { !peer.uniffiIsDestroyed && peer.connected() }
+        catch (_: IllegalStateException) { false }
+        if (!live) clearSession()
+        return live
+    }
+
     /** Explicit sign-ins never queue behind another attempt or fall back to a stored identity. */
     suspend fun load(refresh: Boolean = false, unlocked: Boolean = false,
+                     autoForeground: (() -> Boolean)? = null, only: Session? = null,
                      once: (suspend (HostConfig, String) -> Session)? = null) {
+        if (autoForeground?.invoke() == false || only != null && !ownsLive(only)) return
         // Resuming a browser must never queue a saved password/key attempt behind Tailscale.
         if (once == null && (tailscale != null || manualOnly && !unlocked && session == null)) return
         val config = host.config ?: return
@@ -111,7 +135,8 @@ class Connection(val host: Host) {
         if (once != null && (lock.isLocked || session?.connected() == true || error == R.string.trust_needed)) return
         val epoch = generation
         lock.withLock {
-            if (generation != epoch || !currentCoroutineContext().isActive) return
+            if (generation != epoch || !currentCoroutineContext().isActive || autoForeground?.invoke() == false ||
+                only != null && !ownsLive(only)) return
             if (!refresh && session?.connected() == true && stats != null) return
             pending = currentCoroutineContext().job
             busy = true
@@ -119,6 +144,7 @@ class Connection(val host: Host) {
             var attempting = false
             try {
                 if (session?.connected() != true) {
+                    if (only != null) { if (session === only) clearSession(); return }
                     if (manualOnly && tailscale == null && once == null && !unlocked) return
                     clearSession()
                     if (config.unlock && !unlocked) { error = R.string.unlock_needed; return }
@@ -128,8 +154,12 @@ class Connection(val host: Host) {
                     }
                     if (tailscale == null) login = if (once == null) SshReauth.Saved else SshReauth.PasswordOnce
                     attempting = true
-                    val next = if (once == null) connectSaved(host.id) else once(config, pin)
-                    if (generation != epoch || !currentCoroutineContext().isActive) {
+                    val next = when {
+                        once != null -> once(config, pin)
+                        autoForeground != null -> openAutomatic(config,pin,host.autoMode)
+                        else -> connectSaved(host.id)
+                    }
+                    if (generation != epoch || !currentCoroutineContext().isActive || autoForeground?.invoke() == false) {
                         next.retireAndClose()
                         ActivityLog.record(host.id, ActivityKind.Connection, ActivityResultCode.Cancelled)
                         return
@@ -140,6 +170,7 @@ class Connection(val host: Host) {
                 }
                 // Login succeeded independently of the optional shell overview.
                 val accepted = session ?: return@withLock
+                if (only != null && accepted !== only) return@withLock
                 val result = try {
                     accepted.summary()
                 } catch (e: RemoteException) {
@@ -201,17 +232,12 @@ fun rememberConnection(host: Host?): Connection? {
 data class History(val cpu: List<Float> = emptyList(), val memory: List<Float> = emptyList(), val total: Float = 0f)
 
 @Composable
-fun rememberMetrics(connection: Connection?, covered: Boolean, autoConnect: Boolean = false): History {
+fun rememberMetrics(connection: Connection?, covered: Boolean): History {
     var history by remember(connection) { mutableStateOf(History()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(connection, lifecycle, covered, autoConnect) {
+    LaunchedEffect(connection, lifecycle, covered) {
         if (covered || connection == null) return@LaunchedEffect
-        val host = connection.host
-        val config = host.config ?: return@LaunchedEffect
-        val configured = if (config.passwordAuth) host.identity?.hasPassword == true else host.identity?.publicKey != null
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            val pinned = hasVerifiedRoute(config.strict, config.address, host.info?.fingerprint)
-            if (connection.error == 0 && mayConnectAutomatically(autoConnect, configured, pinned, config.unlock)) connection.load()
             snapshotFlow { connection.session }.collectLatest { session ->
                 if (session == null || session !== connection.session) return@collectLatest
                 try {

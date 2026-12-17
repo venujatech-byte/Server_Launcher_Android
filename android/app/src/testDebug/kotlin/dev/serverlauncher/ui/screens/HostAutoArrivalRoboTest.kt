@@ -1,0 +1,238 @@
+package dev.serverlauncher.ui.screens
+
+import android.content.Intent
+import android.os.Looper
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.fragment.app.FragmentActivity
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import dev.serverlauncher.R
+import dev.serverlauncher.data.Connection
+import dev.serverlauncher.data.VaultLease
+import dev.serverlauncher.ui.nav.*
+import dev.serverlauncher.ui.theme.LauncherTheme
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowViewRootImpl
+import uniffi.server_launcher_core.*
+
+/** Real remote navigation/focus and synthetic session results; no DNS, device, sign-in or secret. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36],qualifiers = "en-rUS-w390dp-h820dp-port-mdpi")
+class HostAutoArrivalRoboTest {
+    @get:Rule val ui = createEmptyComposeRule()
+    private lateinit var activity: ActivityController<FragmentActivity>
+    private var vault = 0L
+    private var covered by mutableStateOf(false)
+    private val accepted = CompletableDeferred<Unit>()
+    private var savedCalls = 0
+    private var summaries = 0
+    private var tailscaleCalls = 0
+    private lateinit var owner: Connection
+    private val pin = "SHA256:" + "A".repeat(43)
+    private val token = "Server_check-2026"
+    private val peer = object : Session(NoHandle) {
+        private var stopped = false
+        override fun retire() { stopped = true }
+        override fun connected() = !stopped
+        override suspend fun summary(): Summary {
+            summaries++
+            return Summary("Fixture OS",0uL,0u,0u,0uL)
+        }
+    }
+
+    @Before fun setup() {
+        val owners = VaultLease.owners
+        vault = owners.claim(owners.state.value)
+        check(vault != 0L)
+        activity = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+    }
+
+    @After fun finished() {
+        try {
+            if (::owner.isInitialized) owner.close()
+            if (::activity.isInitialized) activity.pause().stop().destroy()
+        } finally {
+            if (VaultLease.owners.beginClose(vault)) VaultLease.owners.closed(vault)
+        }
+    }
+
+    private fun settle() {
+        shadowOf(Looper.getMainLooper()).idle()
+        ui.waitForIdle()
+        shadowOf(Looper.getMainLooper()).idle()
+        ui.waitForIdle()
+    }
+
+    private fun hostFocus(focused: Boolean) {
+        ui.runOnIdle {
+            val root = checkNotNull(activity.get().window.decorView.parent)
+            Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(focused)
+        }
+        settle()
+    }
+
+    private fun show(mode: HostAutoMode?, locked: Boolean = false, configured: Boolean = true,
+                     verified: Boolean = true, legacyOptIn: Boolean = false) {
+        val config = HostConfig("fixture","Saved fixture","host.invalid",22u,"demo","",true,false,30u,true)
+        val remote = Remote(config.address,22,config.user,"","","",false,"",if (verified) pin else "")
+        val host = Host(config.id,config.name,"Linux","",false,remote,config,Identity(null,null,configured),mode)
+        owner = Connection(host) { reviewed,key,expected ->
+            assertEquals(config,reviewed)
+            assertEquals(pin,key)
+            assertEquals(mode,expected)
+            savedCalls++
+            peer
+        }
+        val settings = activity.get().getSharedPreferences("auto-fixture",0)
+        settings.edit().putBoolean("protection",locked).commit()
+        val preferences = LauncherPreferences(settings).apply { startup(Page.Home,legacyOptIn,false) }
+        activity.get().setContent { LauncherTheme {
+            val nav = rememberNavController()
+            val route = Route(Page.Home,Page.Home)
+            NavHost(nav,route) {
+                composable<Route> {
+                    val a = Actions(go = {},back = {},panel = {},review = {},workspace = config.id,
+                        save = { error("Unexpected save") },delete = {},unlock = { error("Unexpected unlock") },
+                        trust = { _,_,_ -> error("Unexpected trust") },preview = false,
+                        identity = { error("Unexpected credential change") },connection = owner,covered = covered,
+                        recent = emptyList(),record = {},integration = null,servers = emptyList(),
+                        saveServer = { _,_,_ -> },openServer = {},preferences = preferences,lock = {},
+                        canRestore = false,restored = {})
+                    CompositionLocalProvider(LocalPickerNavigation provides nav) {
+                        if (mode != HostAutoMode.TAILSCALE) Destination(route,a,host,false,1,null)
+                        else RemoteOverview(a,host,remote,home = true,linked = false,automaticTailscale = { reviewed,key,challenge ->
+                            assertEquals(config,reviewed)
+                            assertEquals(pin,key)
+                            tailscaleCalls++
+                            challenge.requireLogin(token)
+                            accepted.await()
+                            peer
+                        },tailscale = { _,_,_ -> error("Unexpected manual Tailscale fallback") })
+                    }
+                }
+            }
+        } }
+        ui.mainClock.advanceTimeBy(800)
+        settle()
+    }
+
+    @Test fun savedModeStartsOnceOnForegroundArrivalAndNeverFallsBackToTailscale() {
+        covered = true
+        show(HostAutoMode.SAVED_SSH)
+        hostFocus(true)
+        assertEquals(0,savedCalls)
+        ui.runOnIdle { covered = false }
+        settle()
+        assertEquals(1,savedCalls)
+        assertSame(peer,owner.session)
+        ui.onNodeWithText("Use saved password").assertDoesNotExist()
+        ui.onNodeWithText("Use Tailscale SSH").assertDoesNotExist()
+        ui.runOnIdle { owner.close() }
+        hostFocus(false)
+        hostFocus(true)
+        assertEquals(1,savedCalls)
+        assertEquals(0,tailscaleCalls)
+    }
+
+    @Test fun legacyStartupOptInStartsOnlyConfiguredSavedSshThroughHome() {
+        covered = true
+        show(null,legacyOptIn = true)
+        hostFocus(true)
+        ui.runOnIdle { covered = false }
+        settle()
+        assertEquals(1,savedCalls)
+        assertEquals(0,tailscaleCalls)
+        assertSame(peer,owner.session)
+    }
+
+    @Test fun configuredTailscaleStartsOnceAndLateRefreshDoesNotFallBack() {
+        covered = true
+        show(HostAutoMode.TAILSCALE,configured = false)
+        hostFocus(true)
+        assertEquals(0,tailscaleCalls)
+        ui.runOnIdle { covered = false }
+        settle()
+        viewerWindowFocus(true)
+        settle()
+        val browser = checkNotNull(shadowOf(activity.get()).nextStartedActivity)
+        assertEquals(Intent.ACTION_VIEW,browser.action)
+        assertTrue(browser.hasCategory(Intent.CATEGORY_BROWSABLE))
+        assertEquals("https://login.tailscale.com/a/" + token,browser.dataString)
+        assertEquals(1,tailscaleCalls)
+        assertEquals(0,savedCalls)
+        assertNull(owner.session)
+        viewerWindowFocus(false)
+        viewerWindowFocus(true)
+        settle()
+        assertNull(shadowOf(activity.get()).nextStartedActivity)
+        assertEquals(1,tailscaleCalls)
+        ui.onNodeWithText("Continue").assertDoesNotExist()
+        accepted.complete(Unit)
+        settle()
+        ui.onNode(hasText("Continue") and hasClickAction()).assertIsDisplayed().performClick()
+        settle()
+        assertSame(peer,owner.session)
+        val refresh = ui.onNodeWithContentDescription(activity.get().getString(R.string.refresh))
+        refresh.performClick()
+        settle()
+        assertEquals(2,summaries)
+        val observed = checkNotNull(refresh.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        ui.runOnIdle {
+            peer.retire() // The previously rendered Refresh still observes the old session.
+            assertTrue(observed())
+        }
+        settle()
+        assertEquals(2,summaries)
+        assertEquals(0,owner.error) // Generic fallback would instead ask for a saved password.
+        assertNull(owner.session)
+        assertEquals(0,savedCalls)
+        assertEquals(1,tailscaleCalls)
+    }
+
+    @Test fun foregroundTailscaleStillNeverAutoOpensBrowserWithAppLock() {
+        covered = true
+        show(HostAutoMode.TAILSCALE,locked = true)
+        hostFocus(true)
+        ui.runOnIdle { covered = false }
+        settle()
+        viewerWindowFocus(true)
+        settle()
+        assertEquals(1,tailscaleCalls)
+        assertEquals(0,savedCalls)
+        assertNull(shadowOf(activity.get()).nextStartedActivity)
+        ui.onNodeWithText("Open Tailscale login").assertIsDisplayed()
+    }
+
+    @Test fun savedModeWithNoCredentialDoesNotUseTailscale() {
+        show(HostAutoMode.SAVED_SSH,configured = false)
+        hostFocus(true)
+        assertEquals(0,savedCalls)
+        assertEquals(0,tailscaleCalls)
+        assertNull(shadowOf(activity.get()).nextStartedActivity)
+    }
+
+    @Test fun noPinNeverMakesAnAutomaticRequest() {
+        show(HostAutoMode.SAVED_SSH,verified = false)
+        hostFocus(true)
+        ui.onNodeWithText("Verify host").assertIsDisplayed()
+        assertEquals(0,savedCalls)
+        assertEquals(0,tailscaleCalls)
+        assertNull(shadowOf(activity.get()).nextStartedActivity)
+    }
+}
