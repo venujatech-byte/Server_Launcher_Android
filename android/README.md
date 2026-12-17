@@ -45,7 +45,9 @@ Open **More → Settings → Diagnostics → Open screenshot-safe report**. The 
 
 If the launcher catches a required-component failure, its blocked startup screen can open the same report with a fixed error category. Workspace access stays blocked for the current app process. No vault reset, export, or alternative unlock is performed.
 
-Android 13 and later suppress task-switcher snapshots for both windows. On older Android versions the report may appear in the task switcher, but it contains only public version rows and, for startup failure, a fixed error category. This does not make other live screens capturable or help with a crash that prevents the app from opening.
+**Keyboard shortcuts** and the **Appearance** presets also have **Open screenshot view** when App Lock and the vault password are off. The separate screen reuses the actual layouts read-only. It excludes the custom color editor, search text, startup choices and all workspace details, and closes if its window loses focus or you leave it. It does not enable screenshots for other live screens.
+
+Android 13 and later suppress task-switcher snapshots for both windows. On older Android versions these separate windows may appear in recents with only the limited content above. Main-window protection is unchanged. No in-app screenshot view can help with a crash that prevents the app from opening.
 
 ## Offline verification
 

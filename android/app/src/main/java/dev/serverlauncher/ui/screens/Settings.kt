@@ -77,23 +77,34 @@ fun AppearanceSettings(a: Actions) {
     ScreenScaffold(s(R.string.appearance), s(R.string.settings), a.back, actions = {
         BottomActions(s(R.string.launch_apply), a.back, s(R.string.opt_reset), { apply(Appearance()) })
     }) {
-        SectionHeader(s(R.string.opt_theme))
-        SegmentedTabs(stringArrayResource(R.array.opt_themes).toList(), choice.theme) { apply(choice.copy(theme = it)) }
-        SectionHeader(s(R.string.opt_accent))
-        val accents = stringArrayResource(R.array.opt_accents).toList()
-        val available = if (Build.VERSION.SDK_INT >= 31) accents else accents.take(3)
-        val labels = if (choice.theme > FOLLOW_ANDROID_THEME) listOf(s(R.string.opt_theme_accent)) + available.drop(1) else available
-        SegmentedTabs(labels,if (choice.customAccent == null) choice.accent else -1) {
-            apply(choice.copy(accent = it,customAccent = null))
+        SafeSettingsCaptureButton(a,SafeSettingsScreen.Appearance)
+        AppearancePresets(choice,::apply) {
+            CustomAccentEditor(choice.customAccent) { apply(choice.copy(customAccent = it)) }
         }
-        CustomAccentEditor(choice.customAccent) { apply(choice.copy(customAccent = it)) }
-        SectionHeader(s(R.string.opt_size))
-        SegmentedTabs(stringArrayResource(R.array.opt_sizes).toList(), choice.size) { apply(choice.copy(size = it)) }
-        Text(s(R.string.opt_size_detail), Modifier.padding(vertical = 12.dp), color = Dim, style = Body)
-        Card {
-            ListRow(R.drawable.ic_smartphone, s(R.string.opt_preview), s(R.string.opt_device), Tone.Info) {
-                Glyph(R.drawable.ic_circle_check, Green)
-            }
+    }
+}
+
+/** Capture reuses this preset layout with no callbacks or custom editor. */
+@Composable
+internal fun AppearancePresets(choice: Appearance, apply: ((Appearance) -> Unit)?,
+                               customize: @Composable () -> Unit = {}) {
+    SectionHeader(s(R.string.opt_theme))
+    SegmentedTabs(stringArrayResource(R.array.opt_themes).toList(),choice.theme,
+        apply?.let { use -> { index -> use(choice.copy(theme = index)) } })
+    SectionHeader(s(R.string.opt_accent))
+    val accents = stringArrayResource(R.array.opt_accents).toList()
+    val available = if (Build.VERSION.SDK_INT >= 31) accents else accents.take(3)
+    val labels = if (choice.theme > FOLLOW_ANDROID_THEME) listOf(s(R.string.opt_theme_accent)) + available.drop(1) else available
+    SegmentedTabs(labels,if (choice.customAccent == null) choice.accent else -1,
+        apply?.let { use -> { index -> use(choice.copy(accent = index,customAccent = null)) } })
+    customize()
+    SectionHeader(s(R.string.opt_size))
+    SegmentedTabs(stringArrayResource(R.array.opt_sizes).toList(),choice.size,
+        apply?.let { use -> { index -> use(choice.copy(size = index)) } })
+    Text(s(R.string.opt_size_detail),Modifier.padding(vertical = 12.dp),color = Dim,style = Body)
+    Card {
+        ListRow(R.drawable.ic_smartphone,s(R.string.opt_preview),s(R.string.opt_device),Tone.Info) {
+            Glyph(R.drawable.ic_circle_check,Green)
         }
     }
 }

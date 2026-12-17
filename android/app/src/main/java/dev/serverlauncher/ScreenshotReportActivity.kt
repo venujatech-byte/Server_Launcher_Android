@@ -22,6 +22,12 @@ import dev.serverlauncher.ui.kit.BottomActions
 import dev.serverlauncher.ui.kit.InfoBanner
 import dev.serverlauncher.ui.kit.KeyValueCard
 import dev.serverlauncher.ui.kit.ScreenScaffold
+import dev.serverlauncher.ui.nav.Appearance
+import dev.serverlauncher.ui.screens.SETTINGS_CAPTURE_ACTION
+import dev.serverlauncher.ui.screens.SETTINGS_CAPTURE_NONCE
+import dev.serverlauncher.ui.screens.SafeSettingsCapture
+import dev.serverlauncher.ui.screens.SafeSettingsCaptureContent
+import dev.serverlauncher.ui.screens.SafeSettingsCaptures
 import dev.serverlauncher.ui.screens.diagnosticVersionRows
 import dev.serverlauncher.ui.theme.Background
 import dev.serverlauncher.ui.theme.LauncherTheme
@@ -40,20 +46,30 @@ internal fun Context.openScreenshotReport(startupUnavailable: Boolean = false) {
 }
 
 /**
- * An opaque separate window containing only fixed public build information.
- * Never display initiating intent data, workspace, settings, logs or vault state here.
+ * An opaque separate window, restricted to a public report or reviewed read-only Settings views.
+ * Never display arbitrary intent data, workspace state, logs or vault contents here.
  */
 class ScreenshotReportActivity : FragmentActivity() {
+    private var settingsCapture: SafeSettingsCapture? = null
+    private var captureFocused = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         enableEdgeToEdge()
+        val capture = if (intent?.action == SETTINGS_CAPTURE_ACTION) {
+            val nonce = try { intent?.getStringExtra(SETTINGS_CAPTURE_NONCE) } catch (_: RuntimeException) { null }
+            SafeSettingsCaptures.take(nonce) ?: run { finish(); return }
+        } else null
+        settingsCapture = capture
+        if (capture != null) captureFocused = hasWindowFocus()
         val startupUnavailable = intent?.action == STARTUP_UNAVAILABLE
         setContent {
-            LauncherTheme {
+            LauncherTheme(capture?.appearance ?: Appearance()) {
                 Box(Modifier.fillMaxSize().background(Background).safeDrawingPadding()) {
                     val close = { finish() }
-                    ScreenScaffold(s(R.string.screenshot_report_title),s(R.string.opt_device),close,actions = {
+                    if (capture != null) SafeSettingsCaptureContent(capture,close)
+                    else ScreenScaffold(s(R.string.screenshot_report_title),s(R.string.opt_device),close,actions = {
                         BottomActions(s(R.string.screenshot_report_close),close)
                     }) {
                         val data = diagnosticVersionRows()
@@ -67,6 +83,18 @@ class ScreenshotReportActivity : FragmentActivity() {
                 }
             }
         }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        val capture = settingsCapture ?: return
+        if (!capture.current() || !hasFocus && captureFocused) finish()
+        if (hasFocus) captureFocused = true
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (settingsCapture != null) finish()
     }
 
     override fun onStop() {

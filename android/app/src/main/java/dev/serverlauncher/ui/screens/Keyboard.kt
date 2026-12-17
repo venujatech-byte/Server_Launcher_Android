@@ -20,11 +20,17 @@ internal val keyPages = mapOf(
 
 @Composable
 fun KeyboardShortcuts(a: Actions) {
+    ScreenScaffold(s(R.string.opt_keys), s(R.string.settings), a.back) {
+        SafeSettingsCaptureButton(a,SafeSettingsScreen.Keyboard)
+        KeyboardShortcutGuide()
+    }
+}
+
+@Composable
+internal fun KeyboardShortcutGuide() {
     val names = stringArrayResource(R.array.nav).toList() + s(R.string.quick_launch) + s(R.string.settings)
     val keys = listOf("1", "2", "3", "4", "5", "K", ",")
-    ScreenScaffold(s(R.string.opt_keys), s(R.string.settings), a.back) {
-        InfoBanner(dev.serverlauncher.ui.theme.Tone.Info, s(R.string.opt_nav), s(R.string.opt_control_hint), R.drawable.ic_terminal)
-        Spacer(Modifier.height(14.dp))
-        KeyValueCard(*names.mapIndexed { index, label -> label to s(R.string.opt_ctrl, keys[index]) }.toTypedArray())
-    }
+    InfoBanner(dev.serverlauncher.ui.theme.Tone.Info, s(R.string.opt_nav), s(R.string.opt_control_hint), R.drawable.ic_terminal)
+    Spacer(Modifier.height(14.dp))
+    KeyValueCard(*names.mapIndexed { index, label -> label to s(R.string.opt_ctrl, keys[index]) }.toTypedArray())
 }

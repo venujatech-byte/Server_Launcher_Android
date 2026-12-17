@@ -41,7 +41,7 @@ fun SearchField(value: String, placeholder: String, onValue: (String) -> Unit, t
 }
 
 @Composable
-fun SegmentedTabs(labels: List<String>, selected: Int, select: (Int) -> Unit) {
+fun SegmentedTabs(labels: List<String>, selected: Int, select: ((Int) -> Unit)?) {
     BoxWithConstraints(Modifier.fillMaxWidth().background(Inset, RoundedCornerShape(28.dp)).padding(4.dp)) {
         // Keep every choice reachable without horizontally scrolling hidden tabs at large font sizes.
         val cell = (72 * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp
@@ -53,7 +53,7 @@ fun SegmentedTabs(labels: List<String>, selected: Int, select: (Int) -> Unit) {
                         val active = i == selected
                         Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape)
                             .background(if (active) Segment else Inset)
-                            .selectable(active, role = Role.Tab) { select(i) }
+                            .selectable(active,enabled = select != null,role = Role.Tab) { select?.invoke(i) }
                             .padding(horizontal = 4.dp, vertical = 4.dp), Alignment.Center) {
                             Text(labels[i], style = if (active) type(13,600) else Body,
                                 color = if (active) Ink else Dim, textAlign = TextAlign.Center)

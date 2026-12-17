@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import dev.serverlauncher.ui.screens.appVersion
+import dev.serverlauncher.ui.screens.SETTINGS_CAPTURE_ACTION
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -22,6 +23,14 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [36], qualifiers = "en-rUS-w320dp-h480dp-port-mdpi")
 class ScreenshotReportRoboTest {
     @get:Rule val ui = createEmptyComposeRule()
+
+    @Test fun safeSettingsActionWithoutAForegroundGrantCloses() {
+        val context = RuntimeEnvironment.getApplication()
+        val intent = Intent(context,ScreenshotReportActivity::class.java).setAction(SETTINGS_CAPTURE_ACTION)
+        val capture = Robolectric.buildActivity(ScreenshotReportActivity::class.java,intent).setup()
+        try { assertTrue(capture.get().isFinishing) }
+        finally { capture.pause().stop().destroy() }
+    }
 
     @Test fun reportIsPrivateToTheAppIgnoresExtrasAndClosesWhenBackgrounded() {
         val context = RuntimeEnvironment.getApplication()

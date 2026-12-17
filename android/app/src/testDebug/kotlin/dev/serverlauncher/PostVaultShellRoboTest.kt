@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -15,12 +16,16 @@ import dev.serverlauncher.data.Challenge
 import dev.serverlauncher.data.Connection
 import dev.serverlauncher.data.DeviceAccess
 import dev.serverlauncher.data.LocalAccess
+import dev.serverlauncher.data.VaultLease
 import dev.serverlauncher.ui.kit.SecureWindow
-import dev.serverlauncher.ui.nav.LauncherPreferences
+import dev.serverlauncher.ui.nav.Appearance
 import dev.serverlauncher.ui.nav.Host
+import dev.serverlauncher.ui.nav.LauncherPreferences
 import dev.serverlauncher.ui.nav.Page
 import dev.serverlauncher.ui.nav.Shell
+import dev.serverlauncher.ui.screens.SETTINGS_CAPTURE_NONCE
 import java.io.File
+import java.time.Duration
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -30,9 +35,10 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowDialog
-import org.robolectric.shadows.ShadowViewRootImpl
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowDialog
+import org.robolectric.shadows.ShadowSystemClock
+import org.robolectric.shadows.ShadowViewRootImpl
 import uniffi.server_launcher_core.HostConfig
 import uniffi.server_launcher_core.Workspaces
 
@@ -238,6 +244,107 @@ class PostVaultShellRoboTest {
         ui.onNodeWithText(text(R.string.saved_ssh_host_key)).performScrollTo().assertIsDisplayed()
         ui.onNodeWithText(text(R.string.unchecked)).assertDoesNotExist()
         ui.onNodeWithText(text(R.string.verified)).assertDoesNotExist()
+    }
+
+    @Test fun realSettingsScreenshotViewsAreReadOnlyAndRefuseStaleNavigation() {
+        val vault = VaultLease.owners
+        val ticket = vault.claim(vault.state.value)
+        assertNotEquals(0L,ticket)
+        val chosenAppearance = Appearance(theme = 7,accent = 2,size = 1,customAccent = 0x123456)
+        val preferences = LauncherPreferences(null).apply {
+            startup(Page.Home,connect = false,check = false)
+            appearance(chosenAppearance)
+        }
+        val fixture = Workspaces(hosts = emptyList(),active = "phone",recent = emptyList(),
+            servers = emptyList(),identities = emptyMap(),pins = emptyMap())
+        fun secure() = activity.window.attributes.flags and FLAG_SECURE != 0
+        fun select(label: Int) {
+            ui.onNode(hasText(text(label)) and hasClickAction()).performScrollTo().assertIsDisplayed().performClick()
+            settle()
+        }
+        fun launch(): android.content.Intent {
+            select(R.string.settings_capture_open)
+            return checkNotNull(shadowOf(activity).nextStartedActivity).also { intent ->
+                assertEquals(ScreenshotReportActivity::class.java.name,intent.component?.className)
+                assertNull(intent.data)
+                assertEquals(setOf(SETTINGS_CAPTURE_NONCE),intent.extras?.keySet())
+                assertEquals(36,intent.getStringExtra(SETTINGS_CAPTURE_NONCE)?.length)
+                assertTrue(secure())
+            }
+        }
+        try {
+            render {
+                SecureWindow()
+                Shell(emptyList(),linked = false,initial = fixture,preferences = preferences)
+            }
+            press(R.string.more)
+            ui.onNodeWithContentDescription(text(R.string.settings)).assertIsDisplayed().performClick()
+            settle()
+
+            select(R.string.opt_keys)
+            val stale = launch()
+            back()
+            val refused = Robolectric.buildActivity(ScreenshotReportActivity::class.java,stale).setup()
+            try { assertTrue(refused.get().isFinishing) }
+            finally { refused.pause().stop().destroy() }
+            assertTrue(secure())
+
+            select(R.string.opt_keys)
+            val expired = launch()
+            ShadowSystemClock.simulateDeepSleep(Duration.ofMillis(3_001))
+            back()
+            for (page in listOf(R.string.opt_keys,R.string.appearance)) {
+                select(page)
+                val request = launch()
+                if (page == R.string.appearance) {
+                    assertNotEquals(expired.getStringExtra(SETTINGS_CAPTURE_NONCE),
+                        request.getStringExtra(SETTINGS_CAPTURE_NONCE))
+                    val late = Robolectric.buildActivity(ScreenshotReportActivity::class.java,expired).setup()
+                    try { assertTrue(late.get().isFinishing) }
+                    finally { late.pause().stop().destroy() }
+                }
+                owner.pause().stop()
+                val capture = Robolectric.buildActivity(ScreenshotReportActivity::class.java,request).setup().visible()
+                try {
+                    settle()
+                    assertFalse(capture.get().isFinishing)
+                    assertEquals(0,capture.get().window.attributes.flags and FLAG_SECURE)
+                    assertTrue(secure())
+                    heading(page)
+                    ui.onNodeWithText(text(R.string.settings_capture_title)).assertIsDisplayed()
+                    if (page == R.string.appearance) {
+                        ui.onNodeWithText("Nord").performScrollTo().assertIsDisplayed().assertIsSelected().assertIsNotEnabled()
+                        ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetText)).assertDoesNotExist()
+                        ui.onNodeWithText(text(R.string.opt_custom_accent)).assertDoesNotExist()
+                        ui.runOnIdle { assertTrue(vault.beginClose(ticket)) }
+                        settle()
+                    } else {
+                        ui.onNodeWithText(text(R.string.opt_nav)).assertIsDisplayed()
+                        // Deliver the public Window.Callback events in order. The Robolectric
+                        // ViewRoot shadow can coalesce two consecutive focus updates.
+                        ui.runOnIdle {
+                            val window = checkNotNull(capture.get().window.callback)
+                            window.onWindowFocusChanged(true)
+                            assertFalse("Gaining focus must not close the allowed capture",capture.get().isFinishing)
+                            window.onWindowFocusChanged(false)
+                        }
+                    }
+                    ui.waitUntil(timeoutMillis = 5_000) { capture.get().isFinishing }
+                    assertTrue("Safe capture must close after focus loss or vault retirement: ${text(page)}",
+                        capture.get().isFinishing)
+                } finally {
+                    capture.pause().stop().destroy()
+                    owner.restart().start().resume().visible()
+                    settle()
+                }
+                assertTrue(secure())
+                assertEquals(chosenAppearance,preferences.appearance)
+                back()
+            }
+        } finally {
+            vault.beginClose(ticket)
+            vault.closed(ticket)
+        }
     }
 
     @Test fun pinnedHostOpensProtectedPasswordAndTailscaleReviewFromHome() {
