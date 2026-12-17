@@ -1,5 +1,6 @@
 package dev.serverlauncher.data
 
+import android.os.SystemClock
 import androidx.compose.runtime.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -34,8 +35,12 @@ class Connection(val host: Host) {
     internal val browserHandoff get() = session == null && tailscale?.browserHandoff == true
     var session by mutableStateOf<Session?>(null)
         private set
-    var stats by mutableStateOf<Summary?>(null)
-        private set
+    private data class AcceptedStats(val owner: Session, val summary: Summary, val uptime: UptimeSample?)
+    private var acceptedStats by mutableStateOf<AcceptedStats?>(null)
+    val stats: Summary? get() = acceptedStats?.summary
+
+    internal fun uptimeSample(owner: Session): UptimeSample? =
+        acceptedStats?.takeIf { it.owner === owner && session === owner }?.uptime
     var error by mutableIntStateOf(0)
         private set
     var busy by mutableStateOf(false)
@@ -88,7 +93,7 @@ class Connection(val host: Host) {
         dockerJobs = emptyList()
         session?.retireAndClose()
         session = null
-        stats = null
+        acceptedStats = null
     }
 
     /** Explicit sign-ins never queue behind another attempt or fall back to a stored identity. */
@@ -150,7 +155,9 @@ class Connection(val host: Host) {
                         !accepted.uniffiIsDestroyed && accepted.connected()
                     } catch (_: IllegalStateException) { false }
                     if (!alive) throw RemoteException.Offline()
-                    stats = result
+                    acceptedStats = result?.let {
+                        AcceptedStats(accepted, it, UptimeSample.accepted(it.seconds, SystemClock.elapsedRealtime()))
+                    }
                 }
             } catch (e: CancellationException) {
                 if (attempting) ActivityLog.record(host.id, ActivityKind.Connection, ActivityResultCode.Cancelled)

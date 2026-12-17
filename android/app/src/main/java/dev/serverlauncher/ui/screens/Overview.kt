@@ -107,7 +107,7 @@ internal fun RemoteOverview(a: Actions, host: Host, info: Remote, home: Boolean,
             }
         }
         Spacer(Modifier.height(18.dp))
-        OverviewStats(host, info)
+        OverviewStats(host, info, overviewUptime(a, info.uptime))
         Spacer(Modifier.height(18.dp))
         WorkspaceTools(a, remote = true)
         Spacer(Modifier.height(18.dp))
@@ -142,10 +142,10 @@ internal fun RemoteOverview(a: Actions, host: Host, info: Remote, home: Boolean,
 }
 
 @Composable
-private fun OverviewStats(host: Host, info: Remote) {
+private fun OverviewStats(host: Host, info: Remote, uptime: String) {
     val stats = listOf(
         Triple(s(R.string.latency_label), host.detail, Green),
-        Triple(s(R.string.uptime), info.uptime, Ink),
+        Triple(s(R.string.uptime), uptime, Ink),
         Triple(s(R.string.services), info.services, Ink)
     )
     BoxWithConstraints(Modifier.fillMaxWidth()) {

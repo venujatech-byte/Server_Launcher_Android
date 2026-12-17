@@ -18,6 +18,7 @@ import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
 import dev.serverlauncher.ui.kit.*
+import dev.serverlauncher.ui.screens.formatRemoteUptime
 import dev.serverlauncher.ui.screens.verifiedSession
 import dev.serverlauncher.ui.theme.*
 
@@ -114,14 +115,7 @@ fun Workspaces(open: Boolean, hosts: List<Host>, active: String?, linked: Boolea
 internal fun Actions.displayHost(saved: Host?): Host? {
     if (saved == null || connection?.host != saved || verifiedSession == null) return saved
     val stats = connection.stats
-    val uptime = stats?.seconds?.toLong()?.takeIf { it >= 0 }?.let {
-        when {
-            it >= 86400 -> s(R.string.uptime_days, it / 86400, it / 3600 % 24)
-            it >= 3600 -> s(R.string.uptime_hours, it / 3600, it / 60 % 60)
-            it >= 60 -> s(R.string.uptime_minutes, it / 60)
-            else -> s(R.string.uptime_less_minute)
-        }
-    }
+    val uptime = stats?.seconds?.toLong()?.takeIf { it >= 0 }?.let { formatRemoteUptime(it) }
     return saved.copy(online = true, os = stats?.os ?: saved.os,
         detail = stats?.let { s(R.string.latency_ms,it.latencyMs.toLong()) } ?: "–",
         info = saved.info?.copy(uptime = uptime ?: "–", services = stats?.services?.toString() ?: "–",
