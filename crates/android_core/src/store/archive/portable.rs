@@ -37,6 +37,7 @@ pub(super) fn validate(data: &Data) -> Result<(), VaultError> {
         if !e.config.strict
             || !e.extra.is_empty()
             || e.fingerprint.is_some()
+            || e.auto_mode.is_some()
             || e.protected.is_some()
             || !id(&e.config.id)
             || !workspaces.insert(&e.config.id)
@@ -113,6 +114,7 @@ pub(super) fn capture(mut data: Data, include: bool) -> Result<Document, VaultEr
         }
         e.config.strict = true;
         e.fingerprint = None;
+        e.auto_mode = None;
         e.extra.clear();
     }
     for item in data.servers.values_mut().flatten() {

@@ -4,9 +4,21 @@ use super::*;
 pub(crate) fn login(
     id: &str,
     reviewed: Option<(&HostConfig, &str)>,
+    automatic: Option<Automatic>,
 ) -> Result<(Entry, RouteLease), VaultError> {
     let guard = VAULT.lock().map_err(|_| Locked)?;
     let data = guard.as_ref().ok_or(Locked)?.read()?;
+    if let Some(mode) = automatic {
+        let (config, pin) = reviewed.ok_or(Invalid)?;
+        host_auto::authorize(&data, config, pin, mode)?;
+    }
+    // Authorization has already checked the exact route for automatic saved login.
+    // Keep its saved credential; explicit password and Tailscale never reveal it.
+    let reviewed = if matches!(automatic, Some(Automatic::Saved(_))) {
+        None
+    } else {
+        reviewed
+    };
     let entry = login_entry(data, id, reviewed)?;
     if ROUTES.borrow().as_deref() != Some(id) {
         ROUTES.send_replace(Some(id.to_owned()));
@@ -120,6 +132,7 @@ pub(super) fn save(
         data.hosts.push(Entry {
             config: host.clone(),
             fingerprint: None,
+            auto_mode: Some(HostAutoMode::Disabled),
             protected: None,
             key: None,
             password: None,
@@ -146,6 +159,14 @@ pub(super) fn save(
                 return Err(Locked);
             }
             old.reveal()?;
+        }
+        if moved
+            || old.config.user != host.user
+            || old.config.password_auth != host.password_auth
+            || old.config.unlock != host.unlock
+            || old.config.strict != host.strict
+        {
+            old.auto_mode = Some(HostAutoMode::Disabled);
         }
         old.config = host.clone();
     }
@@ -192,11 +213,15 @@ pub(super) fn accept(
         return Err(Invalid);
     }
     let id = save(data, host, true)?;
-    data.hosts
+    let entry = data
+        .hosts
         .iter_mut()
         .find(|h| h.config.id == id)
-        .ok_or(Invalid)?
-        .fingerprint = Some(candidate.to_owned());
+        .ok_or(Invalid)?;
+    if entry.fingerprint.as_deref() != Some(candidate) {
+        entry.auto_mode = Some(HostAutoMode::Disabled);
+    }
+    entry.fingerprint = Some(candidate.to_owned());
     Ok(())
 }
 

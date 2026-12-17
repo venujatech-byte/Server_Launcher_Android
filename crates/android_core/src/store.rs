@@ -15,6 +15,7 @@ use zeroize::Zeroizing;
 mod archive;
 mod files;
 use files::{LIMIT, atomic_file, read_file};
+mod host_auto;
 mod hosts;
 mod identity;
 mod kdf;
@@ -26,6 +27,8 @@ mod protection;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use host_auto::Automatic;
+pub use host_auto::HostAutoMode;
 use hosts::save;
 pub(crate) use hosts::{login, saved_key, trust};
 use identity::{decode, generate, read_descriptor, read_password_descriptor};
@@ -102,6 +105,8 @@ pub(crate) struct Entry {
     #[serde(flatten)]
     pub(crate) config: HostConfig,
     pub(crate) fingerprint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    auto_mode: Option<HostAutoMode>,
     #[serde(default)]
     protected: Option<Protected>,
     #[serde(default)]
@@ -296,6 +301,8 @@ pub struct Workspaces {
     pub servers: Vec<SavedServer>,
     pub pins: std::collections::HashMap<String, String>,
     pub identities: std::collections::HashMap<String, Identity>,
+    #[uniffi(default = None)]
+    pub auto_modes: Option<std::collections::HashMap<String, HostAutoMode>>,
 }
 
 #[uniffi::export]
@@ -307,6 +314,12 @@ pub fn workspaces() -> Result<Workspaces, VaultError> {
         .ok_or(Locked)?
         .read()?;
     Ok(Workspaces {
+        auto_modes: Some(
+            data.hosts
+                .iter()
+                .filter_map(|h| Some((h.config.id.clone(), h.auto_mode?)))
+                .collect(),
+        ),
         identities: data
             .hosts
             .iter()

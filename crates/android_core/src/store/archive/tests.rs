@@ -40,13 +40,18 @@ fn pending(v: &Vault) -> Pending {
 
 #[test]
 fn default_export_excludes_credentials_device_trust_cache_and_unknowns() {
-    let doc = portable::capture(data(), false).unwrap();
+    let mut selected = data();
+    selected.hosts[0].auto_mode = Some(HostAutoMode::Tailscale);
+    let mut doc = portable::capture(selected, false).unwrap();
     let host = &doc.data.hosts[0];
     assert!(host.config.strict);
     assert!(host.fingerprint.is_none() && host.key.is_none() && host.password.is_none());
     assert_eq!(doc.data.android_notebooks["phone"].len(), 1);
     assert!(doc.data.android_notebooks["phone"].contains_key("commands"));
     assert!(doc.data.extra.is_empty() && doc.data.recent.is_empty());
+    assert!(doc.data.hosts[0].auto_mode.is_none());
+    doc.data.hosts[0].auto_mode = Some(HostAutoMode::Tailscale);
+    assert!(portable::validate(&doc.data).is_err());
     let mut with_id = portable::capture(data(), true).unwrap();
     assert!(with_id.data.hosts[0].password.is_some());
     assert_eq!(portable::rewrap(&mut with_id.data, false).unwrap(), 1);

@@ -10,13 +10,23 @@ mod lab;
 
 enum Login {
     Saved(String),
+    AutomaticSaved(HostConfig, String, Option<store::HostAutoMode>),
     Password(HostConfig, String, Zeroizing<String>),
-    Tailscale(HostConfig, String, Box<dyn TailscaleCheck>),
+    Tailscale(HostConfig, String, Box<dyn TailscaleCheck>, bool),
 }
 
 #[uniffi::export]
 pub async fn connect_saved(id: String) -> Result<Arc<Session>, RemoteError> {
     connect(Login::Saved(id)).await
+}
+
+#[uniffi::export]
+pub async fn connect_saved_automatically(
+    config: HostConfig,
+    fingerprint: String,
+    expected_mode: Option<store::HostAutoMode>,
+) -> Result<Arc<Session>, RemoteError> {
+    connect(Login::AutomaticSaved(config, fingerprint, expected_mode)).await
 }
 
 #[uniffi::export]
@@ -41,7 +51,19 @@ pub async fn connect_tailscale(
     if config.port != 22 {
         return Err(Trust);
     }
-    connect(Login::Tailscale(config, fingerprint, challenge)).await
+    connect(Login::Tailscale(config, fingerprint, challenge, false)).await
+}
+
+#[uniffi::export]
+pub async fn connect_tailscale_automatically(
+    config: HostConfig,
+    fingerprint: String,
+    challenge: Box<dyn TailscaleCheck>,
+) -> Result<Arc<Session>, RemoteError> {
+    if config.port != 22 {
+        return Err(Trust);
+    }
+    connect(Login::Tailscale(config, fingerprint, challenge, true)).await
 }
 
 fn typed_password(bytes: Vec<u8>) -> Result<Zeroizing<String>, RemoteError> {
@@ -54,10 +76,18 @@ async fn connect(request: Login) -> Result<Arc<Session>, RemoteError> {
     let epoch = store::vault_epoch();
     scoped(async move {
         let (h, active) = match &request {
-            Login::Saved(id) => store::login(id, None),
-            Login::Password(cfg, pin, _) | Login::Tailscale(cfg, pin, _) => {
-                store::login(&cfg.id, Some((cfg, pin)))
-            }
+            Login::Saved(id) => store::login(id, None, None),
+            Login::AutomaticSaved(cfg, pin, mode) => store::login(
+                &cfg.id,
+                Some((cfg, pin)),
+                Some(store::Automatic::Saved(*mode)),
+            ),
+            Login::Password(cfg, pin, _) => store::login(&cfg.id, Some((cfg, pin)), None),
+            Login::Tailscale(cfg, pin, _, automatic) => store::login(
+                &cfg.id,
+                Some((cfg, pin)),
+                automatic.then_some(store::Automatic::Tailscale),
+            ),
         }
         .map_err(|error| match error {
             VaultError::Invalid => Trust,
@@ -126,7 +156,7 @@ async fn establish(
         // Tailscale SSH identifies the peer through its tailnet connection.
         // This method never supplies an SSH key or password, even on rejection.
         let value = match request {
-            Login::Tailscale(_, _, challenge) => {
+            Login::Tailscale(_, _, challenge, _) => {
                 return tailscale::wait(
                     handle.authenticate_none(cfg.user),
                     check.ok_or(Offline)?,
@@ -137,8 +167,10 @@ async fn establish(
                 .await;
             }
             Login::Password(_, _, secret) => Some(secret),
-            Login::Saved(_) if cfg.password_auth => Some(h.password.ok_or(Missing)?),
-            Login::Saved(_) => None,
+            Login::Saved(_) | Login::AutomaticSaved(..) if cfg.password_auth => {
+                Some(h.password.ok_or(Missing)?)
+            }
+            Login::Saved(_) | Login::AutomaticSaved(..) => None,
         };
         if let Some(mut value) = value {
             handle
