@@ -15,7 +15,7 @@ import org.robolectric.annotation.Config
 class IsolatedShellRoboTest {
     @Test fun serviceRefusesToReturnBinderOutsideIsolatedProcess() {
         val service = Robolectric.buildService(IsolatedShellService::class.java).create()
-        try { assertNull(service.get().onBind(Intent())) } finally { service.destroy() }
+        try { assertNull(service.get().onBind(Intent(SHELL_CONSOLE_ACTION))) } finally { service.destroy() }
     }
 
     @Test fun manifestMustBePrivateIsolatedWithDedicatedName() {
@@ -24,7 +24,7 @@ class IsolatedShellRoboTest {
             Intent(app, IsolatedShellService::class.java).component!!, 0)
         assertFalse(info.exported)
         assertTrue(info.flags and ServiceInfo.FLAG_ISOLATED_PROCESS != 0)
-        assertTrue(app.supportsBasicShell())
+        assertTrue(app.supportsLocalConsole())
     }
 
 }

@@ -163,7 +163,7 @@ class PostVaultLocalConsoleRoboTest {
             settle()
             ui.onNode(hasText(phone) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertIsDisplayed()
         }
-        ui.onNodeWithText("Android shell").assertExists() // Legacy preview is still its own row.
+        ui.onNodeWithText("Android shell").assertDoesNotExist()
         ui.onNode(hasText("Android command console") and hasClickAction()).performScrollTo()
             .assertIsDisplayed().performClick()
         settle()

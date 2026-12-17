@@ -4,7 +4,7 @@
 
 ## Android command console
 
-Open **This phone → Runtime → Android command console** on Android 10 or later. No Termux link, SSH connection or root access is needed. The console requires Android to run a new private isolated service for each command. A device can still deny it; the app reports unavailable or timed out without trying another execution route.
+Open **This phone → Runtime → Android command console** on Android 9 or later. This replaces the experimental **Android shell** preview. No Termux link, SSH connection or root access is needed. Each run gets a separate private isolated service binding; a device can still deny it.
 
 - Enter one of the exact read-only commands: `id`, `pwd`, `uname`, `uname -a` or `uptime`. Tap **Review**, confirm **Run on this phone?**, then tap **Run once**. **Cancel** returns to the editor without running it. The app calls a fixed Android system utility with fixed arguments, not a shell. Extra arguments, pipes and scripts are not accepted.
 - **Last output** shows captured output (up to 16 KiB) and the exit status, including when there was no output. The service gives a command six seconds; the screen waits up to eight seconds including the connection. It distinguishes service refusal or disconnection, a failure to start the tool, a command timeout and a missing reply. It does not retry or use another execution route.
@@ -12,13 +12,7 @@ Open **This phone → Runtime → Android command console** on Android 10 or lat
 
 **Optional phone check:** In a build with this console, review `id` and cancel once, then review and run it. If Android permits execution, look for an ID and an exit status (values vary by device). Check **Clear output**, then close and reopen to verify the editor and output are empty. Enter `id -u` to verify that **Review** is unavailable. These are handset checks, not a claim of compatibility.
 
-## Android shell (built-in preview)
-
-Choose **This phone → Android shell** on Android 9 or later. Try `id`, check the line in **Review**, then tap **Run once**. This opens a new, private Android isolated process for one noninteractive command using the system shell. The launcher refuses to start a shell if it cannot verify isolation. No root access, SSH connection or separate app is needed. A device's execution policy can still prevent the shell from starting.
-
-- Use short foreground commands only. Do not type passwords, start background jobs or expect working directories or variables to carry over. The input and combined output stay out of history. Only the first 16 KiB of output are displayed.
-- The service requests termination six seconds after starting the direct shell. The launcher waits up to eight seconds, including binding. **Stop waiting** and leaving the foreground request cleanup; neither confirms the shell or its descendants have exited.
-- This is not a Termux distribution, a login terminal or a persistent PTY. Use the linked Termux app for package installation, interactive programs and PRoot. The launcher never silently retries an isolated command through Termux, SSH or its own UID.
+For interactive programs or PRoot on this phone, use the separate linked **Termux** flow below. The built-in console is not an interactive shell or a Termux environment.
 
 ## Link Termux
 

@@ -5,13 +5,6 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BasicShellTest {
-    @Test fun onlyVisibleSingleLinesAreReviewable() {
-        assertTrue(validShellLine("printf '%s' example | wc -c"))
-        assertTrue(validShellLine("é".repeat(1024)))
-        listOf("", " ", "id\nexit", "id\r", "\u202eabc", "x\u0000", "\ud800", "a".repeat(1025))
-            .forEach { assertFalse(validShellLine(it)) }
-    }
-
     @Test fun brokenStreamCannotSpin() {
         val broken = object : java.io.InputStream() {
             override fun read() = error("Not used")

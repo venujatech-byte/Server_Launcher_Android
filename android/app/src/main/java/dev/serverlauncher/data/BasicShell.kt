@@ -2,6 +2,7 @@ package dev.serverlauncher.data
 
 import android.content.*
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.os.*
 import android.os.Process
 import java.util.UUID
@@ -15,7 +16,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 private val Context.component get() = ComponentName(this, IsolatedShellService::class.java)
 
 @Suppress("DEPRECATION")
-internal fun Context.supportsBasicShell(): Boolean {
+internal fun Context.supportsLocalConsole(): Boolean {
     if (Build.VERSION.SDK_INT < 28) return false
     return try {
         val info = packageManager.getServiceInfo(component, 0)
@@ -24,32 +25,20 @@ internal fun Context.supportsBasicShell(): Boolean {
     } catch (_: Exception) { false }
 }
 
-// A single command, no persisted session. The app never invokes sh directly.
-internal suspend fun Context.runBasicShell(line: String): String? {
-    if (!validShellLine(line) || !supportsBasicShell()) return null
-    val outcome = awaitBasicShell(line, SHELL_LEGACY) { true }
-    if (outcome.state != ShellState.Finished) return null
-    val exit = outcome.exitCode?.let { "[Exit $it]" } ?: "[Exit status unavailable]"
-    return "${readableOutput(outcome.text)}\n$exit"
-}
-
-internal fun Context.supportsLocalConsole(): Boolean =
-    Build.VERSION.SDK_INT >= 29 && supportsBasicShell()
-
 internal suspend fun Context.runLocalConsole(line: String, eligible: () -> Boolean): ShellResult {
     if (!eligible()) return ShellResult(ShellState.Stopped)
     if (!validLocalConsoleCommand(line) || !supportsLocalConsole()) return ShellResult(ShellState.Unavailable)
-    return awaitBasicShell(line, SHELL_CONSOLE, eligible)
+    return awaitLocalConsole(line, eligible)
 }
 
 @Suppress("DEPRECATION")
-private suspend fun Context.awaitBasicShell(line: String, mode: Int, eligible: () -> Boolean): ShellResult {
+private suspend fun Context.awaitLocalConsole(line: String, eligible: () -> Boolean): ShellResult {
     var submitted = false
     return withTimeoutOrNull(8_000) {
         // Timeout/cancellation retires a queued bind callback before finally/Android unbind runs.
         val result = CompletableDeferred<ShellResult>(parent = currentCoroutineContext().job)
         val receiver = Messenger(Handler(Looper.getMainLooper()) {
-            if (submitted && result.isActive && it.what == mode && it.sendingUid >= 0 &&
+            if (submitted && result.isActive && it.what == SHELL_CONSOLE && it.sendingUid >= 0 &&
                 it.sendingUid != Process.myUid() &&
                 (Build.VERSION.SDK_INT < 34 || Process.isIsolatedUid(it.sendingUid))) {
                 result.complete(if (eligible()) shellReply(it.arg2, it.arg1, it.data.getString(SHELL_TEXT))
@@ -64,7 +53,7 @@ private suspend fun Context.awaitBasicShell(line: String, mode: Int, eligible: (
                 submitted = true
                 try {
                     Messenger(binder).send(Message.obtain().apply {
-                        what = mode
+                        what = SHELL_CONSOLE
                         replyTo = receiver
                         data = Bundle().apply { putString(SHELL_COMMAND, line) }
                     })
@@ -83,16 +72,16 @@ private suspend fun Context.awaitBasicShell(line: String, mode: Int, eligible: (
         }
         try {
             if (!eligible()) return@withTimeoutOrNull ShellResult(ShellState.Stopped)
-            val intent = Intent().setComponent(component)
+            val intent = Intent(SHELL_CONSOLE_ACTION).setComponent(component)
+            val instance = "console_" + UUID.randomUUID().toString().replace("-", "")
             val bound = try {
-                when (mode) {
-                    SHELL_LEGACY -> bindService(intent, connection, Context.BIND_AUTO_CREATE)
-                    SHELL_CONSOLE -> if (Build.VERSION.SDK_INT >= 29) {
-                        val instance = "console_" + UUID.randomUUID().toString().replace("-", "")
-                        bindIsolatedService(intent.setAction(SHELL_CONSOLE_ACTION), Context.BIND_AUTO_CREATE,
-                            instance, mainExecutor, connection)
-                    } else false
-                    else -> false
+                if (Build.VERSION.SDK_INT >= 29)
+                    bindIsolatedService(intent, Context.BIND_AUTO_CREATE, instance, mainExecutor, connection)
+                else {
+                    // Android 9 has no named isolated bind. An opaque data value gives each request
+                    // its own Android binding key, so it cannot resume a cached Messenger.
+                    bindService(intent.setData(Uri.fromParts(SHELL_BIND_SCHEME, instance, null)),
+                        connection, Context.BIND_AUTO_CREATE)
                 }
             } catch (_: SecurityException) { false }
             catch (_: IllegalArgumentException) { false }

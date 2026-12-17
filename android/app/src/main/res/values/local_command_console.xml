@@ -1,7 +1,7 @@
 <resources>
     <string name="local_console_title">Android command console</string>
-    <string name="local_console_subtitle">Reviewed read-only Android commands</string>
-    <string name="local_console_unavailable">Requires Android 10+ and process isolation</string>
+    <string name="local_console_subtitle">Isolated · reviewed read-only commands</string>
+    <string name="local_console_unavailable">Requires Android 9+ and process isolation</string>
     <string name="local_console_help">Run one read-only Android command at a time. There is no Termux, package installation, or interactive terminal. Each run starts separately. Leaving clears the draft and output and stops waiting; it does not confirm the command has stopped. Do not enter secrets.</string>
     <string name="local_console_examples" translatable="false">id · pwd · uname · uname -a · uptime</string>
     <string name="local_console_review">Run on this phone?</string>
