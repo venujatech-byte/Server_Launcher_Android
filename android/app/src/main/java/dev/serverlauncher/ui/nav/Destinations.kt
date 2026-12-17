@@ -1,5 +1,6 @@
 package dev.serverlauncher.ui.nav
 
+import androidx.annotation.Keep
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource as s
@@ -8,6 +9,7 @@ import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.screens.*
 import kotlinx.serialization.Serializable
 
+@Keep
 enum class Page { Home, Servers, Console, Docker, More, Quick, Phone, Android, Termux, Setup,
     Proot, Review, Overview, Add, General, Ssh, Trust, Power, Listeners,
     Files, PhoneFiles, Desktop, Scripts, Commands, Services, Logs, LogSettings, Apps, System, Http, Devices,
