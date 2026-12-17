@@ -1,5 +1,6 @@
 package dev.serverlauncher.data
 
+import java.security.MessageDigest
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -21,12 +22,53 @@ internal data class DesktopProfile(
     }
 }
 
+/** Non-secret viewer defaults; the exact verified SSH owner is represented by a bounded digest. */
 @Serializable
-internal data class DesktopProfiles(val schema: Int, val items: List<DesktopProfile>) {
+internal data class HostViewerSettings(
+    val protocol: ViewerProtocol,
+    val binding: String,
+    val port: Int,
+    val xrdpTls: Boolean = false,
+    val rdpSize: RdpSize = RdpSize.Standard,
+    val useSshAccount: Boolean = false,
+) {
+    init {
+        require(binding.length == 64 && binding.all { it in '0'..'9' || it in 'a'..'f' })
+        when (protocol) {
+            ViewerProtocol.RDP -> require(port == 3389)
+            ViewerProtocol.VNC -> require(port in 5900..5999 && !xrdpTls && rdpSize == RdpSize.Standard &&
+                !useSshAccount)
+        }
+    }
+}
+
+internal fun viewerHostBinding(id: String, address: String, sshPort: Int, user: String, pin: String?,
+                               strict: Boolean): String? {
+    if (!hasVerifiedRoute(strict,address,pin) || id.length !in 1..128 || sshPort !in 1..65535 ||
+        user.length !in 1..128 || user.any { it.isWhitespace() || it.isISOControl() }) return null
+    val preimage = listOf(id,address,sshPort.toString(),user,pin.orEmpty()).joinToString("") { "${it.length}:$it" }
+    val hex = "0123456789abcdef"
+    return buildString {
+        for (byte in MessageDigest.getInstance("SHA-256").digest(preimage.encodeToByteArray())) {
+            val n = byte.toInt() and 255
+            append(hex[n shr 4]).append(hex[n and 15])
+        }
+    }
+}
+
+@Serializable
+internal data class DesktopProfiles(
+    val schema: Int, val items: List<DesktopProfile>, val viewerSettings: List<HostViewerSettings> = emptyList(),
+) {
     init {
         require(schema == 1 && items.size <= 32)
         require(items.map { it.nickname.lowercase() }.distinct().size == items.size)
+        require(viewerSettings.size <= ViewerProtocol.entries.size &&
+            viewerSettings.map { it.protocol }.distinct().size == viewerSettings.size)
     }
+
+    fun settings(protocol: ViewerProtocol, binding: String?) =
+        viewerSettings.firstOrNull { it.protocol == protocol && it.binding == binding }
 
     fun edit(previous: DesktopProfile?, updated: DesktopProfile?): DesktopProfiles {
         val next = items.toMutableList()
@@ -53,10 +95,17 @@ internal class DesktopBook(
         return Snapshot(workspace, source, profiles)
     }
 
-    fun commit(old: Snapshot, previous: DesktopProfile?, updated: DesktopProfile?): Snapshot {
+    fun commit(old: Snapshot, previous: DesktopProfile?, updated: DesktopProfile?): Snapshot =
+        commit(old,old.profiles.edit(previous,updated))
+
+    fun saveSettings(old: Snapshot, settings: HostViewerSettings): Snapshot = commit(old,
+        old.profiles.copy(viewerSettings = old.profiles.viewerSettings.filterNot {
+            it.protocol == settings.protocol
+        } + settings))
+
+    private fun commit(old: Snapshot, profiles: DesktopProfiles): Snapshot {
         require(workspace == old.workspace)
-        val profiles = old.profiles.edit(previous,updated)
-        val value = if (profiles.items.isEmpty()) null else Json.encodeToString(profiles)
+        val value = if (profiles.items.isEmpty() && profiles.viewerSettings.isEmpty()) null else Json.encodeToString(profiles)
         // Existing encrypted notebook checks both active workspace and exact expected bytes.
         write(workspace, "desktop", old.source, value)
         return load().also { check(it.source == value) }

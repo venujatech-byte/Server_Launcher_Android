@@ -55,6 +55,7 @@ class RdpPanelRoboTest {
         var calls = 0
         var audioRequested = false
         var used: RdpSecurity? = null
+        var request: Triple<String,UShort,UShort>? = null
         lateinit var input: ByteArray
         override suspend fun openRdp(
             expectedSha256: ByteArray, user: String, password: ByteArray, width: UShort,
@@ -66,6 +67,7 @@ class RdpPanelRoboTest {
             audioRequested = audio
             calls++
             used = security
+            request = Triple(user,width,height)
             input = password
             check(expectedSha256.contentEquals(ByteArray(32) { 0x12 }))
             check(user == "LAB\\demo" && password.size == 4)
@@ -109,6 +111,7 @@ class RdpPanelRoboTest {
             ui.waitUntil(5000) { ssh.calls == 1 }
             assertEquals(RdpSecurity.XRDP_TLS,ssh.used)
             assertFalse(ssh.audioRequested)
+            assertEquals(Triple("LAB\\demo",1280.toUShort(),720.toUShort()),ssh.request)
         } finally {
             run.close()
             scope.cancel()

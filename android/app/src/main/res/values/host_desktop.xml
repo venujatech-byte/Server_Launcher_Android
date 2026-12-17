@@ -15,8 +15,10 @@
     <string name="host_desktop_review">Off until approved for this session</string>
     <string name="host_desktop_file">File sharing</string>
     <string name="host_desktop_readonly">One read-only file, with review</string>
-    <string name="host_desktop_no_save">These settings apply to this connection review. Nothing is sent until you approve the connection.</string>
+    <string name="host_desktop_no_save">Only non-secret defaults can be saved. The certificate, password, input, and sharing still need a separate review for every connection.</string>
     <string name="host_desktop_linux">Linux options not available here</string>
     <string name="host_desktop_rdp_limits">RD Gateway, direct connections, auto-reconnect, saved viewer passwords, codec and texture tuning, dual monitors, keyboard layout, X11 clipboard, microphone, mouse options, folder write access, experience effects and administrative sessions are not configurable in this Android viewer.</string>
     <string name="host_desktop_vnc_limits">Direct VeNCrypt logins, saved viewer passwords, audio over SSH, X11 clipboard, quality and color controls, cursor and session controls, reconnect, encoding order and TCP timeouts are not configurable in this Android viewer.</string>
+    <string name="host_desktop_load">Load saved viewer settings</string>
+    <string name="host_desktop_save">Save viewer settings</string>
 </resources>

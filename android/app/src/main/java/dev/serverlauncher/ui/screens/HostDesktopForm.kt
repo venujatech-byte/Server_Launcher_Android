@@ -8,16 +8,26 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.serverlauncher.R
+import dev.serverlauncher.data.DesktopBook
+import dev.serverlauncher.data.HostViewerSettings
 import dev.serverlauncher.data.RdpSize
+import dev.serverlauncher.data.viewerHostBinding
 import dev.serverlauncher.data.ViewerProtocol
 import dev.serverlauncher.data.validRdpAccount
 import dev.serverlauncher.data.vncEditorPort
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.nav.Page
+import dev.serverlauncher.ui.nav.Host
 import dev.serverlauncher.ui.theme.*
+import kotlinx.coroutines.*
 import uniffi.server_launcher_core.RdpSecurity
+import uniffi.server_launcher_core.readNotebook
+import uniffi.server_launcher_core.saveNotebook
 
 /** Non-secret defaults for exactly one reviewed viewer launch; no approval to connect or share. */
 internal data class ViewerEditorDefaults(
@@ -26,10 +36,32 @@ internal data class ViewerEditorDefaults(
     val account: String? = null,
 )
 
+internal fun desktopBinding(host: Host?, active: String, address: String): String? {
+    val config = host?.config ?: return null
+    if (host.id != active || config.address != address) return null
+    return viewerHostBinding(host.id,address,config.port.toInt(),config.user,host.info?.fingerprint,config.strict)
+}
+
+internal fun HostViewerSettings?.initialReview(account: String?) = ViewerEditorDefaults(
+    if (this?.xrdpTls == true) RdpSecurity.XRDP_TLS else RdpSecurity.NLA,
+    this?.rdpSize ?: RdpSize.Standard,
+    account?.takeIf { this?.useSshAccount == true && validRdpAccount(it) },
+)
+
 @Composable
 internal fun HostDesktopForm(a: Actions, protocol: ViewerProtocol, address: String, png: FramePicker?) =
-    key(a.workspace, a.connection, protocol, address) {
+    key(a.workspace, a.connection, protocol, address, desktopBinding(a.connection?.host,a.workspace,address)) {
         val owner = a.connection?.host?.config
+        val binding = desktopBinding(a.connection?.host,a.workspace,address)
+        val protected = owner?.unlock == true
+        val book = remember(a.workspace) { DesktopBook(a.workspace,::readNotebook,::saveNotebook) }
+        val scope = rememberCoroutineScope()
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        val stage by lifecycle.currentStateFlow.collectAsState()
+        val latest by rememberUpdatedState(a)
+        var snapshot by remember { mutableStateOf<DesktopBook.Snapshot?>(null) }
+        var job by remember { mutableStateOf<Job?>(null) }
+        var problem by remember { mutableStateOf(false) }
         val rdp = protocol == ViewerProtocol.RDP
         val sameAccount = owner?.takeIf { it.address == address }?.user?.takeIf(::validRdpAccount)
         var port by remember { mutableStateOf(protocol.defaultPort.toString()) }
@@ -37,6 +69,46 @@ internal fun HostDesktopForm(a: Actions, protocol: ViewerProtocol, address: Stri
         var size by remember { mutableStateOf(RdpSize.Standard) }
         var useSsh by remember { mutableStateOf(false) }
         val endpointPort = if (rdp) port else vncEditorPort(port)?.toString().orEmpty()
+        val proposed = binding?.let {
+            endpointPort.toIntOrNull()?.let { n ->
+                HostViewerSettings(protocol,it,n,tls,size,useSsh && sameAccount != null)
+            }
+        }
+        fun current(): Boolean = !latest.preview && !latest.covered && binding != null &&
+            lifecycle.currentState == Lifecycle.State.RESUMED &&
+            desktopBinding(latest.connection?.host,latest.workspace,address) == binding
+        fun change(write: HostViewerSettings? = null) {
+            if (!current() || job?.isActive == true || write != null && snapshot == null) return
+            val previous = snapshot
+            job = scope.launch {
+                problem = false
+                try {
+                    val result = withContext(Dispatchers.IO) {
+                        if (write == null) book.load() else book.saveSettings(requireNotNull(previous),write)
+                    }
+                    if (!current()) return@launch
+                    snapshot = result
+                    if (write == null) result.profiles.settings(protocol,binding)?.let {
+                        port = it.port.toString()
+                        tls = it.xrdpTls
+                        size = it.rdpSize
+                        useSsh = it.useSshAccount
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { if (current()) { snapshot = null; problem = true } }
+                finally { job = null }
+            }
+        }
+        LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+            if (protected) {
+                job?.cancel()
+                snapshot = null
+                port = protocol.defaultPort.toString()
+                tls = false
+                size = RdpSize.Standard
+                useSsh = false
+            }
+        }
         val labels = remember { RdpSize.entries.map { "${it.width}×${it.height}" } }
 
         Spacer(Modifier.height(18.dp))
@@ -84,6 +156,19 @@ internal fun HostDesktopForm(a: Actions, protocol: ViewerProtocol, address: Stri
         }
         Spacer(Modifier.height(8.dp))
         Text(s(R.string.host_desktop_no_save),style = Body,color = Muted)
+        if (binding != null && !a.preview) {
+            val ready = stage == Lifecycle.State.RESUMED && current() && job?.isActive != true
+            if (problem) Text(s(R.string.viewer_storage_error),style = Body,color = Red)
+            if (snapshot == null) TextButton({
+                if (protected) a.unlock { change() } else change()
+            }, enabled = ready) {
+                Text(s(if (protected) R.string.viewer_unlock else R.string.host_desktop_load))
+            }
+            else if (proposed != null) BottomActions(s(R.string.host_desktop_save), {
+                if (protected) a.unlock { change(proposed) } else change(proposed)
+            },icon = R.drawable.ic_check,
+                enabled = ready && snapshot?.profiles?.settings(protocol,binding) != proposed)
+        }
         val defaults = ViewerEditorDefaults(
             if (tls) RdpSecurity.XRDP_TLS else RdpSecurity.NLA, size, sameAccount.takeIf { useSsh },
         )

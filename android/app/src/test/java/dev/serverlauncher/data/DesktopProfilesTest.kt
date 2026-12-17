@@ -30,6 +30,42 @@ class DesktopProfilesTest {
         assertNull(saved)
     }
 
+    @Test fun viewerDefaultsBindToTheExactPinnedHostAndSurviveProfileRemoval() {
+        val pin = "SHA256:" + "A".repeat(43)
+        fun binding(id: String = "active", address: String = "host.test", port: Int = 22,
+                    user: String = "demo", fingerprint: String? = pin, strict: Boolean = true) =
+            viewerHostBinding(id,address,port,user,fingerprint,strict)
+        val scope = requireNotNull(binding())
+        val rdp = HostViewerSettings(ViewerProtocol.RDP,scope,3389,true,RdpSize.Wide,true)
+        val vnc = HostViewerSettings(ViewerProtocol.VNC,scope,5908)
+        var stored: String? = null
+        val book = DesktopBook("active", { workspace, key ->
+            check(workspace == "active" && key == "desktop")
+            stored
+        }, { workspace, key, old, next ->
+            check(workspace == "active" && key == "desktop" && old == stored)
+            stored = next
+        })
+        val start = book.load()
+        val both = book.saveSettings(book.saveSettings(start,rdp),vnc)
+        assertThrows(IllegalStateException::class.java) { book.saveSettings(start,rdp) }
+        val profile = book.commit(both,null,desktop)
+        val last = book.commit(profile,desktop,null).profiles
+        assertEquals(rdp,last.settings(ViewerProtocol.RDP,scope))
+        assertEquals(vnc,last.settings(ViewerProtocol.VNC,scope))
+        for (changed in listOf(binding(id = "other"),binding(address = "other.test"),binding(port = 2222),
+            binding(user = "other"),binding(fingerprint = "SHA256:" + "B".repeat(43)),
+            binding(fingerprint = null),binding(strict = false))) {
+            assertNull(last.settings(ViewerProtocol.RDP,changed))
+            assertNull(last.settings(ViewerProtocol.VNC,changed))
+        }
+        val payload = requireNotNull(stored)
+        for (text in listOf("host.test","demo",pin,"password","certificate","clipboard")) assertFalse(payload.contains(text))
+        assertThrows(IllegalArgumentException::class.java) { vnc.copy(xrdpTls = true) }
+        assertThrows(IllegalArgumentException::class.java) { vnc.copy(port = 6000) }
+        assertThrows(IllegalArgumentException::class.java) { rdp.copy(port = 22) }
+    }
+
     @Test fun invalidNamesEndpointsAndCrossProtocolSettingsAreRejected() {
         listOf(""," foo","a/b","line\nbreak","x".repeat(49)).forEach { nickname ->
             assertThrows(IllegalArgumentException::class.java) { desktop.copy(nickname = nickname) }

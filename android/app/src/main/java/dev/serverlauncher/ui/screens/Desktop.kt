@@ -100,8 +100,11 @@ private fun DesktopBody(a: Actions, name: String, png: FramePicker?) = key(a.wor
                 protocol = ViewerProtocol.entries[it]
             }
         }
-        DesktopForm(a, protocol, a.connection?.host?.config?.address.orEmpty(), selection,
-            if (snapshot == null) null else { item -> change(true,item) },png)
+        val endpoint = a.connection?.host?.config?.address.orEmpty()
+        val binding = desktopBinding(a.connection?.host,a.workspace,endpoint)
+        val settings = snapshot?.profiles?.settings(protocol,binding)
+        DesktopForm(a, protocol, endpoint, selection,
+            if (snapshot == null) null else { item -> change(true,item) },png,settings)
         if (expanded) AlertDialog(onDismissRequest = { expanded = false },properties = viewerDialog,
             title = { Text(s(R.string.viewer_profiles)) },
             text = {
@@ -123,10 +126,15 @@ private fun DesktopBody(a: Actions, name: String, png: FramePicker?) = key(a.wor
 internal fun DesktopForm(
     a: Actions, protocol: ViewerProtocol, initialAddress: String, profile: DesktopProfile? = null,
     save: ((DesktopProfile?) -> Unit)? = null, png: FramePicker? = null,
+    hostSettings: HostViewerSettings? = null,
 ) = key(a.workspace, protocol, initialAddress, profile) {
     var nickname by remember { mutableStateOf(profile?.nickname.orEmpty()) }
     var address by remember { mutableStateOf(profile?.address ?: initialAddress) }
-    var port by remember { mutableStateOf((profile?.port ?: protocol.defaultPort).toString()) }
+    var port by remember { mutableStateOf((profile?.port ?: hostSettings?.port ?: protocol.defaultPort).toString()) }
+    var portEdited by remember { mutableStateOf(false) }
+    LaunchedEffect(hostSettings) {
+        if (profile == null && !portEdited && hostSettings != null) port = hostSettings.port.toString()
+    }
     var copyOnly by remember { mutableStateOf(profile?.copyOnly == true) }
     var audio by remember { mutableIntStateOf(profile?.audio ?: 2) }
     var lowBandwidth by remember { mutableStateOf(profile?.lowBandwidth == true) }
@@ -137,10 +145,11 @@ internal fun DesktopForm(
     Rows {
         if (save != null) FieldRow(s(R.string.viewer_nickname),nickname,onValue = { nickname = it; error = 0 })
         FieldRow(s(R.string.hostname),address,onValue = { address = it; error = 0 })
-        FieldRow(s(R.string.port),port,last = true,onValue = { port = it; error = 0 })
+        FieldRow(s(R.string.port),port,last = true,onValue = { port = it; portEdited = true; error = 0 })
     }
     Spacer(Modifier.height(10.dp))
-    PrivateViewer(a,protocol,address,port,png,copyOnly)
+    val privateSettings = hostSettings.takeIf { profile == null && address == initialAddress }
+    PrivateViewer(a,protocol,address,port,png,copyOnly,privateSettings.initialReview(a.connection?.host?.config?.user))
     DesktopServices(a,protocol,address,port)
     Spacer(Modifier.height(12.dp))
     SectionHeader(s(R.string.viewer_external))
