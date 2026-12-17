@@ -14,7 +14,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -23,6 +22,7 @@ import dev.serverlauncher.data.ActivityResultCode
 import dev.serverlauncher.data.AndroidRdpAudio
 import dev.serverlauncher.data.RdpAudioStop
 import dev.serverlauncher.ui.kit.SecureWindow
+import dev.serverlauncher.ui.kit.protectedDialogPolicy
 import dev.serverlauncher.ui.theme.*
 import kotlinx.coroutines.delay
 
@@ -48,7 +48,7 @@ internal fun ViewerPanel(
         else if (visible) record(ActivityResultCode.Success)
     }
     Dialog(onDismissRequest = close,properties = DialogProperties(
-        dismissOnClickOutside = false,usePlatformDefaultWidth = false,securePolicy = SecureFlagPolicy.SecureOn,
+        dismissOnClickOutside = false,usePlatformDefaultWidth = false,securePolicy = protectedDialogPolicy,
     )) {
         val sound = run.sound
         val playing = sound?.takeIf { it.ended == null }

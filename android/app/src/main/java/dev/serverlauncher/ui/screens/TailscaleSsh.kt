@@ -18,7 +18,6 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
@@ -26,6 +25,7 @@ import dev.serverlauncher.R
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.Card
 import dev.serverlauncher.ui.kit.ListRow
+import dev.serverlauncher.ui.kit.protectedDialogPolicy
 import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.theme.*
 import kotlinx.coroutines.launch
@@ -98,7 +98,7 @@ internal fun TailscaleSsh(
         }
     }
     AlertDialog(onDismissRequest = ::close,containerColor = SurfaceColor,
-        properties = DialogProperties(dismissOnClickOutside = false,securePolicy = SecureFlagPolicy.SecureOn),
+        properties = DialogProperties(dismissOnClickOutside = false,securePolicy = protectedDialogPolicy),
         title = { Text(s(R.string.tail_title),color = Ink) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(10.dp)) {

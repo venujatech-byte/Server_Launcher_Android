@@ -18,7 +18,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import dev.serverlauncher.R
 import dev.serverlauncher.data.ActivityKind
 import dev.serverlauncher.data.ActivityLog
@@ -57,7 +56,7 @@ private fun Context.openViewer(route: ViewerRoute, viewer: Viewer): Boolean = tr
     false
 }
 
-internal val viewerDialog = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)
+internal val viewerDialog = DialogProperties(securePolicy = protectedDialogPolicy)
 
 @Composable
 internal fun ViewerHandoff(a: Actions, protocol: ViewerProtocol, address: String, route: ViewerRoute?, copyOnly: Boolean) =

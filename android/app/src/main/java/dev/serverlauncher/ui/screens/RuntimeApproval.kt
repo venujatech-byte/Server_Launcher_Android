@@ -12,13 +12,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.serverlauncher.R
 import dev.serverlauncher.data.ReviewGate
 import dev.serverlauncher.data.outputChunks
+import dev.serverlauncher.ui.kit.protectedDialogPolicy
 import dev.serverlauncher.ui.theme.SurfaceColor
 import kotlinx.coroutines.delay
 
@@ -59,7 +59,7 @@ internal fun ConfirmOnce(title: String, text: String, action: String, close: () 
     // Replacing the review must also replace the underlying button nodes.
     val (approve, dismiss) = reviewActions(Unit, enabled, close, confirm)
     AlertDialog(onDismissRequest = dismiss, containerColor = SurfaceColor,
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        properties = DialogProperties(securePolicy = protectedDialogPolicy),
         title = { Text(title) },
         text = { ReviewText(text) },
         dismissButton = { TextButton(dismiss) { Text(stringResource(R.string.cancel_run)) } },

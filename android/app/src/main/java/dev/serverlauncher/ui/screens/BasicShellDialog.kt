@@ -12,7 +12,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.serverlauncher.R
@@ -45,7 +44,7 @@ private fun BasicShellDialog(close: () -> Unit) {
     val dismiss = { task?.cancel(); line = ""; review = null; output = null; close() }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { dismiss() }
     AlertDialog(onDismissRequest = dismiss, containerColor = SurfaceColor,
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        properties = DialogProperties(securePolicy = protectedDialogPolicy),
         title = { Text("Android shell") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

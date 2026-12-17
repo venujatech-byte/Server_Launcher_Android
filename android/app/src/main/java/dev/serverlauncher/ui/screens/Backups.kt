@@ -25,7 +25,8 @@ fun Backups(onBack: () -> Unit, onRestored: () -> Unit, canRestore: Boolean) {
     val context = LocalContext.current.applicationContext
     val form = rememberVaultForm()
     val unlock = rememberUnlock()
-    val allowed by rememberUpdatedState(canRestore)
+    val mayRestore = canRestore && !reviewCaptureEnabled
+    val allowed by rememberUpdatedState(mayRestore)
     val afterRestore by rememberUpdatedState(onRestored)
     var revision by remember { mutableLongStateOf(0) }
     // A returned URI belongs only to this open form. Never serialize it into saved state.
@@ -78,7 +79,7 @@ fun Backups(onBack: () -> Unit, onRestored: () -> Unit, canRestore: Boolean) {
     }
 
     ProtectVaultScreen { reset(keepDocument = true) }
-    LaunchedEffect(canRestore) { if (!canRestore && !exporting) reset() }
+    LaunchedEffect(mayRestore) { if (!mayRestore && !exporting) reset() }
     LaunchedEffect(review) {
         val pending = review ?: return@LaunchedEffect
         delay(180_000L)
@@ -180,8 +181,8 @@ fun Backups(onBack: () -> Unit, onRestored: () -> Unit, canRestore: Boolean) {
         }
     }
 
-    val counts = if (canRestore) remember(review) { review?.summary() } else null
-    val showDocument = selected != null && (exporting || canRestore)
+    val counts = if (mayRestore) remember(review) { review?.summary() } else null
+    val showDocument = selected != null && (exporting || mayRestore)
     val title = when {
         confirming && counts != null -> R.string.archive_confirm_title
         counts != null -> R.string.archive_review_title
@@ -192,7 +193,7 @@ fun Backups(onBack: () -> Unit, onRestored: () -> Unit, canRestore: Boolean) {
     ScreenScaffold(s(title), s(R.string.archive_crumb), ::back, actions = {
         when {
             form.busy -> VaultBusy(R.string.archive_busy)
-            counts != null && canRestore -> BottomActions(
+            counts != null && mayRestore -> BottomActions(
                 s(if (confirming) R.string.archive_execute else R.string.archive_continue),
                 { if (confirming) commit() else confirming = true },
                 s(R.string.cancel_run), ::back, danger = confirming
@@ -209,8 +210,9 @@ fun Backups(onBack: () -> Unit, onRestored: () -> Unit, canRestore: Boolean) {
                 s(if (good) R.string.archive_verified else R.string.archive_notice), s(form.notice))
             Spacer(Modifier.height(14.dp))
         }
-        if (!canRestore && !exporting) {
-            InfoBanner(Tone.Warn, s(R.string.archive_local_only), s(R.string.archive_local_only_hint))
+        if (!mayRestore && !exporting) {
+            if (reviewCaptureEnabled) InfoBanner(Tone.Warn, s(R.string.archive_restore), s(R.string.ui_review_restore_blocked))
+            else InfoBanner(Tone.Warn, s(R.string.archive_local_only), s(R.string.archive_local_only_hint))
             Spacer(Modifier.height(14.dp))
         }
         if (!exporting && (showDocument || counts != null)) {
@@ -242,7 +244,7 @@ fun Backups(onBack: () -> Unit, onRestored: () -> Unit, canRestore: Boolean) {
                 Spacer(Modifier.height(14.dp))
                 InfoBanner(Tone.Info, s(R.string.archive_scope), s(R.string.archive_scope_hint))
             }
-            else -> BackupRows(history ?: VaultHistory(), form.busy, canRestore, pick, { enabled ->
+            else -> BackupRows(history ?: VaultHistory(), form.busy, mayRestore, pick, { enabled ->
                 form.run(R.string.archive_schedule_failed) {
                     context.setVaultCopies(enabled)
                     history = context.vaultHistory()

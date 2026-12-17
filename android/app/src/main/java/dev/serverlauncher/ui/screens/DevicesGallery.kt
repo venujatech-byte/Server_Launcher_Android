@@ -17,8 +17,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import dev.serverlauncher.data.imageSample
+import dev.serverlauncher.ui.kit.protectedDialogPolicy
 import dev.serverlauncher.ui.theme.*
 import java.nio.ByteBuffer
 
@@ -50,7 +50,7 @@ internal fun SelectedPhoto(image: ImageBitmap, name: String) {
     Image(image, name, Modifier.fillMaxWidth().heightIn(max = 260.dp)
         .clickable(onClickLabel = "Enlarge photo") { enlarged = true }, contentScale = ContentScale.Fit)
     if (enlarged) Dialog({ enlarged = false },
-        properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)) {
+        properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = protectedDialogPolicy)) {
         var scale by remember { mutableFloatStateOf(1f) }
         var x by remember { mutableFloatStateOf(0f) }
         var y by remember { mutableFloatStateOf(0f) }

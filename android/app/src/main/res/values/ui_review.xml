@@ -1,0 +1,5 @@
+<resources>
+    <string name="ui_review_restore_blocked">Vault restore is off in this UI Review build. Use test data instead of a private workspace.</string>
+    <string name="ui_review_recovery_title">Recovery key protected</string>
+    <string name="ui_review_reopen_screenshots">Screenshot protection stays on for this app window. Close and reopen UI Review to take more screenshots.</string>
+</resources>

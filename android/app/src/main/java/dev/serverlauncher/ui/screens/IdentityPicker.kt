@@ -11,19 +11,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.serverlauncher.R
 import dev.serverlauncher.data.accountEndpoint
+import dev.serverlauncher.ui.kit.protectedDialogPolicy
 import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.nav.Host
 import dev.serverlauncher.ui.theme.*
 import kotlinx.coroutines.isActive
 import uniffi.server_launcher_core.importIdentity
 
-internal val identityDialog = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)
+internal val identityDialog = DialogProperties(securePolicy = protectedDialogPolicy)
 private class Selection(val choice: FileChoice.Identity, val uri: Uri)
 
 /** No document bytes are opened on picker return. Confirm the saved account first. */

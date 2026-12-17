@@ -31,7 +31,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -95,7 +94,7 @@ private fun SshTerminalDialog(config: HostConfig, pin: String, session: Session,
     }
 
     Dialog(onDismissRequest = leave,properties = DialogProperties(
-        dismissOnClickOutside = false,usePlatformDefaultWidth = false,securePolicy = SecureFlagPolicy.SecureOn
+        dismissOnClickOutside = false,usePlatformDefaultWidth = false,securePolicy = protectedDialogPolicy
     )) {
         val view = LocalView.current
         var focused by remember(view) { mutableStateOf(view.hasWindowFocus()) }

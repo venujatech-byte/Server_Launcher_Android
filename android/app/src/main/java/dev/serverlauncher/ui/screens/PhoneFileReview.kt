@@ -21,11 +21,11 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.serverlauncher.R
 import dev.serverlauncher.data.PhoneItem
+import dev.serverlauncher.ui.kit.protectedDialogPolicy
 import dev.serverlauncher.ui.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -72,7 +72,7 @@ internal fun PhoneFileReview(
         catch (_: Exception) { if (allowed()) issue = R.string.file_provider_error }
     }
     AlertDialog(onDismissRequest = dismiss, containerColor = SurfaceColor,
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        properties = DialogProperties(securePolicy = protectedDialogPolicy),
         title = { Text(s(R.string.file_phone_review_open),color = Ink) },
         text = {
             val view = LocalView.current

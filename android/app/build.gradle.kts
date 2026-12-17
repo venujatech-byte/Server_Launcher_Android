@@ -20,6 +20,7 @@ android {
     ndkVersion = "27.2.12479018"
     defaultConfig {
         applicationId = "dev.serverlauncher"
+        buildConfigField("boolean", "DEV_SCREENSHOTS", "false")
         minSdk = 26
         targetSdk = 36
         // CI allocates the version before building the AAB so the bundle and split APKs agree.
@@ -29,13 +30,26 @@ android {
             .also { require(it.matches(Regex("""[0-9]+[.][0-9]+[.][0-9]+"""))) { "Use a numeric release tag" } }
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     buildTypes {
         debug { applicationIdSuffix = ".debug" }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "rules.pro")
+        }
+        // Explicitly separate UI Review package; never part of bundleRelease.
+        create("development") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            applicationIdSuffix = ".screenshotdev"
+            versionNameSuffix = "-ui-review"
+            isDebuggable = false
+            signingConfig = null
+            buildConfigField("boolean", "DEV_SCREENSHOTS", "true")
         }
     }
 }
@@ -81,9 +95,13 @@ for (variant in listOf("debug", "release")) {
         environment("ANDROID_NDK_HOME", android.sdkDirectory.resolve("ndk/${android.ndkVersion}"))
         commandLine("sh", rootProject.file("build-core.sh"), variant)
     }
-    android.sourceSets[variant].apply {
-        java.srcDir("build/$variant/uniffi")
-        jniLibs.srcDir("build/$variant/jniLibs")
+    val consumers = if (variant == "release") listOf("release", "development") else listOf("debug")
+    for (consumer in consumers) {
+        android.sourceSets[consumer].apply {
+            java.srcDir("build/$variant/uniffi")
+            jniLibs.srcDir("build/$variant/jniLibs")
+        }
+        val preBuild = "pre${consumer.replaceFirstChar { it.uppercase() }}Build"
+        tasks.matching { it.name == preBuild }.configureEach { dependsOn(native) }
     }
-    tasks.matching { it.name == "pre${name}Build" }.configureEach { dependsOn(native) }
 }

@@ -15,7 +15,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.serverlauncher.R
@@ -28,7 +27,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import uniffi.server_launcher_core.*
 
-internal val fileDialog = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)
+internal val fileDialog = DialogProperties(securePolicy = protectedDialogPolicy)
 
 @Composable
 internal fun fileSize(size: ULong?): String =

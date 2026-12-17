@@ -11,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import dev.serverlauncher.R
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
@@ -51,7 +50,7 @@ internal fun UploadReview(state: FileWorkspace, host: String, requests: List<Doc
     // Stabilize the outer width before measuring editable rows; wrap-content dialogs can loop.
     AlertDialog(onDismissRequest = cancel, containerColor = SurfaceColor,
         modifier = Modifier.padding(horizontal = 20.dp).widthIn(max = 560.dp).fillMaxWidth(),
-        properties = DialogProperties(usePlatformDefaultWidth = false,securePolicy = SecureFlagPolicy.SecureOn),
+        properties = DialogProperties(usePlatformDefaultWidth = false,securePolicy = protectedDialogPolicy),
         title = { Text(s(R.string.file_review_upload)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
