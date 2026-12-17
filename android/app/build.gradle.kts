@@ -98,6 +98,7 @@ for (variant in listOf("debug", "release")) {
     val consumers = if (variant == "release") listOf("release", "development") else listOf("debug")
     for (consumer in consumers) {
         android.sourceSets[consumer].apply {
+            if (consumer == "development") java.srcDir("src/release/java")
             java.srcDir("build/$variant/uniffi")
             jniLibs.srcDir("build/$variant/jniLibs")
         }
