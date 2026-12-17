@@ -5,6 +5,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.fragment.app.FragmentActivity
@@ -74,10 +76,10 @@ internal class TermuxDevicesRoboTest : TermuxFixture() {
         link()
 
         beginRead()
-        openMore()
+        openHome()
         ui.onNode(hasText(activity.getString(R.string.devices)) and hasClickAction()).assertIsDisplayed()
         deliver(refusal()) // Retired review: the late reply must not change this route.
-        openConnectedFromMore()
+        openConnected()
         ui.onNodeWithText("Review connected devices").assertIsDisplayed()
         ui.onNodeWithText(optOut).assertDoesNotExist()
         assertTrue(storage.contains("linkedInstall"))
@@ -129,15 +131,12 @@ internal class TermuxDevicesRoboTest : TermuxFixture() {
             Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(value)
             settle()
         }
-        fun openMore() {
-            ui.onNode(hasText(activity.getString(R.string.more)) and hasClickAction()).performClick()
+        fun openHome() {
+            val home = activity.resources.getStringArray(R.array.nav).first()
+            ui.onNode(hasText(home) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
             settle()
         }
         fun openConnected() {
-            openMore()
-            openConnectedFromMore()
-        }
-        fun openConnectedFromMore() {
             ui.onNode(hasText(activity.getString(R.string.devices)) and hasClickAction()).performClick()
             settle()
             ui.onNodeWithText("Connected").performClick()

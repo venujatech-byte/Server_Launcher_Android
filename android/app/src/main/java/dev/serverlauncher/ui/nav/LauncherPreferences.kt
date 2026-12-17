@@ -23,7 +23,7 @@ val shortcutByName = listOf(
     Shortcut(Page.Phone, R.string.phone, R.drawable.ic_smartphone)
 ).associateBy { it.page.name }
 
-internal val initialPages = listOf(Page.Home, Page.Servers, Page.Console, Page.Docker, Page.More)
+internal val initialPages = listOf(Page.Home, Page.Servers, Page.Console, Page.Docker, Page.System, Page.Apps)
 
 internal fun validatedShortcuts(names: List<String>) =
     names.filter(shortcutByName::containsKey).distinct().take(3)

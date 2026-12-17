@@ -20,6 +20,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.*
 import androidx.navigation.toRoute
@@ -29,17 +30,18 @@ import dev.serverlauncher.ui.screens.*
 import dev.serverlauncher.ui.theme.*
 import kotlinx.coroutines.launch
 
-private const val PANEL_WIDTH_FRACTION = 1f
-private val tabs = listOf(Page.Home, Page.Servers, Page.Console, Page.Docker, Page.More)
+private const val PANEL_WIDTH_FRACTION = 0.75f
+private val tabs = initialPages
 private val icons = listOf(R.drawable.ic_house, R.drawable.ic_server, R.drawable.ic_terminal,
-    R.drawable.ic_box, R.drawable.ic_layout_grid)
+    R.drawable.ic_box, R.drawable.ic_chart_line, R.drawable.ic_layout_grid)
 
 data class Host(val id: String, val name: String, val os: String, val detail: String, val online: Boolean, val info: Remote? = null, val config: HostConfig? = null, val identity: Identity? = null)
 
 private fun projectId(workspace: String, port: Int) = "run_${workspace}_$port"
 
 internal fun showHostAfterSave(from: Page, host: HostConfig?) =
-    host?.passwordAuth == true || host?.port?.toInt() == 22 && (from == Page.Add || from == Page.Overview)
+    host != null && (from == Page.Home || host.passwordAuth ||
+        host.port.toInt() == 22 && (from == Page.Add || from == Page.Overview))
 
 class Actions(val go: (Page) -> Unit, val back: () -> Unit, val panel: () -> Unit, val review: (Int) -> Unit, val workspace: String,
               val save: (HostConfig) -> Unit, val delete: (String) -> Unit,
@@ -84,13 +86,9 @@ internal fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = nu
     if (observeConnection != null) SideEffect { observeConnection(connection) }
     val close = { scope.launch { drawer.close() }; Unit }
     fun tabFor(page: Page) = when (page) {
-            Page.More, Page.Termux, Page.Android, Page.Proot, Page.Setup, Page.DeviceTermuxSetup, Page.Settings,
-            Page.Appearance, Page.Keyboard, Page.Startup, Page.Security, Page.Protection, Page.Backups, Page.About, Page.Diagnostics,
-            Page.Shortcuts, Page.Files, Page.PhoneFiles, Page.Desktop, Page.Logs, Page.LogSettings, Page.Devices,
-            Page.Services, Page.System, Page.Http, Page.Apps -> Page.More
             Page.Review, Page.Console, Page.Commands, Page.Scripts -> Page.Console
-            Page.Placeholder, Page.Listeners -> current.tab
-            Page.Servers, Page.Docker -> page
+            Page.Servers, Page.Docker, Page.System, Page.Apps -> page
+            Page.Placeholder, Page.Listeners, Page.Ports -> current.tab.takeIf { it in tabs } ?: Page.Home
             else -> Page.Home
         }
     // Routes share a destination class. Keep the exact starting arguments for stack operations.
@@ -156,8 +154,8 @@ internal fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = nu
     fun afterSave() {
         val selected = data?.hosts?.firstOrNull { it.id == data?.active }
         // A new entry also discards the just-completed fingerprint inspection.
-        if (showHostAfterSave(current.page,selected)) nav.navigate(Route(Page.Overview, Page.Home)) {
-            popUpTo(startRoute)
+        if (showHostAfterSave(current.page,selected)) nav.navigate(Route(Page.Home, Page.Home)) {
+            popUpTo(startRoute) { inclusive = startRoute.page == Page.Home }
         } else go(Page.Home)
     }
     val actions = Actions({ go(it) }, {
@@ -182,14 +180,16 @@ internal fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = nu
     val host = actions.displayHost(saved)
     Scaffold(modifier = Modifier.imePadding(), containerColor = Background, contentWindowInsets = if (start == null) WindowInsets.safeDrawing else WindowInsets(top = 40.dp), bottomBar = {
         val labels = androidx.compose.ui.res.stringArrayResource(R.array.nav)
+        val selectedTab = current.tab.takeIf { it in tabs } ?: Page.Home
         Row(Modifier.fillMaxWidth().background(Nav).windowInsetsPadding(if (start == null) WindowInsets.navigationBars else WindowInsets(bottom = 28.dp)).heightIn(min = 64.dp)) {
             tabs.forEachIndexed { i, tab ->
-                val selected = if (current.page == Page.Review && !isLinked) tab == Page.More else current.tab == tab
+                val selected = tab == selectedTab
                 Column(Modifier.weight(1f).heightIn(min = 64.dp).selectable(selected, role = Role.Tab) { go(tab) }.padding(vertical = 6.dp),
                     Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                     Box(Modifier.size(58.dp,32.dp).background(if (selected) Selected else Nav, CircleShape),
                         Alignment.Center) { Glyph(icons[i], if (selected) Blue else Dim, 21) }
-                    Text(labels[i], color = if (selected) Ink else Muted, style = type(12, if (selected) 600 else 400))
+                    Text(labels[i], color = if (selected) Ink else Muted, style = type(12, if (selected) 600 else 400),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -201,7 +201,6 @@ internal fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = nu
                 Workspaces(preferences.checkHosts && drawer.isOpen && drawer.targetValue == DrawerValue.Open, hosts.map { if (it.id == active && host != null) host else it }, active, isLinked, samples?.devices.orEmpty(), { go(Page.Devices) }, close, { go(Page.Add) }) { id ->
                     fun selected() {
                         val page = when (id) {
-                            "phone" -> Page.Phone
                             "termux" -> if (isLinked) Page.Termux else Page.Setup
                             else -> Page.Home
                         }

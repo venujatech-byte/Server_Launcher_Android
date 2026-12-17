@@ -22,7 +22,7 @@ fun More(a: Actions, name: String, linked: Boolean, remote: Boolean) {
     val labels = listOf(R.string.sensors,R.string.services,R.string.apps,R.string.files,
         R.string.desktop,R.string.ports,R.string.devices,R.string.http,R.string.scripts)
     val pages = listOf(Page.System, Page.Services, Page.Apps, Page.Files, Page.Desktop,
-        Page.Listeners, Page.Devices, Page.Http, Page.Scripts)
+        Page.Ports, Page.Devices, Page.Http, Page.Scripts)
     val settings = { a.go(Page.Settings) }
     ScreenScaffold(s(R.string.more), if (remote) s(R.string.workspace_ssh,name) else name, a.panel, trailing = {
         IconButton(settings) { Glyph(R.drawable.ic_settings, description = s(R.string.settings)) }
@@ -39,13 +39,6 @@ fun More(a: Actions, name: String, linked: Boolean, remote: Boolean) {
                 }
             }
         }
-        Spacer(Modifier.height(18.dp))
-        SectionHeader(s(R.string.on_phone))
-        Rows {
-            ListRow(R.drawable.ic_terminal, s(R.string.runtime_title), s(R.string.runtime_sub),
-                onClick = { a.go(if (linked) Page.Termux else Page.Setup) })
-            ListRow(R.drawable.ic_list_tree, s(R.string.logs), s(R.string.log_detail), Tone.Aqua, { a.go(Page.Logs) })
-            ListRow(R.drawable.ic_settings, s(R.string.settings), s(R.string.settings_sub), onClick = settings)
-        }
+        PhoneActions(a, linked)
     }
 }

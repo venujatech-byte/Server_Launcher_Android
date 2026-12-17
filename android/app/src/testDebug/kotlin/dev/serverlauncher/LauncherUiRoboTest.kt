@@ -5,7 +5,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.text.TextLayoutResult
@@ -113,19 +115,26 @@ class LauncherUiRoboTest {
         press("Cancel")
     }
 
-    @Test fun portDetailAndServiceNavigation() {
-        host.setContent { Fixtures(Page.More) }
+    @Test fun remoteHomeRoutesToManagedPortsAndFullListeners() {
+        host.setContent { Fixtures(Page.Home) }
+        expect("Host controls")
+        val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
         press("Ports")
-        button("More").assertIsSelected()
+        ui.onNode(hasText("Home") and tab).assertIsSelected()
+        ui.onNode(hasText("Managed") and tab).assertIsSelected()
         press("Storefront")
         expect("Port 5173")
         ui.onNode(hasContentDescription("Back") and visible).performClick()
+        expect("Ports")
+        press("Home")
+        press("Listeners")
         expect("Listening ports")
-        press("More")
+        ui.onNode(hasText("All ports") and tab).assertIsSelected()
+        press("Home")
         press("Services")
         expect("System services")
-        press("More")
-        press("Activity logs")
+        press("Home")
+        ui.onNode(hasText("Activity logs") and hasClickAction()).performScrollTo().performClick()
         expect("Activity logs")
     }
 
@@ -164,8 +173,15 @@ class LauncherUiRoboTest {
         press("Add server")
         button("Save server").assertIsDisplayed()
         press("Cancel")
-        press("More")
+        press("Home")
         expect("Services")
+        val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+        ui.onAllNodes(tab).assertCountEquals(6)
+        listOf("Home", "Servers", "Console", "Docker", "Sensors", "Apps").forEach {
+            ui.onNode(tab and hasText(it)).assertIsDisplayed()
+        }
+        press("Apps")
+        ui.onNode(hasText("Apps") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertIsDisplayed()
     }
 
     @Test @Config(qualifiers = "en-rUS-w320dp-h480dp-port-mdpi")

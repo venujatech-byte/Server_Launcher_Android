@@ -149,9 +149,6 @@ class PostVaultViewerEntryRoboTest {
             }
             settle()
             Shadow.extract<ShadowViewRootImpl>(checkNotNull(activity.window.decorView.parent)).callWindowFocusChanged(true)
-            val visible = SemanticsMatcher("visible bounds") { !it.boundsInRoot.isEmpty }
-            ui.onNode(hasText(cfg.name) and hasClickAction() and visible).assertIsDisplayed().performClick()
-            settle()
             ui.onNode(hasText(cfg.name) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertIsDisplayed()
             ui.runOnIdle {
                 val current = checkNotNull(route)

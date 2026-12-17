@@ -12,7 +12,6 @@ import androidx.lifecycle.Lifecycle
 import dev.serverlauncher.R
 import dev.serverlauncher.data.Connection
 import dev.serverlauncher.ui.nav.LauncherPreferences
-import dev.serverlauncher.ui.nav.Page
 import dev.serverlauncher.ui.nav.Shell
 import java.io.File
 import kotlinx.coroutines.*
@@ -172,14 +171,11 @@ class SftpFolderHistoryRoboTest {
 
         try {
             activity.enableEdgeToEdge()
-            val preferences = LauncherPreferences(null).apply { updateShortcuts(listOf(Page.Files.name)) }
+            val preferences = LauncherPreferences(null)
             activity.setContent {
                 Shell(emptyList(),linked = false,initial = workspaces,preferences = preferences,
                     observeConnection = { connection = it })
             }
-            settle()
-            val shown = SemanticsMatcher("visible bounds") { !it.boundsInRoot.isEmpty }
-            ui.onNode(hasText(cfg.name) and hasClickAction() and shown).assertIsDisplayed().performClick()
             settle()
             ui.onNode(hasText(cfg.name) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertIsDisplayed()
             signIn(peer)

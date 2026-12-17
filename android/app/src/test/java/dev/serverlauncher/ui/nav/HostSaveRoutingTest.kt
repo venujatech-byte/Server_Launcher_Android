@@ -10,6 +10,7 @@ class HostSaveRoutingTest {
         "demo", "", true, false, 30u, false)
 
     @Test fun verifiedPort22HostCanChooseTailscaleInOverview() {
+        assertTrue(showHostAfterSave(Page.Home, keyless.copy(port = 2222u)))
         assertTrue(showHostAfterSave(Page.Overview, keyless))
         assertTrue(showHostAfterSave(Page.Add, keyless))
         assertFalse(showHostAfterSave(Page.Overview, keyless.copy(port = 2222u)))

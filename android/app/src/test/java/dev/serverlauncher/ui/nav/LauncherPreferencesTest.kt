@@ -11,7 +11,7 @@ class LauncherPreferencesTest {
     }
 
     @Test fun startupNeverDispatchesActionsOrMutations() {
-        assertEquals(listOf(Page.Home, Page.Servers, Page.Console, Page.Docker, Page.More), initialPages)
+        assertEquals(listOf(Page.Home, Page.Servers, Page.Console, Page.Docker, Page.System, Page.Apps), initialPages)
         assertFalse(Page.Review in initialPages)
         assertFalse(Page.Power in initialPages)
     }

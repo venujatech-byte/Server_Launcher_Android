@@ -10,7 +10,8 @@
         <item>Servers</item>
         <item>Console</item>
         <item>Docker</item>
-        <item>More</item>
+        <item>Sensors</item>
+        <item>Apps</item>
     </string-array>
     <string name="workspaces">Workspaces</string>
     <string name="choose">Choose where actions run</string>

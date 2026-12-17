@@ -12,7 +12,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import uniffi.server_launcher_core.*
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource as s
@@ -35,14 +34,10 @@ fun Workspaces(open: Boolean, hosts: List<Host>, active: String?, linked: Boolea
     val limit = remember { Semaphore(4) }
     val state = rememberLazyListState()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    ScreenScaffold(s(R.string.workspaces), s(R.string.choose), close, scroll = false, trailing = {
-        IconButton(add) { Glyph(R.drawable.ic_plus, description = s(R.string.add_host)) }
-    }) {
+    ScreenScaffold(s(R.string.workspaces), s(R.string.choose), close, scroll = false) {
         LazyColumn(state = state) {
             item("local") {
-                SearchField(query, s(R.string.search_workspaces), { query = it }) {
-                    IconButton(add) { Glyph(R.drawable.ic_plus, description = s(R.string.add_host)) }
-                }
+                SearchField(query, s(R.string.search_workspaces), { query = it })
                 Spacer(Modifier.height(18.dp))
                 SectionHeader(s(R.string.device))
                 Rows {
@@ -119,9 +114,13 @@ fun Workspaces(open: Boolean, hosts: List<Host>, active: String?, linked: Boolea
 internal fun Actions.displayHost(saved: Host?): Host? {
     if (saved == null || connection?.host != saved || verifiedSession == null) return saved
     val stats = connection.stats
-    val uptime = stats?.seconds?.toLong()?.let {
-        if (it >= 86400) s(R.string.uptime_days, it / 86400, it / 3600 % 24)
-        else s(R.string.uptime_hours, it / 3600, it / 60 % 60)
+    val uptime = stats?.seconds?.toLong()?.takeIf { it >= 0 }?.let {
+        when {
+            it >= 86400 -> s(R.string.uptime_days, it / 86400, it / 3600 % 24)
+            it >= 3600 -> s(R.string.uptime_hours, it / 3600, it / 60 % 60)
+            it >= 60 -> s(R.string.uptime_minutes, it / 60)
+            else -> s(R.string.uptime_less_minute)
+        }
     }
     return saved.copy(online = true, os = stats?.os ?: saved.os,
         detail = stats?.let { s(R.string.latency_ms,it.latencyMs.toLong()) } ?: "–",

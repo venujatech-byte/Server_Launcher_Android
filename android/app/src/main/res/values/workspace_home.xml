@@ -1,0 +1,6 @@
+<resources>
+    <string name="home_host_controls">Host controls</string>
+    <string name="home_configured_ports">Configured project ports</string>
+    <string name="home_configured_ports_detail">These are saved project settings, not a check of which ports are listening.</string>
+    <string name="home_no_configured_ports">No project ports are configured on this target.</string>
+</resources>

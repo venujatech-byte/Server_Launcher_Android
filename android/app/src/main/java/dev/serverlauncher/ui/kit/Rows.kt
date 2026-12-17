@@ -96,13 +96,15 @@ fun QuickTile(icon: Int, label: String, tint: Color, modifier: Modifier, onClick
 }
 
 @Composable
-fun StatTile(label: String, value: String, modifier: Modifier, color: Color = Ink) {
+fun StatTile(label: String, value: String, modifier: Modifier, color: Color = Ink, singleLine: Boolean = false) {
     Card(modifier, radius = 18) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val inset = if (maxWidth < 106.dp * LocalDensity.current.fontScale) 8.dp else 15.dp
             Column(Modifier.heightIn(min = 89.dp).padding(inset, 16.dp, inset, 18.dp), Arrangement.SpaceBetween) {
                 Text(label, color = Dim, style = Body)
-                Text(value, color = color, style = Title)
+                Text(value, color = color, style = if (singleLine) type(22, 700) else Title,
+                    maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+                    overflow = if (singleLine) TextOverflow.Ellipsis else TextOverflow.Clip)
             }
         }
     }

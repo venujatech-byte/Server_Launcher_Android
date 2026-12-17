@@ -10,6 +10,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.*
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
@@ -31,7 +32,12 @@ data class Remote(val address: String, val port: Int, val user: String, val dire
 
 @Composable
 fun Overview(a: Actions, host: Host, info: Remote,
-             tailscale: suspend (HostConfig, String, TailscaleCheck) -> Session = ::connectTailscale) {
+             tailscale: suspend (HostConfig, String, TailscaleCheck) -> Session = ::connectTailscale) =
+    RemoteOverview(a, host, info, home = false, linked = a.integration?.linked == true, tailscale = tailscale)
+
+@Composable
+internal fun RemoteOverview(a: Actions, host: Host, info: Remote, home: Boolean, linked: Boolean,
+                            tailscale: suspend (HostConfig, String, TailscaleCheck) -> Session = ::connectTailscale) {
     val check = rememberCheck(host.id)
     if (check.review != null) return check.Result(a)
     val test = {
@@ -71,7 +77,8 @@ fun Overview(a: Actions, host: Host, info: Remote,
             else -> connect()
         }
     }
-    ScreenScaffold(host.name,s(R.string.ssh_os,host.os),a.back,
+    ScreenScaffold(host.name, s(R.string.ssh_os, host.os), if (home) a.panel else a.back,
+        leading = if (home) R.drawable.ic_server else R.drawable.ic_arrow_left,
         trailing = { IconButton(refresh) { Glyph(R.drawable.ic_refresh_cw, description = s(R.string.refresh)) } }) {
         check.Message()
         if (connection != null) {
@@ -100,20 +107,11 @@ fun Overview(a: Actions, host: Host, info: Remote,
             }
         }
         Spacer(Modifier.height(18.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatTile(s(R.string.latency_label),host.detail,Modifier.weight(1f),Green)
-            StatTile(s(R.string.uptime),info.uptime,Modifier.weight(1f))
-            StatTile(s(R.string.services),info.services,Modifier.weight(1f))
-        }
+        OverviewStats(host, info)
         Spacer(Modifier.height(18.dp))
-        Shortcuts(a)
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            QuickTile(R.drawable.ic_network,s(R.string.listeners),Cyan,Modifier.weight(1f)) { a.go(Page.Listeners) }
-            QuickTile(R.drawable.ic_chart_line,s(R.string.sensors),Green,Modifier.weight(1f)) { a.go(Page.System) }
-            QuickTile(R.drawable.ic_box,s(R.string.docker),Blue,Modifier.weight(1f)) { a.go(Page.Docker) }
-        }
+        WorkspaceTools(a, remote = true)
         Spacer(Modifier.height(18.dp))
+        SectionHeader(s(R.string.home_host_controls))
         val savedKey = !a.preview && !verify
         val keyTitle = when {
             info.verified -> R.string.verified
@@ -138,6 +136,28 @@ fun Overview(a: Actions, host: Host, info: Remote,
             }
             ListRow(R.drawable.ic_settings,s(R.string.edit_remote),s(R.string.edit_detail),onClick = { a.go(Page.General) })
             ListRow(R.drawable.ic_power,s(R.string.power),s(R.string.power_sub),Tone.Danger,{ a.go(Page.Power) })
+        }
+        PhoneActions(a, linked)
+    }
+}
+
+@Composable
+private fun OverviewStats(host: Host, info: Remote) {
+    val stats = listOf(
+        Triple(s(R.string.latency_label), host.detail, Green),
+        Triple(s(R.string.uptime), info.uptime, Ink),
+        Triple(s(R.string.services), info.services, Ink)
+    )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = if (maxWidth < 290.dp * LocalDensity.current.fontScale) 1 else 3
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            stats.chunked(columns).forEach { group ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    group.forEach { (label, value, color) ->
+                        StatTile(label, value, Modifier.weight(1f), color, singleLine = true)
+                    }
+                }
+            }
         }
     }
 }

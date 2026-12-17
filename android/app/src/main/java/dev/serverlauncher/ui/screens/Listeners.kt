@@ -27,9 +27,9 @@ data class Listener(val name: String, val address: String, val port: Int, val ud
 }
 
 @Composable
-fun Listeners(a: Actions, name: String, samples: Samples?) {
+fun Listeners(a: Actions, name: String, samples: Samples?, startOnManaged: Boolean = false) {
     var query by remember { mutableStateOf("") }
-    var filter by remember { mutableIntStateOf(0) }
+    var filter by remember(startOnManaged) { mutableIntStateOf(if (startOnManaged) 1 else 0) }
     var transport by remember { mutableIntStateOf(0) }
     var request by remember { mutableIntStateOf(0) }
     var selected by remember { mutableStateOf<Listener?>(null) }
@@ -53,7 +53,7 @@ fun Listeners(a: Actions, name: String, samples: Samples?) {
                 (transport == 0 || row.udp == (transport == 2)) && portMatches(row.port, query, row.name, row.address)
         }
     }
-    ScreenScaffold(s(R.string.listening), subtitle, a.back, scroll = false, trailing = {
+    ScreenScaffold(s(if (startOnManaged) R.string.ports else R.string.listening), subtitle, a.back, scroll = false, trailing = {
         if (!a.preview && !a.deviceWorkspace) IconButton({ request++ }, enabled = a.verifiedSession != null) {
             Glyph(R.drawable.ic_refresh_cw, description = s(R.string.refresh))
         }

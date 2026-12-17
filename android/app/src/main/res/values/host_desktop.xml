@@ -1,5 +1,5 @@
 <resources>
-    <string name="host_rdp_section">xrdp connection</string>
+    <string name="host_rdp_section">RDP connection</string>
     <string name="host_vnc_section">TigerVNC connection</string>
     <string name="host_vnc_port">Port or display</string>
     <string name="host_desktop_transport">Connection route</string>

@@ -13,7 +13,7 @@ import kotlinx.serialization.Serializable
 enum class Page { Home, Servers, Console, Docker, More, Quick, Phone, Android, Termux, Setup,
     Proot, Review, Overview, Add, General, Ssh, Trust, Power, Listeners,
     Files, PhoneFiles, Desktop, Scripts, Commands, Services, Logs, LogSettings, Apps, System, Http, Devices,
-    Settings, Appearance, Keyboard, Shortcuts, Startup, Security, Protection, Backups, About, Diagnostics, Placeholder, DeviceTermuxSetup }
+    Settings, Appearance, Keyboard, Shortcuts, Startup, Security, Protection, Backups, About, Diagnostics, Placeholder, DeviceTermuxSetup, Ports }
 
 @Serializable
 data class Route(val page: Page, val tab: Page, val project: String? = null)
@@ -25,8 +25,11 @@ internal fun Destination(route: Route, a: Actions, host: Host?, linked: Boolean,
     val name = host?.name ?: s(if (termux) R.string.termux else R.string.phone)
     val project = route.project
     when (route.page) {
-        Page.Home -> Home(a, host, name, count, samples,
-            if (!termux) Page.Phone else if (linked) Page.Termux else Page.Setup)
+        Page.Home -> when {
+            host == null -> Home(a, name, count, if (!termux) Page.Phone else if (linked) Page.Termux else Page.Setup, linked)
+            info != null -> RemoteOverview(a, host, info, home = true, linked = linked)
+            else -> MissingTarget(a, name)
+        }
         Page.Servers -> Servers(a, name, project, samples)
         Page.Docker -> Docker(a, name)
         Page.Console -> Console(a, name, 0)
@@ -54,7 +57,7 @@ internal fun Destination(route: Route, a: Actions, host: Host?, linked: Boolean,
         Page.Add -> General(a, null, false)
         Page.General, Page.Ssh -> if (host != null) General(a, host, route.page == Page.Ssh)
             else MissingTarget(a, name)
-        Page.Overview -> if (host != null && info != null) Overview(a, host, info)
+        Page.Overview -> if (host != null && info != null) RemoteOverview(a, host, info, home = false, linked = linked)
             else MissingTarget(a, name)
         Page.Trust -> if (host != null && info != null)
             Trust(a, host.name, info.address, info.port, info.user, info.fingerprint)
@@ -62,6 +65,7 @@ internal fun Destination(route: Route, a: Actions, host: Host?, linked: Boolean,
         Page.Power -> if (host != null && info != null) Power(a, host, info, samples)
             else MissingTarget(a, name)
         Page.Listeners -> Listeners(a, name, samples)
+        Page.Ports -> if (a.deviceWorkspace) PhonePorts(a, name) else Listeners(a, name, samples, startOnManaged = true)
         Page.Files -> Files(a, name)
         Page.PhoneFiles -> Files(a, name, startOnPhone = true)
         Page.Desktop -> Desktop(a, name)

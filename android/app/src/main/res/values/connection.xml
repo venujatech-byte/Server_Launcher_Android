@@ -9,6 +9,8 @@
     <string name="permission_denied">The host denied permission.</string>
     <string name="unlock_needed">Unlock required for this host.</string>
     <string name="fingerprint_compared">I verified the fingerprint</string>
-    <string name="uptime_days">%1$d d %2$d h</string>
-    <string name="uptime_hours">%1$d h %2$d m</string>
+    <string name="uptime_days">%1$dd&#160;%2$dh</string>
+    <string name="uptime_hours">%1$dh&#160;%2$dm</string>
+    <string name="uptime_minutes">%1$dm</string>
+    <string name="uptime_less_minute">&lt;1m</string>
 </resources>

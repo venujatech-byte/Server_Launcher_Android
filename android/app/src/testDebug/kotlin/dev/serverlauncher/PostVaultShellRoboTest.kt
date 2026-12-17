@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -23,6 +24,7 @@ import dev.serverlauncher.ui.nav.Host
 import dev.serverlauncher.ui.nav.LauncherPreferences
 import dev.serverlauncher.ui.nav.Page
 import dev.serverlauncher.ui.nav.Shell
+import dev.serverlauncher.ui.screens.Remote
 import dev.serverlauncher.ui.screens.SETTINGS_CAPTURE_NONCE
 import java.io.File
 import java.time.Duration
@@ -83,6 +85,11 @@ class PostVaultShellRoboTest {
     }
     private fun press(id: Int) { action(id).assertIsDisplayed().assertIsEnabled().performClick(); settle() }
     private fun heading(id: Int) = ui.onNode(hasText(text(id)) and heading).assertIsDisplayed()
+    private fun tab(label: String) = ui.onNode(hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+    private fun openSettings() {
+        ui.onNode(hasText(text(R.string.settings)) and hasClickAction()).performScrollTo().assertIsDisplayed().performClick()
+        settle()
+    }
     private fun back() {
         ui.onNode(hasContentDescription(text(R.string.back)) and hasClickAction() and visible).performClick()
         settle()
@@ -120,6 +127,8 @@ class PostVaultShellRoboTest {
 
     @Test fun addHostExposesPasswordAndTailscaleWithoutAnIdentity() {
         show()
+        ui.onNodeWithContentDescription(text(R.string.workspaces)).assertIsDisplayed().performClick()
+        settle()
         press(R.string.add_host)
         heading(R.string.add_host)
         action(R.string.password).assertDoesNotExist()
@@ -137,26 +146,27 @@ class PostVaultShellRoboTest {
         heading(R.string.app_name)
     }
 
-    @Test fun switchingOwnerFromTheSamePhonePageReturnsToTheNonHomeStart() {
+    @Test fun switchingOwnerOnRootHomeReturnsToTheNonHomeStart() {
         val preferences = LauncherPreferences(null).apply {
-            startup(Page.More, connect = false, check = false)
-            updateShortcuts(listOf(Page.Phone.name))
+            startup(Page.Apps, connect = false, check = false)
         }
-        render { Shell(listOf(Host("preview-host", "Preview host", "Linux", "", false)),
+        val info = Remote("preview-fixture.invalid", 22, "demo", "", "–", "–", false, "", "")
+        render { Shell(listOf(Host("preview-host", "Preview host", "Linux", "", false, info)),
             linked = false, preferences = preferences) }
-        heading(R.string.more)
-        ui.onNode(hasText("Home") and hasClickAction() and visible).assertIsDisplayed().performClick()
+        heading(R.string.apps)
+        tab("Home").assertIsDisplayed().performClick()
         settle()
-        press(R.string.phone) // Home shortcut shows This phone without switching the workspace.
-        heading(R.string.phone)
-        press(R.string.switch_workspace)
-        // Both the shortcut and drawer can be composed during the transition. Choose the drawer row.
+        ui.onNode(hasText("Preview host") and heading).assertIsDisplayed()
+        ui.onNodeWithContentDescription(text(R.string.workspaces)).assertIsDisplayed().performClick()
+        settle()
         ui.onNode(hasText(text(R.string.phone)) and hasText(text(R.string.space)) and hasClickAction())
             .assertIsDisplayed().performClick()
         settle()
-        heading(R.string.phone)
-        back()
-        heading(R.string.more)
+        heading(R.string.app_name)
+        ui.onNode(hasText("Preview host") and heading).assertDoesNotExist()
+        ui.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
+        settle()
+        heading(R.string.apps)
     }
 
     @Test fun diagnosticsOpensAnIndependentSafeReportWithoutChangingMainProtection() {
@@ -171,9 +181,7 @@ class PostVaultShellRoboTest {
         }
         fun mainSecure() = activity.window.attributes.flags and FLAG_SECURE != 0
         assertTrue(mainSecure())
-        press(R.string.more)
-        ui.onNodeWithContentDescription(text(R.string.settings)).assertIsDisplayed().performClick()
-        settle()
+        openSettings()
         val diagnostic = ui.onNode(hasText(text(R.string.opt_diagnostics)) and hasClickAction())
         diagnostic.performScrollTo().assertIsDisplayed().performClick()
         settle()
@@ -223,8 +231,7 @@ class PostVaultShellRoboTest {
                     observeConnection = { connection = it })
             }
         }
-        ui.onNode(hasText(host.name) and hasClickAction() and visible).assertIsDisplayed().performClick()
-        settle()
+        ui.onNode(hasText(host.name) and heading).assertIsDisplayed()
         press(R.string.tail_use)
         fun dialogText(value: String) = ui.onNode(hasText(value) and hasAnyAncestor(isDialog()))
         dialogText("${host.address}:22 · ${host.user}").assertIsDisplayed()
@@ -280,9 +287,7 @@ class PostVaultShellRoboTest {
                 SecureWindow()
                 Shell(emptyList(),linked = false,initial = fixture,preferences = preferences)
             }
-            press(R.string.more)
-            ui.onNodeWithContentDescription(text(R.string.settings)).assertIsDisplayed().performClick()
-            settle()
+            openSettings()
 
             select(R.string.opt_keys)
             val stale = launch()
@@ -354,9 +359,6 @@ class PostVaultShellRoboTest {
         val host = HostConfig("fixture", "Saved host fixture", "host.test.invalid", 22u,
             "demo", "", true, false, 30u, true)
         show(host)
-        val label = hasText(host.name) and hasClickAction() and visible
-        ui.onNode(label).assertIsDisplayed().performClick()
-        settle()
         ui.onNode(hasText(host.name) and heading).assertIsDisplayed()
         ui.onNodeWithText(text(R.string.verify_host)).assertDoesNotExist()
         press(R.string.ssh_enter_password)
@@ -370,7 +372,6 @@ class PostVaultShellRoboTest {
         ui.onNodeWithText(text(R.string.tail_open)).assertDoesNotExist()
         press(R.string.cancel_run)
         assertNull(shadowOf(activity).nextStartedActivity)
-        back()
-        heading(R.string.app_name)
+        ui.onNode(hasText(host.name) and heading).assertIsDisplayed()
     }
 }
