@@ -35,14 +35,28 @@ pub enum TerminalKey {
     Enter,
     Erase,
     Interrupt,
+    Tab,
+    Escape,
+    Up,
+    Down,
+    Left,
+    Right,
 }
 
 impl TerminalKey {
-    fn byte(self) -> u8 {
+    // Only named keyboard gestures can emit control bytes. send_text stays
+    // ordinary UTF-8, and TERM=dumb output still never interprets escapes.
+    fn bytes(self) -> &'static [u8] {
         match self {
-            Self::Enter => b'\r',
-            Self::Erase => 0x7f,
-            Self::Interrupt => 0x03,
+            Self::Enter => b"\r",
+            Self::Erase => b"\x7f",
+            Self::Interrupt => b"\x03",
+            Self::Tab => b"\t",
+            Self::Escape => b"\x1b",
+            Self::Up => b"\x1b[A",
+            Self::Down => b"\x1b[B",
+            Self::Left => b"\x1b[D",
+            Self::Right => b"\x1b[C",
         }
     }
 }
@@ -152,7 +166,7 @@ impl SshTerminal {
     }
 
     pub async fn press(self: Arc<Self>, key: TerminalKey) -> Result<()> {
-        self.send(Zeroizing::new(vec![key.byte()])).await
+        self.send(Zeroizing::new(key.bytes().to_vec())).await
     }
 
     pub fn disconnect(&self) {

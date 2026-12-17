@@ -270,6 +270,50 @@ async fn both_acknowledgements_and_manual_input_on_a_single_channel() {
 }
 
 #[tokio::test]
+async fn only_named_pty_keys_send_exact_ordered_control_bytes() {
+    timeout(Duration::from_secs(8), async {
+        let mut lab = Lab::new(false).await;
+        let opening = lab.request().await;
+        let terminal = lab.allow(opening).await;
+        banner(&terminal).await;
+
+        // Text does not gain an arbitrary escape-sequence escape hatch.
+        for raw in [b"\x1b[A".as_slice(), b"\t", b"\x1b", b"\x7f"] {
+            assert!(matches!(
+                terminal.clone().send_text(raw.to_vec()).await,
+                Err(Failed)
+            ));
+        }
+
+        let keys: [(TerminalKey, &[u8]); 10] = [
+            (TerminalKey::Enter, b"\r"),
+            (TerminalKey::Erase, b"\x7f"),
+            (TerminalKey::Interrupt, b"\x03"),
+            (TerminalKey::Tab, b"\t"),
+            (TerminalKey::Escape, b"\x1b"),
+            (TerminalKey::Up, b"\x1b[A"),
+            (TerminalKey::Down, b"\x1b[B"),
+            (TerminalKey::Left, b"\x1b[D"),
+            (TerminalKey::Left, b"\x1b[D"),
+            (TerminalKey::Right, b"\x1b[C"),
+        ];
+        for (key, expected) in keys {
+            terminal.clone().press(key).await.unwrap();
+            lab.sees(Seen::Input(expected.to_vec())).await;
+        }
+
+        lab.route.send_replace(Some("different".into()));
+        assert!(matches!(
+            terminal.press(TerminalKey::Tab).await,
+            Err(Offline)
+        ));
+        lab.sees(Seen::Close).await;
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
 async fn revoked_or_cancelled_open_never_requests_a_shell() {
     timeout(Duration::from_secs(8), async {
         for cancelled in [false, true] {
