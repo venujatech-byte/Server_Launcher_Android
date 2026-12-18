@@ -86,6 +86,13 @@ internal fun PhoneFiles(
             listing = null
             try { listing = runInterruptible(Dispatchers.IO) { grant.children(resolver) } }
             catch (e: CancellationException) { throw e }
+            catch (_: SecurityException) {
+                // A refused grant must not be queried again on resume.
+                if (state.phone === grant) {
+                    state.phone = null
+                    if (state.tab == 1) state.error = R.string.file_phone_denied
+                }
+            }
             catch (_: Exception) { failed = true }
         }
     }

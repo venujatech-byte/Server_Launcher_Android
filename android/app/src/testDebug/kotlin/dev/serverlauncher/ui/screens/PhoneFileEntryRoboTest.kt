@@ -25,6 +25,7 @@ import androidx.fragment.app.FragmentActivity
 import dev.serverlauncher.data.Connection
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.LauncherTheme
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -46,15 +47,19 @@ class PhoneFileEntryRoboTest {
     @get:Rule val ui = createEmptyComposeRule()
 
     class TreeProvider : ContentProvider() {
+        @Volatile var denyListing = false
+        val queries = AtomicInteger()
         override fun onCreate() = true
         override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
-            selectionArgs: Array<out String>?, sortOrder: String?) = MatrixCursor(arrayOf(
+            selectionArgs: Array<out String>?, sortOrder: String?): MatrixCursor {
+            assertEquals(DocumentsContract.buildChildDocumentsUriUsingTree(tree,"owned"),uri)
+            queries.incrementAndGet()
+            if (denyListing) throw SecurityException("fixture-only-folder-provider-details")
+            return MatrixCursor(arrayOf(
                 Document.COLUMN_DOCUMENT_ID,Document.COLUMN_DISPLAY_NAME,Document.COLUMN_MIME_TYPE,
                 Document.COLUMN_FLAGS,Document.COLUMN_SIZE,
-            )).apply {
-                assertEquals(DocumentsContract.buildChildDocumentsUriUsingTree(tree,"owned"),uri)
-                addRow(arrayOf<Any>("file","notes.txt","text/plain",0,24L))
-            }
+            )).apply { addRow(arrayOf<Any>("file","notes.txt","text/plain",0,24L)) }
+        }
         override fun getType(uri: Uri): String {
             assertEquals(document,uri)
             return "text/plain"
@@ -67,6 +72,7 @@ class PhoneFileEntryRoboTest {
 
     @Test fun realFolderEntryOpensAnExplicitLocalReviewEvenWithASelectedRemoteWorkspace() = entry()
     @Test fun revokedGrantAndMissingViewerHaveVisibleLocalFailures() = entry(failViewer = true)
+    @Test fun refusedFolderShowsHowToReselectAndDoesNotRetryOnResume() = entry(denyFolder = true)
 
     @Test fun chooserRefusesUnknownMimeDirectoriesPackagesAndNonContent() {
         assertNull(phoneDocumentChooser(document,null))
@@ -88,10 +94,11 @@ class PhoneFileEntryRoboTest {
         Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true)
     }
 
-    private fun entry(failViewer: Boolean = false) {
+    private fun entry(failViewer: Boolean = false, denyFolder: Boolean = false) {
         val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val activity = controller.get()
-        Robolectric.setupContentProvider(TreeProvider::class.java,authority)
+        val provider = Robolectric.setupContentProvider(TreeProvider::class.java,authority)
+        provider.denyListing = denyFolder
         var page by mutableStateOf(Page.Devices)
         var readsAllowed = true
         var noViewer = false
@@ -137,14 +144,40 @@ class PhoneFileEntryRoboTest {
             action("Browse a folder").performScrollTo().performClick()
             ui.waitForIdle()
             assertEquals(Page.PhoneFiles,page)
-            action("Choose folder").assertIsDisplayed().performClick()
-            ui.waitForIdle()
-            assertEquals(1,launches)
-            ui.runOnIdle {
-                assertTrue(registry.dispatchResult(code,Activity.RESULT_OK,Intent().setData(tree)
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)))
+            fun chooseFolder(expectedLaunches: Int) {
+                action("Choose folder").assertIsDisplayed().performClick()
+                ui.waitForIdle()
+                assertEquals(expectedLaunches,launches)
+                ui.runOnIdle {
+                    assertTrue(registry.dispatchResult(code,Activity.RESULT_OK,Intent().setData(tree)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)))
+                }
+            }
+            chooseFolder(1)
+            val denial = "Android didn’t grant access to this folder. Choose the folder again."
+            if (denyFolder) {
+                ui.waitUntil(10_000) { ui.onAllNodesWithText(denial).fetchSemanticsNodes().isNotEmpty() }
+                ui.onNodeWithText(denial).assertIsDisplayed()
+                ui.onNodeWithText("fixture-only-folder-provider-details",substring = true).assertDoesNotExist()
+                ui.onNodeWithText("notes.txt").assertDoesNotExist()
+                assertEquals(1,provider.queries.get())
+                ui.runOnIdle {
+                    provider.denyListing = false
+                    controller.pause().stop().restart().start().resume().visible()
+                }
+                ui.onNodeWithText(denial).assertIsDisplayed()
+                ui.onNodeWithText("notes.txt").assertDoesNotExist()
+                assertEquals(1,launches)
+                assertEquals(1,provider.queries.get())
+                chooseFolder(2)
             }
             ui.waitUntil(10_000) { ui.onAllNodesWithText("notes.txt").fetchSemanticsNodes().isNotEmpty() }
+            if (denyFolder) {
+                ui.onNodeWithText(denial).assertDoesNotExist()
+                assertEquals(2,provider.queries.get())
+                assertTrue(opened.isEmpty())
+                return
+            }
 
             action("notes.txt").performClick()
             ui.onNodeWithText("Open this phone file?").assertIsDisplayed()

@@ -64,6 +64,7 @@
     <string name="file_changed">The source or destination changed. Check both before trying again.</string>
     <string name="file_timeout">The host did not respond in time. Check the destination before retrying.</string>
     <string name="file_provider_error">Cannot access this document. Check its name, size and Android folder permission.</string>
+    <string name="file_phone_denied">Android didn’t grant access to this folder. Choose the folder again.</string>
     <string name="file_pick_failed">No document picker available. Check your Android settings.</string>
     <string name="file_sending">Uploading</string>
     <string name="file_receiving">Downloading</string>
