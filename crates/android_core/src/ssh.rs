@@ -163,6 +163,8 @@ pub enum RemoteError {
     Failed,
     #[error("Permission denied")]
     Permission,
+    #[error("Review Docker sudo access")]
+    DockerSocketDenied,
     #[error("RDP drive channel was not assigned")]
     DriveUnavailable,
     #[error("RDP stopped before the certificate check")]

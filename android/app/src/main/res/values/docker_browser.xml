@@ -64,4 +64,13 @@
     <string name="engine_standard_restricted">The standard Docker socket is visible but not writable to this SSH account. Use the host’s normal access policy.</string>
     <string name="engine_rootless_visible">The account’s conventional rootless Docker socket is visible. This release uses the standard system socket instead.</string>
     <string name="engine_socket_not_visible">No standard Docker socket was visible to this SSH account. The host may be using a different socket or access policy.</string>
+    <string name="engine_docker_socket_denied">This SSH account cannot access the selected host’s Docker socket.</string>
+    <string name="engine_review_sudo">Review Docker read access with sudo</string>
+    <string name="engine_review_sudo_body">Try a read-only Docker version check on this verified SSH host using non-interactive sudo. If it works, Server Launcher will remember this for read-only Docker views on this exact host and account. It will still try direct access first. This does not change sudo settings or reuse your SSH password.</string>
+    <string name="engine_try_sudo">Try read-only sudo</string>
+    <string name="engine_remembered_sudo">Read-only Docker sudo approved for this host</string>
+    <string name="engine_forget_sudo">Forget Docker sudo</string>
+    <string name="engine_sudo_unavailable">Could not confirm read-only Docker sudo. A separate sudo password prompt is not supported here.</string>
+    <string name="engine_sudo_forget_failed">Could not forget Docker sudo for this host.</string>
+    <string name="engine_sudo_working">Checking read-only Docker access…</string>
 </resources>

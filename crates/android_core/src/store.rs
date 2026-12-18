@@ -15,6 +15,7 @@ use zeroize::Zeroizing;
 mod archive;
 mod files;
 use files::{LIMIT, atomic_file, read_file};
+pub(crate) mod docker_access;
 mod host_auto;
 mod hosts;
 mod identity;
@@ -107,6 +108,8 @@ pub(crate) struct Entry {
     pub(crate) fingerprint: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     auto_mode: Option<HostAutoMode>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    docker_read_sudo: bool,
     #[serde(default)]
     protected: Option<Protected>,
     #[serde(default)]

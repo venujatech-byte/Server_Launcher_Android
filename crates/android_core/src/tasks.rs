@@ -296,11 +296,17 @@ impl Session {
         self: Arc<Self>,
         command: String,
     ) -> Result<TaskResult, RemoteError> {
+        self.read_streams_status(command).await?.checked()
+    }
+
+    pub(crate) async fn read_streams_status(
+        self: Arc<Self>,
+        command: String,
+    ) -> Result<TaskResult, RemoteError> {
         scoped(async move {
             tokio::time::timeout(Duration::from_secs(10), self.capture(&command, None))
                 .await
-                .map_err(|_| Offline)??
-                .checked()
+                .map_err(|_| Offline)?
         })
         .await
         .map_err(|_| Offline)?

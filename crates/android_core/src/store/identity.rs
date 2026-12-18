@@ -75,6 +75,7 @@ impl Entry {
             return Err(Invalid);
         }
         self.key = Some(key.to_bytes().map_err(|_| Invalid)?);
+        self.docker_read_sudo = false;
         Ok(())
     }
 }

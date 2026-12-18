@@ -38,6 +38,7 @@ pub(super) fn validate(data: &Data) -> Result<(), VaultError> {
             || !e.extra.is_empty()
             || e.fingerprint.is_some()
             || e.auto_mode.is_some()
+            || e.docker_read_sudo
             || e.protected.is_some()
             || !id(&e.config.id)
             || !workspaces.insert(&e.config.id)
@@ -115,6 +116,7 @@ pub(super) fn capture(mut data: Data, include: bool) -> Result<Document, VaultEr
         e.config.strict = true;
         e.fingerprint = None;
         e.auto_mode = None;
+        e.docker_read_sudo = false;
         e.extra.clear();
     }
     for item in data.servers.values_mut().flatten() {

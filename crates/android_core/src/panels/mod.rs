@@ -101,7 +101,7 @@ impl Session {
         target: String,
     ) -> Result<Vec<PanelRow>, RemoteError> {
         if let Some(query) = docker::query(panel, &target)? {
-            let data = self.read_streams(query).await?;
+            let data = docker::read_access(self, query, panel != RemotePanel::Compose).await?;
             return docker::parse(panel, &data.stdout, &data.stderr);
         }
         let command = machine::query(panel, &target).ok_or(RemoteError::Failed)?;

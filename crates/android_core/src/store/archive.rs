@@ -161,6 +161,7 @@ fn review(
     for e in &mut data.hosts {
         e.fingerprint = None;
         e.auto_mode = None;
+        e.docker_read_sudo = false;
         e.config.strict = true;
         let identity = e.identity()?;
         credentials += u32::from(identity.has_password || identity.public_key.is_some());

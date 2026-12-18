@@ -136,6 +136,7 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
                 contentPadding = PaddingValues(vertical = 8.dp)) {
                 item {
                     if (top) {
+                        DockerSudoReview(a, session, status.error) { refresh++ }
                         Rows {
                             openRecipe()
                             ListRow(R.drawable.ic_list_tree, s(R.string.engine_jobs), s(R.string.engine_job_scope),

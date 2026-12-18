@@ -155,7 +155,12 @@ impl Session {
         project: String,
     ) -> Result<Vec<PanelRow>, RemoteError> {
         let command = query(view, &target, &project).ok_or(Failed)?;
-        let output = self.clone().read_streams(command).await?;
+        // Compose config reads selected project files and follows includes; never elevate it.
+        let elevated_read = matches!(
+            view,
+            ImageInfo | ImageLayers | VolumeInfo | NetworkInfo | NetworkAttachments
+        );
+        let output = super::access::read(self.clone(), command, elevated_read).await?;
         let rows = if view == ComposeProjectContainers {
             compose_state::parse(&output.stdout, &output.stderr)?
         } else {

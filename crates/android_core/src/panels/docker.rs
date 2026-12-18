@@ -1,6 +1,8 @@
+mod access;
 mod details;
 mod plans;
 mod readiness;
+pub(super) use access::read as read_access;
 mod recipe;
 mod timeline;
 

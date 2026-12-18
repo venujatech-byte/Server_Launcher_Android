@@ -96,6 +96,7 @@ pub(super) fn set_password(
     let entry = &mut data.hosts[index];
     entry.reveal()?;
     entry.password = password;
+    entry.docker_read_sudo = false;
     entry.protect()
 }
 
@@ -130,6 +131,7 @@ pub(super) fn save(
             config: host.clone(),
             fingerprint: None,
             auto_mode: Some(HostAutoMode::Disabled),
+            docker_read_sudo: false,
             protected: None,
             key: None,
             password: None,
@@ -164,6 +166,7 @@ pub(super) fn save(
             || old.config.strict != host.strict
         {
             old.auto_mode = Some(HostAutoMode::Disabled);
+            old.docker_read_sudo = false;
         }
         old.config = host.clone();
     }
@@ -217,6 +220,7 @@ pub(super) fn accept(
         .ok_or(Invalid)?;
     if entry.fingerprint.as_deref() != Some(candidate) {
         entry.auto_mode = Some(HostAutoMode::Disabled);
+        entry.docker_read_sudo = false;
     }
     entry.fingerprint = Some(candidate.to_owned());
     Ok(())
