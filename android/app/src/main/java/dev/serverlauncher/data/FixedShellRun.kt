@@ -42,6 +42,13 @@ internal fun basicOutput(input: InputStream): String {
         if (bytes.size() > SHELL_LIMIT) "\n[Output limited to 16 KiB]" else ""
 }
 
+// The probe starts only this fixed stock shell program. Nothing typed by the
+// user is submitted to the shell, and it needs no command, file or network.
+private val pipeCheckArgv = listOf("/system/bin/sh", "-c",
+    "IFS= read -r a && IFS= read -r b && case \"\$a/\$b\" in sl-input-1/sl-input-2) echo sl-pipe-ok ;; *) exit 1 ;; esac")
+private const val PIPE_PROBE_INPUT = "sl-input-1\nsl-input-2\n"
+private const val PIPE_PROBE_REPLY = "sl-pipe-ok\n"
+
 /** Only the admitted ID operation reads the service's own IDs. It never starts a process. */
 internal suspend fun executeLocalConsole(
     tool: ConsoleTool, start: (List<String>) -> Process,
@@ -52,6 +59,8 @@ internal suspend fun executeLocalConsole(
         val result = identity()
         currentCoroutineContext().ensureActive()
         report(result)
+    } else if (tool == ConsoleTool.PipeCheck) {
+        executeFixedShell(start = { start(pipeCheckArgv) }, report = report, pipeProbe = true)
     } else if (tool.argv == null) {
         report(ShellResult(ShellState.ToolUnavailable))
     } else executeFixedShell(start = { start(tool.argv) }, report = report)
@@ -65,16 +74,16 @@ internal fun isolatedId(expectedUid: Int, uid: Int, effectiveUid: Int, gid: Int,
 }
 
 /**
- * The fixed Toybox applets do not launch other commands. Wait for the direct process before
+ * The fixed Toybox applets and shell probe do not start a command supplied by the caller. Wait for the direct process before
  * reading its small output, so a full or silent pipe cannot hold the controller past its deadline.
  * Cancellation interrupts the worker's wait; cleanup is never performed on the service main thread.
  */
 internal suspend fun executeFixedShell(
-    start: () -> Process, timeoutMs: Long = SHELL_TOOL_WAIT_MS, report: (ShellResult) -> Unit,
+    start: () -> Process, timeoutMs: Long = SHELL_TOOL_WAIT_MS, pipeProbe: Boolean = false, report: (ShellResult) -> Unit,
 ) = coroutineScope {
     val worker = async(Dispatchers.IO) {
         val context = currentCoroutineContext()
-        runInterruptible { readFixedShell(start, context::ensureActive) }
+        runInterruptible { readFixedShell(start, pipeProbe, context::ensureActive) }
     }
     try {
         val result = withTimeoutOrNull(timeoutMs) { worker.await() } ?: run {
@@ -88,7 +97,7 @@ internal suspend fun executeFixedShell(
     }
 }
 
-private fun readFixedShell(start: () -> Process, active: () -> Unit): ShellResult {
+private fun readFixedShell(start: () -> Process, pipeProbe: Boolean, active: () -> Unit): ShellResult {
     active()
     val process = try { start() }
     catch (_: IOException) { return ShellResult(ShellState.ToolUnavailable) }
@@ -96,9 +105,15 @@ private fun readFixedShell(start: () -> Process, active: () -> Unit): ShellResul
     return try {
         // Native spawn might complete after the timeout without handling Java interruption.
         active()
-        process.outputStream.close()
+        process.outputStream.use {
+            if (pipeProbe) it.write(PIPE_PROBE_INPUT.encodeToByteArray())
+        }
         val exit = process.waitFor()
-        ShellResult(ShellState.Finished, process.inputStream.use(::basicOutput), exit)
+        val output = process.inputStream.use(::basicOutput)
+        if (!pipeProbe) ShellResult(ShellState.Finished,output,exit)
+        else if (exit == 0 && output == PIPE_PROBE_REPLY)
+            ShellResult(ShellState.Finished,"The isolated Android shell received two test inputs and returned the expected response over pipes. No interactive shell was opened.",0)
+        else ShellResult(ShellState.ToolFailed)
     } catch (_: IOException) {
         ShellResult(ShellState.ToolFailed)
     } catch (_: SecurityException) {

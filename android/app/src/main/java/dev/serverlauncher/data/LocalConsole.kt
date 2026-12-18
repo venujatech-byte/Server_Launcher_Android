@@ -8,6 +8,7 @@ internal val consoleInstance = Regex("console_[0-9a-f]{32}")
 internal enum class ConsoleTool(val line: String, val argv: List<String>?) {
     Id("id", null),
     PtyCheck("pty-check", null),
+    PipeCheck("pipe-check", null),
     Directory("pwd", listOf("/system/bin/toybox", "pwd")),
     Kernel("uname", listOf("/system/bin/toybox", "uname")),
     KernelDetails("uname -a", listOf("/system/bin/toybox", "uname", "-a")),

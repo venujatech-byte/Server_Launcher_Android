@@ -3,7 +3,7 @@
     <string name="local_console_subtitle">Isolated · reviewed read-only commands</string>
     <string name="local_console_unavailable">Requires Android 9+ and process isolation</string>
     <string name="local_console_help">Run one read-only Android command at a time. There is no Termux, package installation, or interactive terminal. Each run starts separately. The id command shows only numeric IDs for the isolated process. Leaving clears the draft and output and stops waiting; it does not confirm the command has stopped. Do not enter secrets.</string>
-    <string name="local_console_examples" translatable="false">id · pwd · uname · uname -a · uptime · pty-check</string>
+    <string name="local_console_examples" translatable="false">id · pwd · uname · uname -a · uptime · pty-check · pipe-check</string>
     <string name="local_console_review">Run on this phone?</string>
     <string name="local_console_input">Android command</string>
     <string name="local_console_example">Try: id</string>

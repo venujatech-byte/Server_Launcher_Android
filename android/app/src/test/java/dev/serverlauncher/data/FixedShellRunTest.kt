@@ -49,6 +49,40 @@ class FixedShellRunTest {
         assertTrue(localPtyMessage(3).contains("No shell or package runtime was started"))
     }
 
+    @Test(timeout = 4_000) fun pipeProbeSendsTwoFixedLineRecordsAndReportsOnlyExpectedResponse() = runBlocking {
+        val admission = ShellAdmission()
+        assertNull(admission.claim(SHELL_CONSOLE,"pipe-check; id"))
+        assertNull(admission.claim(SHELL_CONSOLE,"pipe-check with user input"))
+        val tool = checkNotNull(admission.claim(SHELL_CONSOLE,"pipe-check"))
+        assertEquals(ConsoleTool.PipeCheck,tool)
+        assertNull(tool.argv)
+        assertNull(admission.claim(SHELL_CONSOLE,"pipe-check"))
+        val child = FakeTool("sl-pipe-ok\n")
+        val shown = mutableListOf<ShellResult>()
+        executeLocalConsole(tool,{ argv ->
+            assertEquals(listOf("/system/bin/sh","-c"),argv.take(2))
+            assertEquals(3,argv.size)
+            child
+        },{ error("Do not borrow launcher identity") },shown::add)
+        assertEquals("sl-input-1\nsl-input-2\n",child.stdin)
+        assertTrue(child.stdinClosed)
+        assertEquals(1,child.reads)
+        assertEquals(ShellState.Finished,shown.single().state)
+        assertTrue(shown.single().text.contains("No interactive shell was opened"))
+        assertFalse(shown.single().text.contains("sl-pipe-ok"))
+    }
+
+    @Test(timeout = 4_000) fun pipeProbeDoesNotLeakUnexpectedChildOutputOrRetryDeniedExec() = runBlocking {
+        val shown = mutableListOf<ShellResult>()
+        executeLocalConsole(ConsoleTool.PipeCheck,{ FakeTool("unexpected diagnostic") },
+            { error("No other operation may run") },shown::add)
+        var starts = 0
+        executeLocalConsole(ConsoleTool.PipeCheck,{ starts++; throw IOException("raw device error") },
+            { error("No other operation may run") },shown::add)
+        assertEquals(1,starts)
+        assertEquals(listOf(ShellResult(ShellState.ToolFailed),ShellResult(ShellState.ToolUnavailable)),shown)
+    }
+
     @Test(timeout = 4_000) fun otherCommandsDoNotFallBackToAnIdReadWhenExecutionIsDenied() = runBlocking {
         val command = checkNotNull(ShellAdmission().claim(SHELL_CONSOLE,"pwd"))
         val shown = mutableListOf<ShellResult>()
@@ -134,12 +168,13 @@ class FixedShellRunTest {
         @Volatile private var active = true
         val waiting = CompletableDeferred<Unit>()
         var stdinClosed = false
+        var stdin = ""
         var reads = 0
         var stops = 0
         var stopThread: Thread? = null
 
         override fun getOutputStream() = object : ByteArrayOutputStream() {
-            override fun close() { stdinClosed = true }
+            override fun close() { stdin = toByteArray().decodeToString(); stdinClosed = true }
         }
         override fun getInputStream(): InputStream {
             check(!active) { "Reading a live silent process would block" }
