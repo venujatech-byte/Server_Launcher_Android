@@ -81,6 +81,11 @@ internal class SshTerminalRun(
 
     fun key(value: TerminalKey): Boolean = dispatch(TerminalWrite.Key(value))
 
+    fun modified(letter: Char, ctrl: Boolean, alt: Boolean): Boolean {
+        if ((!ctrl && !alt) || letter !in 'a'..'z' && letter !in 'A'..'Z') return false
+        return dispatch(TerminalWrite.Modified(letter.code.toUByte(),ctrl,alt))
+    }
+
     /** Only the local display; queued native output and unsent input are unaffected. */
     fun clearOutput() {
         if (selected() && chunks.isNotEmpty() && (phase == TerminalPhase.Open || phase == TerminalPhase.Ended) && eligible())
@@ -104,6 +109,7 @@ internal class SshTerminalRun(
                         when (next) {
                             is TerminalWrite.Text -> target.sendText(next.bytes)
                             is TerminalWrite.Key -> target.press(next.key)
+                            is TerminalWrite.Modified -> target.pressModifiedLetter(next.letter,next.ctrl,next.alt)
                         }
                     } finally { next.discard() }
                 }

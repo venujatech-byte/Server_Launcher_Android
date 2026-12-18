@@ -3,6 +3,7 @@ package dev.serverlauncher.ui.screens
 import android.content.Context
 import android.os.Build
 import android.text.InputType
+import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.inputmethod.BaseInputConnection
@@ -17,6 +18,9 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
     var ready: () -> Boolean = { false }
     var textIn: (String) -> Boolean = { false }
     var keyIn: (TerminalKey) -> Boolean = { false }
+    var modifiedLetter: (Char) -> Boolean? = { null }
+    var clearModifiers: () -> Unit = {}
+    private var heldChordKey = KeyEvent.KEYCODE_UNKNOWN
     private var connection: Editor? = null
     private var accent = 0
     private var interrupted = false
@@ -63,6 +67,7 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
     override fun onCheckIsTextEditor() = true
 
     override fun onCreateInputConnection(attributes: EditorInfo): InputConnection? {
+        if (connection != null) clearModifiers()
         retireEditor()
         if (!canType()) return null
         attributes.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
@@ -74,23 +79,35 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
         return Editor().also { connection = it }
     }
 
-    override fun onTextContextMenuItem(id: Int) = false
+    override fun onTextContextMenuItem(id: Int): Boolean {
+        clearModifiers()
+        return false
+    }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
-        if (!hasWindowFocus) retireEditor()
+        if (!hasWindowFocus) {
+            clearModifiers()
+            retireEditor()
+        }
         super.onWindowFocusChanged(hasWindowFocus)
     }
 
     override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
-        if (!focused) retireEditor()
+        if (!focused) {
+            clearModifiers()
+            retireEditor()
+        }
         super.onFocusChanged(focused,direction,previouslyFocusedRect)
     }
 
     override fun onDetachedFromWindow() {
+        clearModifiers()
         retireEditor()
         ready = { false }
         textIn = { false }
         keyIn = { false }
+        modifiedLetter = { null }
+        clearModifiers = {}
         super.onDetachedFromWindow()
     }
 
@@ -100,15 +117,16 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
         if (old?.draft?.unresolved == true) interrupted = true
         old?.draft?.clear()
         accent = 0
+        heldChordKey = KeyEvent.KEYCODE_UNKNOWN
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent) =
-        receiveKey(event,connection?.draft) || super.onKeyDown(keyCode,event)
+        receiveKey(event,connection?.draft,direct = true) || super.onKeyDown(keyCode,event)
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent) =
-        receiveKey(event,connection?.draft) || super.onKeyUp(keyCode,event)
+        receiveKey(event,connection?.draft,direct = true) || super.onKeyUp(keyCode,event)
 
-    private fun receiveKey(event: KeyEvent, draft: TerminalImeText?): Boolean {
+    private fun receiveKey(event: KeyEvent, draft: TerminalImeText?, direct: Boolean): Boolean {
         if (!canType()) return false
         val code = event.keyCode
         // Events injected by some keyboards provide only the left/right modifier bit.
@@ -118,7 +136,28 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
         val shift = meta and KeyEvent.META_SHIFT_ON != 0
         val alt = meta and KeyEvent.META_ALT_ON != 0
         if (code == KeyEvent.KEYCODE_PASTE || code == KeyEvent.KEYCODE_INSERT && shift ||
-            (ctrl || command) && code == KeyEvent.KEYCODE_V) return true
+            (ctrl || command) && code == KeyEvent.KEYCODE_V) {
+            clearModifiers()
+            return true
+        }
+        val physical = direct && event.isFromSource(InputDevice.SOURCE_KEYBOARD) &&
+            event.deviceId != KeyCharacterMap.VIRTUAL_KEYBOARD && event.flags and KeyEvent.FLAG_SOFT_KEYBOARD == 0
+        if (physical && heldChordKey != KeyEvent.KEYCODE_UNKNOWN && code == heldChordKey) {
+            if (event.action == KeyEvent.ACTION_UP) heldChordKey = KeyEvent.KEYCODE_UNKNOWN
+            return true
+        }
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            val letter = event.getUnicodeChar(meta)
+            if (physical && event.repeatCount == 0 && !ctrl && !alt && !command && canSwitchTab() &&
+                code in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z &&
+                (letter in 'a'.code..'z'.code || letter in 'A'.code..'Z'.code) &&
+                modifiedLetter(letter.toChar()) != null) {
+                heldChordKey = code
+                return true
+            }
+            // Other keys and editor-originated key events are never converted into chords.
+            clearModifiers()
+        }
         val key = if (ctrl && !alt && !command && code == KeyEvent.KEYCODE_C) {
             TerminalKey.INTERRUPT
         } else if (ctrl || command) return true else when (code) {
@@ -178,27 +217,40 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
         override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence = ""
         override fun getTextAfterCursor(n: Int, flags: Int): CharSequence = ""
         override fun getSelectedText(flags: Int): CharSequence? = null
-        override fun performContextMenuAction(id: Int) = false
-        override fun setComposingText(text: CharSequence, newCursorPosition: Int) =
-            draft.compose(text).also { if (it && text.isNotEmpty()) interrupted = false }
+        override fun performContextMenuAction(id: Int): Boolean {
+            if (active()) clearModifiers()
+            return false
+        }
 
-        override fun finishComposingText() = draft.finish()
+        private fun ordinaryText() { if (active()) clearModifiers() }
 
-        override fun commitText(text: CharSequence, newCursorPosition: Int) =
-            draft.commit(text).also { if (it && text.isNotEmpty()) interrupted = false }
+        override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean {
+            ordinaryText()
+            return draft.compose(text).also { if (it && text.isNotEmpty()) interrupted = false }
+        }
+
+        override fun finishComposingText(): Boolean { ordinaryText(); return draft.finish() }
+
+        override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
+            ordinaryText()
+            return draft.commit(text).also { if (it && text.isNotEmpty()) interrupted = false }
+        }
 
         fun submit() = active() && this@TerminalKeyboard.submit(draft)
-        override fun sendKeyEvent(event: KeyEvent) = active() && receiveKey(event,draft)
+        override fun sendKeyEvent(event: KeyEvent) = active() && receiveKey(event,draft,direct = false)
 
-        override fun deleteSurroundingText(beforeLength: Int, afterLength: Int) =
-            active() && beforeLength == 1 && afterLength == 0 &&
+        override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+            ordinaryText()
+            return active() && beforeLength == 1 && afterLength == 0 &&
                 (draft.eraseComposition() || keyIn(TerminalKey.ERASE))
+        }
 
         override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int) =
             deleteSurroundingText(beforeLength,afterLength)
 
         override fun performEditorAction(editorAction: Int): Boolean {
             if (!active()) return false
+            clearModifiers()
             return when (editorAction) {
                 EditorInfo.IME_ACTION_NONE, EditorInfo.IME_ACTION_DONE, EditorInfo.IME_ACTION_UNSPECIFIED ->
                     submit()
@@ -207,7 +259,10 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
         }
 
         override fun closeConnection() {
-            if (connection === this) retireEditor() else draft.clear()
+            if (connection === this) {
+                clearModifiers()
+                retireEditor()
+            } else draft.clear()
             super.closeConnection()
         }
     }

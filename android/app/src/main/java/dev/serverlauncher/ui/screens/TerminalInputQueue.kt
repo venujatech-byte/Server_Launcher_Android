@@ -6,6 +6,7 @@ import uniffi.server_launcher_core.TerminalKey
 internal sealed interface TerminalWrite {
     class Text(val bytes: ByteArray) : TerminalWrite
     class Key(val key: TerminalKey) : TerminalWrite
+    class Modified(val letter: UByte, val ctrl: Boolean, val alt: Boolean) : TerminalWrite
 
     fun discard() {
         if (this is Text) bytes.fill(0)

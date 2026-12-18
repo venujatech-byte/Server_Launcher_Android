@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Looper
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -67,6 +68,7 @@ class SshTerminalRoboTest {
     private class Peer : SshTerminal(NoHandle) {
         val reply = Channel<String>(32)
         val keys = mutableListOf<TerminalKey>()
+        val chords = mutableListOf<Triple<UByte,Boolean,Boolean>>()
         val sentOrder = mutableListOf<String>()
         var holdWrite: CompletableDeferred<Unit>? = null
         var sent: String? = null
@@ -74,6 +76,9 @@ class SshTerminalRoboTest {
         var retired = 0
         override suspend fun nextOutput(): String? = reply.receiveCatching().getOrNull()
         override suspend fun press(key: TerminalKey) { keys += key; sentOrder += key.name }
+        override suspend fun pressModifiedLetter(letter: UByte, ctrl: Boolean, alt: Boolean) {
+            chords += Triple(letter,ctrl,alt)
+        }
         override suspend fun sendText(text: ByteArray) {
             sent = text.decodeToString()
             sentOrder += "text:" + sent
@@ -251,6 +256,95 @@ class SshTerminalRoboTest {
             assertEquals(expected + accessoryInput,peer.terminal.sentOrder)
             ui.onNodeWithText("sample output").assertDoesNotExist()
             assertEquals(1,peer.opens)
+        } finally {
+            route.close()
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test fun terminalModifiersRequireAnExplicitLetterAndNeverConvertImeTextOrRepeat() {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val owner = Owner()
+        val config = HostConfig("terminal-chords","Fixture","chord.test.invalid",22u,"demo","",true,false,30u,true)
+        val pin = "SHA256:" + "A".repeat(43)
+        val remote = Remote(config.address,22,config.user,"","–","–",true,"",pin)
+        val route = Connection(Host(config.id,config.name,"","",false,remote,config))
+        val a = Actions(go = {},back = {},panel = {},review = {},workspace = config.id,
+            save = {},delete = {},unlock = { error("Unexpected unlock") },trust = { _,_,_ -> },
+            preview = false,identity = {},connection = route,covered = false,recent = emptyList(),
+            record = {},integration = null,servers = emptyList(),saveServer = { _,_,_ -> },openServer = {},
+            preferences = LauncherPreferences(null),lock = {},canRestore = false,restored = {})
+        try {
+            runBlocking { route.load(refresh = true) { _,_ -> owner } }
+            controller.get().setContent { LauncherTheme { Console(a,config.name) } }
+            ui.waitForIdle()
+            action("Interactive SSH terminal").assertIsDisplayed().performClick()
+            ui.waitForIdle()
+            focus(true)
+            action("Open terminal").assertIsEnabled().performClick()
+            ui.waitForIdle()
+            val ctrl = action("Ctrl")
+            val alt = action("Alt")
+            val window = checkNotNull(ShadowDialog.getLatestDialog()?.window)
+            val editor = window.editor()
+            lateinit var ime: InputConnection
+            ui.runOnIdle { ime = editor.ime() }
+            ctrl.assertIsNotSelected().performClick()
+            ui.waitForIdle()
+            alt.assertIsNotSelected().performClick()
+            ui.waitForIdle()
+            assertTrue(owner.terminal.chords.isEmpty())
+            val label = controller.get().getString(R.string.terminal_modified_letter,"A")
+            ui.onNodeWithContentDescription(label).assertIsDisplayed().performClick()
+            ui.waitForIdle()
+            val bothA = Triple('a'.code.toUByte(),true,true)
+            assertEquals(listOf(bothA),owner.terminal.chords)
+            ctrl.assertIsNotSelected()
+            alt.assertIsNotSelected()
+            ui.onNodeWithContentDescription(label).assertDoesNotExist()
+
+            ui.runOnIdle {
+                assertTrue(ime.setComposingText("uncommitted fixture",1))
+            }
+            ctrl.performClick()
+            ui.waitForIdle()
+            ctrl.assertIsNotSelected()
+            ui.runOnIdle { assertTrue(ime.commitText("ordinary fixture",1)) }
+            ui.waitForIdle()
+            ctrl.performClick()
+            ui.waitForIdle()
+            ctrl.assertIsSelected()
+            ui.runOnIdle { assertTrue(ime.commitText("c",1)) }
+            ui.waitForIdle()
+            ctrl.assertIsNotSelected()
+            assertEquals("c",owner.terminal.sent)
+            assertEquals(listOf(bothA),owner.terminal.chords)
+
+            fun physical(action: Int,repeat: Int = 0): KeyEvent {
+                val time = SystemClock.uptimeMillis()
+                return KeyEvent(time,time,action,KeyEvent.KEYCODE_B,repeat,0,0,0,0,InputDevice.SOURCE_KEYBOARD)
+            }
+            alt.performClick()
+            ui.waitForIdle()
+            ui.runOnIdle {
+                val down = physical(KeyEvent.ACTION_DOWN)
+                assertEquals('b'.code,down.getUnicodeChar(0))
+                assertTrue(editor.dispatchKeyEvent(down))
+                assertTrue(editor.dispatchKeyEvent(physical(KeyEvent.ACTION_DOWN,repeat = 1)))
+                assertTrue(editor.dispatchKeyEvent(physical(KeyEvent.ACTION_UP)))
+            }
+            ui.waitForIdle()
+            assertEquals(listOf(bothA,Triple('b'.code.toUByte(),false,true)),owner.terminal.chords)
+            assertEquals("c",owner.terminal.sent)
+            alt.assertIsNotSelected()
+
+            ctrl.performClick()
+            ui.waitForIdle()
+            focus(false)
+            ui.waitForIdle()
+            assertEquals(1,owner.terminal.retired)
+            ui.runOnIdle { assertFalse(ime.commitText("late fixture",1)) }
+            assertEquals(2,owner.terminal.chords.size)
         } finally {
             route.close()
             controller.pause().stop().destroy()

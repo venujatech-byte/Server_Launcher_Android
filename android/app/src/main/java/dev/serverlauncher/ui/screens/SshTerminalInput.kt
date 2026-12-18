@@ -3,8 +3,6 @@ package dev.serverlauncher.ui.screens
 import android.graphics.Typeface
 import android.view.Gravity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,6 +25,12 @@ internal class TerminalEditorHandle { var view: TerminalKeyboard? = null }
 @Composable
 internal fun TerminalInput(run: SshTerminalRun, focused: Boolean, editor: TerminalEditorHandle) {
     var submitRefused by remember(run) { mutableStateOf(false) }
+    val modifiers = remember(run) { TerminalModifiers() }
+    DisposableEffect(run) { onDispose { modifiers.clear() } }
+    fun fixedKey(value: TerminalKey) { modifiers.clear(); run.key(value) }
+    fun letter(value: Char): Boolean? = modifiers.consume(value) { ascii,ctrl,alt ->
+        focused && editor.view?.canSwitchTab() != false && run.modified(ascii,ctrl,alt)
+    }
     val keyboard = s(R.string.terminal_keyboard)
     val ink = Ink.toArgb()
     val dim = Dim.toArgb()
@@ -49,57 +53,39 @@ internal fun TerminalInput(run: SshTerminalRun, focused: Boolean, editor: Termin
                     view.ready = { focused && run.acceptsInput() }
                     view.textIn = { value -> run.text(value).also { if (it) submitRefused = false } }
                     view.keyIn = run::key
+                    view.modifiedLetter = ::letter
+                    view.clearModifiers = modifiers::clear
                 },
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).background(SurfaceColor)
             )
         }
-        TerminalButton(run,TerminalKey.ENTER,"↵",focused,description = s(R.string.terminal_enter)) {
+        val cell = Modifier.width(48.dp)
+        TerminalKeyButton("^C",focused,cell,s(R.string.terminal_interrupt)) { fixedKey(TerminalKey.INTERRUPT) }
+        TerminalKeyButton("⌫",focused,cell,s(R.string.terminal_erase)) {
+            modifiers.clear()
+            editor.view?.accessoryErase()
+        }
+        TerminalKeyButton("↵",focused,cell,s(R.string.terminal_enter)) {
+            modifiers.clear()
             submitRefused = editor.view?.accessoryEnter() != true
         }
     }
-    // Keep 48dp touch targets on narrow phones and let both rows scroll together.
-    BoxWithConstraints(Modifier.fillMaxWidth().background(SurfaceColor)) {
-        val key = Modifier.width(maxOf(48.dp,maxWidth / 7f))
-        Column(Modifier.horizontalScroll(rememberScrollState())) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TerminalButton(run,TerminalKey.ESCAPE,s(R.string.terminal_escape),focused,key)
-                TerminalLiteralKey(run,"/",focused,key)
-                TerminalLiteralKey(run,"-",focused,key)
-                TerminalButton(run,TerminalKey.HOME,s(R.string.terminal_home),focused,key)
-                TerminalButton(run,TerminalKey.UP,"↑",focused,key,s(R.string.terminal_up))
-                TerminalButton(run,TerminalKey.END,s(R.string.terminal_end),focused,key)
-                TerminalButton(run,TerminalKey.PAGE_UP,s(R.string.terminal_pgup),focused,key,s(R.string.terminal_page_up))
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TerminalButton(run,TerminalKey.TAB,s(R.string.terminal_tab),focused,key)
-                TerminalButton(run,TerminalKey.INTERRUPT,"^C",focused,key,s(R.string.terminal_interrupt))
-                TerminalButton(run,TerminalKey.ERASE,"⌫",focused,key,s(R.string.terminal_erase)) {
-                    editor.view?.accessoryErase()
-                }
-                TerminalButton(run,TerminalKey.LEFT,"←",focused,key,s(R.string.terminal_left))
-                TerminalButton(run,TerminalKey.DOWN,"↓",focused,key,s(R.string.terminal_down))
-                TerminalButton(run,TerminalKey.RIGHT,"→",focused,key,s(R.string.terminal_right))
-                TerminalButton(run,TerminalKey.PAGE_DOWN,s(R.string.terminal_pgdn),focused,key,s(R.string.terminal_page_down))
-            }
-        }
-    }
+    TerminalExtraKeys(focused,modifiers,::fixedKey,{ value ->
+        modifiers.clear()
+        run.text(value)
+    },canArm = { focused && run.acceptsInput() && editor.view?.canSwitchTab() != false },
+        letter = { letter(it) })
     if (submitRefused) Text(s(R.string.terminal_input_unfinished),color = Orange,style = Small)
 }
 
 @Composable
-private fun TerminalLiteralKey(run: SshTerminalRun, label: String, enabled: Boolean, modifier: Modifier) {
-    TextButton({ run.text(label) },modifier.heightIn(min = 48.dp),enabled = enabled,
-        contentPadding = PaddingValues(horizontal = 2.dp)) { Text(label,style = Small) }
-}
-
-@Composable
-private fun TerminalButton(
-    run: SshTerminalRun, value: TerminalKey, label: String, enabled: Boolean,
-    modifier: Modifier = Modifier, description: String? = null, tap: () -> Unit = { run.key(value) },
+internal fun TerminalKeyButton(
+    label: String, enabled: Boolean, modifier: Modifier = Modifier, description: String? = null,
+    tap: () -> Unit,
 ) {
     TextButton(tap,modifier.heightIn(min = 48.dp)
         .then(if (description == null) Modifier else Modifier.semantics { contentDescription = description }),
-        enabled = enabled,contentPadding = PaddingValues(horizontal = 4.dp)) {
-        Text(label,style = Small)
+        enabled = enabled,contentPadding = PaddingValues(horizontal = 3.dp)) {
+        Text(label,style = Small,maxLines = 1)
     }
 }

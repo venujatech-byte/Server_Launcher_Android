@@ -33,4 +33,7 @@
     <string name="terminal_close_tab">Close terminal tab %1$d</string>
     <string name="terminal_tab_pending">Finish typing or wait for current input before switching tabs.</string>
     <string name="terminal_erase">Backspace</string>
+    <string name="terminal_ctrl">Ctrl</string>
+    <string name="terminal_alt">Alt</string>
+    <string name="terminal_modified_letter">Send modified %1$s</string>
 </resources>
