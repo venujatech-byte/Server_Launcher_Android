@@ -1,7 +1,15 @@
 package dev.serverlauncher.ui.nav
 
 import androidx.annotation.Keep
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import dev.serverlauncher.ui.theme.*
+import uniffi.server_launcher_core.connectTailscaleAutomatically
 import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource as s
 import dev.serverlauncher.R
@@ -18,8 +26,39 @@ enum class Page { Home, Servers, Console, Docker, More, Quick, Phone, Android, T
 @Serializable
 data class Route(val page: Page, val tab: Page, val project: String? = null)
 
+private val remoteWorkspacePages = setOf(
+    Page.Servers, Page.Console, Page.Commands, Page.Scripts, Page.Docker, Page.Apps, Page.System,
+    Page.Files, Page.Desktop, Page.Services, Page.Listeners, Page.Ports, Page.Http, Page.Devices, Page.Power,
+)
+
 @Composable
 internal fun Destination(route: Route, a: Actions, host: Host?, linked: Boolean, count: Int, samples: Samples?) {
+    if (!a.deviceWorkspace && route.page in remoteWorkspacePages && host != null && !a.preview) {
+        val saved = a.connection?.host
+        val exact = host.id == saved?.id && host.config == saved?.config &&
+            host.info?.fingerprint == saved?.info?.fingerprint
+        val auto = HostAutoConnect(a,a.connection,exact,::connectTailscaleAutomatically)
+        Column(Modifier.fillMaxSize()) {
+            if (auto.managed && a.verifiedSession == null) {
+                val status = when {
+                    auto.reconnecting -> R.string.ssh_reconnecting
+                    a.connection?.busy == true -> R.string.connecting
+                    auto.blocked != 0 -> auto.blocked
+                    else -> a.connection?.error?.takeIf { it != 0 } ?: 0
+                }
+                if (status != 0) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(s(status),Modifier.weight(1f),color = Muted,style = Body)
+                    auto.retry?.let { TextButton(it) { Text(s(R.string.host_auto_retry)) } }
+                }
+            }
+            Box(Modifier.weight(1f)) { DestinationContent(route,a,host,linked,count,samples) }
+        }
+    } else DestinationContent(route,a,host,linked,count,samples)
+}
+
+@Composable
+private fun DestinationContent(route: Route, a: Actions, host: Host?, linked: Boolean, count: Int, samples: Samples?) {
     val termux = a.workspace == "termux"
     val info = host?.info
     val name = host?.name ?: s(if (termux) R.string.termux else R.string.phone)

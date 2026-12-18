@@ -37,7 +37,8 @@ internal fun <T> remoteRead(
     val session = a.verifiedSession
     if (a.deviceWorkspace) return RemoteRead(error = R.string.select_linux)
     if (a.connection == null) return RemoteRead(error = R.string.connect_first)
-    if (session == null) return RemoteRead(error = a.connection.error.takeIf { it != 0 } ?: R.string.connect_first)
+    if (session == null) return RemoteRead(error = if (a.connection.busy) R.string.connecting
+        else a.connection.error.takeIf { it != 0 } ?: R.string.connect_first)
     val cadence = rememberUpdatedState(if (follow) intervalSeconds.coerceIn(1, 60) else 0)
     return key(a.workspace, session, lifecycle, identity, refresh, a.covered) {
         produceState(RemoteRead<T>()) {

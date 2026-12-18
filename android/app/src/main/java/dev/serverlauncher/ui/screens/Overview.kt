@@ -82,7 +82,7 @@ internal fun RemoteOverview(a: Actions, host: Host, info: Remote, home: Boolean,
         trailing = { IconButton(refresh) { Glyph(R.drawable.ic_refresh_cw, description = s(R.string.refresh)) } }) {
         check.Message()
         if (connection != null) {
-            if (connection.busy) Text(s(R.string.connecting),style = Body,color = Blue)
+            if (auto.reconnecting || connection.busy) Text(s(if (auto.reconnecting) R.string.ssh_reconnecting else R.string.connecting),style = Body,color = Blue)
             else if (connection.error != 0) Text(s(connection.error),style = Body,color = Red)
             else if (!password && !configured && !verify && !connected && host.config?.port?.toInt() != 22)
                 Text(s(R.string.missing_identity),style = Body,color = Muted)

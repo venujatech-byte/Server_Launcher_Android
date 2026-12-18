@@ -1,4 +1,5 @@
 <resources>
+    <string name="ssh_reconnecting">Reconnecting to the verified SSH host…</string>
     <string name="connecting">Connecting to SSH…</string>
     <string name="auth_rejected">SSH sign-in did not complete. Check that the host is reachable, then verify the SSH username and password or key.</string>
     <string name="missing_identity">Add an SSH key or select Password in SSH settings.</string>

@@ -37,6 +37,31 @@ class Connection(val host: Host,
     internal var login by mutableStateOf(SshReauth.Saved)
         private set
     private val manualOnly get() = login != SshReauth.Saved
+    private var recoveryAt: Long? = null
+    private var suspendedLease = false
+
+    internal fun needsAutomaticRecovery(expected: SshReauth): Boolean {
+        if (!automaticStarted || expected == SshReauth.PasswordOnce || busy || lock.isLocked ||
+            login != expected || error == R.string.trust_needed) return false
+        val peer = session ?: return suspendedLease
+        return try { peer.uniffiIsDestroyed || !peer.connected() } catch (_: IllegalStateException) { true }
+    }
+
+    /** One launch per lost lease, never a retry loop after a denied or failed new login. */
+    internal fun claimAutomaticRecovery(expected: SshReauth): Boolean {
+        if (!needsAutomaticRecovery(expected)) return false
+        val now = SystemClock.elapsedRealtime()
+        val blocked = recoveryAt?.let { now - it < 20_000L } == true
+        suspendedLease = false
+        reset()
+        if (blocked) {
+            error = R.string.connection_failed
+            return false
+        }
+        recoveryAt = now
+        return true
+    }
+
     internal val browserHandoff get() = session == null && tailscale?.browserHandoff == true
     var session by mutableStateOf<Session?>(null)
         private set
@@ -62,6 +87,7 @@ class Connection(val host: Host,
     }
 
     fun close() {
+        suspendedLease = false
         tailscale?.stop()
         tailscale = null
         pending?.cancel()
@@ -86,7 +112,9 @@ class Connection(val host: Host,
     internal fun background() {
         // Only an unadopted login can wait for an explicit browser handoff. Never park a live session.
         if (session == null && pending?.isActive == true && tailscale?.mayPark() == true) return
+        val reconnect = session != null && automaticStarted && login != SshReauth.PasswordOnce
         close()
+        suspendedLease = reconnect
     }
 
     internal fun foreground() { tailscale?.resumed() }
@@ -166,6 +194,7 @@ class Connection(val host: Host,
                         return
                     }
                     session = next
+                    suspendedLease = false
                     attempting = false
                     ActivityLog.record(host.id, ActivityKind.Connection)
                 }

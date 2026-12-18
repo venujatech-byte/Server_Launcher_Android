@@ -10,6 +10,7 @@ import androidx.lifecycle.compose.currentStateAsState
 import androidx.navigation.NavBackStackEntry
 import dev.serverlauncher.R
 import dev.serverlauncher.data.Connection
+import dev.serverlauncher.data.SshReauth
 import dev.serverlauncher.data.VaultLease
 import dev.serverlauncher.data.VaultOwners
 import dev.serverlauncher.data.hasVerifiedRoute
@@ -17,6 +18,8 @@ import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.nav.Host
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import uniffi.server_launcher_core.HostAutoMode
 import uniffi.server_launcher_core.HostConfig
 import uniffi.server_launcher_core.Session
@@ -28,13 +31,16 @@ internal fun effectiveHostAutoMode(explicit: HostAutoMode?, legacyOptIn: Boolean
 internal fun Host.hasSavedSshIdentity() =
     if (config?.passwordAuth == true) identity?.hasPassword == true else identity?.publicKey != null
 
-internal data class HostAutoControls(val managed: Boolean = false, val retry: (() -> Unit)? = null, val blocked: Int = 0)
+internal data class HostAutoControls(
+    val managed: Boolean = false, val retry: (() -> Unit)? = null, val blocked: Int = 0,
+    val reconnecting: Boolean = false,
+)
 
 internal data class TailscaleArrival(
     val ready: Boolean, val retries: Int, val sameOwner: () -> Boolean, val admit: () -> Boolean,
 )
 
-/** The real foreground host destination owns admission. Other tabs/metrics never initiate it. */
+/** The current resumed workspace destination owns initial admission and bounded recovery. */
 @Composable
 internal fun HostAutoConnect(
     a: Actions, connection: Connection?, enabled: Boolean,
@@ -82,11 +88,31 @@ internal fun HostAutoConnect(
         if (ready && foreground() && owner.claimAutomatic())
             owner.load(refresh = true,autoForeground = ::foreground)
     } else TailscaleSsh(a,owner,tailscale,autoBrowser = true,automatic = TailscaleArrival(ready,retries,::sameOwner,::foreground))
+    val expected = if (mode == HostAutoMode.TAILSCALE) SshReauth.Tailscale else SshReauth.Saved
+    var reconnecting by remember(owner,mode) { mutableStateOf(false) }
+    LaunchedEffect(owner,ready,mode) {
+        if (!ready) return@LaunchedEffect
+        try {
+            while (isActive && foreground()) {
+                if (owner.needsAutomaticRecovery(expected)) {
+                    reconnecting = true
+                    delay(600)
+                    if (foreground() && owner.claimAutomaticRecovery(expected)) {
+                        if (mode == HostAutoMode.TAILSCALE) retries++
+                        else owner.load(refresh = true,autoForeground = ::foreground)
+                    }
+                    reconnecting = false
+                }
+                // Local handle state only; this does not send a host command or ping.
+                delay(2_000)
+            }
+        } finally { reconnecting = false }
+    }
     val retry: (() -> Unit)? = if (owner.automaticStarted && a.verifiedSession == null && !owner.busy && ready) ({
         if (foreground() && !owner.busy) {
             if (mode == HostAutoMode.TAILSCALE) retries++
             else scope.launch(start = CoroutineStart.UNDISPATCHED) { owner.load(refresh = true,autoForeground = ::foreground) }
         }
     }) else null
-    return HostAutoControls(managed = true,retry = retry)
+    return HostAutoControls(managed = true,retry = retry,reconnecting = reconnecting)
 }

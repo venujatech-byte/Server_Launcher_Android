@@ -89,7 +89,8 @@ class HostAutoArrivalRoboTest {
     }
 
     private fun show(mode: HostAutoMode?, locked: Boolean = false, configured: Boolean = true,
-                     verified: Boolean = true, legacyOptIn: Boolean = false) {
+                     verified: Boolean = true, legacyOptIn: Boolean = false, page: Page = Page.Home,
+                     openAgain: (() -> Session)? = null) {
         val config = HostConfig("fixture","Saved fixture","host.invalid",22u,"demo","",true,false,30u,true)
         val remote = Remote(config.address,22,config.user,"","","",false,"",if (verified) pin else "")
         val host = Host(config.id,config.name,"Linux","",false,remote,config,Identity(null,null,configured),mode)
@@ -98,7 +99,7 @@ class HostAutoArrivalRoboTest {
             assertEquals(pin,key)
             assertEquals(mode,expected)
             savedCalls++
-            peer
+            if (savedCalls == 1) peer else checkNotNull(openAgain).invoke()
         }
         val settings = activity.get().getSharedPreferences("auto-fixture",0)
         settings.edit().putBoolean("protection",locked).commit()
@@ -108,7 +109,7 @@ class HostAutoArrivalRoboTest {
             val connection = savedFixture ?: checkNotNull(rememberConnection(host))
             SideEffect { owner = connection }
             val nav = rememberNavController()
-            val route = Route(Page.Home,Page.Home)
+            val route = Route(page,page)
             NavHost(nav,route) {
                 composable<Route> {
                     val a = Actions(go = {},back = {},panel = {},review = {},workspace = config.id,
@@ -151,6 +152,34 @@ class HostAutoArrivalRoboTest {
         hostFocus(false)
         hostFocus(true)
         assertEquals(1,savedCalls)
+        assertEquals(0,tailscaleCalls)
+    }
+
+    @Test fun savedHostStartsInConsoleAndRecoversOneLostLeaseWithoutReissuingWork() {
+        val second = object : Session(NoHandle) {
+            private var retired = false
+            override fun connected() = !retired
+            override fun retire() { retired = true }
+            override suspend fun summary() = Summary("Recovered fixture",0uL,0u,0u,0uL)
+        }
+        covered = true
+        show(HostAutoMode.SAVED_SSH,page = Page.Console,openAgain = { second })
+        hostFocus(true)
+        assertEquals(0,savedCalls)
+        ui.runOnIdle { covered = false }
+        settle()
+        assertEquals(1,savedCalls)
+        assertSame(peer,owner.session)
+        ui.runOnIdle { peer.retire() }
+        ui.mainClock.advanceTimeBy(3_500)
+        settle()
+        assertEquals(2,savedCalls)
+        assertSame(second,owner.session)
+        ui.runOnIdle { second.retire() }
+        ui.mainClock.advanceTimeBy(5_000)
+        settle()
+        assertEquals(2,savedCalls)
+        assertNull(owner.session)
         assertEquals(0,tailscaleCalls)
     }
 
