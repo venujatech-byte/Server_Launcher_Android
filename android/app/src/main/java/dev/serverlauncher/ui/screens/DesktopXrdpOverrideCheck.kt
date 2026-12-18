@@ -19,7 +19,7 @@ internal fun xrdpUnitOverrides(output: String): XrdpUnitOverrides {
     val unknown = XrdpUnitOverrides.Unknown
     if (output.length > 4096 || !output.endsWith('\n')) return unknown
     val fields = HashMap<String, String>(3)
-    for (line in output.dropLast(1).lineSequence()) {
+    for (line in output.dropLast(1).splitToSequence('\n')) {
         val separator = line.indexOf('=')
         if (separator <= 0 || line.any { it !in ' '..'~' }) return unknown
         val key = line.substring(0,separator)

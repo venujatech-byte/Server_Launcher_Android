@@ -72,6 +72,7 @@ class XrdpControlSpecTest {
             stock.replace(expectedPath,""),stock.replace(expectedPath,"relative"),
             stock.replace("DropInPaths=\n","DropInPaths= \n"),stock + "SourcePath=\n",
             stock + "Unrequested=/different/path\n",stock.replace("=\n","=\r\n"),
+            stock.replaceFirst("\n","\r"),stock.replaceFirst("\n","\r\n"),
             stock.replace("SourcePath=\n","SourcePath=/example/" + "x".repeat(4096) + "\n"),
         )) assertEquals(XrdpUnitOverrides.Unknown,xrdpUnitOverrides(raw))
     }
