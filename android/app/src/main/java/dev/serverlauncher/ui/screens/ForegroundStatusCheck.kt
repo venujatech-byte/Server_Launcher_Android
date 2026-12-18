@@ -21,7 +21,7 @@ import uniffi.server_launcher_core.RemoteException
 /** An explicit one-shot read scoped to the same focused foreground SSH session. */
 @Composable
 internal fun ForegroundStatusCheck(
-    a: Actions, target: Any, title: String, failed: Int = 0,
+    a: Actions, target: Any, title: String, failed: Int = 0, currentScope: () -> Boolean = { true },
     read: suspend (Session) -> Int,
 ) {
     if (a.covered || a.preview) return
@@ -30,11 +30,12 @@ internal fun ForegroundStatusCheck(
     val view = LocalView.current
     key(a.workspace, owner, target, lifecycle, view) {
         val current by rememberUpdatedState(a)
+        val stillCurrent by rememberUpdatedState(currentScope)
         val scope = rememberCoroutineScope()
         var job by remember { mutableStateOf<Job?>(null) }
         var result by remember { mutableStateOf<Int?>(null) }
         fun owns() = !current.preview && !current.covered && current.verifiedSession === owner &&
-            view.hasWindowFocus() && lifecycle.currentState == Lifecycle.State.RESUMED
+            view.hasWindowFocus() && lifecycle.currentState == Lifecycle.State.RESUMED && stillCurrent()
         fun clear() {
             job?.cancel()
             job = null
@@ -55,6 +56,8 @@ internal fun ForegroundStatusCheck(
                 result = null
                 val pending = scope.launch(start = CoroutineStart.LAZY) {
                     try {
+                        // The optional route/visit owner can change before the lazy job starts.
+                        if (!stillCurrent()) return@launch
                         val label = try {
                             read(owner)
                         } catch (e: CancellationException) {

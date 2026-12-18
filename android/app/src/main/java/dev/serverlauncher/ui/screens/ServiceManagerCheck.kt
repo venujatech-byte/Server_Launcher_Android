@@ -7,8 +7,8 @@ import dev.serverlauncher.ui.nav.Actions
 import uniffi.server_launcher_core.ManagerReadiness
 
 @Composable
-internal fun ServiceManagerCheck(a: Actions, user: Boolean) {
-    ForegroundStatusCheck(a,user,s(R.string.service_manager_check)) { owner ->
+internal fun ServiceManagerCheck(a: Actions, user: Boolean, currentScope: () -> Boolean = { true }) {
+    ForegroundStatusCheck(a,user,s(R.string.service_manager_check),currentScope = currentScope) { owner ->
         readinessLabel(owner.systemdReadiness(user))
     }
 }

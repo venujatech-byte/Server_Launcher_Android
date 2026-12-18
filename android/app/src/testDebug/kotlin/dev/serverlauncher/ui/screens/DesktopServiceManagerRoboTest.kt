@@ -54,6 +54,8 @@ class DesktopServiceManagerRoboTest {
 
     @Test fun desktopOpensReadOnlyXrdpManagerAndReturnsToViewerDraft() = exercise(rdp = true)
     @Test fun servicesOpensTigerVncManagerWithClearlySelectedDefault() = exercise(rdp = false)
+    @Test fun xrdpReadsTheSystemManagerOnlyOnTapAndOnlyForItsCurrentStatusVisit() =
+        exercise(rdp = true,readiness = true)
     @Test fun vncPasswordTestNeedsAnExplicitMaskedReviewAndClearsItOnFocusLoss() =
         exercise(rdp = false, login = true)
     @Test fun vncStartRequiresAValidDraftAndOneSeparateReview() = exercise(rdp = false,start = true)
@@ -96,7 +98,7 @@ class DesktopServiceManagerRoboTest {
 
     private fun exercise(
         rdp: Boolean, start: Boolean = false, export: ExportCase? = null, control: Boolean = false, login: Boolean = false,
-        vncEvidence: VncEvidence = VncEvidence.Confirmed,
+        vncEvidence: VncEvidence = VncEvidence.Confirmed, readiness: Boolean = false,
     ) {
         val libraryOverride = "uniffi.component.server_launcher_core.libraryOverride"
         val path = System.getenv("LAUNCHER_HOST_CORE")
@@ -118,6 +120,9 @@ class DesktopServiceManagerRoboTest {
         val expectedPort: UShort = if (rdp) 3389u else 5901u
         val expectedProtocol = if (rdp) DesktopServiceKind.XRDP else DesktopServiceKind.TIGER_VNC
         var reads = 0
+        var managerReads = 0
+        var managerState = ManagerReadiness.UNAVAILABLE
+        var heldManagerState: CompletableDeferred<ManagerReadiness>? = null
         val preparations = AtomicInteger()
         var starts = 0
         var checks = 0
@@ -142,6 +147,13 @@ class DesktopServiceManagerRoboTest {
             override suspend fun summary() = Summary(if (control) "Debian GNU/Linux 12 (bookworm)" else "Fixture Linux",
                 65uL,null,null,1uL)
             override suspend fun units(user: Boolean): List<ServiceRow> = emptyList()
+            override suspend fun systemdReadiness(user: Boolean): ManagerReadiness {
+                managerReads++
+                check(readiness && rdp)
+                assertFalse(user)
+                val held = heldManagerState ?: return managerState
+                return withContext(NonCancellable) { held.await() }
+            }
             override fun prepareVncStart(display: UByte, width: UShort, height: UShort, depth: UByte): ReviewedTask? {
                 check(start && !rdp)
                 assertEquals(2,display.toInt())
@@ -247,7 +259,76 @@ class DesktopServiceManagerRoboTest {
             if (!rdp) ui.onNodeWithText(text(R.string.manager_vnc_default)).performScrollTo().assertIsDisplayed()
             press(text(if (rdp) R.string.manager_open_xrdp else R.string.manager_open_tigervnc))
             assertEquals(0,reads)
+            assertEquals(0,managerReads)
             if (rdp) ui.onNodeWithText(text(R.string.manager_start_vnc)).assertDoesNotExist()
+            else ui.onNodeWithText(text(R.string.service_manager_check)).assertDoesNotExist()
+            if (readiness) {
+                val checkManager = text(R.string.service_manager_check)
+                fun waitForLabel(label: Int) {
+                    val value = text(label)
+                    ui.waitUntil(5_000) { ui.onAllNodesWithText(value).fetchSemanticsNodes().isNotEmpty() }
+                    ui.onNodeWithText(value).performScrollTo().assertIsDisplayed()
+                }
+                ui.onNodeWithContentDescription(text(R.string.manager_refresh)).assertIsEnabled().performClick()
+                waitForLabel(R.string.manager_service_failed)
+                assertEquals(1,reads)
+                assertEquals(0,managerReads)
+                press(checkManager)
+                waitForLabel(R.string.service_manager_unavailable)
+                assertEquals(1,managerReads)
+                ui.runOnIdle { managerState = ManagerReadiness.DEGRADED }
+                press(checkManager)
+                waitForLabel(R.string.service_manager_degraded)
+                assertEquals(2,managerReads)
+                ui.onNodeWithText(text(R.string.manager_service_failed)).assertExists()
+                ui.onNodeWithText(text(R.string.manager_transport_rdp_ok)).assertDoesNotExist()
+
+                val lateVisit = CompletableDeferred<ManagerReadiness>()
+                ui.runOnIdle { heldManagerState = lateVisit }
+                press(checkManager)
+                ui.waitUntil(5_000) { managerReads == 3 }
+                tab(R.string.manager_host)
+                tab(R.string.manager_status)
+                ui.runOnIdle { lateVisit.complete(ManagerReadiness.CLI_MISSING) }
+                settle()
+                ui.onNodeWithText(text(R.string.service_manager_missing)).assertDoesNotExist()
+                assertEquals(3,managerReads)
+
+                val lateOwner = CompletableDeferred<ManagerReadiness>()
+                ui.runOnIdle { heldManagerState = lateOwner }
+                press(checkManager)
+                ui.waitUntil(5_000) { managerReads == 4 }
+                var replacementReads = 0
+                val replacement = object : Session(NoHandle) {
+                    override fun connected() = true
+                    override fun retire() = Unit
+                    override suspend fun summary() = Summary("Replacement fixture",1uL,null,null,1uL)
+                    override suspend fun systemdReadiness(user: Boolean): ManagerReadiness {
+                        assertFalse(user)
+                        replacementReads++
+                        return ManagerReadiness.RUNNING
+                    }
+                }
+                ui.runOnIdle {
+                    val connection = checkNotNull(route)
+                    connection.close()
+                    auth.launch { connection.load(unlocked = true) { _,_ -> replacement } }
+                }
+                ui.waitUntil(5_000) { route?.session === replacement }
+                ui.runOnIdle { lateOwner.complete(ManagerReadiness.OTHER_STATE) }
+                settle()
+                ui.onNodeWithText(text(R.string.service_manager_other)).assertDoesNotExist()
+                assertEquals(0,replacementReads)
+                press(checkManager)
+                waitForLabel(R.string.service_manager_running)
+                assertEquals(1,replacementReads)
+                assertEquals(4,managerReads)
+                assertEquals(1,reads)
+                assertEquals(0,checks)
+                assertEquals(0,logins)
+                assertTrue(xrdpPrepared.isEmpty())
+                return
+            }
             if (control) {
                 fun refresh(state: DesktopUnitState, listener: DesktopListenerState, headline: Int) {
                     ui.runOnIdle {
@@ -572,6 +653,7 @@ class DesktopServiceManagerRoboTest {
             ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)).assertDoesNotExist()
             assertNull(shadowOf(activity).nextStartedActivity)
         } finally {
+            heldManagerState?.complete(ManagerReadiness.OTHER_STATE)
             blockedLogin?.complete(Unit)
             auth.cancel()
             try { owner.pause().stop().destroy() }

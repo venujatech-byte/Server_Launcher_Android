@@ -193,6 +193,13 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
                                     val visit = statusVisit
                                     // A queued confirmation cannot outlive this Status visit, even between frames.
                                     key(visit) {
+                                        if (target.rdp && ready && work == null) {
+                                            ServiceManagerCheck(a,user = false) {
+                                                statusVisit === visit && tab == ManagerTab.Status &&
+                                                    xrdpReview == null && xrdpOutput == null && work == null &&
+                                                    foreground() && view.isAttachedToWindow && window.isWindowFocused
+                                            }
+                                        }
                                         DesktopTransportCheck(target,session,ready && work == null,
                                             accountEndpoint(config.address,config.port.toInt(),config.user),pin) {
                                             statusVisit === visit && tab == ManagerTab.Status && !startVnc &&
