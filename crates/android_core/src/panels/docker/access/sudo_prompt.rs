@@ -156,12 +156,15 @@ impl Session {
                     if !self.connected() {
                         return Err(RemoteError::Trust);
                     }
-                    secret.push(b'\n');
+                    let mut line = Zeroizing::new(Vec::with_capacity(secret.len() + 1));
+                    line.extend_from_slice(&secret);
+                    line.push(b'\n');
+                    drop(secret);
                     channel
-                        .data(secret.as_slice())
+                        .data(line.as_slice())
                         .await
                         .map_err(|_| RemoteError::Offline)?;
-                    drop(secret);
+                    drop(line);
                     channel.eof().await.map_err(|_| RemoteError::Offline)?;
                     sent = true;
                 }
