@@ -130,9 +130,28 @@ class SshTerminalTabsRoboTest {
             assertEquals(1,opens)
             assertTrue(peers[0].output.trySend("fixture prompt\n").isSuccess)
             waitText("fixture prompt")
-            val viewport = ui.onNodeWithTag("ssh-terminal-output").getUnclippedBoundsInRoot()
+            val transcript = ui.onNodeWithTag("ssh-terminal-output")
+            val viewport = transcript.getUnclippedBoundsInRoot()
             val prompt = ui.onNodeWithText("fixture prompt").getUnclippedBoundsInRoot()
             assertTrue("A short transcript starts at the top of the output",prompt.top < viewport.top + 28.dp)
+
+            val latest = ui.onNode(hasText(text(R.string.terminal_latest)) and hasClickAction())
+            (0..12).chunked(4).forEach { page ->
+                page.forEach { assertTrue(peers[0].output.trySend("fixture scrollback $it\n").isSuccess) }
+                settle()
+            }
+            // Establish position zero, then add separately measured packets, including one
+            // that evicts the oldest retained packet. The reader never scrolls away.
+            transcript.performScrollToIndex(0)
+            settle()
+            ui.onNodeWithText("fixture scrollback 12").assertIsDisplayed()
+            latest.assertDoesNotExist()
+            for (line in listOf("first steady tail","second steady tail")) {
+                assertTrue(peers[0].output.trySend("$line\n").isSuccess)
+                settle()
+                ui.onNodeWithText(line).assertIsDisplayed()
+                latest.assertDoesNotExist()
+            }
 
             fun literal(value: String) {
                 ui.onNode(hasText(value) and hasClickAction()).assertIsDisplayed().assertIsEnabled().performClick()
@@ -189,7 +208,9 @@ class SshTerminalTabsRoboTest {
             assertEquals(1,opens)
             press(R.string.terminal_open)
             assertEquals(2,opens)
-            assertTrue(peers[0].output.trySend("first while inactive").isSuccess)
+            assertTrue(peers[1].output.trySend("second tab marker\n").isSuccess)
+            waitText("second tab marker")
+            assertTrue(peers[0].output.trySend("first while inactive\n").isSuccess)
             ui.onNodeWithText("first while inactive").assertDoesNotExist()
             ui.runOnIdle { assertFalse(checkNotNull(obsolete).commitText("wrong target",1)) }
             ui.onNodeWithContentDescription(text(R.string.terminal_enter)).assertIsDisplayed().performClick()
@@ -198,6 +219,35 @@ class SshTerminalTabsRoboTest {
 
             choose(1)
             waitText("first while inactive")
+            ui.onNodeWithText("first while inactive").assertIsDisplayed()
+            latest.assertDoesNotExist()
+
+            val earlier = "fixture scrollback 4"
+            val anchor = ui.onNodeWithText(earlier)
+            fun offset() = anchor.getUnclippedBoundsInRoot().top.value -
+                transcript.getUnclippedBoundsInRoot().top.value
+            transcript.performScrollToNode(hasText(earlier))
+            settle()
+            anchor.assertIsDisplayed()
+            latest.assertIsDisplayed()
+            val beforeSwitch = offset()
+            val beforeText = peers.map { it.text.toList() }
+            val beforeKeys = peers.map { it.keys.toList() }
+            choose(2)
+            ui.onNodeWithText("second tab marker").assertIsDisplayed()
+            latest.assertDoesNotExist()
+            assertTrue(peers[0].output.trySend("tail after switching tabs\n").isSuccess)
+            settle()
+            choose(1)
+            anchor.assertIsDisplayed()
+            assertEquals("A retained earlier row keeps its position across a tab visit",beforeSwitch,offset(),1f)
+            assertFalse(ui.onNodeWithText("tail after switching tabs").isDisplayed())
+            latest.assertIsDisplayed().assertIsEnabled().performClick()
+            settle()
+            ui.onNodeWithText("tail after switching tabs").assertIsDisplayed()
+            latest.assertDoesNotExist()
+            assertEquals(beforeText,peers.map { it.text.toList() })
+            assertEquals(beforeKeys,peers.map { it.keys.toList() })
             val ctrl = ui.onNode(hasText(text(R.string.terminal_ctrl)) and hasClickAction())
             ctrl.assertIsNotSelected().performClick()
             settle()

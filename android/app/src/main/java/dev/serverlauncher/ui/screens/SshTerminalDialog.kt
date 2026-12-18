@@ -166,9 +166,15 @@ private fun TerminalOutput(run: SshTerminalRun, list: LazyListState, focused: Bo
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().background(Inset).testTag("ssh-terminal-output"),
             state = list, reverseLayout = true, verticalArrangement = Arrangement.Top,
-            contentPadding = PaddingValues(horizontal = 10.dp,vertical = 8.dp)) {
-            if (run.notice != 0) item { Text(s(run.notice),color = Muted,style = Body) }
-            else if (rows.isEmpty()) item { Text(s(R.string.terminal_waiting),color = Muted,style = Body) }
+            contentPadding = PaddingValues(start = 10.dp,top = 8.dp,end = 10.dp,bottom = 7.dp)) {
+            // Keep the live tail at a stable key; scrolled readers still anchor to their actual row.
+            item(key = "terminal-tail") {
+                Column {
+                    if (run.notice != 0) Text(s(run.notice),color = Muted,style = Body)
+                    else if (rows.isEmpty()) Text(s(R.string.terminal_waiting),color = Muted,style = Body)
+                    Spacer(Modifier.height(1.dp))
+                }
+            }
             items(rows.asReversed(),key = { it.key }) { row ->
                 Text(remember(row) {
                     buildAnnotatedString {
