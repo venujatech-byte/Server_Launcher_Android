@@ -33,6 +33,18 @@ class RdpReviewTest {
             assertNull(rdpPasswordBytes(bad))
     }
 
+    @Test fun customSizeUsesNativeBoundsAndRejectsNonAsciiAndRoundedValues() {
+        for ((w,h) in listOf(640 to 480,1200 to 800,1920 to 1200)) {
+            val size = checkNotNull(RdpCustomSize.parse(w.toString(),h.toString()))
+            assertEquals(w,size.width.toInt())
+            assertEquals(h,size.height.toInt())
+            assertTrue(w*h <= MAX_VIEWER_PIXELS)
+        }
+        for ((w,h) in listOf("636" to "480","641" to "480","1924" to "480","640" to "479","640" to "1201",
+            "06400" to "480","640" to "","６４０" to "480","640 " to "480","+640" to "480"))
+            assertNull(RdpCustomSize.parse(w,h))
+    }
+
     @Test fun displayOptionsStayWithinThePixelBudget() {
         for (display in RdpSize.entries) {
             val w = display.width.toInt()

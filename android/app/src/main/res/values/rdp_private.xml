@@ -26,6 +26,11 @@
     <string name="rdp_account_hint">Use name, DOMAIN\\name or name@domain. Account names accept ASCII letters, digits, dots, hyphens, underscores and internal spaces.</string>
     <string name="rdp_secret_invalid">Use a single line with 1–512 UTF-8 bytes, without a null character.</string>
     <string name="rdp_size">Session size · pixels</string>
+    <string name="rdp_custom_size">Custom</string>
+    <string name="rdp_custom_width">Width (pixels)</string>
+    <string name="rdp_custom_height">Height (pixels)</string>
+    <string name="rdp_custom_size_hint">Requests a fixed remote desktop size for this connection only. Width: 640–1920 in multiples of 4. Height: 480–1200. The server can choose a different size.</string>
+    <string name="rdp_custom_size_editor_hint">For a regular built-in RDP connection, choose Custom in the review to request a different fixed size. It does not change this saved preset.</string>
     <string name="rdp_display">Remote RDP screen</string>
     <string name="rdp_rejected">The RDP sign-in was refused. Check the account and remote access policy.</string>
     <string name="rdp_untrusted">The RDP certificate or required security policy did not match. Check the certificate with the administrator before trying again.</string>

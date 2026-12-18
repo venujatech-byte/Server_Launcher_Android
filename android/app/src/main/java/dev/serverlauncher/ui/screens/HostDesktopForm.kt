@@ -148,6 +148,7 @@ internal fun HostDesktopForm(a: Actions, protocol: ViewerProtocol, address: Stri
         if (rdp) {
             SectionHeader(s(R.string.rdp_size))
             SegmentedTabs(labels,size.ordinal,if (editable) { choice -> size = RdpSize.entries[choice] } else null)
+            Text(s(R.string.rdp_custom_size_editor_hint),style = Body,color = Muted)
         }
         SectionHeader(s(R.string.host_desktop_sharing))
         Rows {

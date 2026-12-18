@@ -4,6 +4,19 @@ internal enum class RdpSize(val width: UShort, val height: UShort) {
     Small(800u,600u), Standard(1024u,768u), Wide(1280u,720u)
 }
 
+/** A one-session size; matches the bounds of native RDP Login::new. */
+internal class RdpCustomSize private constructor(val width: UShort, val height: UShort) {
+    companion object {
+        fun parse(width: String, height: String): RdpCustomSize? {
+            fun pixels(value: String) = value.takeIf { it.length in 1..4 && it.all { c -> c in '0'..'9' } }?.toInt()
+            val w = pixels(width) ?: return null
+            val h = pixels(height) ?: return null
+            if (w !in 640..1920 || w % 4 != 0 || h !in 480..1200) return null
+            return RdpCustomSize(w.toUShort(),h.toUShort())
+        }
+    }
+}
+
 private const val name = "[A-Za-z0-9._-](?:[A-Za-z0-9._ -]{0,126}[A-Za-z0-9._-])?"
 private const val domain = "[A-Za-z0-9](?:[A-Za-z0-9.-]{0,62}[A-Za-z0-9])?"
 private val principal = Regex("(?:(?:$domain\\\\)?$name|$name@$domain)")

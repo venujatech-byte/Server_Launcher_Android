@@ -140,14 +140,17 @@ internal class ViewerRun(
         start(password,control,ViewerProtocol.VNC,clipboard) { ssh.openVnc(port,password,control,clipboard) }
     }
 
+    val allowsCustomSize: Boolean get() = document == null && destination == null && !hasImageOffer
+
     fun startRdp(pin: ByteArray, user: String, password: ByteArray, size: RdpSize, control: Boolean,
                  security: RdpSecurity, clipboard: Boolean = false, audio: Boolean = false,
-                 imageMode: RdpImageMode = RdpImageMode.OFF) {
+                 imageMode: RdpImageMode = RdpImageMode.OFF, customSize: RdpCustomSize? = null) {
         val preview = imageMode == RdpImageMode.PREVIEW
         val offer = imageMode == RdpImageMode.OFFER
         if (closed || started || pendingFileLogin != null || !scope.isActive ||
             port.toInt() != 3389 || pin.size != 32 || pin.all { it == 0.toByte() } ||
             !validRdpAccount(user) || password.size !in 1..512 || (clipboard || preview) && !control ||
+            customSize != null && !allowsCustomSize ||
             preview && (destination != null || document != null) || offer != hasImageOffer ||
             offer && (security != RdpSecurity.NLA || clipboard || destination != null || document != null ||
                 selectedImage?.available(ssh) != true || imagePlan?.matches(port,user,pin) != true)) {
@@ -155,7 +158,7 @@ internal class ViewerRun(
             return
         }
         val login = RdpAttempt(pin,user,password,size,control,security,clipboard,audio,imageMode)
-        if (document == null) openRdp(login,null)
+        if (document == null) openRdp(login,null,customSize)
         else if (current() && document.available(ssh,SystemClock.elapsedRealtime())) pendingFileLogin = login
         else {
             password.fill(0)
@@ -176,9 +179,10 @@ internal class ViewerRun(
         return started
     }
 
-    private fun openRdp(login: RdpAttempt, file: ByteArray?) = with(login) {
+    private fun openRdp(login: RdpAttempt, file: ByteArray?, custom: RdpCustomSize? = null) = with(login) {
         start(password,login.input,ViewerProtocol.RDP,clipboard,audio,file,images) {
-            ssh.openRdp(pin,user,password,size.width,size.height,login.input,security,clipboard,audio,file,images)
+            ssh.openRdp(pin,user,password,custom?.width ?: size.width,custom?.height ?: size.height,
+                login.input,security,clipboard,audio,file,images)
         }
     }
 

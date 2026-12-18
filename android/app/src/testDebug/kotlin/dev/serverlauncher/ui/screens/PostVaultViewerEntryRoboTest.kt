@@ -67,7 +67,8 @@ class PostVaultViewerEntryRoboTest {
         }
     }
 
-    private class Owner(private val allowInput: Boolean, private val vncPort: Int) : Session(NoHandle) {
+    private class Owner(private val allowInput: Boolean, private val vncPort: Int,
+                        private val rdpPixels: Pair<Int,Int>) : Session(NoHandle) {
         val peer = Peer(allowInput)
         var calls = 0
         var rdp = false
@@ -95,7 +96,7 @@ class PostVaultViewerEntryRoboTest {
         ): DesktopViewer {
             check(imageMode == RdpImageMode.OFF)
             check(expectedSha256.contentEquals(ByteArray(32) { 0x12 }) && user == "demo" && password.size == 4)
-            check(width.toInt() == 1024 && height.toInt() == 768 && security == RdpSecurity.NLA)
+            check(width.toInt() == rdpPixels.first && height.toInt() == rdpPixels.second && security == RdpSecurity.NLA)
             check(interactive == allowInput && !clipboard && !audio && sharedFile == null)
             rdp = true
             calls++
@@ -104,13 +105,16 @@ class PostVaultViewerEntryRoboTest {
     }
 
     @Test fun overviewOpensBuiltInRdpWithoutExternalViewer() = exercise(rdp = true)
+    @Test fun overviewRdpCustomSizeRequiresValidDimensionsAndExplicitConnect() =
+        exercise(rdp = true,customRdp = 1200 to 800)
     @Test fun overviewOpensBuiltInVncWithoutExternalViewer() = exercise(rdp = false)
     @Test fun overviewVncDisplayChangesTheDraftPortOnlyOnRequest() = exercise(rdp = false, displayNumber = 1)
 
     @Test fun ordinaryBuiltInRdpScrollIsDeliberateAndBounded() = exercise(rdp = true, input = true)
     @Test fun ordinaryBuiltInVncScrollIsDeliberateAndBounded() = exercise(rdp = false, input = true)
 
-    private fun exercise(rdp: Boolean, input: Boolean = false, displayNumber: Int? = null) {
+    private fun exercise(rdp: Boolean, input: Boolean = false, displayNumber: Int? = null,
+                         customRdp: Pair<Int,Int>? = null) {
         val key = "uniffi.component.server_launcher_core.libraryOverride"
         val path = System.getenv("LAUNCHER_HOST_CORE")
         assumeTrue("Optional host library for the Shell's activity journal", !path.isNullOrBlank())
@@ -126,7 +130,7 @@ class PostVaultViewerEntryRoboTest {
             servers = emptyList(),identities = emptyMap(),pins = mapOf(cfg.id to pin))
         var route: Connection? = null
         val expectedVncPort = 5900 + (displayNumber ?: 0)
-        val transport = Owner(input,expectedVncPort)
+        val transport = Owner(input,expectedVncPort,customRdp ?: (1024 to 768))
         val auth = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         fun settle() {
             shadowOf(Looper.getMainLooper()).idle()
@@ -215,7 +219,26 @@ class PostVaultViewerEntryRoboTest {
             }
             credentials[if (rdp) 1 else 0].performTextInput("test")
             if (input) press(R.string.vnc_control)
-            press(if (input) R.string.vnc_start_control else R.string.vnc_start_view)
+            val connect = if (input) R.string.vnc_start_control else R.string.vnc_start_view
+            if (customRdp != null) {
+                press(R.string.rdp_custom_size)
+                fun edit(id: Int, value: Int) {
+                    ui.onNode(hasContentDescription(activity.getString(id)) and hasSetTextAction() and hasAnyAncestor(isDialog()))
+                        .performScrollTo().assertIsDisplayed().performTextReplacement(value.toString())
+                    settle()
+                }
+                val connectAction = action(activity.getString(connect))
+                edit(R.string.rdp_custom_width,1201)
+                edit(R.string.rdp_custom_height,customRdp.second)
+                connectAction.performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+                edit(R.string.rdp_custom_width,customRdp.first)
+                edit(R.string.rdp_custom_height,1201)
+                connectAction.performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+                edit(R.string.rdp_custom_height,customRdp.second)
+                connectAction.performScrollTo().assertIsDisplayed().assertIsEnabled()
+                assertEquals(0,transport.calls)
+            }
+            press(connect)
             val display = activity.getString(if (rdp) R.string.rdp_display else R.string.vnc_display)
             ui.waitUntil(5_000) { ui.onAllNodesWithContentDescription(display).fetchSemanticsNodes().isNotEmpty() }
             ui.onNodeWithContentDescription(display).assertIsDisplayed()
@@ -232,6 +255,15 @@ class PostVaultViewerEntryRoboTest {
             settle()
             assertTrue(transport.peer.retired)
             assertSame(transport,route?.session)
+            if (customRdp != null) {
+                press(builtin)
+                viewerWindowFocus(true)
+                ui.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement("12".repeat(32))
+                press(R.string.rdp_confirm_pin)
+                ui.onNodeWithText("1024×768").performScrollTo().assertIsDisplayed().assertIsSelected()
+                ui.onNodeWithContentDescription(activity.getString(R.string.rdp_custom_width)).assertDoesNotExist()
+                assertEquals(1,transport.calls)
+            }
         } finally {
             auth.cancel()
             try { owner.pause().stop().destroy() }
