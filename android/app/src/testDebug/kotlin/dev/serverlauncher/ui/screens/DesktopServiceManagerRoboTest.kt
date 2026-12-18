@@ -1,18 +1,30 @@
 package dev.serverlauncher.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Looper
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.setContent
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.core.app.ActivityOptionsCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.test.core.app.ApplicationProvider
 import dev.serverlauncher.R
 import dev.serverlauncher.data.Connection
 import dev.serverlauncher.data.VaultLease
 import dev.serverlauncher.ui.nav.LauncherPreferences
 import dev.serverlauncher.ui.nav.Page
 import dev.serverlauncher.ui.nav.Shell
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
@@ -27,6 +39,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowToast
 import org.robolectric.shadows.ShadowViewRootImpl
 import uniffi.server_launcher_core.*
 
@@ -41,7 +54,37 @@ class DesktopServiceManagerRoboTest {
     @Test fun servicesOpensTigerVncManagerWithClearlySelectedDefault() = exercise(rdp = false)
     @Test fun vncStartRequiresAValidDraftAndOneSeparateReview() = exercise(rdp = false,start = true)
 
-    private fun exercise(rdp: Boolean, start: Boolean = false) {
+    @Test fun latestVncReportSurvivesExpectedPickerStopAndExportsOnlyItsObservation() =
+        exercise(rdp = false,start = true,export = ExportCase.Return)
+    @Test fun lateVncReportCannotWriteAfterVaultRetirement() =
+        exercise(rdp = false,start = true,export = ExportCase.Locked)
+    @Test fun lateVncReportCannotWriteForAReplacementSshSession() =
+        exercise(rdp = false,start = true,export = ExportCase.Replaced)
+
+    @Test fun unconfirmedVncReportDoesNotClaimAListenerOrALogin() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val lines = VncStartReceipt(5902,false).report(context).trimEnd().lines()
+        assertEquals(listOf(context.getString(R.string.manager_vnc_report_title),
+            context.getString(R.string.manager_vnc_report_port,5902),
+            context.getString(R.string.manager_vnc_start_unconfirmed),
+            context.getString(R.string.manager_vnc_report_limits)),lines)
+    }
+
+    private enum class ExportCase { Return, Locked, Replaced }
+
+    private class ReportPicker(private val context: Context) : ActivityResultRegistry(), ActivityResultRegistryOwner {
+        override val activityResultRegistry get() = this
+        var launches = 0
+        var code = -1
+        var intent: Intent? = null
+        override fun <I,O> onLaunch(requestCode: Int, contract: ActivityResultContract<I,O>, input: I, options: ActivityOptionsCompat?) {
+            code = requestCode
+            launches++
+            intent = contract.createIntent(context,input)
+        }
+    }
+
+    private fun exercise(rdp: Boolean, start: Boolean = false, export: ExportCase? = null) {
         val libraryOverride = "uniffi.component.server_launcher_core.libraryOverride"
         val path = System.getenv("LAUNCHER_HOST_CORE")
         assumeTrue("Optional host library for the Shell's activity journal", !path.isNullOrBlank())
@@ -51,6 +94,7 @@ class DesktopServiceManagerRoboTest {
         System.setProperty(libraryOverride,library.absolutePath)
         val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val activity = owner.get()
+        val picker = ReportPicker(activity)
         val vault = VaultLease.owners
         val ticket = vault.claim(vault.state.value).also { check(it != 0L) }
         val host = HostConfig("manager-fixture","Manager host","manager.test.invalid",
@@ -81,7 +125,7 @@ class DesktopServiceManagerRoboTest {
                     override fun preview() = "TigerVNC start fixture :2 · port 5902"
                     override suspend fun run(): TaskResult {
                         starts++
-                        return TaskResult(observed,"",0u,false)
+                        return TaskResult(observed,"Private fixture path and account details",0u,false)
                     }
                 }
             }
@@ -131,8 +175,10 @@ class DesktopServiceManagerRoboTest {
         }
         try {
             activity.setContent {
-                Shell(emptyList(),linked = false,initial = initial,preferences = preferences,
-                    observeConnection = { route = it })
+                CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
+                    Shell(emptyList(),linked = false,initial = initial,preferences = preferences,
+                        observeConnection = { route = it })
+                }
             }
             settle()
             val root = checkNotNull(activity.window.decorView.parent)
@@ -175,7 +221,63 @@ class DesktopServiceManagerRoboTest {
                 ui.onNodeWithText(text(R.string.manager_vnc_start_confirmed)).assertIsDisplayed()
                 ui.onNodeWithText(activity.getString(R.string.manager_port,5902)).assertIsDisplayed()
                 assertEquals(0,reads)
+                assertEquals(0,picker.launches)
                 assertNull(shadowOf(activity).nextStartedActivity)
+                if (export != null) {
+                    val label = text(R.string.manager_vnc_export)
+                    press(label)
+                    press(label)
+                    assertEquals(1,picker.launches)
+                    val intent = checkNotNull(picker.intent)
+                    assertEquals(Intent.ACTION_CREATE_DOCUMENT,intent.action)
+                    assertEquals("text/plain",intent.type)
+                    assertEquals("tiger-vnc-start-report.txt",intent.getStringExtra(Intent.EXTRA_TITLE))
+                    assertEquals(setOf(Intent.EXTRA_TITLE),intent.extras?.keySet())
+                    ui.runOnIdle { assertTrue(picker.dispatchResult(picker.code,Activity.RESULT_CANCELED,null)) }
+                    press(label)
+                    assertEquals(2,picker.launches)
+
+                    owner.pause().stop()
+                    assertNull(route?.session)
+                    if (export == ExportCase.Locked) assertTrue(vault.beginClose(ticket))
+                    owner.restart().start().resume().visible()
+                    settle()
+                    if (export == ExportCase.Replaced) {
+                        val replacement = object : Session(NoHandle) {
+                            override fun connected() = true
+                            override fun retire() = Unit
+                            override suspend fun summary() = Summary("New fixture",1uL,null,null,1uL)
+                        }
+                        ui.runOnIdle {
+                            val saved = checkNotNull(route)
+                            auth.launch { saved.load(unlocked = true) { _,_ -> replacement } }
+                        }
+                        ui.waitUntil(5_000) { route?.session === replacement }
+                    }
+                    val uri = Uri.parse("content://fixture.test/vnc-start-report")
+                    val bytes = ByteArrayOutputStream()
+                    val opened = AtomicInteger()
+                    shadowOf(activity.contentResolver).registerOutputStreamSupplier(uri) {
+                        opened.incrementAndGet()
+                        bytes
+                    }
+                    ui.runOnIdle { assertTrue(picker.dispatchResult(picker.code,Activity.RESULT_OK,Intent().setData(uri))) }
+                    if (export == ExportCase.Return) {
+                        val expected = listOf(text(R.string.manager_vnc_report_title),
+                            activity.getString(R.string.manager_vnc_report_port,5902),
+                            text(R.string.manager_vnc_start_confirmed),text(R.string.manager_vnc_report_limits), "")
+                            .joinToString("\n")
+                        ui.waitUntil(5_000) { bytes.size() >= expected.toByteArray().size }
+                        assertEquals(expected,bytes.toString("UTF-8"))
+                        assertEquals(1,opened.get())
+                    } else {
+                        ui.waitUntil(5_000) { ShadowToast.getTextOfLatestToast() == text(R.string.document_write_error) }
+                        assertEquals(0,opened.get())
+                    }
+                    assertEquals(1,starts)
+                    assertEquals(0,reads)
+                    assertEquals(2,picker.launches)
+                }
                 return
             }
             assertEquals(0,checks)

@@ -175,7 +175,7 @@ internal fun DesktopManagerManual(target: DesktopServiceTarget) {
 }
 
 @Composable
-internal fun DesktopManagerHistory(start: VncStartReceipt?) {
+internal fun DesktopManagerHistory(start: VncStartReceipt?, enabled: Boolean, export: (() -> Unit)?) {
     SectionHeader(s(R.string.manager_recent_changes))
     if (start == null) ManagerCard(s(R.string.manager_no_changes)) {
         Text(s(R.string.manager_no_changes_hint),style = Body,color = Muted)
@@ -184,5 +184,9 @@ internal fun DesktopManagerHistory(start: VncStartReceipt?) {
         Text(s(if (start.listenerVerified) R.string.manager_vnc_start_confirmed else R.string.manager_vnc_start_unconfirmed),
             style = Body,color = if (start.listenerVerified) Green else Orange)
         Text(s(R.string.manager_vnc_start_this_visit),style = Body,color = Muted)
+        if (export != null) {
+            TextButton(export,enabled = enabled) { Text(s(R.string.manager_vnc_export)) }
+            Text(s(R.string.manager_vnc_export_hint),style = Body,color = Muted)
+        }
     }
 }

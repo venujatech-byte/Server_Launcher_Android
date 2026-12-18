@@ -16,4 +16,9 @@
     <string name="manager_vnc_start_confirmed">Owned loopback listener observed. Desktop login was not tested.</string>
     <string name="manager_vnc_start_unconfirmed">Start was not confirmed. Check the host before attempting another action.</string>
     <string name="manager_vnc_start_this_visit">Latest start outcome for this manager visit.</string>
+    <string name="manager_vnc_export">Export report</string>
+    <string name="manager_vnc_export_hint">Save a text report with the requested port and app-observed result only. No account details or command output.</string>
+    <string name="manager_vnc_report_title">Server Launcher: TigerVNC Start observation</string>
+    <string name="manager_vnc_report_port">Requested TCP port: %1$d</string>
+    <string name="manager_vnc_report_limits">App observation only. Not a desktop login test or a permanent audit record.</string>
 </resources>

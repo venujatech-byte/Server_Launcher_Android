@@ -50,6 +50,10 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
     val current by rememberUpdatedState(a)
     val ticket = vault.id
     val kind = if (target.rdp) DesktopServiceKind.XRDP else DesktopServiceKind.TIGER_VNC
+    // SAF may stop the Activity and retire SSH; keep only the approved redacted write outside that key.
+    val exportStart = if (target.rdp) null else key(a.workspace,owner,config,pin,ticket,target,lifecycle) {
+        rememberVncStartExport()
+    }
     key(a.workspace,owner,config,pin,session,ticket,target,view,lifecycle) {
         val scope = rememberCoroutineScope()
         var tab by remember { mutableStateOf(ManagerTab.Status) }
@@ -58,10 +62,11 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
         var work by remember { mutableStateOf<Job?>(null) }
         var report by remember { mutableStateOf<DesktopServiceStatus?>(null) }
         var failed by remember { mutableStateOf(false) }
-        fun allowed() = !current.preview && !current.covered && !current.deviceWorkspace &&
+        fun sameScope() = !current.preview && !current.covered && !current.deviceWorkspace &&
             current.workspace == config.id && current.connection === owner && owner.host.config == config &&
             owner.host.info?.fingerprint == pin && hasVerifiedRoute(config.strict,config.address,pin) &&
-            session != null && current.verifiedSession === session && VaultLease.current(ticket)
+            VaultLease.current(ticket)
+        fun allowed() = sameScope() && session != null && current.verifiedSession === session
         fun foreground() = allowed() && view.hasWindowFocus() && lifecycle.currentState == Lifecycle.State.RESUMED
         fun clear() {
             val task = work
@@ -149,7 +154,19 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
                         ManagerTab.Host -> DesktopManagerHost(config,pin,visible,os,uptime,connected)
                         ManagerTab.Setup -> DesktopManagerSetup(target,visible,os) { tab = ManagerTab.Manual }
                         ManagerTab.Manual -> DesktopManagerManual(target)
-                        ManagerTab.History -> DesktopManagerHistory(lastStart)
+                        ManagerTab.History -> {
+                            val receipt = lastStart
+                            DesktopManagerHistory(receipt,ready,if (receipt == null || exportStart == null) null else {
+                                {
+                                    if (foreground() && window.isWindowFocused && lastStart === receipt) {
+                                        exportStart(receipt) {
+                                            sameScope() && lastStart === receipt && tab == ManagerTab.History && !startVnc &&
+                                                (owner.session == null || current.verifiedSession === session)
+                                        }
+                                    }
+                                }
+                            })
+                        }
                     }
                 }
             }
