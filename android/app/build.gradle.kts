@@ -66,6 +66,8 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.biometric:biometric:1.1.0")
+    // Keep FragmentActivity compatible with ActivityResultRegistry request codes.
+    implementation("androidx.fragment:fragment:1.8.9")
     implementation("androidx.navigation:navigation-compose:2.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
