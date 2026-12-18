@@ -14,6 +14,7 @@ import androidx.navigation.compose.rememberNavController
 import dev.serverlauncher.R
 import dev.serverlauncher.data.Connection
 import dev.serverlauncher.data.VaultLease
+import dev.serverlauncher.data.rememberConnection
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.LauncherTheme
 import kotlinx.coroutines.CompletableDeferred
@@ -92,7 +93,7 @@ class HostAutoArrivalRoboTest {
         val config = HostConfig("fixture","Saved fixture","host.invalid",22u,"demo","",true,false,30u,true)
         val remote = Remote(config.address,22,config.user,"","","",false,"",if (verified) pin else "")
         val host = Host(config.id,config.name,"Linux","",false,remote,config,Identity(null,null,configured),mode)
-        owner = Connection(host) { reviewed,key,expected ->
+        val savedFixture = if (mode == HostAutoMode.TAILSCALE) null else Connection(host) { reviewed,key,expected ->
             assertEquals(config,reviewed)
             assertEquals(pin,key)
             assertEquals(mode,expected)
@@ -103,6 +104,9 @@ class HostAutoArrivalRoboTest {
         settings.edit().putBoolean("protection",locked).commit()
         val preferences = LauncherPreferences(settings).apply { startup(Page.Home,legacyOptIn,false) }
         activity.get().setContent { LauncherTheme {
+            // Match Shell: the Activity, not the Home destination, owns STOP/RESUME.
+            val connection = savedFixture ?: checkNotNull(rememberConnection(host))
+            SideEffect { owner = connection }
             val nav = rememberNavController()
             val route = Route(Page.Home,Page.Home)
             NavHost(nav,route) {
@@ -110,7 +114,7 @@ class HostAutoArrivalRoboTest {
                     val a = Actions(go = {},back = {},panel = {},review = {},workspace = config.id,
                         save = { error("Unexpected save") },delete = {},unlock = { error("Unexpected unlock") },
                         trust = { _,_,_ -> error("Unexpected trust") },preview = false,
-                        identity = { error("Unexpected credential change") },connection = owner,covered = covered,
+                        identity = { error("Unexpected credential change") },connection = connection,covered = covered,
                         recent = emptyList(),record = {},integration = null,servers = emptyList(),
                         saveServer = { _,_,_ -> },openServer = {},preferences = preferences,lock = {},
                         canRestore = false,restored = {})
@@ -183,8 +187,26 @@ class HostAutoArrivalRoboTest {
         assertNull(shadowOf(activity.get()).nextStartedActivity)
         assertEquals(1,tailscaleCalls)
         ui.onNodeWithText("Continue").assertDoesNotExist()
+
+        // A shadow intent doesn't background the host. Drive Android's real observer.
+        activity.pause().stop()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(owner.browserHandoff)
         accepted.complete(Unit)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(owner.busy)
+        assertNull(owner.session)
+        assertEquals(0,summaries)
+
+        activity.restart().start().resume().visible()
         settle()
+        viewerWindowFocus(true)
+        settle()
+        assertFalse(owner.browserHandoff)
+        assertNull(owner.session)
+        assertEquals(0,summaries)
+        assertNull(shadowOf(activity.get()).nextStartedActivity)
+        assertEquals(1,tailscaleCalls)
         ui.onNode(hasText("Continue") and hasClickAction()).assertIsDisplayed().performClick()
         settle()
         assertSame(peer,owner.session)
