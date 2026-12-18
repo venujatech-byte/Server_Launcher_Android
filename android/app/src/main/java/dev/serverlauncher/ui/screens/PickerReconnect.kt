@@ -9,6 +9,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.serverlauncher.R
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.nav.Actions
+import dev.serverlauncher.ui.nav.LocalManagedSshPending
 import dev.serverlauncher.ui.nav.Page
 import dev.serverlauncher.ui.theme.*
 import kotlinx.coroutines.launch
@@ -23,7 +24,7 @@ internal fun FrameReconnect(
 ) {
     val owner = a.connection ?: return
     val route = FileScope.current(a)
-    if (a.preview || a.covered || a.deviceWorkspace || a.verifiedSession != null) return
+    if (a.preview || a.covered || a.deviceWorkspace || a.verifiedSession != null || LocalManagedSshPending.current) return
     if (!route.permits(FileChoice.FramePng) || owner.error == R.string.trust_needed) {
         TextButton({ a.go(Page.Overview) }) { Text(s(R.string.vnc_need_ssh)) }
         return

@@ -21,6 +21,7 @@ import dev.serverlauncher.R
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.Actions
+import dev.serverlauncher.ui.nav.LocalManagedSshPending
 import dev.serverlauncher.ui.theme.*
 import uniffi.server_launcher_core.PanelRow
 import uniffi.server_launcher_core.Session
@@ -117,7 +118,8 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
             }) {
             if (!online) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    WorkspaceNotice(s(R.string.docker_title), s(R.string.engine_ssh_hint))
+                    if (!LocalManagedSshPending.current)
+                        WorkspaceNotice(s(R.string.docker_title), s(R.string.engine_ssh_hint))
                     Rows { openRecipe() }
                     RemoteReadStatus(a, status)
                 }

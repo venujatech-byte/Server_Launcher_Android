@@ -134,9 +134,11 @@ fun Console(a: Actions, name: String, initialTab: Int = 0) {
                 SegmentedTabs(labels, tab) { tab = it; query = ""; error = 0 }
                 Spacer(Modifier.height(14.dp))
                 if (!remote) RuntimeSelector(a, profile) { profile = it; error = 0 }
-                else if (!available) Rows {
-                    ListRow(R.drawable.ic_link, s(R.string.project_ssh_status), s(R.string.connect_first), Tone.Warn,
-                        { a.go(Page.Overview) })
+                else if (!available) {
+                    if (!LocalManagedSshPending.current) Rows {
+                        ListRow(R.drawable.ic_link, s(R.string.project_ssh_status), s(R.string.connect_first), Tone.Warn,
+                            { a.go(Page.Overview) })
+                    }
                 }
                 else if (tab == 0) SshTerminalRow(a)
                 if (error != 0) WorkspaceNotice(s(R.string.execution_blocked), s(error), true)

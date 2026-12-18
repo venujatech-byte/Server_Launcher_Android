@@ -51,6 +51,9 @@ class HostAutoArrivalRoboTest {
         private var stopped = false
         override fun retire() { stopped = true }
         override fun connected() = !stopped
+        override suspend fun listRemoteDirectory(path: String) = RemoteDirectory("/",emptyList(),false)
+        override suspend fun panel(panel: RemotePanel, target: String): List<PanelRow> = emptyList()
+        override fun dockerReadSudoRemembered() = false
         override suspend fun summary(): Summary {
             summaries++
             return Summary("Fixture OS",0uL,0u,0u,0uL)
@@ -90,7 +93,7 @@ class HostAutoArrivalRoboTest {
 
     private fun show(mode: HostAutoMode?, locked: Boolean = false, configured: Boolean = true,
                      verified: Boolean = true, legacyOptIn: Boolean = false, page: Page = Page.Home,
-                     openAgain: (() -> Session)? = null) {
+                     openAgain: (suspend () -> Session)? = null) {
         val config = HostConfig("fixture","Saved fixture","host.invalid",22u,"demo","",true,false,30u,true)
         val remote = Remote(config.address,22,config.user,"","","",false,"",if (verified) pin else "")
         val host = Host(config.id,config.name,"Linux","",false,remote,config,Identity(null,null,configured),mode)
@@ -180,6 +183,44 @@ class HostAutoArrivalRoboTest {
         settle()
         assertEquals(2,savedCalls)
         assertNull(owner.session)
+        assertEquals(0,tailscaleCalls)
+    }
+
+    @Test fun filesShowOnlyTheManagedRecoveryWhileItsExactSshLeaseIsPending() =
+        verifyManagedDestinationRecovery(Page.Files,R.string.png_connect)
+
+    @Test fun dockerShowsOnlyTheManagedRecoveryWhileItsExactSshLeaseIsPending() =
+        verifyManagedDestinationRecovery(Page.Docker,R.string.engine_ssh_hint)
+
+    private fun verifyManagedDestinationRecovery(page: Page, redundant: Int) {
+        val reconnected = CompletableDeferred<Unit>()
+        val second = object : Session(NoHandle) {
+            override fun connected() = true
+            override fun retire() = Unit
+            override suspend fun summary() = Summary("Recovered fixture",0uL,0u,0u,0uL)
+            override suspend fun listRemoteDirectory(path: String) = RemoteDirectory("/",emptyList(),false)
+            override suspend fun panel(panel: RemotePanel, target: String): List<PanelRow> = emptyList()
+            override fun dockerReadSudoRemembered() = false
+        }
+        covered = true
+        show(HostAutoMode.SAVED_SSH,page = page,openAgain = { reconnected.await(); second })
+        hostFocus(true)
+        assertEquals(0,savedCalls)
+        ui.runOnIdle { covered = false }
+        settle()
+        assertSame(peer,owner.session)
+        ui.runOnIdle { peer.retire() }
+        ui.mainClock.advanceTimeBy(3_500)
+        settle()
+        assertEquals(2,savedCalls)
+        assertNull(owner.session)
+        ui.onNodeWithText(activity.get().getString(R.string.ssh_reconnecting)).assertIsDisplayed()
+        ui.onNodeWithText(activity.get().getString(redundant)).assertDoesNotExist()
+        ui.onNodeWithText(activity.get().getString(R.string.connect_first)).assertDoesNotExist()
+        reconnected.complete(Unit)
+        settle()
+        assertSame(second,owner.session)
+        assertEquals(2,savedCalls)
         assertEquals(0,tailscaleCalls)
     }
 

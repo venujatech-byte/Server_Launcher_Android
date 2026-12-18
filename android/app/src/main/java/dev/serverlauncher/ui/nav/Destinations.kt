@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -25,6 +27,9 @@ enum class Page { Home, Servers, Console, Docker, More, Quick, Phone, Android, T
 
 @Serializable
 data class Route(val page: Page, val tab: Page, val project: String? = null)
+
+/** A verified foreground attempt already owns this destination's connection UI. */
+internal val LocalManagedSshPending = staticCompositionLocalOf { false }
 
 private val remoteWorkspacePages = setOf(
     Page.Servers, Page.Console, Page.Commands, Page.Scripts, Page.Docker, Page.Apps, Page.System,
@@ -52,7 +57,11 @@ internal fun Destination(route: Route, a: Actions, host: Host?, linked: Boolean,
                     auto.retry?.let { TextButton(it) { Text(s(R.string.host_auto_retry)) } }
                 }
             }
-            Box(Modifier.weight(1f)) { DestinationContent(route,a,host,linked,count,samples) }
+            CompositionLocalProvider(LocalManagedSshPending provides
+                (auto.managed && auto.blocked == 0 && a.verifiedSession == null &&
+                    (auto.reconnecting || a.connection?.busy == true))) {
+                Box(Modifier.weight(1f)) { DestinationContent(route,a,host,linked,count,samples) }
+            }
         }
     } else DestinationContent(route,a,host,linked,count,samples)
 }

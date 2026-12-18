@@ -27,6 +27,7 @@ import dev.serverlauncher.data.hasVerifiedRoute
 import dev.serverlauncher.data.readableOutput
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.Actions
+import dev.serverlauncher.ui.nav.LocalManagedSshPending
 import dev.serverlauncher.ui.nav.Page
 import dev.serverlauncher.ui.theme.*
 import kotlinx.coroutines.*
@@ -183,7 +184,7 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
                                     else if (connected && visible == null) TextButton(::read,enabled = ready) {
                                         Text(s(R.string.manager_refresh))
                                     }
-                                    if (!connected) TextButton({ a.go(Page.Overview) },enabled = !a.covered) {
+                                    if (!connected && !LocalManagedSshPending.current) TextButton({ a.go(Page.Overview) },enabled = !a.covered) {
                                         Text(s(if (hasVerifiedRoute(config.strict,config.address,pin)) R.string.connect_first
                                             else R.string.verify_host))
                                     }

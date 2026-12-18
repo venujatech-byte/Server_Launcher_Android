@@ -68,6 +68,7 @@ internal fun <T> remoteRead(
 
 @Composable
 internal fun RemoteReadStatus(a: Actions, state: RemoteRead<*>) {
+    if (a.verifiedSession == null && LocalManagedSshPending.current) return
     when {
         state.error != 0 -> Rows {
             ListRow(R.drawable.ic_link, s(R.string.project_ssh_status), s(state.error), Tone.Warn,
