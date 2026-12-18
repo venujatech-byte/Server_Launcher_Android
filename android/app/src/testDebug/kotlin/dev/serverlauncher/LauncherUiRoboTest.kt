@@ -1,5 +1,7 @@
 package dev.serverlauncher
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.os.Looper
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -301,6 +303,37 @@ class LauncherUiRoboTest {
         press("Build image")
         press("Build web")
         check(picked == listOf(script to true, command to false))
+    }
+
+    @Test @Config(qualifiers = "en-rUS-w320dp-h570dp-port-mdpi")
+    fun savedCommandEditorCopiesTheWholeCurrentDraftWithoutSavingOrRunning() {
+        val actions = reviewActions()
+        val book = SnippetBook(null,emptyList())
+        var draft by mutableStateOf(Snippet("edit","Build",source = ""))
+        val clipboard = requireNotNull(host.getSystemService(ClipboardManager::class.java))
+        ui.runOnUiThread { clipboard.setPrimaryClip(ClipData.newPlainText("fixture","untouched")) }
+        host.setContent {
+            LauncherTheme {
+                SnippetEditor(actions,"Test",book,"commands",false,draft,0,true,
+                    { draft = it },{ error("Copy must not save or close the editor") },
+                    { error("Copy must not review or run the command") })
+            }
+        }
+        val copy = ui.onNodeWithContentDescription("Copy command")
+        copy.performScrollTo().assertIsNotEnabled()
+        val editor = ui.onNode(hasContentDescription("Command to send") and hasSetTextAction())
+        val full = "  printf %s " + "0123456789".repeat(120) + " tail  "
+        editor.performScrollTo().performTextReplacement(full)
+        check(clipboard.primaryClip?.getItemAt(0)?.text.toString() == "untouched")
+        copy.performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        check(clipboard.primaryClip?.getItemAt(0)?.text.toString() == full)
+        check(clipboard.primaryClipDescription?.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true)
+        val next = "  changed current value  "
+        editor.performTextReplacement(next)
+        copy.performScrollTo().performClick()
+        check(clipboard.primaryClip?.getItemAt(0)?.text.toString() == next)
+        editor.assertTextEquals(next)
+        check(draft.source == next && shadowOf(host).nextStartedActivity == null)
     }
 
     @Test fun folderEditorLocksTheWorkingDirectoryAndOnlyRequestsReview() {

@@ -1,5 +1,6 @@
 package dev.serverlauncher.ui.screens
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -11,8 +12,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -26,6 +29,7 @@ import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.server_launcher_core.readNotebook
@@ -61,11 +65,22 @@ internal fun SnippetRow(item: Snippet, script: Boolean, available: Boolean, edit
 }
 
 @Composable
-internal fun SourceField(value: String, script: Boolean, set: (String) -> Unit) {
+internal fun SourceField(value: String, script: Boolean, copy: ((String) -> Unit)? = null,
+                         copyEnabled: Boolean = true, set: (String) -> Unit) {
     val title = s(if (script) R.string.console_source else R.string.command)
-    Column(Modifier.fillMaxWidth().background(Inset, RoundedCornerShape(18.dp)).padding(16.dp)) {
-        Text(title, style = Small, color = Muted)
-        Spacer(Modifier.height(10.dp))
+    Column(Modifier.fillMaxWidth().background(Inset,RoundedCornerShape(18.dp))
+        .padding(start = 16.dp,end = 16.dp,top = if (copy == null) 16.dp else 4.dp,bottom = 16.dp)) {
+        if (copy == null) {
+            Text(title,style = Small,color = Muted)
+            Spacer(Modifier.height(10.dp))
+        } else Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+            Text(title,Modifier.weight(1f),style = Small,color = Muted)
+            val latest by rememberUpdatedState(value)
+            val enabled = copyEnabled && value.isNotEmpty()
+            IconButton({ if (latest.isNotEmpty()) copy(latest) },Modifier.size(48.dp),enabled = enabled) {
+                Glyph(R.drawable.ic_copy,if (enabled) Muted else Dim,17,s(R.string.console_copy_command))
+            }
+        }
         BasicTextField(value, set, Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .semantics { contentDescription = title }, textStyle = Mono.copy(color = Ink),
             cursorBrush = SolidColor(Accent), minLines = if (script) 8 else 1,
@@ -89,6 +104,8 @@ internal fun SnippetEditor(
     fixedFolder: Boolean = false
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val latest by rememberUpdatedState(a)
     val exists = book.entries.any { it.id == item.id }
     var busy by remember { mutableStateOf(false) }
     var issue by remember { mutableIntStateOf(0) }
@@ -141,7 +158,14 @@ internal fun SnippetEditor(
             }
             Spacer(Modifier.height(14.dp))
         }
-        SourceField(item.source, script) { change(item.copy(source = it)) }
+        val copy: ((String) -> Unit)? = if (script) null else { draft ->
+            if (!busy && !latest.covered && scope.isActive) {
+                val copied = context.copySensitive(context.getString(R.string.console_copy_command),draft)
+                Toast.makeText(context,if (copied) R.string.console_command_copied
+                    else R.string.console_command_copy_failed,Toast.LENGTH_SHORT).show()
+            }
+        }
+        SourceField(item.source,script,copy,copyEnabled = !busy && !a.covered) { change(item.copy(source = it)) }
         Spacer(Modifier.height(14.dp))
         Rows {
             ToggleRow(R.drawable.ic_arrow_up_right, s(R.string.console_favorite), s(R.string.console_favorite_hint), item.favorite) {

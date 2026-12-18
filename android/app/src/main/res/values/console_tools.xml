@@ -37,4 +37,7 @@
     <string name="console_delete">Remove saved item</string>
     <string name="console_delete_hint">Remove this entry from the encrypted workspace? The original file is not affected.</string>
     <string name="console_private_hint">Save only non-secret text. Saved entries are in the workspace vault, not protected by a separate SSH unlock. Imported files are copied, not linked.</string>
+    <string name="console_copy_command">Copy command</string>
+    <string name="console_command_copied">Command copied.</string>
+    <string name="console_command_copy_failed">Could not copy the command.</string>
 </resources>
