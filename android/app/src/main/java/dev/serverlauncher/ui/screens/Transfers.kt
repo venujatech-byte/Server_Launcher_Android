@@ -106,6 +106,7 @@ internal fun Transfers(state: FileWorkspace) {
             items(state.history) { row ->
                 val (label, tone) = when (row.status) {
                     ActivityResultCode.Success -> R.string.file_finished to Tone.Good
+                    ActivityResultCode.Warning -> R.string.file_unconfirmed to Tone.Warn
                     ActivityResultCode.Cancelled -> (if (row.skipped) R.string.file_skipped else R.string.file_cancelled) to Tone.Warn
                     else -> R.string.file_failed to Tone.Danger
                 }
@@ -115,7 +116,8 @@ internal fun Transfers(state: FileWorkspace) {
                     }
                 }
                 if (!row.skipped && row.status != ActivityResultCode.Success)
-                    Text(s(R.string.file_keep_open),Modifier.padding(8.dp),style = Body,color = Muted)
+                    Text(s(if (row.status == ActivityResultCode.Warning) R.string.file_unconfirmed_help else R.string.file_keep_open),
+                        Modifier.padding(8.dp),style = Body,color = Muted)
             }
         } else if (state.transfer == null && state.waiting.isEmpty()) item { Text(s(R.string.file_no_history),color = Muted,style = Body) }
     }

@@ -71,6 +71,8 @@
     <string name="file_history">This visit</string>
     <string name="file_clear">Clear list</string>
     <string name="file_finished">Completed</string>
+    <string name="file_unconfirmed">Outcome unconfirmed</string>
+    <string name="file_unconfirmed_help">Check the destination before trying again. A complete file, partial document or private .part file may remain.</string>
     <string name="file_failed">Incomplete</string>
     <string name="file_cancelled">Cancelled</string>
     <string name="file_keep_open">Keep this screen open. On interruption, check the destination for a partial document or a private .part file.</string>

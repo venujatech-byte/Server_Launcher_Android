@@ -319,19 +319,28 @@ internal class FileWorkspace(
 
     fun copy(request: DocumentTransfer) = queue(listOf(request))
 
-    private fun queue(batch: List<DocumentTransfer>) = runRemote(batch) { session ->
-        runTransferBatch(batch,
-            started = { index ->
-                transfer = batch[index].row()
-                waiting = waiting.drop(1)
-            },
-            copy = { request -> send(session,request) },
-            completed = { finish(ActivityResultCode.Success) })
-        val last = batch.last()
-        if (last !is DocumentTransfer.Download) refreshAfterChange(session,last.folder)
+    private class TransferUnconfirmed : Exception()
+
+    private fun queue(batch: List<DocumentTransfer>) {
+        val owner = actions.verifiedSession ?: return
+        val ticket = VaultLease.owners.state.value.id
+        fun current() = VaultLease.current(ticket) && owns(owner)
+        fun requireCurrent() { if (!current()) throw TransferUnconfirmed() }
+        runRemote(batch, transferCurrent = ::current) { session ->
+            runTransferBatch(batch,
+                started = { index ->
+                    requireCurrent()
+                    transfer = batch[index].row()
+                    waiting = waiting.drop(1)
+                },
+                copy = { request -> send(session,request,::requireCurrent) },
+                completed = { finish(ActivityResultCode.Success) })
+            val last = batch.last()
+            if (current() && last !is DocumentTransfer.Download) refreshAfterChange(session,last.folder)
+        }
     }
 
-    private suspend fun send(session: Session, request: DocumentTransfer) {
+    private suspend fun send(session: Session, request: DocumentTransfer, requireCurrent: () -> Unit) {
         val start = SystemClock.elapsedRealtime()
         var last = 0L
         val total = request.copyDocument(resolver, session) { done ->
@@ -339,10 +348,13 @@ internal class FileWorkspace(
             if (now - last >= 100 || done == request.expected) {
                 last = now
                 withContext(Dispatchers.Main.immediate) {
+                    requireCurrent()
                     transfer = transfer?.copy(done = done,speed = bytesPerSecond(done,now - start))
                 }
             }
         }
+        currentCoroutineContext().ensureActive()
+        requireCurrent()
         transfer = transfer?.copy(done = total)
     }
 
@@ -351,12 +363,17 @@ internal class FileWorkspace(
         transfer = null
     }
 
-    private fun runRemote(batch: List<DocumentTransfer> = emptyList(), log: Boolean = batch.isNotEmpty(), operation: suspend (Session) -> Unit) {
+    private fun runRemote(
+        batch: List<DocumentTransfer> = emptyList(), log: Boolean = batch.isNotEmpty(),
+        transferCurrent: (() -> Boolean)? = null, operation: suspend (Session) -> Unit,
+    ) {
         // A reviewed file operation must not reconnect implicitly or migrate to a newer session.
         val session = actions.verifiedSession ?: return
-        if (busy || !owns(session)) return
+        fun current() = owns(session) && transferCurrent?.invoke() != false
+        fun unconfirmed() = transfer != null && transferCurrent?.invoke() == false
+        if (busy || !current()) return
         pending = scope.launch {
-            if (!owns(session)) return@launch
+            if (!current()) return@launch
             busy = true
             error = 0
             notice = 0
@@ -371,10 +388,17 @@ internal class FileWorkspace(
                 status = ActivityResultCode.Success
             } catch (e: CancellationException) {
                 // Directory refresh can be cancelled after the actual write was acknowledged.
-                status = if (notice != 0) ActivityResultCode.Success else ActivityResultCode.Cancelled
+                status = when {
+                    notice != 0 -> ActivityResultCode.Success
+                    unconfirmed() -> ActivityResultCode.Warning
+                    else -> ActivityResultCode.Cancelled
+                }
                 throw e
+            } catch (_: TransferUnconfirmed) {
+                status = ActivityResultCode.Warning
             } catch (e: Exception) {
-                error = failure(e)
+                if (unconfirmed()) status = ActivityResultCode.Warning
+                else error = failure(e)
             } finally {
                 finish(status)
                 if (waiting.isNotEmpty()) {

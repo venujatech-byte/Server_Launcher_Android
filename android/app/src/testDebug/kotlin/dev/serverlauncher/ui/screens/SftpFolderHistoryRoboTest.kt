@@ -1,8 +1,24 @@
 package dev.serverlauncher.ui.screens
 
+import android.app.Activity
+import android.content.ClipData
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.Intent
+import android.database.MatrixCursor
+import android.net.Uri
 import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
+import android.text.format.Formatter
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.core.app.ActivityOptionsCompat
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -15,6 +31,7 @@ import dev.serverlauncher.data.VaultLease
 import dev.serverlauncher.ui.nav.LauncherPreferences
 import dev.serverlauncher.ui.nav.Shell
 import java.io.File
+import java.util.Collections
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -473,4 +490,177 @@ class SftpFolderHistoryRoboTest {
         }
     }
 
+    class TransferDocuments : ContentProvider() {
+        override fun onCreate() = true
+        override fun getType(uri: Uri) = "text/plain"
+        override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
+                           selectionArgs: Array<out String>?, sortOrder: String?) =
+            MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE)).apply {
+                addRow(arrayOf<Any>(requireNotNull(uri.lastPathSegment),1L))
+            }
+        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+            check(mode == "r")
+            val file = File(requireNotNull(context).cacheDir,"sftp-progress-fixture.txt")
+            file.writeBytes(byteArrayOf(42))
+            return ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY)
+        }
+        override fun insert(uri: Uri, values: ContentValues?): Uri = error("unexpected insert")
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int =
+            error("unexpected delete")
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int =
+            error("unexpected update")
+    }
+
+    @Test fun lateFinalizationOnAReplacedConnectionIsUnconfirmedAndLeavesPriorCompletedItems() =
+        interruptedUpload(finalizing = true)
+
+    @Test fun lateUploadProgressOnAReplacedConnectionCannotAddAcknowledgedBytesOrPublish() =
+        interruptedUpload(finalizing = false)
+
+    private fun interruptedUpload(finalizing: Boolean) {
+        val property = "uniffi.component.server_launcher_core.libraryOverride"
+        val path = System.getenv("LAUNCHER_HOST_CORE")
+        assumeTrue("Host fixture library required for real Shell entry",!path.isNullOrBlank())
+        val library = File(requireNotNull(path))
+        require(library.isAbsolute && library.isFile && library.name == System.mapLibraryName("server_launcher_core"))
+        val previous = System.getProperty(property)
+        System.setProperty(property,library.absolutePath)
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val activity = controller.get()
+        val authority = "sftp-transfer.fixture"
+        Robolectric.setupContentProvider(TransferDocuments::class.java,authority)
+        val cfg = HostConfig("sftp-transfer-fixture","SFTP fixture","host.test.invalid",22u,"demo","",true,false,30u,true)
+        val pin = "SHA256:" + "A".repeat(43)
+        val workspaces = Workspaces(hosts = listOf(cfg),active = cfg.id,recent = emptyList(),
+            servers = emptyList(),identities = emptyMap(),pins = mapOf(cfg.id to pin))
+        var connection: Connection? = null
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val vault = VaultLease.owners
+        val ticket = vault.claim(vault.state.value)
+        val waiting = CompletableDeferred<Unit>()
+        val returned = CompletableDeferred<Unit>()
+        val opened = Collections.synchronizedList(mutableListOf<String>())
+        val published = Collections.synchronizedList(mutableListOf<String>())
+        var code: Int? = null
+        val picker = object : ActivityResultRegistry() {
+            override fun <I,O> onLaunch(requestCode: Int, contract: ActivityResultContract<I,O>,
+                                        input: I, options: ActivityOptionsCompat?) {
+                check(code == null)
+                assertEquals(Intent.ACTION_OPEN_DOCUMENT,contract.createIntent(activity,input).action)
+                code = requestCode
+            }
+        }
+        val caller = object : ActivityResultRegistryOwner { override val activityResultRegistry = picker }
+        val peer = object : HostPeer() {
+            override suspend fun listRemoteDirectory(path: String) = RemoteDirectory("/srv/demo",emptyList(),false)
+            override suspend fun beginRemoteUpload(folder: String, name: String, size: ULong?): RemoteTransfer {
+                assertEquals("/srv/demo",folder)
+                assertEquals(1uL,size)
+                opened += name
+                return object : RemoteTransfer(NoHandle) {
+                    private suspend fun hold() {
+                        waiting.complete(Unit)
+                        withContext(NonCancellable) { returned.await() }
+                    }
+
+                    override suspend fun writeBlock(bytes: ByteArray) {
+                        assertArrayEquals(byteArrayOf(42),bytes)
+                        if (name == "second.txt" && !finalizing) hold()
+                    }
+
+                    override suspend fun endUpload(publish: Boolean) {
+                        if (!publish) return
+                        published += name
+                        if (name == "second.txt" && finalizing) hold()
+                    }
+                }
+            }
+        }
+        fun settle() {
+            shadowOf(Looper.getMainLooper()).idle()
+            ui.mainClock.advanceTimeBy(800)
+            ui.waitForIdle()
+        }
+        fun click(node: SemanticsNodeInteraction) { node.assertIsEnabled().performClick(); settle() }
+        fun signIn(owner: Session) {
+            ui.runOnIdle {
+                scope.launch {
+                    checkNotNull(connection).load(unlocked = true) { reviewed,fingerprint ->
+                        assertEquals(cfg,reviewed)
+                        assertEquals(pin,fingerprint)
+                        owner
+                    }
+                }
+            }
+            ui.waitUntil(7_000) { connection?.session === owner }
+            settle()
+        }
+        fun label(id: Int) = ui.onNodeWithText(activity.getString(id))
+        try {
+            assertNotEquals(0L,ticket)
+            activity.enableEdgeToEdge()
+            val preferences = LauncherPreferences(null)
+            activity.setContent {
+                CompositionLocalProvider(LocalActivityResultRegistryOwner provides caller) {
+                    Shell(emptyList(),linked = false,initial = workspaces,preferences = preferences,
+                        observeConnection = { connection = it })
+                }
+            }
+            settle()
+            val original = object : HostPeer() {
+                override suspend fun listRemoteDirectory(path: String) = RemoteDirectory("/srv/demo",emptyList(),false)
+            }
+            signIn(original)
+            ui.onNode(hasText(activity.getString(R.string.files)) and hasClickAction()).performScrollTo().performClick()
+            settle()
+            val root = checkNotNull(activity.window.decorView.parent)
+            ui.runOnIdle { Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true) }
+            settle()
+            click(ui.onNode(hasText(activity.getString(R.string.file_browse)) and hasClickAction()))
+            click(ui.onNode(hasContentDescription(activity.getString(R.string.file_upload)) and hasClickAction()))
+            val docs = listOf("first.txt","second.txt","third.txt")
+            fun picked(name: String) = ClipData.Item(Uri.parse("content://$authority/document/$name"))
+            val result = Intent().apply {
+                clipData = ClipData("files",arrayOf("text/plain"),picked(docs[0])).apply {
+                    docs.drop(1).forEach { addItem(picked(it)) }
+                }
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            ui.runOnIdle { assertTrue(picker.dispatchResult(checkNotNull(code),Activity.RESULT_OK,result)) }
+            ui.waitUntil(7_000) { connection?.session == null }
+            signIn(peer)
+            val review = activity.getString(R.string.file_review_upload)
+            ui.waitUntil(7_000) { ui.onAllNodesWithText(review).fetchSemanticsNodes().isNotEmpty() }
+            assertTrue(opened.isEmpty())
+            click(ui.onNode(hasText(activity.getString(R.string.file_upload)) and hasClickAction() and hasAnyAncestor(isDialog())))
+            ui.waitUntil(7_000) { waiting.isCompleted }
+            settle()
+            label(R.string.file_finished).assertIsDisplayed()
+            ui.onNodeWithText(activity.getString(R.string.file_waiting,1)).assertIsDisplayed()
+            assertEquals(docs.take(2),opened.toList())
+            ui.runOnIdle { checkNotNull(connection).close() }
+            signIn(HostPeer())
+            assertEquals(Lifecycle.State.RESUMED,activity.lifecycle.currentState)
+            returned.complete(Unit)
+            val unconfirmed = activity.getString(R.string.file_unconfirmed)
+            ui.waitUntil(7_000) { ui.onAllNodesWithText(unconfirmed).fetchSemanticsNodes().isNotEmpty() }
+            settle()
+            ui.onAllNodesWithText(activity.getString(R.string.file_finished)).assertCountEquals(1)
+            label(R.string.file_unconfirmed).assertIsDisplayed()
+            label(R.string.file_skipped).assertIsDisplayed()
+            label(R.string.file_unconfirmed_help).assertIsDisplayed()
+            val noBytes = activity.getString(R.string.file_upload) + " · " + Formatter.formatShortFileSize(activity,0)
+            ui.onAllNodesWithText(noBytes).assertCountEquals(if (finalizing) 1 else 2)
+            assertEquals(docs.take(2),opened.toList())
+            assertEquals(docs.take(if (finalizing) 2 else 1),published.toList())
+        } finally {
+            returned.complete(Unit)
+            scope.cancel()
+            try { controller.pause().stop().destroy() }
+            finally {
+                if (vault.beginClose(ticket)) vault.closed(ticket)
+                previous?.let { System.setProperty(property,it) } ?: System.clearProperty(property)
+            }
+        }
+    }
 }
