@@ -87,7 +87,6 @@ internal fun DesktopManagerStatus(
         Fact(R.string.manager_executable,s(observed(status?.serverExecutable)))
         Fact(R.string.manager_service,s(if (!target.rdp && status != null) R.string.manager_vnc_state_unknown
             else unit(status?.service)),unitTone(status?.service))
-        Fact(R.string.manager_handshake,s(R.string.manager_untested))
     }
     DesktopPrerequisites(target,status)
     ManagerCard(s(R.string.manager_setup_method)) {

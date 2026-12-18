@@ -394,10 +394,10 @@ class DesktopServiceManagerRoboTest {
             val transport = text(if (rdp) R.string.manager_transport_rdp_ok else R.string.manager_transport_vnc_ok)
             ui.waitUntil(5_000) { ui.onAllNodesWithText(transport).fetchSemanticsNodes().isNotEmpty() }
             assertEquals(1,checks)
+            assertEquals(0,logins)
             ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)).assertDoesNotExist()
 
             if (login) {
-                assertEquals(0,logins)
                 val passwordSemantics = SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)
                 val passwordField = ui.onNode(hasContentDescription(text(R.string.vnc_password)) and
                     hasSetTextAction() and passwordSemantics)
@@ -488,7 +488,7 @@ class DesktopServiceManagerRoboTest {
             val headline = text(if (rdp) R.string.manager_service_failed else R.string.manager_observed)
             ui.waitUntil(5_000) { ui.onAllNodesWithText(headline).fetchSemanticsNodes().isNotEmpty() }
             ui.onNodeWithText(headline).assertIsDisplayed()
-            ui.onNodeWithText(text(R.string.manager_untested)).performScrollTo().assertIsDisplayed()
+            ui.onNodeWithText(text(R.string.manager_readonly_hint)).performScrollTo().assertIsDisplayed()
             assertEquals(1,reads)
 
             tab(R.string.manager_host)
@@ -504,6 +504,8 @@ class DesktopServiceManagerRoboTest {
             assertEquals(1,reads)
 
             tab(R.string.manager_status)
+            ui.onNodeWithText(transport).assertDoesNotExist()
+            assertEquals(1,checks)
             Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(false)
             settle()
             ui.onNodeWithText(headline).assertDoesNotExist()
