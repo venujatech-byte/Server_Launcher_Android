@@ -43,7 +43,8 @@ internal fun snippetRequest(a: Actions, item: Snippet, kind: ActivityKind, profi
     }
 }
 
-private class ConsoleReview(val work: WorkRequest, val ownsResult: () -> Boolean)
+private class ConsoleResultOwner(val raw: () -> Boolean,val localUnknown: () -> Boolean)
+private class ConsoleReview(val work: WorkRequest, val owner: ConsoleResultOwner)
 private class ConsoleResult(val output: ExecutionOutput, val ownsResult: () -> Boolean)
 
 @Composable
@@ -71,7 +72,7 @@ fun Console(a: Actions, name: String, initialTab: Int = 0) {
     }
     // A bounded one-shot result has no detach/resume handle. Retire only its presentation,
     // not the admitted operation, on a genuine pause or owner change.
-    fun resultOwner(): () -> Boolean {
+    fun resultOwner(): ConsoleResultOwner {
         val reviewedVisit = visit
         val ticket = vault.id
         val workspace = a.workspace
@@ -81,15 +82,21 @@ fun Console(a: Actions, name: String, initialTab: Int = 0) {
         val app = a.integration
         val installation = app?.serviceState
         val guest = profile
-        return {
-            visit === reviewedVisit && owner.lifecycle.currentState == Lifecycle.State.RESUMED &&
-                (navigation == null || entry != null && navigation.currentBackStackEntry === entry) &&
-                vault.id == ticket && VaultLease.current(ticket) && current.workspace == workspace &&
-                !current.covered && !current.preview && current.connection === connection &&
-                if (remote) session != null && current.verifiedSession === session && FileScope.current(current) == route
-                else app != null && current.integration === app && app.linked && app.serviceState == installation &&
-                    profile == guest && (guest == null || guest in app.profiles)
-        }
+        fun sameVisit() = visit === reviewedVisit && owner.lifecycle.currentState == Lifecycle.State.RESUMED &&
+            (navigation == null || entry != null && navigation.currentBackStackEntry === entry) &&
+            vault.id == ticket && VaultLease.current(ticket) && current.workspace == workspace &&
+            !current.covered && !current.preview && current.connection === connection
+
+        fun sameTermux() = !remote && app != null && current.integration === app && profile == guest
+
+        return ConsoleResultOwner(raw = {
+            sameVisit() && if (remote) {
+                session != null && current.verifiedSession === session && FileScope.current(current) == route
+            } else {
+                sameTermux() && app != null && app.linked && app.serviceState == installation &&
+                    (guest == null || guest in app.profiles)
+            }
+        },localUnknown = { sameVisit() && sameTermux() })
     }
     val termuxDenial = if (remote) null else rememberTermuxDenialNotice(a)
     val cwd = consoleDirectory(!remote, profile, a.integration?.directory, folders)
@@ -130,9 +137,14 @@ fun Console(a: Actions, name: String, initialTab: Int = 0) {
         WorkReview(a, label, pending.work, requireWindowFocus = !remote) { result ->
             if (review === pending) {
                 termuxDenial?.finishReview()
-                // The verified callback already unlinked this route. Keep only the fixed help.
-                output = result?.takeIf { pending.ownsResult() && termuxDenial?.shown != true }
-                    ?.let { ConsoleResult(it,pending.ownsResult) }
+                output = when {
+                    // No result without admission; keep the dedicated verified refusal help.
+                    result == null || termuxDenial?.shown == true -> null
+                    pending.owner.raw() -> ConsoleResult(result,pending.owner.raw)
+                    // Same local visit, but Termux access changed. Discard all incoming fields.
+                    pending.owner.localUnknown() -> ConsoleResult(ExecutionOutput(),pending.owner.localUnknown)
+                    else -> null
+                }
                 review = null
             }
         }

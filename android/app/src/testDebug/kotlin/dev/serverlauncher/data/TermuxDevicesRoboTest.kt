@@ -146,6 +146,44 @@ internal class TermuxDevicesRoboTest : TermuxFixture() {
         assertEquals(6, fake.starts)
     }
 
+    @Test fun consoleShowsOnlyFixedUnknownIfTermuxPermissionChangesAfterRunOnce() = commandPermissionDrift(false)
+
+    @Test fun commandPermissionDriftCannotPublishEvenUnknownAfterPauseAndResume() = commandPermissionDrift(true)
+
+    private fun commandPermissionDrift(paused: Boolean) = withConnected {
+        link()
+        openConsole()
+        beginConsoleRun()
+        val before = fake.starts
+        val rawOut = "PRIVATE_DRIFT_STDOUT"
+        val rawErr = "PRIVATE_DRIFT_STDERR"
+        if (paused) pauseAndResume()
+        ui.runOnIdle { fake.granted = false }
+        respond(data(rawOut,0).apply {
+            putString("stderr",rawErr)
+            putString("stderr_original_length",rawErr.length.toString())
+        })
+        settle()
+        assertFalse(storage.contains("linkedInstall"))
+        val explanation = activity.getString(R.string.execution_unknown_detail)
+        if (paused) {
+            ui.onNode(hasText(label) and hasClickAction()).assertIsDisplayed()
+            ui.onNodeWithText(explanation).assertDoesNotExist()
+        } else {
+            ui.onNodeWithText(activity.getString(R.string.execution_output)).assertIsDisplayed()
+            ui.onNodeWithText(explanation).assertIsDisplayed()
+            ui.onNodeWithText(activity.getString(R.string.execution_exit,0)).assertDoesNotExist()
+        }
+        ui.onNodeWithText(rawOut,substring = true).assertDoesNotExist()
+        ui.onNodeWithText(rawErr,substring = true).assertDoesNotExist()
+        ui.onNodeWithText(activity.getString(R.string.device_termux_opt_out)).assertDoesNotExist()
+        assertEquals(before,fake.starts)
+        openHome()
+        openConsole()
+        ui.onNodeWithText(explanation).assertDoesNotExist()
+        assertEquals(before,fake.starts)
+    }
+
     @Test fun localConsoleNeedsFreshConfirmationAfterWindowFocusLossWithoutPause() = withConnected {
         link()
         openConsole()
@@ -226,6 +264,14 @@ internal class TermuxDevicesRoboTest : TermuxFixture() {
             val root = checkNotNull(activity.window.decorView.parent)
             Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(value)
             settle()
+        }
+        fun pauseAndResume() {
+            owner.pause()
+            assertEquals(Lifecycle.State.STARTED,activity.lifecycle.currentState)
+            settle()
+            owner.resume().visible()
+            assertEquals(Lifecycle.State.RESUMED,activity.lifecycle.currentState)
+            focus(true)
         }
         fun openHome() {
             val home = activity.resources.getStringArray(R.array.nav).first()
