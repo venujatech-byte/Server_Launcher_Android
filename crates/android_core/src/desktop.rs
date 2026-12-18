@@ -8,6 +8,7 @@ mod cut_text;
 pub(crate) use actor::deliver;
 use clipboard::Clipboard;
 mod protocol;
+mod service;
 #[cfg(test)]
 mod tests;
 mod xfce;
