@@ -24,6 +24,7 @@ mod notebooks;
 mod open;
 mod projects;
 mod protection;
+mod sudo_credential;
 
 #[cfg(test)]
 mod tests;
@@ -110,6 +111,8 @@ pub(crate) struct Entry {
     auto_mode: Option<HostAutoMode>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     docker_read_sudo: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sudo_credential: Option<sudo_credential::SavedSudo>,
     #[serde(default)]
     protected: Option<Protected>,
     #[serde(default)]

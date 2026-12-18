@@ -132,6 +132,7 @@ pub(super) fn save(
             fingerprint: None,
             auto_mode: Some(HostAutoMode::Disabled),
             docker_read_sudo: false,
+            sudo_credential: None,
             protected: None,
             key: None,
             password: None,
@@ -167,6 +168,7 @@ pub(super) fn save(
         {
             old.auto_mode = Some(HostAutoMode::Disabled);
             old.docker_read_sudo = false;
+            old.sudo_credential = None;
         }
         old.config = host.clone();
     }
@@ -221,6 +223,7 @@ pub(super) fn accept(
     if entry.fingerprint.as_deref() != Some(candidate) {
         entry.auto_mode = Some(HostAutoMode::Disabled);
         entry.docker_read_sudo = false;
+        entry.sudo_credential = None;
     }
     entry.fingerprint = Some(candidate.to_owned());
     Ok(())
