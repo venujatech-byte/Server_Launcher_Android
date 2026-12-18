@@ -3,4 +3,6 @@
     <string name="identity_pick_expired">The account or document selection changed or expired. Check the saved host and choose again.</string>
     <string name="identity_picker_unavailable">The document picker did not open. Try again from this screen.</string>
     <string name="identity_picker_denied">Android denied access to the document picker. No password or key was imported.</string>
+    <string name="identity_password_unreadable">Could not read the selected password file. Choose a readable text file and try again.</string>
+    <string name="identity_password_import_failed">Could not confirm the password was imported. Check the saved host, vault, and single-line text file before trying again.</string>
 </resources>

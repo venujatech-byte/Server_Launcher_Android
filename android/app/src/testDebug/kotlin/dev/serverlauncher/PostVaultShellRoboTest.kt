@@ -1,6 +1,12 @@
 package dev.serverlauncher
 
+import android.app.Activity
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.Intent
+import android.net.Uri
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.activity.compose.setContent
@@ -28,6 +34,7 @@ import dev.serverlauncher.ui.screens.Remote
 import dev.serverlauncher.ui.screens.SETTINGS_CAPTURE_NONCE
 import java.io.File
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -144,6 +151,76 @@ class PostVaultShellRoboTest {
         ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)).assertDoesNotExist()
         back()
         heading(R.string.app_name)
+    }
+
+    class DeniedPasswordDocument : ContentProvider() {
+        val opens = AtomicInteger()
+        override fun onCreate() = true
+        override fun getType(uri: Uri) = "text/plain"
+        override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
+                           selectionArgs: Array<out String>?, sortOrder: String?) = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
+        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+            opens.incrementAndGet()
+            throw SecurityException("fixture-only-provider-details")
+        }
+    }
+
+    @Test fun passwordDocumentCanCancelThenReportReadDenialAndOpenAgain() {
+        val provider = Robolectric.setupContentProvider(DeniedPasswordDocument::class.java,"password.fixture")
+        val host = HostConfig("password-document","Password document host","password.test.invalid",
+            22u,"demo","",true,false,30u,true)
+        show(host)
+        ui.onNode(hasText(text(R.string.edit_remote)) and hasClickAction())
+            .performScrollTo().assertIsDisplayed().performClick()
+        settle()
+        selectEditorTab(R.string.ssh)
+
+        fun launchPicker(): Int {
+            val label = text(R.string.import_password)
+            ui.onNode(hasText(label) and hasClickAction()).performScrollTo().assertIsDisplayed().performClick()
+            ui.onNode(hasText(label) and hasClickAction() and hasAnyAncestor(isDialog()))
+                .assertIsDisplayed().performClick()
+            settle()
+            val chooser = checkNotNull(shadowOf(activity).nextStartedActivityForResult)
+            assertEquals(Intent.ACTION_OPEN_DOCUMENT,chooser.intent.action)
+            assertTrue(chooser.intent.hasCategory(Intent.CATEGORY_OPENABLE))
+            return chooser.requestCode
+        }
+        fun returnPicker(code: Int, result: Int, data: Intent? = null) {
+            owner.pause().stop()
+            assertTrue(activity.activityResultRegistry.dispatchResult(code,result,data))
+            owner.restart().start().resume().visible()
+            settle()
+        }
+        val confirm = hasText(text(R.string.identity_import)) and hasClickAction() and hasAnyAncestor(isDialog())
+        returnPicker(launchPicker(),Activity.RESULT_CANCELED)
+        ui.onNode(confirm).assertDoesNotExist()
+        ui.onNodeWithText(text(R.string.identity_pick_expired)).assertDoesNotExist()
+        assertEquals(0,provider.opens.get())
+
+        val document = Intent().setData(Uri.parse("content://password.fixture/document/fixture-only-path"))
+        returnPicker(launchPicker(),Activity.RESULT_OK,document)
+        ui.onNodeWithText(host.address + ":22 · demo",substring = true,useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(0,provider.opens.get())
+        ui.onNode(confirm).assertIsDisplayed().performClick()
+
+        val notice = text(R.string.identity_password_unreadable)
+        ui.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            ui.onAllNodesWithText(notice).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithText(notice).performScrollTo().assertIsDisplayed()
+        assertEquals(1,provider.opens.get())
+        ui.onNodeWithText("fixture-only-provider-details",substring = true).assertDoesNotExist()
+        ui.onNodeWithText("fixture-only-path",substring = true).assertDoesNotExist()
+        ui.onNodeWithText(text(R.string.password_saved)).assertDoesNotExist()
+
+        returnPicker(launchPicker(),Activity.RESULT_CANCELED)
+        ui.onNodeWithText(notice).assertDoesNotExist()
+        assertEquals(1,provider.opens.get())
     }
 
     @Test fun addAtTheSameAddressCannotUseTheActiveHostsDesktopControls() {

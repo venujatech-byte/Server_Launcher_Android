@@ -20,24 +20,34 @@ import dev.serverlauncher.ui.kit.protectedDialogPolicy
 import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.nav.Host
 import dev.serverlauncher.ui.theme.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import uniffi.server_launcher_core.importIdentity
 import uniffi.server_launcher_core.importSshPassword
 
 internal val identityDialog = DialogProperties(securePolicy = protectedDialogPolicy)
 private class Selection(val choice: FileChoice.Identity, val uri: Uri)
+private class PasswordDocumentUnavailable : Exception()
 
 /** No document bytes are opened on picker return. Confirm the saved account first. */
 @Composable
 internal fun rememberIdentityPicker(a: Actions, host: Host?): (IdentityFile) -> Unit {
     val target = FileScope.current(a).let { if (host == null) it.copy(id = null) else it }
     val current by rememberUpdatedState(target)
+    val latest by rememberUpdatedState(a)
+    val unlock = rememberHostUnlock(a)
     val lifetime = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val resolver = LocalContext.current.contentResolver
     var review by remember(target) { mutableStateOf<Selection?>(null) }
     var failure by remember(target) { mutableIntStateOf(0) }
-    val pick = rememberScopedPicker(a,target,false,{ error ->
+    var importing by remember(target) { mutableStateOf(false) }
+    var importWork by remember(target) { mutableStateOf<Job?>(null) }
+    val pick = rememberScopedPicker(a,target,importing,{ error ->
         failure = when (error) {
             R.string.file_pick_failed -> R.string.identity_picker_unavailable
             R.string.file_provider_error -> R.string.identity_picker_denied
@@ -47,8 +57,10 @@ internal fun rememberIdentityPicker(a: Actions, host: Host?): (IdentityFile) -> 
         if (choice is FileChoice.Identity && target.permits(choice)) review = Selection(choice,documents.single())
         else failure = R.string.identity_pick_expired
     }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { importWork?.cancel() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { review = null }
-    if (failure != 0) Text(s(failure),style = Body,color = Red)
+    if (importing) Text(s(R.string.file_busy),style = Body,color = Muted)
+    else if (failure != 0) Text(s(failure),style = Body,color = Red)
     val selected = review
     val config = host?.config
     if (selected != null && config != null) {
@@ -60,6 +72,51 @@ internal fun rememberIdentityPicker(a: Actions, host: Host?): (IdentityFile) -> 
             IdentityFile.Key -> R.string.import_key
             IdentityFile.Password -> R.string.import_password
         }
+        fun importPassword() {
+            val owner = a.connection
+            val approved = config.copy()
+            val pin = target.pin
+            fun eligible() = owner != null && pin != null && lifetime.isActive &&
+                !latest.preview && !latest.covered && current == target && latest.connection === owner &&
+                owner.host.config == approved && owner.host.info?.fingerprint == pin
+            val start = start@{
+                if (importing) return@start
+                if (!eligible() || lifecycle.currentState != Lifecycle.State.RESUMED) {
+                    failure = R.string.identity_pick_expired
+                    return@start
+                }
+                val write = latest.writeCredential
+                if (write == null) {
+                    failure = R.string.ssh_vault_save_failed
+                    return@start
+                }
+                importing = true
+                importWork = lifetime.launch {
+                    try {
+                        val job = currentCoroutineContext()
+                        val saved = write {
+                            job.ensureActive()
+                            check(eligible())
+                            val document = try { resolver.openFileDescriptor(selected.uri,"r") }
+                            catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { throw PasswordDocumentUnavailable() }
+                            document?.use {
+                                job.ensureActive()
+                                check(eligible())
+                                importSshPassword(approved,checkNotNull(pin),it.fd)
+                            } ?: throw PasswordDocumentUnavailable()
+                        }
+                        if (!saved && eligible()) failure = R.string.identity_password_import_failed
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: PasswordDocumentUnavailable) {
+                        if (eligible()) failure = R.string.identity_password_unreadable
+                    } catch (_: Exception) {
+                        if (eligible()) failure = R.string.identity_password_import_failed
+                    } finally { importing = false }
+                }
+            }
+            if (approved.unlock) unlock(start) else start()
+        }
         val confirm = confirm@{
             if (review !== selected) return@confirm
             review = null
@@ -67,15 +124,15 @@ internal fun rememberIdentityPicker(a: Actions, host: Host?): (IdentityFile) -> 
                 failure = R.string.identity_pick_expired
             } else if (next) {
                 pick(FileChoice.Identity(IdentityFile.Passphrase,selected.uri))
-            } else a.identity {
+            } else if (method == IdentityFile.Password) importPassword()
+            else a.identity {
                 // Recheck after the optional device unlock and any slow document-provider call.
                 check(lifetime.isActive && current == target)
                 val key = selected.choice.encryptedKey
                 checkNotNull(resolver.openFileDescriptor(key ?: selected.uri,"r")).use { file ->
                     key?.let { checkNotNull(resolver.openFileDescriptor(selected.uri,"r")) }.use { pass ->
                         check(lifetime.isActive && current == target)
-                        if (method == IdentityFile.Password) importSshPassword(config,checkNotNull(target.pin),file.fd)
-                        else importIdentity(config.id,file.fd,false,pass?.fd)
+                        importIdentity(config.id,file.fd,false,pass?.fd)
                     }
                 }
             }
@@ -90,5 +147,7 @@ internal fun rememberIdentityPicker(a: Actions, host: Host?): (IdentityFile) -> 
             dismissButton = { TextButton({ review = null }) { Text(s(R.string.cancel_run)) } },
             confirmButton = { TextButton(confirm) { Text(s(if (next) R.string.open else R.string.identity_import)) } })
     }
-    return { method -> failure = 0; pick(FileChoice.Identity(method)) }
+    return { method ->
+        if (!importing) { failure = 0; pick(FileChoice.Identity(method)) }
+    }
 }
