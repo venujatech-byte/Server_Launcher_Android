@@ -44,6 +44,15 @@ private fun ActivityKind.label() = when (this) {
     ActivityKind.Runtime -> R.string.runtime_title
 }
 
+private val activityResultFilters: List<Pair<ActivityResultCode?, Int>> = listOf(
+    null to R.string.activity_all,
+    ActivityResultCode.Warning to R.string.activity_warnings,
+    ActivityResultCode.Failed to R.string.activity_errors,
+    ActivityResultCode.Success to R.string.activity_success,
+    ActivityResultCode.Started to R.string.activity_started,
+    ActivityResultCode.Cancelled to R.string.activity_cancelled,
+)
+
 private fun ActivityResultCode.presentation() = when (this) {
     ActivityResultCode.Started -> Triple(R.string.activity_started, R.drawable.ic_play, Tone.Info)
     ActivityResultCode.Success -> Triple(R.string.activity_success, R.drawable.ic_circle_check, Tone.Good)
@@ -86,7 +95,6 @@ fun ActivityLogs(a: Actions, name: String) {
         val export = rememberActivityExport(a)
         val names = ActivityKind.entries.associateWith { s(it.label()) }
         val results = ActivityResultCode.entries.associateWith { s(it.presentation().first) }
-        val resultFilters = listOf(null, ActivityResultCode.Warning, ActivityResultCode.Failed)
         val matching = remember(journal.events, query, names, results) {
             query.select(journal.events,System.currentTimeMillis(),names::getValue,results::getValue)
         }
@@ -107,9 +115,9 @@ fun ActivityLogs(a: Actions, name: String) {
                 item {
                     ProjectSearch(query.text,s(R.string.activity_search)) { query = query.copy(text = it.take(120)) }
                     Spacer(Modifier.height(14.dp))
-                    SegmentedTabs(listOf(s(R.string.activity_all), s(R.string.activity_warnings),
-                        s(R.string.activity_errors)),resultFilters.indexOf(query.result)) {
-                        query = query.copy(result = resultFilters[it])
+                    SegmentedTabs(activityResultFilters.map { s(it.second) },
+                        activityResultFilters.indexOfFirst { it.first == query.result }) {
+                        query = query.copy(result = activityResultFilters[it].first)
                     }
                     ActivityFilters(query,names) { query = it }
                     Spacer(Modifier.height(12.dp))

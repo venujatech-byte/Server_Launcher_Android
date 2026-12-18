@@ -28,6 +28,20 @@ class ActivityQueryTest {
         assertEquals(emptyList<ActivityEvent>(),query.copy(text = "success").visible())
     }
 
+    @Test fun allTypedResultsCanBeSelectedWithoutChangingSourceTimeOrOrder() {
+        val rows = ActivityResultCode.entries.flatMapIndexed { index,result ->
+            val selected = ActivityEvent(now - 100 + index,ActivityKind.Service,result)
+            listOf(selected.copy(time = boundary - 1),selected,selected.copy(kind = ActivityKind.Security),
+                selected.copy(time = now + 1),selected.copy(time = now - 10 + index))
+        }
+        val base = ActivityQuery(text = "service",source = ActivityKind.Service,period = ActivityPeriod.Hour)
+        for ((index,result) in ActivityResultCode.entries.withIndex()) {
+            val i = index * 5
+            assertEquals(listOf(rows[i + 4],rows[i + 1]),base.copy(result = result).visible(rows))
+        }
+        assertEquals(2 * ActivityResultCode.entries.size,base.visible(rows).size)
+    }
+
     @Test fun rollingWindowsIncludeTheirFirstMillisecondAndExcludeFutureRecords() {
         for (period in ActivityPeriod.entries.filter { it != ActivityPeriod.AnyTime }) {
             val earliest = now - requireNotNull(period.millis)

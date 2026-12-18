@@ -1,5 +1,6 @@
 package dev.serverlauncher.data
 
+import java.time.Instant
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -23,6 +24,27 @@ class ActivityReportTest {
         assertEquals(listOf("Connection","Connection"),json.map { it.jsonObject.getValue("source").jsonPrimitive.content })
         assertEquals(listOf("Success","Started"),json.map { it.jsonObject.getValue("result").jsonPrimitive.content })
         assertTrue(json.all { it.jsonObject.keys == setOf("time_utc","source","result") })
+    }
+
+    @Test fun newlyExposedResultChoicesExportOnlyTheMatchingTypedRows() {
+        val rows = ActivityResultCode.entries.mapIndexed { index,result ->
+            event.copy(time = 1_000L + index,kind = ActivityKind.Service,result = result)
+        }
+        for (result in listOf(ActivityResultCode.Success,ActivityResultCode.Started,ActivityResultCode.Cancelled)) {
+            val picked = rows.single { it.result == result }
+            val visible = ActivityQuery(result = result,source = ActivityKind.Service).select(
+                rows + picked.copy(kind = ActivityKind.Security),10_000,{ it.name },{ it.name })
+            assertEquals(listOf(picked),visible)
+            val utc = Instant.ofEpochMilli(picked.time).toString()
+            assertEquals("Time (UTC)\tSource\tResult\n$utc\tService\t${result.name}\n",
+                visible.report(ActivityFormat.Text))
+            assertEquals("time_utc,source,result\r\n\"$utc\",\"Service\",\"${result.name}\"\r\n",
+                visible.report(ActivityFormat.Csv))
+            val json = Json.parseToJsonElement(visible.report(ActivityFormat.Json)).jsonArray.single().jsonObject
+            assertEquals(setOf("time_utc","source","result"),json.keys)
+            assertEquals(listOf(utc,"Service",result.name),
+                listOf("time_utc","source","result").map { json.getValue(it).jsonPrimitive.content })
+        }
     }
 
     @Test fun csvEscapesQuotesAndDisablesFormulaPrefixesIncludingNegativeYears() {
