@@ -11,7 +11,7 @@ use tokio_rustls::{
     },
 };
 
-fn fixture() -> (TlsAcceptor, [u8; 32]) {
+fn fixture(send_tickets: bool) -> (TlsAcceptor, [u8; 32]) {
     // Both objects travel over an anonymous pipe and are discarded on exit.
     let pair = Command::new("openssl")
         .env("OPENSSL_CONF", "/dev/null")
@@ -30,12 +30,17 @@ fn fixture() -> (TlsAcceptor, [u8; 32]) {
     let pin = Sha256::digest(cert.as_ref()).into();
     let key = PrivateKeyDer::from_pem_slice(&pem).unwrap();
     let provider = certificate::config(pin).unwrap().crypto_provider().clone();
-    let server = ServerConfig::builder_with_provider(provider)
+    let mut server = ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .unwrap()
         .with_no_client_auth()
         .with_single_cert(vec![cert], key)
         .unwrap();
+    if !send_tickets {
+        // A credential-free probe exits as soon as TLS is verified. Do not
+        // send asynchronous session tickets after its orderly TLS close.
+        server.send_tls13_tickets = 0;
+    }
     (TlsAcceptor::from(Arc::new(server)), pin)
 }
 
@@ -86,7 +91,7 @@ async fn first_message(tls: &mut (impl io::AsyncRead + Unpin), mode: RdpSecurity
 #[tokio::test]
 #[ignore = "Runs OpenSSL 3 to create a disposable test leaf in memory"]
 async fn synthetic_pinned_tls() {
-    let (acceptor, pin) = fixture();
+    let (acceptor, pin) = fixture(true);
     for mode in [Nla, XrdpTls] {
         for (good, sharing) in [(false, false), (false, true), (true, false), (true, true)] {
             let (client, mut peer) = io::duplex(32768);
@@ -137,7 +142,7 @@ async fn synthetic_pinned_tls() {
 #[tokio::test]
 #[ignore = "Runs OpenSSL 3 to create a disposable test leaf in memory"]
 async fn transport_probe_verifies_leaf_without_sending_any_login() {
-    let (acceptor, pin) = fixture();
+    let (acceptor, pin) = fixture(false);
     for mode in [Nla, XrdpTls] {
         for good in [true, false] {
             let (client, mut peer) = io::duplex(32_768);
