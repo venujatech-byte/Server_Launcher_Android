@@ -52,7 +52,9 @@ internal suspend fun executeLocalConsole(
         val result = identity()
         currentCoroutineContext().ensureActive()
         report(result)
-    } else executeFixedShell(start = { start(checkNotNull(tool.argv)) }, report = report)
+    } else if (tool.argv == null) {
+        report(ShellResult(ShellState.ToolUnavailable))
+    } else executeFixedShell(start = { start(tool.argv) }, report = report)
 }
 
 internal fun isolatedId(expectedUid: Int, uid: Int, effectiveUid: Int, gid: Int, effectiveGid: Int): ShellResult {

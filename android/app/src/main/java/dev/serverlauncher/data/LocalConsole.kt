@@ -7,6 +7,7 @@ internal val consoleInstance = Regex("console_[0-9a-f]{32}")
 
 internal enum class ConsoleTool(val line: String, val argv: List<String>?) {
     Id("id", null),
+    PtyCheck("pty-check", null),
     Directory("pwd", listOf("/system/bin/toybox", "pwd")),
     Kernel("uname", listOf("/system/bin/toybox", "uname")),
     KernelDetails("uname -a", listOf("/system/bin/toybox", "uname", "-a")),
@@ -27,4 +28,13 @@ internal class ShellAdmission {
         used = true
         return tool
     }
+}
+
+/** Fixed diagnostic only: never returns a device path, descriptor or raw errno. */
+internal fun localPtyMessage(stage: Int): String = when (stage) {
+    0 -> "The isolated process could not open a PTY master."
+    1 -> "The isolated process opened a PTY master but could not prepare its slave."
+    2 -> "The isolated process could not open the PTY slave as a terminal."
+    3 -> "The isolated process opened both PTY ends. No shell or package runtime was started."
+    else -> "PTY capability could not be verified in the isolated process."
 }

@@ -34,6 +34,21 @@ class FixedShellRunTest {
         assertEquals("uid=99042 gid=99042 egid=99043",isolatedId(99042,99042,99042,99042,99043).text)
     }
 
+    @Test(timeout = 4_000) fun ptyCheckCannotFallBackToACommandOrTheLauncherIdentity() = runBlocking {
+        val admission = ShellAdmission()
+        assertNull(admission.claim(SHELL_CONSOLE,"pty-check /dev/ptmx"))
+        val tool = checkNotNull(admission.claim(SHELL_CONSOLE,"pty-check"))
+        assertEquals(ConsoleTool.PtyCheck,tool)
+        assertNull(tool.argv)
+        assertNull(admission.claim(SHELL_CONSOLE,"pty-check"))
+        val shown = mutableListOf<ShellResult>()
+        executeLocalConsole(tool,{ error("PTY check must not start a subprocess") },
+            { error("PTY check must not be substituted with an identity read") },shown::add)
+        assertEquals(listOf(ShellResult(ShellState.ToolUnavailable)),shown)
+        assertTrue(localPtyMessage(2).contains("PTY slave"))
+        assertTrue(localPtyMessage(3).contains("No shell or package runtime was started"))
+    }
+
     @Test(timeout = 4_000) fun otherCommandsDoNotFallBackToAnIdReadWhenExecutionIsDenied() = runBlocking {
         val command = checkNotNull(ShellAdmission().claim(SHELL_CONSOLE,"pwd"))
         val shown = mutableListOf<ShellResult>()

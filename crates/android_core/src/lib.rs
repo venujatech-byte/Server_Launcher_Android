@@ -4,6 +4,8 @@ mod devices;
 mod files;
 mod gate;
 mod listeners;
+#[cfg(any(target_os = "android", test))]
+mod local_pty;
 mod metrics;
 mod packages;
 mod panels;

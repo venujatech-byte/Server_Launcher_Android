@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.*
 import android.os.Process
 import android.system.Os
+import androidx.annotation.Keep
 import java.io.File
 import kotlinx.coroutines.*
 
@@ -39,11 +40,31 @@ class IsolatedShellService : Service() {
             if (recipient != null && binding === owner && isolated() && request.sendingUid == applicationInfo.uid) {
                 val line = request.data.getString(SHELL_COMMAND).orEmpty()
                 admission.claim(request.what, line)?.let { tool ->
-                    owner.work.launch { executeLocalConsole(tool, ::startProcess, ::identity) { send(recipient, it) } }
+                    owner.work.launch {
+                        if (tool == ConsoleTool.PtyCheck) {
+                            val result = ptyCheck()
+                            currentCoroutineContext().ensureActive()
+                            send(recipient,result)
+                        } else executeLocalConsole(tool, ::startProcess, ::identity) { send(recipient, it) }
+                    }
                 }
             }
             true
         }).binder
+    }
+
+    @Keep
+    private external fun inspectLocalPty(): Int
+
+    private fun ptyCheck(): ShellResult {
+        if (!isolated()) return ShellResult(ShellState.ToolUnavailable)
+        val stage = try {
+            System.loadLibrary("server_launcher_core")
+            if (!isolated()) return ShellResult(ShellState.ToolUnavailable)
+            inspectLocalPty()
+        } catch (_: LinkageError) { return ShellResult(ShellState.ToolUnavailable) }
+        catch (_: SecurityException) { return ShellResult(ShellState.ToolUnavailable) }
+        return ShellResult(ShellState.Finished,localPtyMessage(stage),if (stage == 3) 0 else 1)
     }
 
     private fun identity(): ShellResult {
