@@ -15,6 +15,7 @@ import uniffi.server_launcher_core.DesktopListenerState
 import uniffi.server_launcher_core.DesktopServiceStatus
 import uniffi.server_launcher_core.DesktopUnitState
 import uniffi.server_launcher_core.HostConfig
+import uniffi.server_launcher_core.XrdpControl
 
 @Composable
 private fun ManagerCard(title: String, content: @Composable ColumnScope.() -> Unit) = Card(radius = 22) {
@@ -174,11 +175,30 @@ internal fun DesktopManagerManual(target: DesktopServiceTarget) {
 }
 
 @Composable
+private fun EmptyManagerHistory() = ManagerCard(s(R.string.manager_no_changes)) {
+    Text(s(R.string.manager_no_changes_hint),style = Body,color = Muted)
+}
+
+@Composable
+internal fun DesktopXrdpHistory(receipt: XrdpActionReceipt?) {
+    SectionHeader(s(R.string.manager_recent_changes))
+    if (receipt == null) EmptyManagerHistory()
+    else ManagerCard(s(receipt.action.label)) {
+        val observation = when {
+            !receipt.observed -> R.string.manager_xrdp_history_unconfirmed
+            receipt.action == XrdpControl.STOP -> R.string.manager_xrdp_history_inactive
+            else -> R.string.manager_xrdp_history_active
+        }
+        Text(s(observation),style = Body,color = if (receipt.observed) Green else Orange)
+        Text(s(R.string.manager_xrdp_history_this_visit),style = Body,color = Muted)
+    }
+}
+
+@Composable
 internal fun DesktopManagerHistory(start: VncStartReceipt?, enabled: Boolean, export: (() -> Unit)?) {
     SectionHeader(s(R.string.manager_recent_changes))
-    if (start == null) ManagerCard(s(R.string.manager_no_changes)) {
-        Text(s(R.string.manager_no_changes_hint),style = Body,color = Muted)
-    } else ManagerCard(s(R.string.manager_start_vnc)) {
+    if (start == null) EmptyManagerHistory()
+    else ManagerCard(s(R.string.manager_start_vnc)) {
         Text(s(R.string.manager_port,start.port),style = Body,color = Muted)
         Text(s(if (start.listenerVerified) R.string.manager_vnc_start_confirmed else R.string.manager_vnc_start_unconfirmed),
             style = Body,color = if (start.listenerVerified) Green else Orange)

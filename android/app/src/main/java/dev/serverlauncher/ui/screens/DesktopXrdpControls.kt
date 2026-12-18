@@ -34,20 +34,27 @@ internal fun xrdpControls(os: String?, report: DesktopServiceStatus?): List<Xrdp
     }
 }
 
+internal data class XrdpActionReceipt(val action: XrdpControl, val observed: Boolean)
+
+private const val xrdpPreflight = "Reviewed xrdp preflight passed; requesting one service action.\n"
+
 /** Exit zero alone does not confirm this state; the verified SSH peer must return the fixed postcheck. */
-internal fun XrdpControl.checkObservation(output: ExecutionOutput, unconfirmed: String): ExecutionOutput {
-    if (output.exitCode != 0L || output.issue != null) return output
-    val observed = when (this) {
+internal fun XrdpControl.observed(output: ExecutionOutput): Boolean {
+    if (output.exitCode != 0L || output.issue != null || output.truncated) return false
+    return output.stdout == when (this) {
         XrdpControl.START, XrdpControl.RESTART ->
-            "Active xrdp unit and IPv4 loopback listener observed. Desktop login was not tested."
-        XrdpControl.STOP -> "xrdp unit confirmed inactive. No package, startup or data settings were changed."
+            xrdpPreflight + "Active xrdp unit and IPv4 loopback listener observed. Desktop login was not tested.\n"
+        XrdpControl.STOP ->
+            xrdpPreflight + "xrdp unit confirmed inactive. No package, startup or data settings were changed.\n"
     }
-    val expected = "Reviewed xrdp preflight passed; requesting one service action.\n$observed\n"
-    if (!output.truncated && output.stdout == expected) return output
+}
+
+internal fun XrdpControl.checkObservation(output: ExecutionOutput, unconfirmed: String): ExecutionOutput {
+    if (output.exitCode != 0L || output.issue != null || observed(output)) return output
     return ExecutionOutput(exitCode = output.exitCode, truncated = output.truncated, issue = unconfirmed)
 }
 
-private val XrdpControl.label: Int get() = when (this) {
+internal val XrdpControl.label: Int get() = when (this) {
     XrdpControl.START -> R.string.manager_xrdp_start
     XrdpControl.RESTART -> R.string.manager_xrdp_restart
     XrdpControl.STOP -> R.string.manager_xrdp_stop

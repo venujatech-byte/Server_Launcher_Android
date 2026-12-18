@@ -40,6 +40,8 @@ private enum class ManagerTab(val label: Int) {
     Manual(R.string.manager_manual), History(R.string.manager_history),
 }
 
+private class XrdpManagerReview(val action: XrdpControl, val statusVisit: Any, val request: WorkRequest)
+
 /** No setup, administration, port probing or desktop login occurs on entering this page. */
 @Composable
 internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
@@ -69,7 +71,8 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
         }
         var startVnc by remember { mutableStateOf(false) }
         var lastStart by remember { mutableStateOf<VncStartReceipt?>(null) }
-        var xrdpReview by remember { mutableStateOf<WorkRequest?>(null) }
+        var xrdpReview by remember { mutableStateOf<XrdpManagerReview?>(null) }
+        var lastXrdp by remember { mutableStateOf<XrdpActionReceipt?>(null) }
         var xrdpOutput by remember { mutableStateOf<ExecutionOutput?>(null) }
         var work by remember { mutableStateOf<Job?>(null) }
         var report by remember { mutableStateOf<DesktopServiceStatus?>(null) }
@@ -88,15 +91,19 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
             xrdpOutput = null
             task?.cancel()
         }
-        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { clear() }
-        LaunchedEffect(a.covered) { if (a.covered) clear() }
+        fun clearScope() {
+            lastXrdp = null
+            clear()
+        }
+        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { clearScope() }
+        LaunchedEffect(a.covered) { if (a.covered) clearScope() }
         DisposableEffect(view) {
             val tree = view.viewTreeObserver
-            val listener = ViewTreeObserver.OnWindowFocusChangeListener { if (!it) clear() }
+            val listener = ViewTreeObserver.OnWindowFocusChangeListener { if (!it) clearScope() }
             tree.addOnWindowFocusChangeListener(listener)
             onDispose {
                 if (tree.isAlive) tree.removeOnWindowFocusChangeListener(listener)
-                clear()
+                clearScope()
             }
         }
         fun read() {
@@ -131,7 +138,7 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
             if (!target.rdp || work != null || xrdpReview != null || !foreground() || !window.isWindowFocused ||
                 action !in xrdpControls(hostOs,proof)) return
             val next = remoteRequest(current,ActivityKind.Service,action.notice) { it.prepareXrdpControl(action) }
-            xrdpReview = WorkRequest(next.workspace,next.kind,next.notice,{ latest ->
+            val request = WorkRequest(next.workspace,next.kind,next.notice,{ latest ->
                 foreground() && window.isWindowFocused && report === proof &&
                     owner.stats?.os == hostOs && next.matches(latest)
             }) {
@@ -141,6 +148,7 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
                     }
                 }
             }
+            xrdpReview = XrdpManagerReview(action,statusVisit,request)
         }
         val outcome = xrdpOutput
         val review = xrdpReview
@@ -153,7 +161,13 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
             }
             review != null -> {
                 val account = accountEndpoint(config.address,config.port.toInt(),config.user)
-                WorkReview(a,account,review) { returned ->
+                WorkReview(a,account,review.request) { returned ->
+                    // Null means Run was never admitted. The request still needs its original report here.
+                    if (returned != null && xrdpReview === review) {
+                        lastXrdp = if (tab == ManagerTab.Status && statusVisit === review.statusVisit &&
+                            view.isAttachedToWindow && review.request.matches(current))
+                            XrdpActionReceipt(review.action,review.action.observed(returned)) else null
+                    }
                     xrdpReview = null
                     if (returned != null) {
                         // A fresh observation is necessary after every attempted action, even on unknown result.
@@ -219,7 +233,10 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
                                 ManagerTab.Host -> DesktopManagerHost(config,pin,visible,os,uptime,connected)
                                 ManagerTab.Setup -> DesktopManagerSetup(target,visible,os) { selectTab(ManagerTab.Manual) }
                                 ManagerTab.Manual -> DesktopManagerManual(target)
-                                ManagerTab.History -> {
+                                ManagerTab.History -> if (target.rdp) {
+                                    DesktopXrdpHistory(lastXrdp.takeIf { ready &&
+                                        view.isAttachedToWindow && view.hasWindowFocus() })
+                                } else {
                                     val receipt = lastStart
                                     DesktopManagerHistory(receipt,ready,if (receipt == null || exportStart == null) null else {
                                         {

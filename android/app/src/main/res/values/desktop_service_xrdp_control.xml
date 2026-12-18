@@ -11,4 +11,8 @@
     <string name="manager_xrdp_review_restart">Restarting xrdp may disconnect desktop sessions. The action rechecks packaged units, default options and the 127.0.0.1:3389 configuration and listener. It requires existing noninteractive sudo and sends no password.</string>
     <string name="manager_xrdp_review_stop">Stopping xrdp may disconnect desktop sessions. The action rechecks that the packaged unit is active and requires existing noninteractive sudo. It sends no password and changes no packages, boot settings or data.</string>
     <string name="manager_xrdp_unconfirmed">No matching xrdp service state was confirmed. Refresh Status before retrying.</string>
+    <string name="manager_xrdp_history_active">Active xrdp unit and IPv4 loopback listener observed. Desktop login was not tested.</string>
+    <string name="manager_xrdp_history_inactive">The xrdp unit was observed inactive. Desktop login was not tested.</string>
+    <string name="manager_xrdp_history_unconfirmed">Outcome not confirmed.</string>
+    <string name="manager_xrdp_history_this_visit">Latest reviewed xrdp outcome for this manager visit.</string>
 </resources>
