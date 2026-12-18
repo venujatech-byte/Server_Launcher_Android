@@ -26,6 +26,7 @@ import dev.serverlauncher.ui.nav.Host
 import dev.serverlauncher.ui.nav.LauncherPreferences
 import dev.serverlauncher.ui.theme.LauncherTheme
 import java.io.File
+import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -38,7 +39,7 @@ import org.robolectric.annotation.GraphicsMode
 import uniffi.server_launcher_core.*
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36],qualifiers = "en-rUS-w320dp-h480dp-port-mdpi",fontScale = 1.5f)
+@Config(sdk = [36])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DockerContainerLogsRoboTest {
     @get:Rule val ui = createEmptyComposeRule()
@@ -46,7 +47,8 @@ class DockerContainerLogsRoboTest {
     private class Engine : Session(NoHandle) {
         val id = "ab".repeat(32)
         val warning = List(28) { index ->
-            PanelRow("stderr-$index","warning $index " + "fixture detail ".repeat(8),"time $index","","stderr")
+            val time = "2026-12-17T11:10:" + index.toString().padStart(2,'0') + ".012345678Z"
+            PanelRow("stderr-$index","warning $index " + "fixture detail ".repeat(8),time,"","stderr")
         }
         var logReads = 0
         override fun connected() = !uniffiIsDestroyed
@@ -83,7 +85,15 @@ class DockerContainerLogsRoboTest {
         companion object { fun file(context: Context) = File(context.cacheDir,"container-log-fixture.txt") }
     }
 
-    @Test fun scrollingExpandedLogsKeepsControlsAndSavesOnlyTheDisplayedStream() {
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h480dp-port-mdpi",fontScale = 1.5f)
+    fun scrollingExpandedLogsKeepsControlsAndSavesOnlyTheDisplayedStream() = exercise(wide = false)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w800dp-h640dp-land-mdpi")
+    fun wideCollapsedLogCentersTheTimeAndMessageButExpansionRestoresTheFullRow() = exercise(wide = true)
+
+    private fun exercise(wide: Boolean) {
         val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val activity = owner.get()
         val engine = Engine()
@@ -136,10 +146,26 @@ class DockerContainerLogsRoboTest {
                 SemanticsMatcher.expectValue(SemanticsProperties.Role,Role.Switch))
             ui.onNode(hasText(s(R.string.engine_stderr)) and hasClickAction()).performClick()
             ui.waitForIdle()
-            val row = engine.warning[20].title
-            press(row)
+            val row = engine.warning[20]
+            list.performScrollToNode(hasText(row.title))
+            val time = ui.onNodeWithText(row.subtitle,useUnmergedTree = true)
+            val message = ui.onNodeWithText(row.title,useUnmergedTree = true)
+            val timeBox = time.getUnclippedBoundsInRoot()
+            val messageBox = message.getUnclippedBoundsInRoot()
+            if (wide) {
+                assertTrue(abs((timeBox.top.value + timeBox.bottom.value) -
+                    (messageBox.top.value + messageBox.bottom.value)) <= 2f)
+                assertTrue(timeBox.right < messageBox.left)
+            } else assertTrue(timeBox.bottom < messageBox.top)
+            press(row.title)
             ui.onNode(hasClickAction() and SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,
                 s(R.string.engine_hide))).assertIsDisplayed()
+            assertTrue(time.getUnclippedBoundsInRoot().bottom < message.getUnclippedBoundsInRoot().top)
+            if (wide) {
+                assertNull(code)
+                assertEquals(1,engine.logReads)
+                return
+            }
             list.performScrollToNode(hasText(engine.warning.last().title))
             save.assertIsDisplayed().assertIsEnabled()
             refresh.assertIsDisplayed().assertIsOff()

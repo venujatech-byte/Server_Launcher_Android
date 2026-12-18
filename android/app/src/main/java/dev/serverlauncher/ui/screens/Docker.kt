@@ -6,6 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.IconButton
@@ -14,6 +15,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -147,8 +149,7 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
             if (page == EnginePage.Logs) ContainerLogControls(follow,{ follow = it },visible.isNotEmpty()) {
                 save(visible.joinToString("\n") { "${it.subtitle} [${it.state}] ${readableOutput(it.title)}" })
             }
-            LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp),
-                contentPadding = PaddingValues(vertical = 8.dp)) {
+            val listContent: LazyListScope.(Boolean) -> Unit = { inlineLogs ->
                 item {
                     if (top) {
                         DockerSudoReview(a,session,status.error,ownsRead = {
@@ -223,11 +224,20 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
                 itemsIndexed(visible) { _, row ->
                     key(row) {
                         val child = current.child(row)
-                        if (page == EnginePage.Logs) ContainerLine(row)
+                        if (page == EnginePage.Logs) ContainerLine(row,inlineLogs)
                         else EngineRow(page, row, child?.let { { visit(it) } })
                     }
                 }
             }
+            val list: @Composable (Boolean) -> Unit = { inlineLogs ->
+                LazyColumn(Modifier.fillMaxSize(),verticalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(vertical = 8.dp)) { listContent(this,inlineLogs) }
+            }
+            if (page == EnginePage.Logs) BoxWithConstraints(Modifier.fillMaxSize()) {
+                // Leave space for the stream badge, a Docker timestamp and a useful message preview.
+                val inlineWidth = 560.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+                list(constraints.hasBoundedWidth && maxWidth >= inlineWidth)
+            } else list(false)
         }
     }
 }
@@ -273,19 +283,25 @@ private fun ContainerLogControls(follow: Boolean, change: (Boolean) -> Unit, can
 }
 
 @Composable
-private fun ContainerLine(row: PanelRow) {
+private fun ContainerLine(row: PanelRow, inlineLogs: Boolean) {
     var open by remember(row) { mutableStateOf(false) }
     val hint = s(if (open) R.string.engine_hide else R.string.engine_expand)
     val line = readableOutput(row.title)
+    val alignInline = inlineLogs && !open && row.subtitle.length <= 32 && row.subtitle.all { it in ' '..'~' }
     Card(Modifier.semantics { stateDescription = hint }.tap { open = !open }, color = Inset, radius = 12) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatusChip(row.state, if (row.state == "stderr") Tone.Warn else Tone.Info, false)
-                Text(row.subtitle, Modifier.weight(1f), color = Dim, style = Mono)
+                if (alignInline) {
+                    if (row.subtitle.isNotEmpty()) Text(row.subtitle,color = Dim,style = Mono,maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                    Text(line,Modifier.weight(1f),color = Muted,style = Mono,maxLines = 2,
+                        overflow = TextOverflow.Ellipsis)
+                } else Text(row.subtitle, Modifier.weight(1f), color = Dim, style = Mono)
                 Glyph(if (open) R.drawable.ic_chevron_down else R.drawable.ic_chevron_right, Dim, 16)
             }
             if (open) SelectionContainer { Text(line, color = Ink, style = Mono) }
-            else Text(line, color = Muted, style = Mono, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            else if (!alignInline) Text(line, color = Muted, style = Mono, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
