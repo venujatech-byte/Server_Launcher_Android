@@ -1,6 +1,7 @@
 <resources>
     <string name="remote_viewer">Remote desktop</string>
     <string name="viewer_endpoint">One-time connection</string>
+    <string name="viewer_use_vnc_display">Use port %1$d for VNC display %2$s</string>
     <string name="viewer_builtin">Built-in %1$s over SSH</string>
     <string name="viewer_builtin_open">Open built-in %1$s</string>
     <string name="viewer_builtin_host">Connect to a verified SSH host to use the built-in viewer. No separate app is needed.</string>

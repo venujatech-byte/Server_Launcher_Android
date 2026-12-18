@@ -67,7 +67,7 @@ class PostVaultViewerEntryRoboTest {
         }
     }
 
-    private class Owner(private val allowInput: Boolean) : Session(NoHandle) {
+    private class Owner(private val allowInput: Boolean, private val vncPort: Int) : Session(NoHandle) {
         val peer = Peer(allowInput)
         var calls = 0
         var rdp = false
@@ -83,7 +83,7 @@ class PostVaultViewerEntryRoboTest {
         override suspend fun openVnc(
             port: UShort, password: ByteArray, interactive: Boolean, clipboard: Boolean,
         ): DesktopViewer {
-            check(port.toInt() == 5900 && interactive == allowInput && !clipboard && password.size == 4)
+            check(port.toInt() == vncPort && interactive == allowInput && !clipboard && password.size == 4)
             calls++
             return peer
         }
@@ -105,11 +105,12 @@ class PostVaultViewerEntryRoboTest {
 
     @Test fun overviewOpensBuiltInRdpWithoutExternalViewer() = exercise(rdp = true)
     @Test fun overviewOpensBuiltInVncWithoutExternalViewer() = exercise(rdp = false)
+    @Test fun overviewVncDisplayChangesTheDraftPortOnlyOnRequest() = exercise(rdp = false, displayNumber = 1)
 
     @Test fun ordinaryBuiltInRdpScrollIsDeliberateAndBounded() = exercise(rdp = true, input = true)
     @Test fun ordinaryBuiltInVncScrollIsDeliberateAndBounded() = exercise(rdp = false, input = true)
 
-    private fun exercise(rdp: Boolean, input: Boolean = false) {
+    private fun exercise(rdp: Boolean, input: Boolean = false, displayNumber: Int? = null) {
         val key = "uniffi.component.server_launcher_core.libraryOverride"
         val path = System.getenv("LAUNCHER_HOST_CORE")
         assumeTrue("Optional host library for the Shell's activity journal", !path.isNullOrBlank())
@@ -124,7 +125,8 @@ class PostVaultViewerEntryRoboTest {
         val workspaces = Workspaces(hosts = listOf(cfg),active = cfg.id,recent = emptyList(),
             servers = emptyList(),identities = emptyMap(),pins = mapOf(cfg.id to pin))
         var route: Connection? = null
-        val transport = Owner(input)
+        val expectedVncPort = 5900 + (displayNumber ?: 0)
+        val transport = Owner(input,expectedVncPort)
         val auth = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         fun settle() {
             shadowOf(Looper.getMainLooper()).idle()
@@ -164,8 +166,46 @@ class PostVaultViewerEntryRoboTest {
             ui.waitUntil(5_000) { route?.session === transport }
             press(R.string.desktop)
             if (!rdp) press(R.string.vnc)
-            press(activity.getString(R.string.viewer_builtin_open,activity.getString(if (rdp) R.string.rdp else R.string.vnc)))
+            val builtin = activity.getString(R.string.viewer_builtin_open,
+                activity.getString(if (rdp) R.string.rdp else R.string.vnc))
+            if (displayNumber != null) {
+                val port = ui.onNode(hasContentDescription(activity.getString(R.string.port)) and hasSetTextAction())
+                val endpoint = ui.onNode(hasContentDescription(activity.getString(R.string.hostname)) and hasSetTextAction())
+                fun replace(field: SemanticsNodeInteraction, value: String) {
+                    field.performScrollTo().assertIsDisplayed().performTextReplacement(value)
+                    settle()
+                }
+                replace(port,"100")
+                ui.onNodeWithText("for VNC display",substring = true).assertDoesNotExist()
+                replace(port,displayNumber.toString())
+                val usePort = activity.getString(R.string.viewer_use_vnc_display,expectedVncPort,displayNumber.toString())
+                replace(endpoint,"other.test.invalid")
+                action(usePort).assertDoesNotExist()
+                replace(endpoint,cfg.address)
+                action(builtin).assertDoesNotExist()
+                port.assertTextEquals(displayNumber.toString())
+
+                // External/copy handoff still uses the literal number unless the user taps the draft action.
+                press(R.string.viewer_copy)
+                ui.onNode(hasText(cfg.address + ":" + displayNumber,substring = true) and hasAnyAncestor(isDialog()))
+                    .assertIsDisplayed()
+                ui.onNode(hasText(activity.getString(R.string.cancel_run)) and hasAnyAncestor(isDialog()))
+                    .assertIsDisplayed().performClick()
+                settle()
+
+                press(usePort)
+                port.performScrollTo().assertIsDisplayed().assertTextEquals(expectedVncPort.toString())
+                action(usePort).assertDoesNotExist()
+                assertEquals(0,transport.calls)
+                assertNull(shadowOf(activity).nextStartedActivity)
+            }
+            press(builtin)
             viewerWindowFocus(true)
+            if (displayNumber != null) {
+                ui.onNode(hasText("127.0.0.1:" + expectedVncPort,substring = true) and hasAnyAncestor(isDialog()))
+                    .assertIsDisplayed()
+                assertEquals(0,transport.calls)
+            }
             val credentials = ui.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password) and
                 hasAnyAncestor(isDialog()))
             if (rdp) {

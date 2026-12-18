@@ -147,6 +147,28 @@ internal fun DesktopForm(
         FieldRow(s(R.string.hostname),address,onValue = { address = it; error = 0 })
         FieldRow(s(R.string.port),port,last = true,onValue = { port = it; portEdited = true; error = 0 })
     }
+    val owner = a.connection
+    val latest by rememberUpdatedState(a)
+    fun displayPort(current: Actions, value: String): Int? {
+        val host = owner?.host ?: return null
+        val config = host.config ?: return null
+        if (protocol != ViewerProtocol.VNC || !portEdited || copyOnly || value.length !in 1..2 ||
+            current.preview || current.covered || current.deviceWorkspace ||
+            current.connection !== owner || current.workspace != host.id || config.id != host.id ||
+            !hasVerifiedRoute(config.strict,config.address,host.info?.fingerprint)) return null
+        val canonical = vncEditorPort(value) ?: return null
+        return canonical.takeIf { privatePort(protocol,config.address,address,it.toString()) != null }
+    }
+    val entered = port
+    val endpoint = address
+    displayPort(a,entered)?.let { canonical ->
+        TextButton({
+            if (port == entered && address == endpoint && displayPort(latest,entered) == canonical) {
+                port = canonical.toString()
+                error = 0
+            }
+        }) { Text(s(R.string.viewer_use_vnc_display,canonical,entered)) }
+    }
     Spacer(Modifier.height(10.dp))
     val privateSettings = hostSettings.takeIf { profile == null && address == initialAddress }
     PrivateViewer(a,protocol,address,port,png,copyOnly,privateSettings.initialReview(a.connection?.host?.config?.user))
