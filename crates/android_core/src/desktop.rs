@@ -11,6 +11,7 @@ mod protocol;
 mod service;
 #[cfg(test)]
 mod tests;
+mod vnc_start;
 mod xfce;
 
 use crate::{
