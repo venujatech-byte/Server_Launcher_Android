@@ -79,7 +79,6 @@ fun Services(a: Actions, name: String) {
                 val state = files ?: checkNotNull(loaded)
                 RemoteReadStatus(a, state)
                 ServiceManagerCheck(a, user)
-                DesktopServiceLinks(a)
                 if (state.value != null) ProjectSearch(query, s(R.string.service_find)) {
                     if (it.length <= 120) query = it
                 }

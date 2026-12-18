@@ -41,13 +41,15 @@ internal data class DesktopServiceTarget(val protocol: ViewerProtocol, val port:
 }
 
 @Composable
-internal fun DesktopServiceLinks(a: Actions) {
+internal fun DesktopServiceLinks(a: Actions, vncPort: UShort?) {
     val address = a.connection?.host?.config?.address ?: return
     if (a.preview || a.deviceWorkspace || a.openDesktopTarget == null) return
     SectionHeader(s(R.string.manager_group))
     DesktopServiceLink(a,ViewerProtocol.RDP,address,"3389")
-    DesktopServiceLink(a,ViewerProtocol.VNC,address,"5901")
-    Text(s(R.string.manager_vnc_default),style = Body,color = Muted)
+    val port = vncPort?.toInt() ?: 5901
+    DesktopServiceLink(a,ViewerProtocol.VNC,address,port.toString())
+    Text(if (vncPort == null) s(R.string.manager_vnc_default)
+        else s(R.string.manager_vnc_selected,port - 5900,port),style = Body,color = Muted)
 }
 
 @Composable

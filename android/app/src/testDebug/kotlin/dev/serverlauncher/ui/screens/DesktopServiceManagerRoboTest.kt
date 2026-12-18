@@ -53,7 +53,10 @@ class DesktopServiceManagerRoboTest {
     @get:Rule val ui = createEmptyComposeRule()
 
     @Test fun desktopOpensReadOnlyXrdpManagerAndReturnsToViewerDraft() = exercise(rdp = true)
-    @Test fun servicesOpensTigerVncManagerWithClearlySelectedDefault() = exercise(rdp = false)
+    @Test fun desktopNotSystemdOpensTigerVncManagerWithClearlySelectedDefault() =
+        exercise(rdp = false, checkRelocation = true)
+    @Test fun desktopOpensTigerVncManagerAtTheExplicitPrivatePort() =
+        exercise(rdp = false, chosenVncPort = 5907u)
     @Test fun xrdpReadsTheSystemManagerOnlyOnTapAndOnlyForItsCurrentStatusVisit() =
         exercise(rdp = true,readiness = true)
     @Test fun xrdpSetupChecksOnlyTheRequestedUnitInItsFocusedVisit() =
@@ -101,6 +104,7 @@ class DesktopServiceManagerRoboTest {
     private fun exercise(
         rdp: Boolean, start: Boolean = false, export: ExportCase? = null, control: Boolean = false, login: Boolean = false,
         vncEvidence: VncEvidence = VncEvidence.Confirmed, readiness: Boolean = false, setupOverrides: Boolean = false,
+        checkRelocation: Boolean = false, chosenVncPort: UShort? = null,
     ) {
         val libraryOverride = "uniffi.component.server_launcher_core.libraryOverride"
         val path = System.getenv("LAUNCHER_HOST_CORE")
@@ -119,7 +123,7 @@ class DesktopServiceManagerRoboTest {
         val pin = "SHA256:" + "A".repeat(43)
         val initial = Workspaces(hosts = listOf(host),active = host.id,recent = emptyList(),
             servers = emptyList(),identities = emptyMap(),pins = mapOf(host.id to pin))
-        val expectedPort: UShort = if (rdp) 3389u else 5901u
+        val expectedPort: UShort = if (rdp) 3389u else chosenVncPort ?: 5901u
         val expectedProtocol = if (rdp) DesktopServiceKind.XRDP else DesktopServiceKind.TIGER_VNC
         var reads = 0
         var managerReads = 0
@@ -273,8 +277,25 @@ class DesktopServiceManagerRoboTest {
                 auth.launch { saved.load(unlocked = true) { _,_ -> ssh } }
             }
             ui.waitUntil(5_000) { route?.session === ssh }
-            press(text(if (rdp) R.string.desktop else R.string.services))
-            if (!rdp) ui.onNodeWithText(text(R.string.manager_vnc_default)).performScrollTo().assertIsDisplayed()
+            if (checkRelocation) {
+                press(text(R.string.service_title))
+                ui.onNodeWithText(text(R.string.manager_open_xrdp)).assertDoesNotExist()
+                ui.onNodeWithText(text(R.string.manager_open_tigervnc)).assertDoesNotExist()
+                ui.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
+                settle()
+            }
+            press(text(R.string.desktop))
+            if (chosenVncPort != null) {
+                tab(R.string.vnc)
+                ui.onNode(hasContentDescription(text(R.string.port)) and hasSetTextAction())
+                    .performScrollTo().performTextReplacement(chosenVncPort.toString())
+                settle()
+            }
+            if (!rdp) {
+                val selectionNote = if (chosenVncPort == null) text(R.string.manager_vnc_default)
+                    else activity.getString(R.string.manager_vnc_selected,chosenVncPort.toInt() - 5900,chosenVncPort.toInt())
+                ui.onNodeWithText(selectionNote).performScrollTo().assertIsDisplayed()
+            }
             press(text(if (rdp) R.string.manager_open_xrdp else R.string.manager_open_tigervnc))
             assertEquals(0,reads)
             assertEquals(0,managerReads)

@@ -1,5 +1,5 @@
 <resources>
-    <string name="service_title">System services</string>
+    <string name="service_title">systemd</string>
     <string name="service_system">System</string>
     <string name="service_user">User</string>
     <string name="service_find">Find a systemd service</string>
@@ -40,7 +40,7 @@
     <string name="service_cpu_time">CPU time · total</string>
     <string name="project_review_restart">Review restart</string>
     <string name="project_review_stop">Review stop</string>
-    <string name="project_unit_mismatch">This unit does not match a temporary service created for this project. Check its details in System services.</string>
+    <string name="project_unit_mismatch">This unit does not match a temporary service created for this project. Check its details in systemd.</string>
     <string name="service_restarts">Restarts</string>
     <string name="service_result">Result</string>
     <string name="service_unavailable">Actions unavailable</string>

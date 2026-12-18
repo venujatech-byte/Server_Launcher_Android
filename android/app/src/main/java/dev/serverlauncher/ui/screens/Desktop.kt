@@ -104,10 +104,12 @@ private fun DesktopBody(a: Actions, name: String, png: FramePicker?,
         }
         val endpoint = a.connection?.host?.config?.address.orEmpty()
         val binding = desktopBinding(a.connection?.host,a.workspace,endpoint)
-        val settings = snapshot?.profiles?.settings(protocol,binding)
+        val profiles = snapshot?.profiles
+        val settings = profiles?.settings(protocol,binding)
         DesktopForm(a, protocol, endpoint, selection,
             if (snapshot == null) null else { item -> change(true,item) },png,settings,
-            request?.takeIf { it.protocol == protocol }?.port?.toInt())
+            request?.takeIf { it.protocol == protocol }?.port?.toInt(),
+            profiles?.settings(ViewerProtocol.VNC,binding)?.port?.toUShort())
         if (expanded) AlertDialog(onDismissRequest = { expanded = false },properties = viewerDialog,
             title = { Text(s(R.string.viewer_profiles)) },
             text = {
@@ -129,7 +131,7 @@ private fun DesktopBody(a: Actions, name: String, png: FramePicker?,
 internal fun DesktopForm(
     a: Actions, protocol: ViewerProtocol, initialAddress: String, profile: DesktopProfile? = null,
     save: ((DesktopProfile?) -> Unit)? = null, png: FramePicker? = null,
-    hostSettings: HostViewerSettings? = null, requestedPort: Int? = null,
+    hostSettings: HostViewerSettings? = null, requestedPort: Int? = null, savedVncPort: UShort? = null,
 ) = key(a.workspace, protocol, initialAddress, profile, requestedPort) {
     var nickname by remember { mutableStateOf(profile?.nickname.orEmpty()) }
     var address by remember { mutableStateOf(profile?.address ?: initialAddress) }
@@ -175,7 +177,10 @@ internal fun DesktopForm(
     Spacer(Modifier.height(10.dp))
     val privateSettings = hostSettings.takeIf { profile == null && address == initialAddress }
     PrivateViewer(a,protocol,address,port,png,copyOnly,privateSettings.initialReview(a.connection?.host?.config?.user))
-    DesktopServiceLink(a,protocol,address,port)
+    val selectedVncPort = if (protocol == ViewerProtocol.VNC && !copyOnly &&
+        (profile != null || requestedPort != null || portEdited))
+        privatePort(protocol,owner?.host?.config?.address.orEmpty(),address,port) else null
+    DesktopServiceLinks(a,selectedVncPort ?: savedVncPort)
     DesktopServices(a,protocol,address,port)
     Spacer(Modifier.height(12.dp))
     SectionHeader(s(R.string.viewer_external))

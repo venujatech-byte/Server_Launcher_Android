@@ -17,7 +17,7 @@ import dev.serverlauncher.ui.theme.*
 private data class HomeTool(val route: Page, val label: Int, val icon: Int, val tone: Tone)
 
 private val files = HomeTool(Page.Files, R.string.files, R.drawable.ic_folder, Tone.Violet)
-private val services = HomeTool(Page.Services, R.string.services, R.drawable.ic_settings, Tone.Info)
+private val services = HomeTool(Page.Services, R.string.service_title, R.drawable.ic_settings, Tone.Info)
 private val ports = HomeTool(Page.Ports, R.string.ports, R.drawable.ic_network, Tone.Good)
 private val http = HomeTool(Page.Http, R.string.http, R.drawable.ic_globe, Tone.Aqua)
 private val phoneTools = listOf(services, files, ports,

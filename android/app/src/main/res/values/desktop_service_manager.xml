@@ -5,7 +5,8 @@
     <string name="manager_tigervnc">TigerVNC</string>
     <string name="manager_open_xrdp">xrdp service manager</string>
     <string name="manager_open_tigervnc">TigerVNC service manager</string>
-    <string name="manager_vnc_default">TigerVNC opens on default display :1 (port 5901), not a detected display. To check a different port, choose it in Desktop first.</string>
+    <string name="manager_vnc_default">TigerVNC uses default display :1 (port 5901), not a detected display. To use another port, select VNC and enter its private port above.</string>
+    <string name="manager_vnc_selected">TigerVNC uses the selected display :%1$d (port %2$d), not a detected display.</string>
     <string name="manager_status">Status</string>
     <string name="manager_host">Host</string>
     <string name="manager_setup">Setup</string>
