@@ -324,3 +324,23 @@ async fn transport_probe_stops_before_selecting_security_or_sending_login() {
         assert_eq!(observed, b"RFB 003.008\n");
     }
 }
+
+#[tokio::test]
+async fn vnc_login_check_sends_the_challenge_response_without_joining_a_desktop() {
+    for accepted in [false, true] {
+        let (mut probe, mut peer) = io::duplex(128);
+        let mut greeting = welcome();
+        greeting[32] = u8::from(!accepted);
+        peer.write_all(&greeting[..33]).await.unwrap();
+        let outcome = protocol::verify_login(&mut probe, password()).await;
+        assert!(matches!(
+            (accepted, outcome),
+            (true, Ok(())) | (false, Err(Permission))
+        ));
+        drop(probe);
+        let mut received = Vec::new();
+        peer.read_to_end(&mut received).await.unwrap();
+        assert_eq!(&received[..13], b"RFB 003.008\n\x02");
+        assert_eq!(received.len(), 29); // No ClientInit or framebuffer request.
+    }
+}

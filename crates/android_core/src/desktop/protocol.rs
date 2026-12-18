@@ -86,14 +86,24 @@ async fn login(
     io.write_all(&*response).await.map_err(|_| Offline)
 }
 
-pub(super) async fn handshake(
+/// Explicit password test ends at SecurityResult, before the ClientInit
+/// that would join a desktop and request framebuffer access.
+pub(super) async fn verify_login(
     io: &mut (impl AsyncRead + AsyncWrite + Unpin),
     password: Zeroizing<Vec<u8>>,
-) -> Result<Size> {
+) -> Result<()> {
     login(io, password).await?;
     if io.read_u32().await.map_err(|_| Offline)? != 0 {
         return Err(Permission);
     }
+    Ok(())
+}
+
+pub(super) async fn handshake(
+    io: &mut (impl AsyncRead + AsyncWrite + Unpin),
+    password: Zeroizing<Vec<u8>>,
+) -> Result<Size> {
+    verify_login(io, password).await?;
     io.write_u8(1).await.map_err(|_| Offline)?; // Share; don't evict existing viewers.
     let width = io.read_u16().await.map_err(|_| Offline)?;
     let height = io.read_u16().await.map_err(|_| Offline)?;
