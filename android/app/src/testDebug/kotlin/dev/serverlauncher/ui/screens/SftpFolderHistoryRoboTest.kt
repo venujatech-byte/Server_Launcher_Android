@@ -32,6 +32,7 @@ import dev.serverlauncher.ui.nav.LauncherPreferences
 import dev.serverlauncher.ui.nav.Shell
 import java.io.File
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -481,6 +482,139 @@ class SftpFolderHistoryRoboTest {
         } finally {
             lateFocus.complete("")
             lateOwner.complete("")
+            scope.cancel()
+            try { controller.pause().stop().destroy() }
+            finally {
+                if (vault.beginClose(ticket)) vault.closed(ticket)
+                previous?.let { System.setProperty(property,it) } ?: System.clearProperty(property)
+            }
+        }
+    }
+
+    @Test fun compressionUsesSourceProgressUntilTheArchiveIsAcknowledged() = compressAndWaitForAck(1uL)
+    @Test fun completedEmptySourceArchiveStillLabelsTheSourceByteCount() = compressAndWaitForAck(0uL)
+
+    private fun compressAndWaitForAck(bytes: ULong) {
+        val property = "uniffi.component.server_launcher_core.libraryOverride"
+        val path = System.getenv("LAUNCHER_HOST_CORE")
+        assumeTrue("Host fixture library required for real Shell entry",!path.isNullOrBlank())
+        val library = File(requireNotNull(path))
+        require(library.isAbsolute && library.isFile && library.name == System.mapLibraryName("server_launcher_core"))
+        val previous = System.getProperty(property)
+        System.setProperty(property,library.absolutePath)
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val activity = controller.get()
+        val config = HostConfig("zip-fixture","SFTP ZIP fixture","host.test.invalid",22u,"demo","",true,false,30u,true)
+        val pin = "SHA256:" + "A".repeat(43)
+        val workspaces = Workspaces(hosts = listOf(config),active = config.id,recent = emptyList(),
+            servers = emptyList(),identities = emptyMap(),pins = mapOf(config.id to pin))
+        val entry = RemoteEntry("notes.txt",EntryKind.FILE,bytes,1u,384u,1000u,1000u)
+        val reads = AtomicInteger()
+        val archiveBytes = AtomicInteger()
+        val publishing = CompletableDeferred<Unit>()
+        val ack = CompletableDeferred<Unit>()
+        val peer = object : HostPeer() {
+            override suspend fun listRemoteDirectory(path: String): RemoteDirectory {
+                check(path.isEmpty() || path == "/srv/demo")
+                return RemoteDirectory("/srv/demo",listOf(entry),false)
+            }
+            override suspend fun beginRemoteDownload(folder: String, entry: RemoteEntry): RemoteTransfer {
+                assertEquals("/srv/demo",folder)
+                assertEquals("notes.txt",entry.name)
+                assertEquals(bytes,entry.size)
+                assertEquals(1,reads.incrementAndGet())
+                return object : RemoteTransfer(NoHandle) {
+                    private var sent = false
+                    override suspend fun readBlock(): ByteArray {
+                        if (sent || bytes == 0uL) return byteArrayOf()
+                        sent = true
+                        return byteArrayOf(42)
+                    }
+                }
+            }
+            override suspend fun beginRemoteUpload(folder: String, name: String, size: ULong?): RemoteTransfer {
+                assertEquals("/srv/demo",folder)
+                assertEquals("notes.txt.zip",name)
+                checkNotNull(size)
+                assertTrue(size > bytes)
+                return object : RemoteTransfer(NoHandle) {
+                    override suspend fun writeBlock(bytes: ByteArray) { archiveBytes.addAndGet(bytes.size) }
+                    override suspend fun endUpload(publish: Boolean) {
+                        if (!publish) return
+                        assertEquals(size,archiveBytes.get().toULong())
+                        assertTrue(publishing.complete(Unit))
+                        ack.await()
+                    }
+                }
+            }
+        }
+        var connection: Connection? = null
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val vault = VaultLease.owners
+        val ticket = vault.claim(vault.state.value)
+        fun settle() {
+            shadowOf(Looper.getMainLooper()).idle()
+            ui.mainClock.advanceTimeBy(800)
+            ui.waitForIdle()
+        }
+        fun focus(viewRoot: Any) {
+            ui.runOnIdle { Shadow.extract<ShadowViewRootImpl>(viewRoot).callWindowFocusChanged(true) }
+            settle()
+        }
+        fun click(node: SemanticsNodeInteraction) { node.assertIsDisplayed().assertIsEnabled().performClick(); settle() }
+        fun action(id: Int) = ui.onNode(hasText(activity.getString(id)) and hasClickAction())
+        fun reviewAction(id: Int) = ui.onNode(hasText(activity.getString(id)) and hasClickAction() and hasAnyAncestor(isDialog()))
+        fun focusDialog() = focus(checkNotNull(ShadowDialog.getLatestDialog()?.window?.decorView?.parent))
+        try {
+            assertNotEquals(0L,ticket)
+            activity.enableEdgeToEdge()
+            activity.setContent {
+                Shell(emptyList(),linked = false,initial = workspaces,preferences = LauncherPreferences(null),
+                    observeConnection = { connection = it })
+            }
+            settle()
+            ui.runOnIdle {
+                scope.launch {
+                    checkNotNull(connection).load(unlocked = true) { reviewed,fingerprint ->
+                        assertEquals(config,reviewed); assertEquals(pin,fingerprint); peer
+                    }
+                }
+            }
+            ui.waitUntil(5_000) { connection?.session === peer }
+            click(action(R.string.files).performScrollTo())
+            focus(checkNotNull(activity.window.decorView.parent))
+            click(action(R.string.file_browse))
+            val details = activity.getString(R.string.explorer_entry_details,entry.name)
+            ui.waitUntil(5_000) { ui.onAllNodesWithContentDescription(details).fetchSemanticsNodes().isNotEmpty() }
+            click(ui.onNode(hasContentDescription(details) and hasClickAction()))
+            focusDialog()
+            click(reviewAction(R.string.explorer_compress).performScrollTo())
+            focusDialog()
+            assertEquals(0,reads.get())
+            click(reviewAction(R.string.file_confirm))
+            ui.waitUntil(7_000) { publishing.isCompleted }
+            settle()
+            val size = Formatter.formatShortFileSize(activity,bytes.toLong())
+            val completed = activity.getString(R.string.file_finished)
+            ui.onNodeWithText(completed).assertDoesNotExist()
+            ui.onNodeWithText(activity.getString(R.string.file_compress_source_progress,size,size)).assertIsDisplayed()
+            if (bytes != 0uL) {
+                val finalizing = activity.getString(R.string.file_compress_finalizing)
+                ui.onNodeWithText(finalizing).assertIsDisplayed()
+                click(action(R.string.file_remote))
+                val ribbon = activity.getString(R.string.explorer_transfer_title,finalizing,"notes.txt.zip")
+                ui.onNodeWithText(activity.getString(R.string.explorer_percent,100)).assertDoesNotExist()
+                click(ui.onNode(hasText(ribbon) and hasClickAction()))
+            }
+            ack.complete(Unit)
+            ui.waitUntil(7_000) { ui.onAllNodesWithText(completed).fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithText(completed).assertIsDisplayed()
+            val source = activity.getString(R.string.file_compress_source_read,size)
+            ui.onNodeWithText(source,substring = true).assertIsDisplayed()
+            assertEquals(1,reads.get())
+            assertNull(shadowOf(activity).nextStartedActivity)
+        } finally {
+            ack.complete(Unit)
             scope.cancel()
             try { controller.pause().stop().destroy() }
             finally {

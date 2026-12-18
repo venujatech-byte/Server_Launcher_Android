@@ -83,15 +83,19 @@ internal fun Transfers(state: FileWorkspace) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         state.transfer?.let { task ->
             item {
-                SectionHeader(s(task.type.progress),
+                val finalizingZip = task.finalizingZip
+                SectionHeader(s(if (finalizingZip) R.string.file_compress_finalizing else task.type.progress),
                     s(R.string.cancel_run), state::cancel)
                 Text(task.name,color = Ink,style = Label)
                 val size = task.expected
-                if (size == null || size == 0uL) LinearProgressIndicator(Modifier.fillMaxWidth(),color = Blue)
+                if (finalizingZip || size == null || size == 0uL) LinearProgressIndicator(Modifier.fillMaxWidth(),color = Blue)
                 else LinearProgressIndicator(progress = { (task.done.toDouble() / size.toDouble()).toFloat().coerceIn(0f,1f) },
                     modifier = Modifier.fillMaxWidth(),color = Blue)
-                Text(fileSize(task.done) + " / " + fileSize(size),style = Mono,color = Muted)
-                task.speed?.let { Text(s(R.string.file_speed,fileSize(it)),style = Mono,color = Muted) }
+                val done = fileSize(task.done)
+                val total = fileSize(size)
+                Text(if (task.type == TransferType.Compress) s(R.string.file_compress_source_progress,done,total)
+                    else "$done / $total",style = Mono,color = Muted)
+                if (!finalizingZip) task.speed?.let { Text(s(R.string.file_speed,fileSize(it)),style = Mono,color = Muted) }
                 Text(s(R.string.file_keep_open),style = Body,color = Muted)
             }
         }
@@ -111,7 +115,9 @@ internal fun Transfers(state: FileWorkspace) {
                     else -> R.string.file_failed to Tone.Danger
                 }
                 Rows {
-                    ListRow(row.type.icon,row.name,s(row.type.label) + " · " + fileSize(row.done),tone) {
+                    val done = fileSize(row.done)
+                    val amount = if (row.type == TransferType.Compress) s(R.string.file_compress_source_read,done) else done
+                    ListRow(row.type.icon,row.name,s(row.type.label) + " · " + amount,tone) {
                         StatusChip(s(label),tone,false)
                     }
                 }

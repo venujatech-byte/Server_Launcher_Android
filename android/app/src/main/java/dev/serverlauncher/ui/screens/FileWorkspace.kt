@@ -26,7 +26,10 @@ internal data class TransferRow(
     val name: String, val type: TransferType, val expected: ULong?,
     val done: ULong = 0uL, val status: ActivityResultCode = ActivityResultCode.Started,
     val speed: ULong? = null, val skipped: Boolean = false,
-)
+) {
+    val finalizingZip get() = type == TransferType.Compress && status == ActivityResultCode.Started &&
+        expected?.let { it > 0uL && done == it } == true
+}
 
 private fun DocumentTransfer.row() = TransferRow(name,when (this) {
     is DocumentTransfer.Upload -> TransferType.Upload
