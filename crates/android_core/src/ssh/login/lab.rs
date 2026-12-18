@@ -1,6 +1,7 @@
 //! In-memory SSH handshakes, not an account login or a browser test. The
 //! duplex stream cannot resolve a hostname, bind a listener or open a socket.
 use super::*;
+mod sudo_wire;
 use russh::{
     keys::ssh_key::private::Ed25519Keypair,
     server::{self, Auth},
