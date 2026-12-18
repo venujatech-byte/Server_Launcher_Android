@@ -143,6 +143,10 @@ internal class SshTerminalRun(
         shutdown()
     }
 
+    fun end() {
+        if (phase == TerminalPhase.Open && eligible()) finish(R.string.terminal_ended)
+    }
+
     fun retire() {
         if (phase == TerminalPhase.Retired) return
         phase = TerminalPhase.Retired

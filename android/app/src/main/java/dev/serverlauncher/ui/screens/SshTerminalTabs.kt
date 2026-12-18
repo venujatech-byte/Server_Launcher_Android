@@ -39,11 +39,13 @@ internal class SshTerminalDeck(scope: CoroutineScope, session: Session, private 
     private var selected by mutableIntStateOf(0)
     private var next = 1
     private var closed = false
+    var sessionView by mutableStateOf<Any?>(null)
+        private set
     val entries: List<SshTerminalTab> get() = tabs
     val active get() = tabs.firstOrNull { it.id == selected }
     val hasRoom get() = tabs.size < MAX_TABS
     private val make: (Int) -> SshTerminalRun = { id ->
-        SshTerminalRun(scope,session,selected = { selected == id }) { !closed && foreground() }
+        SshTerminalRun(scope,session,selected = { selected == id && sessionView == null }) { !closed && foreground() }
     }
 
     init { draft() }
@@ -54,15 +56,31 @@ internal class SshTerminalDeck(scope: CoroutineScope, session: Session, private 
         selected = id
     }
 
-    fun add() { if (!closed && hasRoom && foreground()) draft() }
+    fun add() { if (!closed && sessionView == null && hasRoom && foreground()) draft() }
 
     fun select(tab: SshTerminalTab) {
-        if (!closed && foreground() && tabs.any { it === tab }) selected = tab.id
+        if (!closed && sessionView == null && foreground() && tabs.any { it === tab }) selected = tab.id
+    }
+
+    fun showSessions() { if (!closed && foreground() && sessionView == null) sessionView = Any() }
+    private fun ownsVisit(visit: Any) = !closed && sessionView === visit && foreground()
+
+    fun hideSessions(visit: Any) { if (ownsVisit(visit)) sessionView = null }
+
+    fun viewSession(visit: Any, tab: SshTerminalTab) {
+        if (!ownsVisit(visit) || tabs.none { it === tab } ||
+            (tab.run.phase != TerminalPhase.Open && tab.run.phase != TerminalPhase.Ended)) return
+        selected = tab.id
+        sessionView = null
+    }
+
+    fun endSession(visit: Any, tab: SshTerminalTab) {
+        if (ownsVisit(visit) && tabs.any { it === tab }) tab.run.end()
     }
 
     /** The caller explicitly closed this tab. Never create a replacement automatically. */
     fun remove(tab: SshTerminalTab) {
-        if (closed || !foreground()) return
+        if (closed || sessionView != null || !foreground()) return
         val index = tabs.indexOf(tab)
         if (index < 0) return
         tab.run.retire()
@@ -73,6 +91,7 @@ internal class SshTerminalDeck(scope: CoroutineScope, session: Session, private 
     fun retire() {
         if (closed) return
         closed = true
+        sessionView = null
         val retiring = tabs.toList()
         tabs.clear()
         selected = 0
@@ -83,7 +102,7 @@ internal class SshTerminalDeck(scope: CoroutineScope, session: Session, private 
 @Composable
 internal fun SshTerminalToolbar(
     title: String, focused: Boolean, room: Boolean, showClear: Boolean, canClear: Boolean,
-    add: () -> Unit, clear: () -> Unit, close: () -> Unit,
+    sessions: () -> Unit, add: () -> Unit, clear: () -> Unit, close: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp),verticalAlignment = Alignment.CenterVertically) {
         IconButton(close) { Glyph(R.drawable.ic_arrow_left,Ink,description = s(R.string.terminal_close)) }
@@ -91,6 +110,9 @@ internal fun SshTerminalToolbar(
             Text(title,Modifier.semantics { heading() },style = Section,color = Ink,maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
             Text(s(R.string.terminal_remote_title),style = Small,color = Muted,maxLines = 1)
+        }
+        IconButton(sessions,enabled = focused) {
+            Glyph(R.drawable.ic_list_tree,if (focused) Ink else Dim,description = s(R.string.terminal_sessions))
         }
         if (showClear) IconButton(clear,enabled = focused && canClear) {
             Glyph(R.drawable.ic_eraser,if (focused && canClear) Ink else Dim,

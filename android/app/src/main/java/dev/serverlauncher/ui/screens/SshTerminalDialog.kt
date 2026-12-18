@@ -89,7 +89,7 @@ private fun SshTerminalDialog(config: HostConfig, pin: String, session: Session,
         onDispose { navigation.removeOnDestinationChangedListener(listen) }
     }
 
-    Dialog(onDismissRequest = leave,properties = DialogProperties(
+    Dialog(onDismissRequest = { deck.sessionView?.let(deck::hideSessions) ?: leave() },properties = DialogProperties(
         dismissOnClickOutside = false,usePlatformDefaultWidth = false,securePolicy = protectedDialogPolicy
     )) {
         val view = LocalView.current
@@ -125,31 +125,36 @@ private fun SshTerminalDialog(config: HostConfig, pin: String, session: Session,
         Box(Modifier.fillMaxSize().background(Background).safeDrawingPadding().imePadding(),
             contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 840.dp).fillMaxSize().padding(horizontal = 12.dp)) {
-                SshTerminalToolbar(config.name,focused,deck.hasRoom,!reviewing,run.output.isNotEmpty(),
-                    { switch(deck::add) },run::clearOutput,leave)
-                SshTerminalTabStrip(deck,focused,{ next ->
-                    if (next !== tab) switch { deck.select(next) }
-                },{ closed ->
-                    deck.remove(closed)
-                    if (deck.active == null) leave()
-                })
-                if (switchBlocked) Text(s(R.string.terminal_tab_pending),style = Small,color = Orange)
-                Box(Modifier.fillMaxWidth().weight(1f).padding(top = 4.dp)) {
-                    if (reviewing) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SectionHeader(s(R.string.fingerprint))
-                        Text(account,color = Ink,style = Mono)
-                        Text(pin.chunked(26).joinToString("\n"),color = Ink,style = Mono)
-                        Text(s(R.string.terminal_review),color = Muted,style = Body)
-                    } else key(tab) {
-                        TerminalOutput(run,tab.scroll,focused)
+                val visit = deck.sessionView
+                if (visit != null) {
+                    SshTerminalSessions(deck,visit,focused,account)
+                } else {
+                    SshTerminalToolbar(config.name,focused,deck.hasRoom,!reviewing,run.output.isNotEmpty(),
+                        { switch(deck::showSessions) },{ switch(deck::add) },run::clearOutput,leave)
+                    SshTerminalTabStrip(deck,focused,{ next ->
+                        if (next !== tab) switch { deck.select(next) }
+                    },{ closed ->
+                        deck.remove(closed)
+                        if (deck.active == null) leave()
+                    })
+                    if (switchBlocked) Text(s(R.string.terminal_tab_pending),style = Small,color = Orange)
+                    Box(Modifier.fillMaxWidth().weight(1f).padding(top = 4.dp)) {
+                        if (reviewing) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            SectionHeader(s(R.string.fingerprint))
+                            Text(account,color = Ink,style = Mono)
+                            Text(pin.chunked(26).joinToString("\n"),color = Ink,style = Mono)
+                            Text(s(R.string.terminal_review),color = Muted,style = Body)
+                        } else key(tab) {
+                            TerminalOutput(run,tab.scroll,focused)
+                        }
                     }
+                    if (reviewing) BottomActions(
+                        s(if (run.phase == TerminalPhase.Opening) R.string.terminal_opening else R.string.terminal_open),
+                        { if (current()) run.open() else close() },
+                        icon = R.drawable.ic_terminal,enabled = focused && run.phase == TerminalPhase.Review
+                    ) else if (run.phase == TerminalPhase.Open) key(tab) { TerminalInput(run,focused,editor) }
                 }
-                if (reviewing) BottomActions(
-                    s(if (run.phase == TerminalPhase.Opening) R.string.terminal_opening else R.string.terminal_open),
-                    { if (current()) run.open() else close() },
-                    icon = R.drawable.ic_terminal,enabled = focused && run.phase == TerminalPhase.Review
-                ) else if (run.phase == TerminalPhase.Open) key(tab) { TerminalInput(run,focused,editor) }
             }
         }
     }

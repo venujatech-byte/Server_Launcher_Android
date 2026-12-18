@@ -37,4 +37,14 @@
     <string name="terminal_ctrl">Ctrl</string>
     <string name="terminal_alt">Alt</string>
     <string name="terminal_modified_letter">Send modified %1$s</string>
+    <string name="terminal_sessions">Sessions</string>
+    <string name="terminal_sessions_back">Back to terminal</string>
+    <string name="terminal_sessions_active">Active</string>
+    <string name="terminal_sessions_finished">Finished</string>
+    <string name="terminal_sessions_no_active">No active SSH terminals.</string>
+    <string name="terminal_sessions_no_finished">No finished SSH terminals.</string>
+    <string name="terminal_sessions_view">View terminal</string>
+    <string name="terminal_sessions_output">View output</string>
+    <string name="terminal_sessions_end">End terminal</string>
+    <string name="terminal_sessions_hint">Only this verified SSH window. Leaving it or losing focus closes its terminals and clears the output. Closing a terminal may leave commands running on the host.</string>
 </resources>
