@@ -21,6 +21,7 @@
     <string name="file_grant_write">Write</string>
     <string name="file_grant_execute">Execute</string>
     <string name="file_applied">Change saved on the host.</string>
+    <string name="file_change_unconfirmed">Change not confirmed. Check the current name or permissions on the host before trying again.</string>
     <string name="file_refresh_failed">Change saved. Refresh to see the updated directory.</string>
     <string name="file_protected">Protected file, system location or permission change. No further action was taken.</string>
     <string name="file_not_text">Preview supports plain UTF-8 text up to 32 KiB without hidden controls.</string>

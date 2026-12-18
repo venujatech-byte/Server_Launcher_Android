@@ -492,12 +492,18 @@ class SftpFolderHistoryRoboTest {
     }
 
     @Test fun acknowledgedRenameCannotPublishAnOldSessionsRefreshNoticeOnItsReplacement() =
-        renameWithFailedRefresh(replace = true)
+        renameOutcome(replace = true)
 
     @Test fun acknowledgedRenameStillReportsSavedWhenItsOwnRefreshFails() =
-        renameWithFailedRefresh(replace = false)
+        renameOutcome(replace = false)
 
-    private fun renameWithFailedRefresh(replace: Boolean) {
+    @Test fun timedOutRenameRequiresAnExplicitInspectionInsteadOfReportingFailureOrSuccess() =
+        renameOutcome(replace = false,opaque = RemoteFileException.TimedOut())
+
+    @Test fun unacknowledgedRenameCannotShowTheWarningInItsReplacementSession() =
+        renameOutcome(replace = true,opaque = RemoteFileException.Unavailable())
+
+    private fun renameOutcome(replace: Boolean, opaque: RemoteFileException? = null) {
         val property = "uniffi.component.server_launcher_core.libraryOverride"
         val path = System.getenv("LAUNCHER_HOST_CORE")
         assumeTrue("Host fixture library required for real Shell entry",!path.isNullOrBlank())
@@ -513,13 +519,16 @@ class SftpFolderHistoryRoboTest {
             servers = emptyList(),identities = emptyMap(),pins = mapOf(config.id to pin))
         val original = RemoteEntry("notes.txt",EntryKind.FILE,1uL,1u,384u,1000u,1000u)
         val requests = mutableListOf<Pair<Session,String>>()
+        val listings = AtomicInteger()
         val refreshing = CompletableDeferred<Unit>()
-        val failRefresh = CompletableDeferred<Unit>()
+        val mutationStarted = CompletableDeferred<Unit>()
+        val releaseRemote = CompletableDeferred<Unit>()
         val peer = object : HostPeer() {
             override suspend fun listRemoteDirectory(path: String): RemoteDirectory {
+                listings.incrementAndGet()
                 if (path == "/srv/demo") {
                     refreshing.complete(Unit)
-                    failRefresh.await()
+                    releaseRemote.await()
                     throw RemoteFileException.Unavailable()
                 }
                 assertEquals("",path)
@@ -532,11 +541,17 @@ class SftpFolderHistoryRoboTest {
                 assertEquals("/srv/demo",destination)
                 assertEquals(original,entry)
                 requests += this to name
+                if (opaque != null) {
+                    mutationStarted.complete(Unit)
+                    releaseRemote.await()
+                    throw opaque
+                }
             }
         }
         val replacement = object : HostPeer() {
             override suspend fun listRemoteDirectory(path: String): RemoteDirectory {
-                assertEquals("",path)
+                listings.incrementAndGet()
+                assertEquals(if (opaque == null) "" else "/srv/demo",path)
                 return RemoteDirectory("/srv/demo",listOf(original.copy(name = "replacement listing.txt")),false)
             }
 
@@ -596,6 +611,41 @@ class SftpFolderHistoryRoboTest {
             settle()
             assertTrue(requests.isEmpty())
             click(dialogAction(R.string.file_confirm))
+            if (opaque != null) {
+                ui.waitUntil(5_000) { mutationStarted.isCompleted }
+                if (replace) {
+                    ui.runOnIdle { checkNotNull(connection).close() }
+                    signIn(replacement)
+                    assertSame(sameConnection,connection)
+                }
+                releaseRemote.complete(Unit)
+                focus(root)
+                val uncertain = activity.getString(R.string.file_change_unconfirmed)
+                if (replace) {
+                    ui.waitUntil(5_000) {
+                        ui.onAllNodesWithText(activity.getString(R.string.file_busy)).fetchSemanticsNodes().isEmpty()
+                    }
+                    ui.onNodeWithText(uncertain).assertDoesNotExist()
+                } else {
+                    ui.waitUntil(5_000) { ui.onAllNodesWithText(uncertain).fetchSemanticsNodes().isNotEmpty() }
+                    ui.onNodeWithText(uncertain).assertIsDisplayed()
+                    ui.onNodeWithText(original.name).assertDoesNotExist()
+                }
+                ui.onNodeWithText(activity.getString(R.string.file_applied)).assertDoesNotExist()
+                ui.onNodeWithText(activity.getString(R.string.file_refresh_failed)).assertDoesNotExist()
+                assertEquals(1,listings.get())
+                assertEquals(listOf(peer to "renamed.txt"),requests)
+                val inspect = if (replace)
+                    ui.onNode(hasContentDescription(activity.getString(R.string.refresh)) and hasClickAction())
+                    else action(R.string.file_browse)
+                click(inspect)
+                val actual = if (replace) "replacement listing.txt" else "renamed.txt"
+                ui.waitUntil(5_000) { ui.onAllNodesWithText(actual).fetchSemanticsNodes().isNotEmpty() }
+                ui.onNodeWithText(actual).assertIsDisplayed()
+                assertEquals(2,listings.get())
+                assertEquals(listOf(peer to "renamed.txt"),requests)
+                return
+            }
             ui.waitUntil(5_000) { refreshing.isCompleted }
             val applied = activity.getString(R.string.file_applied)
             val needsRefresh = activity.getString(R.string.file_refresh_failed)
@@ -608,7 +658,7 @@ class SftpFolderHistoryRoboTest {
                 assertSame(sameConnection,connection)
                 ui.onNodeWithText(applied).assertDoesNotExist()
             }
-            failRefresh.complete(Unit)
+            releaseRemote.complete(Unit)
             focus(root)
             if (replace) {
                 ui.waitUntil(5_000) {
@@ -628,7 +678,7 @@ class SftpFolderHistoryRoboTest {
             ui.onNodeWithText(expectedListing).assertIsDisplayed()
             assertEquals(listOf(peer to "renamed.txt"),requests)
         } finally {
-            failRefresh.complete(Unit)
+            releaseRemote.complete(Unit)
             scope.cancel()
             try { controller.pause().stop().destroy() }
             finally {

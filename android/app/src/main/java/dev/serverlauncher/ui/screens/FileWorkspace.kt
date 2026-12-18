@@ -82,6 +82,13 @@ internal class FileWorkspace(
     val notice get() = mutationNotice?.takeIf(::ownsMutation)?.message ?: transferNotice
 
     private fun ownsMutation(receipt: MutationReceipt) = VaultLease.current(receipt.ticket) && owns(receipt.owner)
+
+    private fun reportMutation(receipt: MutationReceipt, message: Int): Boolean {
+        if (!ownsMutation(receipt)) return false
+        receipt.message = message
+        mutationNotice = receipt
+        return true
+    }
     private fun clearNotices() {
         mutationNotice = null
         transferNotice = 0
@@ -315,10 +322,7 @@ internal class FileWorkspace(
         fun currentMutation() = mutation == null || mutation.owner === session && ownsMutation(mutation)
         fun publish(message: Int) {
             if (mutation == null) transferNotice = message
-            else if (currentMutation()) {
-                mutation.message = message
-                mutationNotice = mutation
-            }
+            else if (mutation.owner === session) reportMutation(mutation,message)
         }
         if (!currentMutation()) return
         publish(R.string.file_applied)
@@ -431,7 +435,15 @@ internal class FileWorkspace(
                 status = ActivityResultCode.Warning
             } catch (e: Exception) {
                 if (unconfirmed()) status = ActivityResultCode.Warning
-                else error = failure(e)
+                else if (mutation != null && !mutation.acknowledged &&
+                    (e is RemoteFileException.TimedOut || e is RemoteFileException.Unavailable || e is RemoteFileException.Failed)) {
+                    // The same transport error can precede the request or follow its application.
+                    status = ActivityResultCode.Warning
+                    if (reportMutation(mutation,R.string.file_change_unconfirmed) && listingOwner === mutation.owner) {
+                        directory = null
+                        listingOwner = null
+                    }
+                } else error = failure(e)
             } finally {
                 finish(status)
                 if (waiting.isNotEmpty()) {

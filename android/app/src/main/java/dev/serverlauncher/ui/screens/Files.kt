@@ -84,7 +84,8 @@ fun Files(
         Spacer(Modifier.height(14.dp))
         if (state.error != 0) Text(s(state.error),Modifier.padding(8.dp),style = Body,color = Red)
         val notice = state.notice
-        if (notice != 0) Text(s(notice),Modifier.padding(8.dp),style = Body,color = Muted)
+        if (notice != 0) Text(s(notice),Modifier.padding(8.dp),style = Body,
+            color = if (notice == R.string.file_change_unconfirmed) Orange else Muted)
         if (state.busy && (state.tab != 2 || state.transfer == null)) {
             SectionHeader(s(R.string.file_busy),s(R.string.cancel_run),state::cancel)
         }
