@@ -99,7 +99,10 @@ class SftpFolderHistoryRoboTest {
             requests += path
             return when (path) {
                 "" -> listing("/srv/demo","inside",EntryKind.DIRECTORY)
-                "/srv/demo/inside" -> listing(path,"inside-" + requests.count { it == path })
+                "/srv/demo/inside" -> RemoteDirectory(path,listOf(
+                    RemoteEntry("inside-" + requests.count { it == path },EntryKind.FILE,12uL,null,null,null,null),
+                    RemoteEntry("tiny.txt",EntryKind.FILE,1uL,null,null,null,null),
+                ),false)
                 "/srv/demo" -> {
                     val held = slow
                     if (held != null) {
@@ -190,6 +193,30 @@ class SftpFolderHistoryRoboTest {
             click(action("inside"))
             ui.onNodeWithText("inside-1").assertIsDisplayed()
             forward.assertIsNotEnabled()
+
+            fun sortLabel(label: Int, ascending: Boolean) =
+                action(activity.getString(if (ascending) R.string.explorer_ascending else R.string.explorer_descending,
+                    activity.getString(label)))
+            fun top(name: String) = ui.onNodeWithText(name).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+            assertTrue(top("inside-1") < top("tiny.txt"))
+            click(sortLabel(R.string.explorer_by_name,true))
+            ui.onAllNodes(isPopup()).assertCountEquals(0)
+            assertTrue(activity.window.decorView.hasWindowFocus())
+            click(action(activity.getString(R.string.explorer_by_size)))
+            assertTrue(top("tiny.txt") < top("inside-1"))
+            click(sortLabel(R.string.explorer_by_size,true))
+            click(edge(R.string.explorer_sort_descending))
+            sortLabel(R.string.explorer_by_size,false).assertIsDisplayed()
+            assertTrue(top("inside-1") < top("tiny.txt"))
+            click(sortLabel(R.string.explorer_by_size,false))
+            edge(R.string.explorer_close_sort).assertIsDisplayed()
+            ui.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
+            settle()
+            sortLabel(R.string.explorer_by_size,false).assertIsDisplayed()
+            edge(R.string.explorer_close_sort).assertDoesNotExist()
+            back.assertIsEnabled()
+            forward.assertIsNotEnabled()
+            assertEquals(listOf("","/srv/demo/inside"),peer.requests)
 
             ui.runOnIdle { peer.missing = true }
             click(back)

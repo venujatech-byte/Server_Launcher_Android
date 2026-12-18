@@ -19,6 +19,9 @@
     <string name="explorer_by_modified">Modified</string>
     <string name="explorer_ascending">%1$s ↑</string>
     <string name="explorer_descending">%1$s ↓</string>
+    <string name="explorer_sort_ascending">Sort ascending</string>
+    <string name="explorer_sort_descending">Sort descending</string>
+    <string name="explorer_close_sort">Close sort options</string>
     <string name="explorer_hidden_off">Hidden off</string>
     <string name="explorer_hidden_on">Hidden on</string>
     <string name="explorer_grid">Show grid</string>

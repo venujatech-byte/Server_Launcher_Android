@@ -174,9 +174,12 @@ internal fun ColumnScope.RemoteFiles(
     val selected = marked?.takeIf { it in rows }?.let { ReviewedFile(folder.path,it) }
     FileExplorerToolbar({ focused && can(it,selected) },{ activate(it,selected) })
     Spacer(Modifier.height(8.dp))
-    FileExplorerFilters(sort,ascending,hidden,grid,selecting,focused && !state.busy,
-        { option -> if (sort == option) ascending = !ascending else { sort = option; ascending = true } },
-        { hidden = !hidden },{ grid = !grid },{ selecting = !selecting; if (!selecting) marked = null })
+    key(owner,folder.path) {
+        FileExplorerFilters(sort,ascending,hidden,grid,selecting,focused && !state.busy,
+            { option -> if (sort != option) { sort = option; ascending = true } },
+            { ascending = !ascending },{ hidden = !hidden },{ grid = !grid },
+            { selecting = !selecting; if (!selecting) marked = null })
+    }
     val clipboard = if (focused && !state.busy) state.preparePaste(owner) else null
     if (clipboard != null) Text(s(if (clipboard.cut) R.string.explorer_cut_hint else R.string.explorer_copied_hint),
         Modifier.padding(top = 5.dp),style = Small,color = Blue)

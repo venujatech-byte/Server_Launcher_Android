@@ -1,5 +1,6 @@
 package dev.serverlauncher.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -27,6 +28,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.serverlauncher.R
 import dev.serverlauncher.data.parentFolder
 import dev.serverlauncher.data.readableOutput
@@ -165,36 +168,59 @@ internal fun FileExplorerToolbar(can: (ExplorerAction) -> Boolean,activate: (Exp
 @Composable
 internal fun FileExplorerFilters(
     sort: ExplorerSort, ascending: Boolean, hidden: Boolean, grid: Boolean, selecting: Boolean, enabled: Boolean,
-    sortBy: (ExplorerSort) -> Unit, showHidden: () -> Unit, changeView: () -> Unit, select: () -> Unit,
+    sortBy: (ExplorerSort) -> Unit, reverse: () -> Unit, showHidden: () -> Unit, changeView: () -> Unit, select: () -> Unit,
 ) {
-    var menu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(SurfaceColor)
-        .horizontalScroll(rememberScrollState()),verticalAlignment = Alignment.CenterVertically) {
-        Box {
-            TextButton({ menu = true },enabled = enabled,contentPadding = PaddingValues(horizontal = 8.dp)) {
-                Text(s(if (ascending) R.string.explorer_ascending else R.string.explorer_descending,s(sort.label)),
-                    style = Body,color = Ink)
-                Spacer(Modifier.width(3.dp))
-                Glyph(R.drawable.ic_chevron_down,Dim,14)
-            }
-            DropdownMenu(expanded = menu && enabled,onDismissRequest = { menu = false }) {
+    var expanded by remember { mutableStateOf(false) }
+    val open = expanded && enabled
+    LaunchedEffect(enabled) { if (!enabled) expanded = false }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { expanded = false }
+    BackHandler(enabled = open) { expanded = false }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(SurfaceColor),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (open) {
+            // A focusable popup would de-focus the Files window and invalidate the folder trail.
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup(),
+                verticalAlignment = Alignment.CenterVertically) {
                 ExplorerSort.entries.forEach { item ->
-                    DropdownMenuItem(text = { Text(s(item.label),color = if (item == sort) Blue else Ink) },
-                        onClick = { menu = false; sortBy(item) })
+                    val checked = item == sort
+                    Box(Modifier.sizeIn(minWidth = 48.dp,minHeight = 48.dp).selectable(checked,role = Role.RadioButton) {
+                        expanded = false
+                        sortBy(item)
+                    }.padding(horizontal = 8.dp),contentAlignment = Alignment.Center) {
+                        Text(s(item.label),style = Body,color = if (checked) Blue else Ink,maxLines = 1)
+                    }
                 }
             }
-        }
-        TextButton(showHidden,enabled = enabled,contentPadding = PaddingValues(horizontal = 6.dp)) {
-            Glyph(if (hidden) R.drawable.ic_files_visible else R.drawable.ic_files_hidden,Dim,18)
-            Spacer(Modifier.width(5.dp))
-            Text(s(if (hidden) R.string.explorer_hidden_on else R.string.explorer_hidden_off),style = Body,color = Ink)
-        }
-        IconButton(changeView,enabled = enabled) {
-            Glyph(if (grid) R.drawable.ic_list else R.drawable.ic_layout_grid,Dim,18,
-                s(if (grid) R.string.explorer_list else R.string.explorer_grid))
-        }
-        TextButton(select,enabled = enabled,contentPadding = PaddingValues(horizontal = 6.dp)) {
-            Text(s(if (selecting) R.string.explorer_done else R.string.explorer_select),style = Body,color = Cyan)
+            IconButton({ expanded = false; reverse() }) {
+                Box(Modifier.rotate(if (ascending) -90f else 90f)) {
+                    Glyph(R.drawable.ic_arrow_left,Blue,18,s(if (ascending)
+                        R.string.explorer_sort_descending else R.string.explorer_sort_ascending))
+                }
+            }
+            IconButton({ expanded = false }) {
+                Glyph(R.drawable.ic_x,Dim,18,s(R.string.explorer_close_sort))
+            }
+        } else {
+            Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment = Alignment.CenterVertically) {
+                TextButton({ expanded = true },enabled = enabled,contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text(s(if (ascending) R.string.explorer_ascending else R.string.explorer_descending,s(sort.label)),
+                        style = Body,color = Ink)
+                    Spacer(Modifier.width(3.dp))
+                    Glyph(R.drawable.ic_chevron_down,Dim,14)
+                }
+                TextButton(showHidden,enabled = enabled,contentPadding = PaddingValues(horizontal = 6.dp)) {
+                    Glyph(if (hidden) R.drawable.ic_files_visible else R.drawable.ic_files_hidden,Dim,18)
+                    Spacer(Modifier.width(5.dp))
+                    Text(s(if (hidden) R.string.explorer_hidden_on else R.string.explorer_hidden_off),style = Body,color = Ink)
+                }
+                IconButton(changeView,enabled = enabled) {
+                    Glyph(if (grid) R.drawable.ic_list else R.drawable.ic_layout_grid,Dim,18,
+                        s(if (grid) R.string.explorer_list else R.string.explorer_grid))
+                }
+                TextButton(select,enabled = enabled,contentPadding = PaddingValues(horizontal = 6.dp)) {
+                    Text(s(if (selecting) R.string.explorer_done else R.string.explorer_select),style = Body,color = Cyan)
+                }
+            }
         }
     }
 }
