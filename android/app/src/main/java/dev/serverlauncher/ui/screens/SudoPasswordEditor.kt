@@ -2,16 +2,21 @@ package dev.serverlauncher.ui.screens
 
 import android.view.ViewTreeObserver
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource as s
@@ -62,6 +67,7 @@ internal fun SudoPasswordEditor(
         val secret = remember { TextFieldState() }
         var review by remember { mutableStateOf<Boolean?>(null) }
         var forgetting by remember { mutableStateOf(false) }
+        var rememberSudo by remember { mutableStateOf(false) }
         var invalid by remember { mutableStateOf(false) }
         var busy by remember { mutableStateOf(false) }
         var notice by remember { mutableIntStateOf(0) }
@@ -71,7 +77,7 @@ internal fun SudoPasswordEditor(
             latest.workspace == config.id && latest.connection === owner && owner.host.config == config &&
             owner.host.info?.fingerprint == pin
         fun foreground(focused: Boolean) = owns() && focused && lifecycle.currentState == Lifecycle.State.RESUMED
-        fun dismiss() { secret.forgetSecret(); review = null; forgetting = false; invalid = false }
+        fun dismiss() { secret.forgetSecret(); review = null; forgetting = false; rememberSudo = false; invalid = false }
         LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { dismiss(); work?.cancel() }
         DisposableEffect(secret) { onDispose { secret.forgetSecret() } }
 
@@ -84,7 +90,10 @@ internal fun SudoPasswordEditor(
                 work = scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     try {
                         val found = withContext(Dispatchers.IO) { check(owns()); remembered(config,pin) }
-                        if (foreground(window.isWindowFocused)) review = found
+                        if (foreground(window.isWindowFocused)) {
+                            rememberSudo = found
+                            review = found
+                        }
                     } catch (e: CancellationException) { throw e }
                     catch (_: Exception) { if (owns()) notice = R.string.sudo_password_status_failed }
                     finally { busy = false }
@@ -94,7 +103,7 @@ internal fun SudoPasswordEditor(
         }
 
         fun submit(expected: Boolean, forget: Boolean, focused: Boolean) {
-            if (busy || review != expected || forget != forgetting || forget && !expected ||
+            if (busy || review != expected || forget != forgetting || (forget && !expected) || (!forget && !rememberSudo) ||
                 !foreground(focused)) return
             val write = latest.writeCredential ?: return
             val bytes = if (forget) null else passwordBytes(secret.text,SUDO_PASSWORD_LIMIT,Char::isISOControl)
@@ -143,17 +152,24 @@ internal fun SudoPasswordEditor(
                     Text(pin,style = Mono)
                     Text(s(if (forgetting) R.string.sudo_password_forget_notice else R.string.sudo_password_review),style = Body)
                     if (!forgetting) {
-                        VaultPasswordField(s(R.string.sudo_password_field),secret,true,SUDO_PASSWORD_LIMIT)
-                        if (invalid) Text(s(R.string.sudo_password_invalid),style = Body,color = Red)
-                        if (expected) {
-                            val dialog = LocalWindowInfo.current
-                            TextButton({
+                        val dialog = LocalWindowInfo.current
+                        Row(Modifier.toggleable(
+                            value = rememberSudo, enabled = dialog.isWindowFocused, role = Role.Checkbox,
+                            onValueChange = { enabled ->
                                 if (review == expected && foreground(dialog.isWindowFocused)) {
                                     secret.forgetSecret()
                                     invalid = false
-                                    forgetting = true
+                                    rememberSudo = enabled
+                                    if (!enabled && expected) forgetting = true
                                 }
-                            },enabled = dialog.isWindowFocused) { Text(s(R.string.sudo_password_forget)) }
+                            },
+                        ), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = rememberSudo, onCheckedChange = null)
+                            Text(s(R.string.sudo_password_remember),style = Body)
+                        }
+                        if (rememberSudo) {
+                            VaultPasswordField(s(R.string.sudo_password_field),secret,true,SUDO_PASSWORD_LIMIT)
+                            if (invalid) Text(s(R.string.sudo_password_invalid),style = Body,color = Red)
                         }
                     }
                 }
@@ -174,7 +190,7 @@ internal fun SudoPasswordEditor(
                 val label = if (forget) R.string.sudo_password_confirm_forget
                     else if (expected) R.string.sudo_password_replace else R.string.sudo_password_save
                 TextButton({ submit(expected,forget,dialog.isWindowFocused) },
-                    enabled = dialog.isWindowFocused && (forget || secret.text.isNotEmpty())) { Text(s(label)) }
+                    enabled = dialog.isWindowFocused && (forget || (rememberSudo && secret.text.isNotEmpty()))) { Text(s(label)) }
             },
             dismissButton = { TextButton(::dismiss) { Text(s(R.string.cancel_run)) } },
         )

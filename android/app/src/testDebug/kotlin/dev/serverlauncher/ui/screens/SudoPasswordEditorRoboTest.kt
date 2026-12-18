@@ -149,6 +149,8 @@ class SudoPasswordEditorRoboTest {
         mount(false)
         assertEquals(0,reads.get())
         review()
+        password.assertDoesNotExist()
+        press(R.string.sudo_password_remember,insideDialog = true)
         password.performScrollTo().assertIsDisplayed().performTextInput("discard")
         ui.onNode(hasText("discard") and !SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
             .assertDoesNotExist()
@@ -156,6 +158,8 @@ class SudoPasswordEditorRoboTest {
         assertTrue(writes.isEmpty())
 
         review()
+        password.assertDoesNotExist()
+        press(R.string.sudo_password_remember,insideDialog = true)
         password.performScrollTo().assertIsDisplayed().assertTextEquals("").performTextInput("  initial-fixture  ")
         assertTrue(writes.isEmpty())
         press(R.string.sudo_password_save,insideDialog = true)
@@ -171,7 +175,7 @@ class SudoPasswordEditorRoboTest {
         assertTrue(checkNotNull(writes[1].second).all { it == 0.toByte() })
 
         review()
-        press(R.string.sudo_password_forget,insideDialog = true)
+        press(R.string.sudo_password_remember,insideDialog = true)
         password.assertDoesNotExist()
         assertEquals(2,writes.size)
         press(R.string.sudo_password_confirm_forget,insideDialog = true)
@@ -183,6 +187,8 @@ class SudoPasswordEditorRoboTest {
     @Test fun focusLossAndVaultRetirementNeverCommitPendingInput() {
         mount(true)
         review()
+        password.assertDoesNotExist()
+        press(R.string.sudo_password_remember,insideDialog = true)
         password.performScrollTo().assertIsDisplayed().performTextInput("discard")
         viewerWindowFocus(false)
         ui.waitForIdle()
@@ -190,6 +196,8 @@ class SudoPasswordEditorRoboTest {
         assertTrue(writes.isEmpty())
 
         review()
+        password.assertDoesNotExist()
+        press(R.string.sudo_password_remember,insideDialog = true)
         password.performScrollTo().assertIsDisplayed().assertTextEquals("").performTextInput("discard-again")
         ui.runOnIdle { assertTrue(owner.beginClose(ticket)) }
         ui.waitForIdle()
