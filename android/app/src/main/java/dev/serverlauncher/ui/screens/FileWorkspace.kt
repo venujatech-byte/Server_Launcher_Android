@@ -31,7 +31,7 @@ internal data class TransferRow(
         expected?.let { it > 0uL && done == it } == true
 }
 
-private fun DocumentTransfer.row() = TransferRow(name,when (this) {
+private fun DocumentTransfer.row() = TransferRow(if (this is DocumentTransfer.Download) destination.displayName else name,when (this) {
     is DocumentTransfer.Upload -> TransferType.Upload
     is DocumentTransfer.Download -> TransferType.Download
     is DocumentTransfer.Copy -> TransferType.Copy

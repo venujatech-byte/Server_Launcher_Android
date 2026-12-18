@@ -821,6 +821,176 @@ class SftpFolderHistoryRoboTest {
         }
     }
 
+    class DownloadDestination : ContentProvider() {
+        val writes = AtomicInteger()
+        override fun onCreate() = true
+        override fun getType(uri: Uri) = "application/octet-stream"
+        override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
+                           selectionArgs: Array<out String>?, sortOrder: String?) =
+            MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE)).apply {
+                assertEquals(document,uri)
+                addRow(arrayOf<Any>(name,file(requireNotNull(context).cacheDir).length()))
+            }
+        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+            assertEquals(document,uri)
+            assertEquals("wt",mode)
+            assertEquals(1,writes.incrementAndGet())
+            return ParcelFileDescriptor.open(file(requireNotNull(context).cacheDir),
+                ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_TRUNCATE)
+        }
+        override fun insert(uri: Uri, values: ContentValues?): Uri = error("unexpected insert")
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = error("unexpected delete")
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int =
+            error("unexpected update")
+
+        companion object {
+            const val authority = "sftp-download.fixture"
+            const val name = "android-copy.txt"
+            val document: Uri = Uri.parse("content://$authority/document/inert-id")
+            fun file(cache: File) = File(cache,"verified-download-fixture.txt")
+        }
+    }
+
+    @Test fun remoteDownloadShowsTheActualAndroidDestinationNameBeforeAndAfterWriting() {
+        val property = "uniffi.component.server_launcher_core.libraryOverride"
+        val path = System.getenv("LAUNCHER_HOST_CORE")
+        assumeTrue("Host fixture library required for real Shell entry",!path.isNullOrBlank())
+        val library = File(requireNotNull(path))
+        require(library.isAbsolute && library.isFile && library.name == System.mapLibraryName("server_launcher_core"))
+        val previous = System.getProperty(property)
+        System.setProperty(property,library.absolutePath)
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val activity = controller.get()
+        val provider = Robolectric.setupContentProvider(DownloadDestination::class.java,DownloadDestination.authority)
+        val local = DownloadDestination.file(activity.cacheDir)
+        val bytes = byteArrayOf(7,42,11)
+        val entry = RemoteEntry("remote.txt",EntryKind.FILE,bytes.size.toULong(),1u,384u,1000u,1000u)
+        val config = HostConfig("sftp-download","Download fixture","host.test.invalid",22u,"demo","",true,false,30u,true)
+        val pin = "SHA256:" + "A".repeat(43)
+        val workspaces = Workspaces(hosts = listOf(config),active = config.id,recent = emptyList(),
+            servers = emptyList(),identities = emptyMap(),pins = mapOf(config.id to pin))
+        val reader = CompletableDeferred<Unit>()
+        val eof = CompletableDeferred<Unit>()
+        val starts = AtomicInteger()
+        val source = object : HostPeer() {
+            override suspend fun listRemoteDirectory(path: String) = RemoteDirectory("/srv/demo",listOf(entry),false)
+        }
+        val peer = object : HostPeer() {
+            override suspend fun beginRemoteDownload(folder: String, entry: RemoteEntry): RemoteTransfer {
+                assertEquals("/srv/demo",folder)
+                assertEquals("remote.txt",entry.name)
+                assertEquals(bytes.size.toULong(),entry.size)
+                assertEquals(1,starts.incrementAndGet())
+                return object : RemoteTransfer(NoHandle) {
+                    private var sent = false
+                    override suspend fun readBlock(): ByteArray {
+                        if (!sent) { sent = true; return bytes.copyOf() }
+                        reader.complete(Unit)
+                        eof.await()
+                        return byteArrayOf()
+                    }
+                }
+            }
+        }
+        var request: Int? = null
+        val registry = object : ActivityResultRegistry() {
+            override fun <I,O> onLaunch(requestCode: Int, contract: ActivityResultContract<I,O>,
+                                        input: I, options: ActivityOptionsCompat?) {
+                check(request == null)
+                val intent = contract.createIntent(activity,input)
+                assertEquals(Intent.ACTION_CREATE_DOCUMENT,intent.action)
+                assertEquals("application/octet-stream",intent.type)
+                assertEquals(entry.name,intent.getStringExtra(Intent.EXTRA_TITLE))
+                request = requestCode
+            }
+        }
+        val picker = object : ActivityResultRegistryOwner { override val activityResultRegistry = registry }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val vault = VaultLease.owners
+        val ticket = vault.claim(vault.state.value)
+        var connection: Connection? = null
+        fun settle() {
+            shadowOf(Looper.getMainLooper()).idle()
+            ui.mainClock.advanceTimeBy(800)
+            ui.waitForIdle()
+        }
+        fun focus(root: Any) {
+            ui.runOnIdle { Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true) }
+            settle()
+        }
+        fun focusDialog() = focus(checkNotNull(ShadowDialog.getLatestDialog()?.window?.decorView?.parent))
+        fun action(id: Int) = ui.onNode(hasText(activity.getString(id)) and hasClickAction())
+        fun download() = ui.onNode(hasText(activity.getString(R.string.file_download)) and hasClickAction() and hasAnyAncestor(isDialog()))
+        fun tap(node: SemanticsNodeInteraction) { node.assertIsDisplayed().assertIsEnabled().performClick(); settle() }
+        fun signIn(owner: Session) {
+            ui.runOnIdle {
+                scope.launch {
+                    checkNotNull(connection).load(unlocked = true) { host,fingerprint ->
+                        assertEquals(config,host); assertEquals(pin,fingerprint); owner
+                    }
+                }
+            }
+            ui.waitUntil(5_000) { connection?.session === owner }
+            settle()
+        }
+        try {
+            assertNotEquals(0L,ticket)
+            activity.enableEdgeToEdge()
+            activity.setContent {
+                CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
+                    Shell(emptyList(),linked = false,initial = workspaces,preferences = LauncherPreferences(null),
+                        observeConnection = { connection = it })
+                }
+            }
+            settle()
+            signIn(source)
+            tap(action(R.string.files).performScrollTo())
+            focus(checkNotNull(activity.window.decorView.parent))
+            tap(action(R.string.file_browse))
+            val details = activity.getString(R.string.explorer_entry_details,entry.name)
+            ui.waitUntil(5_000) { ui.onAllNodesWithContentDescription(details).fetchSemanticsNodes().isNotEmpty() }
+            tap(ui.onNode(hasContentDescription(details) and hasClickAction()))
+            focusDialog()
+            tap(download())
+            ui.waitUntil(5_000) { request != null }
+            ui.runOnIdle {
+                assertTrue(local.createNewFile())
+                val picked = Intent().setData(DownloadDestination.document).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                assertTrue(registry.dispatchResult(checkNotNull(request),Activity.RESULT_OK,picked))
+            }
+            ui.waitUntil(5_000) { connection?.session == null }
+            signIn(peer)
+            val title = activity.getString(R.string.file_review_download)
+            ui.waitUntil(5_000) { ui.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithText("/srv/demo/remote.txt").assertIsDisplayed()
+            ui.onNodeWithText(DownloadDestination.name).assertIsDisplayed()
+            assertEquals(0,starts.get())
+            assertEquals(0,provider.writes.get())
+            focusDialog()
+            tap(download())
+            ui.waitUntil(5_000) { reader.isCompleted }
+            val finished = activity.getString(R.string.file_finished)
+            ui.onNodeWithText(DownloadDestination.name).assertIsDisplayed()
+            ui.onNodeWithText(finished).assertDoesNotExist()
+            eof.complete(Unit)
+            ui.waitUntil(5_000) { ui.onAllNodesWithText(finished).fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithText(DownloadDestination.name).assertIsDisplayed()
+            ui.onNodeWithText(entry.name).assertDoesNotExist()
+            ui.onNodeWithText(DownloadDestination.authority,substring = true).assertDoesNotExist()
+            assertArrayEquals(bytes,local.readBytes())
+            assertEquals(1,starts.get())
+            assertEquals(1,provider.writes.get())
+        } finally {
+            eof.complete(Unit)
+            scope.cancel()
+            try { controller.pause().stop().destroy() }
+            finally {
+                if (vault.beginClose(ticket)) vault.closed(ticket)
+                previous?.let { System.setProperty(property,it) } ?: System.clearProperty(property)
+            }
+        }
+    }
+
     class TransferDocuments : ContentProvider() {
         override fun onCreate() = true
         override fun getType(uri: Uri) = "text/plain"
