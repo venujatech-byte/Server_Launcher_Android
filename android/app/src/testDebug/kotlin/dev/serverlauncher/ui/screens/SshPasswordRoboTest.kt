@@ -328,13 +328,32 @@ class SshPasswordRoboTest {
         ui.onNodeWithText("Import a single-line password file").assertDoesNotExist()
     }
 
-    @Test fun aSavedPasswordIsAnExplicitChoiceAlongsideConnectOnce() {
-        val target = host.copy(identity = uniffi.server_launcher_core.Identity(null,null,true))
-        val a = actions(Connection(target))
+    @Test fun useSavedPasswordPassesTheDisplayedVerifiedRouteWithoutPrompting() {
+        val target = host.copy(config = config.copy(unlock = false),
+            identity = uniffi.server_launcher_core.Identity(null,null,true))
+        var signIns = 0
+        val peer = object : Session(NoHandle) {
+            override fun connected() = true
+            override fun retire() = Unit
+            override suspend fun summary() = Summary("Fixture",42uL,1u,2u,7uL)
+        }
+        val route = Connection(target, openSaved = { reviewed, fingerprint ->
+            assertEquals(target.config, reviewed)
+            assertEquals(pin, fingerprint)
+            signIns++
+            peer
+        }, openAutomatic = { _,_,_ -> error("This action must not auto-connect") })
+        val a = actions(route)
         owner.get().setContent { LauncherTheme { Overview(a,target,info) } }
         ui.onNodeWithText("Use saved password").assertIsDisplayed()
         ui.onNodeWithText("Enter SSH password").assertIsDisplayed()
+        assertEquals(0, signIns)
         field.assertDoesNotExist()
+        press("Use saved password")
+        assertEquals(1, signIns)
+        assertSame(peer,route.session)
+        field.assertDoesNotExist()
+        ui.runOnIdle { route.close() }
     }
 
     @Test fun verifiedSessionWithoutOverviewShowsOnlineUntilRetired() {

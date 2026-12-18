@@ -25,6 +25,7 @@ private fun Session.retireAndClose() {
 internal enum class SshReauth { Saved, PasswordOnce, Tailscale }
 
 class Connection(val host: Host,
+    private val openSaved: suspend (HostConfig,String) -> Session = ::connectSaved,
     private val openAutomatic: suspend (HostConfig,String,HostAutoMode?) -> Session = ::connectSavedAutomatically,
 ) {
     private val lock = Mutex()
@@ -157,7 +158,7 @@ class Connection(val host: Host,
                     val next = when {
                         once != null -> once(config, pin)
                         autoForeground != null -> openAutomatic(config,pin,host.autoMode)
-                        else -> connectSaved(config, pin)
+                        else -> openSaved(config, pin)
                     }
                     if (generation != epoch || !currentCoroutineContext().isActive || autoForeground?.invoke() == false) {
                         next.retireAndClose()
