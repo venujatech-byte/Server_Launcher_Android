@@ -32,6 +32,25 @@ class TerminalRowsTest {
         assertTrue(terminalRows(emptyList()).isEmpty())
     }
 
+    @Test fun colorsFollowUtf16SlicesWithoutStylingTheInsertedRowBreak() {
+        val first = TerminalChunk(0,"A😃\nBC",listOf(TerminalPaintRange(1,5,3)))
+        val second = TerminalChunk(1,"Z",listOf(TerminalPaintRange(0,1,10)))
+        val rows = terminalRows(listOf(first,second))
+        assertEquals(listOf("A😃","BCZ"),rows.map { it.display() })
+        assertEquals(listOf(TerminalPaintRange(1,3,3)),rows.first().colors())
+        assertEquals(listOf(TerminalPaintRange(0,1,3),TerminalPaintRange(2,3,10)),rows.last().colors())
+    }
+
+    @Test fun invalidPaletteBoundsOverlapsAndBrokenSurrogatesArePlain() {
+        val text = "a😃z"
+        fun range(start: Int, end: Int, color: Int = 2) = TerminalPaintRange(start,end,color)
+        assertEquals(listOf(range(1,3)),checkedTerminalColors(text,listOf(range(1,3))))
+        for (invalid in listOf(
+            listOf(range(-1,2)),listOf(range(1,5)),listOf(range(1,2)),listOf(range(2,4)),
+            listOf(range(1,3,17)),listOf(range(0,3),range(1,3)),List(65) { range(0,1) },
+        )) assertTrue(checkedTerminalColors(text,invalid).isEmpty())
+    }
+
     @Test fun oneLongLineUsesAtMostTheRetainedPacketBytes() {
         val fragments = List(15) { index -> TerminalChunk(index.toLong(), "x".repeat(4099)) }
         val rows = terminalRows(fragments)

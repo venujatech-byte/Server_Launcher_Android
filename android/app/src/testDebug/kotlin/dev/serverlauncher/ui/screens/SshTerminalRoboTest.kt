@@ -74,7 +74,8 @@ class SshTerminalRoboTest {
         var sent: String? = null
         var bytes: ByteArray? = null
         var retired = 0
-        override suspend fun nextOutput(): String? = reply.receiveCatching().getOrNull()
+        override suspend fun nextDisplay(): uniffi.server_launcher_core.TerminalDisplay? =
+            reply.receiveCatching().getOrNull()?.let { uniffi.server_launcher_core.TerminalDisplay(it,emptyList()) }
         override suspend fun press(key: TerminalKey) { keys += key; sentOrder += key.name }
         override suspend fun pressModifiedLetter(letter: UByte, ctrl: Boolean, alt: Boolean) {
             chords += Triple(letter,ctrl,alt)

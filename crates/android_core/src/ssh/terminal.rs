@@ -2,10 +2,12 @@
 mod display;
 #[cfg(test)]
 mod lab;
+mod paint;
 
 use super::{Failed, Offline, Permission, RemoteError, Session, Trust};
 use crate::{RUNTIME, tasks::hidden};
-use display::{CHUNK, Display, End, Output};
+use display::{CHUNK, End, Output};
+use paint::Display;
 use russh::{Channel, ChannelMsg, ChannelReadHalf, ChannelWriteHalf, client};
 use std::{
     sync::{
@@ -31,6 +33,20 @@ const TERMINAL_LEASE_LIMIT: usize = 3;
 // Charge each data packet so invisible/tiny output cannot monopolize a worker.
 const OUTPUT_RATE: usize = 512 * 1024;
 
+/// Only display foreground color: no links, control codes, or events.
+#[derive(uniffi::Record)]
+pub struct TerminalColor {
+    pub start: u32,
+    pub end: u32,
+    pub palette: u8,
+}
+
+#[derive(uniffi::Record)]
+pub struct TerminalDisplay {
+    pub text: String,
+    pub colors: Vec<TerminalColor>,
+}
+
 #[derive(Clone, Copy, uniffi::Enum)]
 pub enum TerminalKey {
     Enter,
@@ -50,7 +66,7 @@ pub enum TerminalKey {
 
 impl TerminalKey {
     // Only named keyboard gestures can emit control bytes. send_text stays
-    // ordinary UTF-8, and TERM=dumb output still never interprets escapes.
+    // ordinary UTF-8, and TERM=dumb remains advertised. Only foreground color may be rendered.
     fn bytes(self) -> &'static [u8] {
         match self {
             Self::Enter => b"\r",
@@ -166,6 +182,10 @@ impl Session {
 #[uniffi::export]
 impl SshTerminal {
     pub async fn next_output(self: Arc<Self>) -> Result<Option<String>> {
+        Ok(self.next_display().await?.map(|frame| frame.text))
+    }
+
+    pub async fn next_display(self: Arc<Self>) -> Result<Option<TerminalDisplay>> {
         let _only = self.reading.try_lock().map_err(|_| Failed)?;
         let owner = self.owner.upgrade().ok_or(Offline)?;
         let mut stop = self.stop.subscribe();
@@ -360,10 +380,25 @@ async fn read_output(mut reader: ChannelReadHalf, output: &Output) -> End {
         };
         remaining = left;
         for chunk in data.chunks(CHUNK) {
-            let text = display.decode(chunk);
+            let paint = display.decode(chunk);
             // A running display may briefly fall behind a normal burst. Pause
             // the reader, not the independent writer or revocation branch.
-            if !text.is_empty() && !output.push(text).await {
+            if !paint.text.is_empty()
+                && !output
+                    .push(TerminalDisplay {
+                        text: paint.text,
+                        colors: paint
+                            .spans
+                            .into_iter()
+                            .map(|span| TerminalColor {
+                                start: span.start,
+                                end: span.end,
+                                palette: span.color,
+                            })
+                            .collect(),
+                    })
+                    .await
+            {
                 return End::Failed;
             }
         }

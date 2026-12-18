@@ -49,7 +49,8 @@ class SshTerminalTabsRoboTest {
         val keys = mutableListOf<TerminalKey>()
         val text = mutableListOf<String>()
         var retired = 0
-        override suspend fun nextOutput(): String? = output.receiveCatching().getOrNull()
+        override suspend fun nextDisplay(): uniffi.server_launcher_core.TerminalDisplay? =
+            output.receiveCatching().getOrNull()?.let { uniffi.server_launcher_core.TerminalDisplay(it,emptyList()) }
         override suspend fun sendText(text: ByteArray) { this.text += text.decodeToString() }
         override suspend fun press(key: TerminalKey) { keys += key }
         override fun disconnect() { retired++; output.close() }

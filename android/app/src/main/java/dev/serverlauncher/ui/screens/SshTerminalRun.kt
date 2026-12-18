@@ -11,7 +11,6 @@ import uniffi.server_launcher_core.SshTerminal
 import uniffi.server_launcher_core.TerminalKey
 
 internal enum class TerminalPhase { Review, Opening, Open, Ended, Retired }
-internal data class TerminalChunk(val index: Long, val text: String)
 
 /** One approved session and one output reader; UI calls and publications stay on main. */
 internal class SshTerminalRun(
@@ -46,19 +45,22 @@ internal class SshTerminalRun(
                 peer = next
                 phase = TerminalPhase.Open
                 while (isActive && owns(next)) {
-                    val packet = next.nextOutput()
+                    val packet = next.nextDisplay()
                     if (!isActive || !owns(next)) break
                     if (packet == null) {
                         finish(R.string.terminal_ended)
                         break
                     }
-                    if (packet.reviewedUtf8Size(multiline = true) !in 0..4099) {
+                    if (packet.text.reviewedUtf8Size(multiline = true) !in 0..4099) {
                         finish(R.string.terminal_failed)
                         break
                     }
-                    if (packet.isNotEmpty()) {
+                    if (packet.text.isNotEmpty()) {
                         if (chunks.size == 15) chunks.removeAt(0)
-                        chunks.add(TerminalChunk(index++,packet))
+                        val colors = if (packet.colors.size <= 64) packet.colors.map {
+                            TerminalPaintRange(it.start.toInt(),it.end.toInt(),it.palette.toInt())
+                        } else emptyList()
+                        chunks.add(TerminalChunk(index++,packet.text,checkedTerminalColors(packet.text,colors)))
                     }
                 }
             } catch (e: CancellationException) {

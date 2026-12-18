@@ -14,6 +14,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource as s
@@ -167,7 +170,14 @@ private fun TerminalOutput(run: SshTerminalRun, list: LazyListState, focused: Bo
             if (run.notice != 0) item { Text(s(run.notice),color = Muted,style = Body) }
             else if (rows.isEmpty()) item { Text(s(R.string.terminal_waiting),color = Muted,style = Body) }
             items(rows.asReversed(),key = { it.key }) { row ->
-                Text(remember(row) { row.display() },color = Ink,style = Mono)
+                Text(remember(row) {
+                    buildAnnotatedString {
+                        append(row.display())
+                        for (range in row.colors()) addStyle(
+                            SpanStyle(color = terminalForegrounds[range.palette - 1]),range.start,range.end,
+                        )
+                    }
+                },color = Ink,style = Mono)
             }
         }
         if (focused && away && rows.isNotEmpty()) TextButton(
@@ -176,3 +186,12 @@ private fun TerminalOutput(run: SshTerminalRun, list: LazyListState, focused: Bo
         ) { Text(s(R.string.terminal_latest)) }
     }
 }
+
+
+// A fixed dark-terminal foreground palette. ANSI “black” is deliberately visible.
+private val terminalForegrounds = listOf(
+    Color(0xff9aa2b3),Color(0xffef8896),Color(0xff8ecda0),Color(0xffe5c179),
+    Color(0xff8ab4ff),Color(0xffd8a3eb),Color(0xff85cdd6),Color(0xffcfd6e4),
+    Color(0xffabb5c8),Color(0xffffaab9),Color(0xffa9e6b7),Color(0xffffdb93),
+    Color(0xffa9c8ff),Color(0xffeabcf6),Color(0xffa3e9f0),Color(0xfff1f4fc),
+)

@@ -1,5 +1,26 @@
 package dev.serverlauncher.ui.screens
 
+internal data class TerminalPaintRange(val start: Int, val end: Int, val palette: Int)
+
+internal data class TerminalChunk(
+    val index: Long, val text: String, val colors: List<TerminalPaintRange> = emptyList(),
+) {
+    override fun toString() = "TerminalChunk"
+}
+
+internal fun checkedTerminalColors(text: String, colors: List<TerminalPaintRange>): List<TerminalPaintRange> {
+    if (colors.size > 64) return emptyList()
+    var previous = 0
+    fun boundary(index: Int) = index == 0 || index == text.length ||
+        !(text[index].isLowSurrogate() && text[index - 1].isHighSurrogate())
+    for (color in colors) {
+        if (color.palette !in 1..16 || color.start < previous || color.end <= color.start ||
+            color.end > text.length || !boundary(color.start) || !boundary(color.end)) return emptyList()
+        previous = color.end
+    }
+    return colors
+}
+
 /** An LF-aligned display block. Copies text only when composed, never the whole retained stream. */
 internal data class TerminalRow(val key: Long, private val slices: List<TerminalSlice>) {
     fun display(): String {
@@ -10,10 +31,24 @@ internal data class TerminalRow(val key: Long, private val slices: List<Terminal
         }
     }
 
+    fun colors(): List<TerminalPaintRange> = buildList {
+        var offset = 0
+        for (slice in slices) {
+            for (color in slice.colors) {
+                val first = maxOf(color.start,slice.start)
+                val last = minOf(color.end,slice.end)
+                if (first < last) add(TerminalPaintRange(
+                    offset + first - slice.start,offset + last - slice.start,color.palette,
+                ))
+            }
+            offset += slice.end - slice.start
+        }
+    }
+
     override fun toString() = "TerminalRow"
 }
 
-internal data class TerminalSlice(val source: String, val start: Int, val end: Int) {
+internal data class TerminalSlice(val source: String, val start: Int, val end: Int, val colors: List<TerminalPaintRange>) {
     override fun toString() = "TerminalSlice"
 }
 
@@ -22,20 +57,21 @@ internal data class TerminalSlice(val source: String, val start: Int, val end: I
 internal fun terminalRows(chunks: List<TerminalChunk>): List<TerminalRow> = buildList {
     var slices = mutableListOf<TerminalSlice>()
     var key = 0L
-    fun span(keyHint: Long, text: String, start: Int, end: Int) {
+    fun span(keyHint: Long, chunk: TerminalChunk, start: Int, end: Int) {
         if (slices.isEmpty()) key = keyHint
-        slices.add(TerminalSlice(text,start,end))
+        slices.add(TerminalSlice(chunk.text,start,end,chunk.colors))
     }
-    for ((index,text) in chunks) {
+    for (chunk in chunks) {
+        val (index,text) = chunk
         if (text.isEmpty()) continue
         val newline = text.lastIndexOf('\n')
         if (newline < 0) {
-            span(index * 2,text,0,text.length)
+            span(index * 2,chunk,0,text.length)
         } else {
-            span(index * 2,text,0,newline)
+            span(index * 2,chunk,0,newline)
             add(TerminalRow(key,slices))
             slices = mutableListOf()
-            if (newline + 1 < text.length) span(index * 2 + 1,text,newline + 1,text.length)
+            if (newline + 1 < text.length) span(index * 2 + 1,chunk,newline + 1,text.length)
         }
     }
     if (slices.isNotEmpty()) add(TerminalRow(key,slices))

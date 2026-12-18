@@ -36,6 +36,7 @@ struct Peer {
     close_after_banner: bool,
     burst: bool,
     multiple: bool,
+    color: bool,
 }
 
 impl Peer {
@@ -106,6 +107,11 @@ impl server::Handler for Peer {
         session.channel_success(channel)?;
         session.data(channel, Bytes::from_static(b"Caf\xc3"))?;
         session.data(channel, Bytes::from_static(b"\xa9\r\n"))?;
+        if self.color {
+            session.data(channel, Bytes::from_static(
+                b"\x1b]52;c;aGVsbG8=\x07\x1b]8;;https://fixture.invalid\x1b\\\x1b[6n\x1b[c\x1b[31mred\x1b[0m!\r\n",
+            ))?;
+        }
         if self.burst {
             for _ in 0..BURST_COUNT {
                 session.data(channel, Bytes::from_static(&BURST))?;
@@ -171,6 +177,10 @@ impl Lab {
     }
 
     async fn configured(close_after_banner: bool, burst: bool, multiple: bool) -> Self {
+        Self::fixture(close_after_banner, burst, multiple, false).await
+    }
+
+    async fn fixture(close_after_banner: bool, burst: bool, multiple: bool, color: bool) -> Self {
         let mut seed = Zeroizing::new([0; 32]);
         getrandom::fill(&mut *seed).unwrap();
         let key = PrivateKey::new(Ed25519Keypair::from_seed(&seed).into(), "").unwrap();
@@ -186,6 +196,7 @@ impl Lab {
             close_after_banner,
             burst,
             multiple,
+            color,
         };
         let cfg = server::Config {
             keys: vec![key],
@@ -294,6 +305,33 @@ async fn both_acknowledgements_and_manual_input_on_a_single_channel() {
         let other = lab.connection.handle.channel_open_session().await.unwrap();
         lab.sees(Seen::Open).await;
         other.close().await.unwrap();
+        lab.sees(Seen::Close).await;
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn colored_display_never_answers_remote_clipboard_links_or_terminal_queries() {
+    timeout(Duration::from_secs(8), async {
+        let mut lab = Lab::fixture(false, false, false, true).await;
+        let opening = lab.request().await;
+        let terminal = lab.allow(opening).await;
+        banner(&terminal).await;
+        let frame = terminal.clone().next_display().await.unwrap().unwrap();
+        assert_eq!(frame.text, "red!\n");
+        assert_eq!(frame.colors.len(), 1);
+        let span = &frame.colors[0];
+        assert_eq!((span.start, span.end, span.palette), (0, 3, 2));
+        // This is the only client input, ordered after all peer controls.
+        terminal.clone().press(TerminalKey::Enter).await.unwrap();
+        lab.sees(Seen::Input(vec![b'\r'])).await;
+        assert!(
+            timeout(Duration::from_millis(100), lab.seen.recv())
+                .await
+                .is_err()
+        );
+        terminal.disconnect();
         lab.sees(Seen::Close).await;
     })
     .await

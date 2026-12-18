@@ -1,5 +1,5 @@
 //! Inert TERM=dumb display. Never execute or respond to control strings.
-use super::{Failed, Offline, Result, hidden};
+use super::{Failed, Offline, Result, TerminalDisplay};
 use std::{collections::VecDeque, sync::Mutex, time::Duration};
 use tokio::{
     sync::Notify,
@@ -19,7 +19,7 @@ pub(super) enum End {
 
 #[derive(Default)]
 struct Queue {
-    chunks: VecDeque<String>,
+    chunks: VecDeque<TerminalDisplay>,
     end: Option<End>,
 }
 
@@ -31,8 +31,8 @@ pub(super) struct Output {
 }
 
 impl Output {
-    pub(super) async fn push(&self, text: String) -> bool {
-        if text.len() > CHUNK + 3 {
+    pub(super) async fn push(&self, frame: TerminalDisplay) -> bool {
+        if frame.text.len() > CHUNK + 3 {
             return false;
         }
         // One producer and one consumer. A notification before either future
@@ -46,7 +46,7 @@ impl Output {
                     return false;
                 }
                 if state.chunks.len() < QUEUE {
-                    state.chunks.push_back(text);
+                    state.chunks.push_back(frame);
                     drop(state);
                     self.changed.notify_one();
                     return true;
@@ -79,7 +79,7 @@ impl Output {
         self.space.notify_one();
     }
 
-    fn pop(&self) -> Option<Result<Option<String>>> {
+    fn pop(&self) -> Option<Result<Option<TerminalDisplay>>> {
         let mut state = self.storage.lock().unwrap();
         let was_full = state.chunks.len() == QUEUE;
         if let Some(text) = state.chunks.pop_front() {
@@ -96,7 +96,7 @@ impl Output {
         })
     }
 
-    pub(super) async fn next(&self) -> Result<Option<String>> {
+    pub(super) async fn next(&self) -> Result<Option<TerminalDisplay>> {
         // Only one next_output may wait. Notify retains one permit if it's not
         // polled yet, and the next turn always checks the counted queue first.
         loop {
@@ -109,114 +109,15 @@ impl Output {
     }
 }
 
-#[derive(Default)]
-enum Escape {
-    #[default]
-    Plain,
-    Esc,
-    Csi,
-    ControlString {
-        osc: bool,
-        esc: bool,
-    },
-}
-
-#[derive(Default)]
-pub(super) struct Display {
-    state: Escape,
-    carry: [u8; 3],
-    pending: usize,
-}
-
-impl Display {
-    pub(super) fn decode(&mut self, chunk: &[u8]) -> String {
-        debug_assert!(chunk.len() <= CHUNK);
-        let mut storage = [0; CHUNK + 3];
-        storage[..self.pending].copy_from_slice(&self.carry[..self.pending]);
-        storage[self.pending..self.pending + chunk.len()].copy_from_slice(chunk);
-        let mut bytes = &storage[..self.pending + chunk.len()];
-        self.pending = 0;
-        let mut output = String::with_capacity(bytes.len());
-        loop {
-            match std::str::from_utf8(bytes) {
-                Ok(text) => {
-                    self.visible(text, &mut output);
-                    break;
-                }
-                Err(error) => {
-                    let (valid, rest) = bytes.split_at(error.valid_up_to());
-                    if let Ok(text) = std::str::from_utf8(valid) {
-                        self.visible(text, &mut output);
-                    }
-                    if let Some(n) = error.error_len() {
-                        bytes = &rest[n..];
-                    } else {
-                        self.carry[..rest.len()].copy_from_slice(rest);
-                        self.pending = rest.len();
-                        break;
-                    }
-                }
-            }
-        }
-        output
-    }
-
-    fn visible(&mut self, text: &str, output: &mut String) {
-        use Escape::*;
-        for ch in text.chars() {
-            self.state = match (&self.state, ch) {
-                (Plain, '\x1b') => Esc,
-                (Plain, '\u{009b}') | (Esc, '[') => Csi,
-                (Plain, '\u{009d}') | (Esc, ']') => ControlString {
-                    osc: true,
-                    esc: false,
-                },
-                (Plain, '\u{0090}' | '\u{0098}' | '\u{009e}' | '\u{009f}')
-                | (Esc, 'P' | 'X' | '^' | '_') => ControlString {
-                    osc: false,
-                    esc: false,
-                },
-                (Plain, '\n' | '\t') => {
-                    output.push(ch);
-                    Plain
-                }
-                (Plain, _) => {
-                    if !hidden(ch) {
-                        output.push(ch);
-                    }
-                    Plain
-                }
-                (Esc, '\x1b' | '\x20'..='\x2f') | (Csi, '\x1b') => Esc,
-                (Esc, _) | (Csi, '\x40'..='\x7e') => Plain,
-                (Csi, _) => Csi,
-                (ControlString { .. }, '\u{009c}')
-                | (ControlString { esc: true, .. }, '\\')
-                | (ControlString { osc: true, .. }, '\x07') => Plain,
-                (ControlString { osc, .. }, _) => ControlString {
-                    osc: *osc,
-                    esc: ch == '\x1b',
-                },
-            };
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn split_utf8_and_escape_strings_remain_inert() {
-        let mut display = Display::default();
-        let source =
-            "A東京\x1b[31mB\x1b]52;inert\x1b\\C\u{0090}hidden\x07still hidden\u{009c}D\u{202e}\r\n";
-        let text: String = source
-            .as_bytes()
-            .chunks(1)
-            .map(|chunk| display.decode(chunk))
-            .collect();
-        assert_eq!(text, "A東京BCD\n");
-        assert_eq!(display.decode(b"ok\xffmore\x00"), "okmore");
+    fn plain(text: impl Into<String>) -> TerminalDisplay {
+        TerminalDisplay {
+            text: text.into(),
+            colors: Vec::new(),
+        }
     }
 
     #[tokio::test]
@@ -224,11 +125,11 @@ mod tests {
         use std::task::Poll;
 
         let output = Output::default();
-        assert!(!output.push("x".repeat(CHUNK + 4)).await);
+        assert!(!output.push(plain("x".repeat(CHUNK + 4))).await);
         for n in 0..QUEUE {
-            assert!(output.push(n.to_string()).await);
+            assert!(output.push(plain(n.to_string())).await);
         }
-        let extra = output.push("extra".into());
+        let extra = output.push(plain("extra"));
         tokio::pin!(extra);
         std::future::poll_fn(|cx| {
             assert!(extra.as_mut().poll(cx).is_pending());
@@ -236,13 +137,29 @@ mod tests {
         })
         .await;
         assert!(output.full());
-        assert_eq!(output.next().await.unwrap().as_deref(), Some("0"));
+        assert_eq!(
+            output
+                .next()
+                .await
+                .unwrap()
+                .as_ref()
+                .map(|frame| frame.text.as_str()),
+            Some("0")
+        );
         assert!(extra.await);
         assert!(output.full());
         for n in 1..QUEUE {
-            assert_eq!(output.next().await.unwrap().unwrap(), n.to_string());
+            assert_eq!(output.next().await.unwrap().unwrap().text, n.to_string());
         }
-        assert_eq!(output.next().await.unwrap().as_deref(), Some("extra"));
+        assert_eq!(
+            output
+                .next()
+                .await
+                .unwrap()
+                .as_ref()
+                .map(|frame| frame.text.as_str()),
+            Some("extra")
+        );
     }
 
     #[tokio::test]
@@ -251,9 +168,9 @@ mod tests {
 
         let output = Output::default();
         for _ in 0..QUEUE {
-            assert!(output.push("line".into()).await);
+            assert!(output.push(plain("line")).await);
         }
-        let extra = output.push("extra".into());
+        let extra = output.push(plain("extra"));
         tokio::pin!(extra);
         std::future::poll_fn(|cx| {
             assert!(extra.as_mut().poll(cx).is_pending());
@@ -264,9 +181,17 @@ mod tests {
         assert!(!extra.await);
         assert!(matches!(output.next().await, Err(Offline)));
         let output = Output::default();
-        assert!(output.push("last".into()).await);
+        assert!(output.push(plain("last")).await);
         output.finish(End::Normal);
-        assert_eq!(output.next().await.unwrap().as_deref(), Some("last"));
-        assert_eq!(output.next().await.unwrap(), None);
+        assert_eq!(
+            output
+                .next()
+                .await
+                .unwrap()
+                .as_ref()
+                .map(|frame| frame.text.as_str()),
+            Some("last")
+        );
+        assert!(output.next().await.unwrap().is_none());
     }
 }
