@@ -41,17 +41,17 @@ internal fun Ssh(a: Actions, host: Host?, config: HostConfig, method: SshLogin, 
     val password = method == SshLogin.Password
     val intervals = listOf(0,15,30,60,120)
     val index = intervals.indexOf(config.keepalive.toInt())
+    val scoped = host?.takeIf {
+        val target = it.config
+        a.preview || it.id == a.workspace && target != null && target == a.connection?.host?.config &&
+            target.unlock == config.unlock
+    }
+    val saved = scoped?.takeIf {
+        val target = it.config
+        a.preview || target?.strict == true && target.passwordAuth == password &&
+            (!password || hasVerifiedRoute(true,target.address,it.info?.fingerprint))
+    }
     Rows {
-        val scoped = host?.takeIf {
-            val target = it.config
-            a.preview || it.id == a.workspace && target != null && target == a.connection?.host?.config &&
-                target.unlock == config.unlock
-        }
-        val saved = scoped?.takeIf {
-            val target = it.config
-            a.preview || target?.strict == true && target.passwordAuth == password &&
-                (!password || hasVerifiedRoute(true,target.address,it.info?.fingerprint))
-        }
         if (method != SshLogin.Tailscale && (!password || saved != null && saved.identity?.hasPassword != true))
             IdentityField(a,saved,password)
         if (!a.preview) scoped?.takeIf { it.identity?.hasPassword == true }?.let { ForgetSshPassword(a,it) }
@@ -65,6 +65,7 @@ internal fun Ssh(a: Actions, host: Host?, config: HostConfig, method: SshLogin, 
         }
         ToggleRow(R.drawable.ic_lock,s(R.string.require_unlock),s(R.string.before_loading),config.unlock) { update(config.copy(unlock = it)) }
     }
+    if (!a.preview && method != SshLogin.Tailscale && saved != null) SudoPasswordEditor(a,saved)
     if (!a.preview && host != null) HostAutoSettings(a,host)
     if (method != SshLogin.Tailscale) {
         Spacer(Modifier.height(18.dp))
