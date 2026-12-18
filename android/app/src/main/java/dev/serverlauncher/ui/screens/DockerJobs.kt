@@ -4,6 +4,7 @@ import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -16,8 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource as s
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -242,8 +242,8 @@ private fun LazyListScope.stepGroups(steps: List<DockerStep>, expanded: MutableM
         for (step in rows) {
             val open = expanded[step.id] == true
             item(key = "docker-step:${step.id}") {
-                val hint = s(if (open) R.string.engine_hide else R.string.engine_expand)
-                Card(Modifier.semantics { stateDescription = hint }.tap { expanded[step.id] = !open }, radius = 10) {
+                val label = s(if (open) R.string.engine_collapse_step else R.string.engine_expand_step)
+                Card(Modifier.clickable(role = Role.Button,onClickLabel = label) { expanded[step.id] = !open }, radius = 10) {
                     Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Glyph(if (open) R.drawable.ic_chevron_down else R.drawable.ic_chevron_right, Dim, 15)
@@ -254,7 +254,12 @@ private fun LazyListScope.stepGroups(steps: List<DockerStep>, expanded: MutableM
                     }
                 }
             }
-            if (open) outputBlocks(outputChunks(step.output), keyPrefix = "docker-log:${step.id}")
+            if (open) {
+                if (step.output.isEmpty()) item(key = "docker-log:${step.id}:empty") {
+                    Text(s(R.string.engine_step_no_lines),Modifier.fillMaxWidth().background(Inset).padding(14.dp),
+                        style = Body,color = Muted)
+                } else outputBlocks(outputChunks(step.output), keyPrefix = "docker-log:${step.id}")
+            }
         }
     }
 }

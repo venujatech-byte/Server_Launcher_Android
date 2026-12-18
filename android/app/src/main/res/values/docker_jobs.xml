@@ -5,6 +5,9 @@
     <string name="engine_clear_jobs">Clear</string>
     <string name="engine_job_summary">Overview</string>
     <string name="engine_steps">Steps</string>
+    <string name="engine_expand_step">Expand log details</string>
+    <string name="engine_collapse_step">Collapse log details</string>
+    <string name="engine_step_no_lines">No additional log lines in this capture.</string>
     <string name="engine_raw">Raw</string>
     <string name="engine_copy">Copy</string>
     <string name="engine_save_log">Save log</string>

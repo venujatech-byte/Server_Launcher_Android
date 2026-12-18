@@ -3,9 +3,11 @@ package dev.serverlauncher.ui.screens
 import android.os.Looper
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.fragment.app.FragmentActivity
+import dev.serverlauncher.R
 import dev.serverlauncher.data.EngineChange
 import dev.serverlauncher.data.EngineJob
 import dev.serverlauncher.data.ExecutionOutput
@@ -35,11 +37,16 @@ class DockerLiveStepsRoboTest {
         val activity = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val identity = Any()
         val live = mutableStateOf(true)
-        fun snapshot(label: String) = EngineJob(EngineChange.Build, 1L, ExecutionOutput(label, ""))
+        fun snapshot(label: String) = EngineJob(EngineChange.Build,1L,ExecutionOutput(label,"",truncated = label == "first"))
         val current = mutableStateOf(snapshot("first"))
         fun rows(label: String) = (1..16).map { number ->
+            val child = when {
+                number == 12 -> "$label detail"
+                number == 11 && label == "header filled" -> "newly captured matching child"
+                else -> ""
+            }
             DockerStep("step$number", if (number == 12) "$label step" else "[$label] Fixture $number",
-                "Dockerfile", "#$number", "Done", "", if (number == 12) "$label detail" else "")
+                "Dockerfile", "#$number", "Done", "", child)
         }
         val delays = listOf("superseded", "before overview", "before raw", "raw latest", "before cover",
             "before final").associateWith { CompletableDeferred<List<DockerStep>>() }
@@ -101,6 +108,10 @@ class DockerLiveStepsRoboTest {
             }
             list.performScrollToNode(hasText(text))
         }
+        fun assertAction(text: String, label: Int) {
+            val node = ui.onNode(hasText(text) and hasClickAction()).assertIsDisplayed().fetchSemanticsNode()
+            assertEquals(activity.get().getString(label),node.config[SemanticsActions.OnClick].label)
+        }
         fun openStep(label: String) {
             scrollToPublished(label, "#12 $label step")
             tap("#12 $label step")
@@ -116,6 +127,29 @@ class DockerLiveStepsRoboTest {
             }
             see(counts)
             tap("Logs")
+            val noChild = activity.get().getString(R.string.engine_step_no_lines)
+            see(activity.get().getString(R.string.execution_limit))
+            val header = "#11 [first] Fixture 11"
+            scrollToPublished("first",header)
+            assertAction(header,R.string.engine_expand_step)
+            ui.onNodeWithText(noChild).assertDoesNotExist()
+            tap(header)
+            list.performScrollToNode(hasText(noChild))
+            see(noChild)
+            scrollToPublished("first",header)
+            assertAction(header,R.string.engine_collapse_step)
+
+            change("header filled")
+            scrollToPublished("header filled","newly captured matching child")
+            see("newly captured matching child")
+            ui.onNodeWithText(noChild).assertDoesNotExist()
+            scrollToPublished("header filled","#12 header filled step")
+            assertAction("#12 header filled step",R.string.engine_expand_step)
+            ui.onNodeWithText("header filled detail").assertDoesNotExist()
+            scrollToPublished("header filled","#11 [header filled] Fixture 11")
+            assertAction("#11 [header filled] Fixture 11",R.string.engine_collapse_step)
+            tap("#11 [header filled] Fixture 11")
+            change("first")
             openStep("first")
             change("superseded")
             waitForParse("superseded")
@@ -177,6 +211,9 @@ class DockerLiveStepsRoboTest {
             waitForParse("before final", finished = true)
             scrollToPublished("final", "#12 final step")
             see("#12 final step")
+            assertAction("#12 final step",R.string.engine_expand_step)
+            ui.onNodeWithText("final detail").assertDoesNotExist()
+            openStep("final")
             releaseLate("before final")
             ui.onNodeWithText(updating).assertDoesNotExist()
             ui.onNodeWithText("#12 retired step").assertDoesNotExist()
