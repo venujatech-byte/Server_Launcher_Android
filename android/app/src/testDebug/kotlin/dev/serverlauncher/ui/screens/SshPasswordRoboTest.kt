@@ -11,6 +11,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -77,6 +78,20 @@ class SshPasswordRoboTest {
         ui.waitForIdle()
     }
 
+    private fun tab(label: String) = ui.onNode(hasText(label) and
+        SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+
+    private fun selectTab(label: String) {
+        tab(label).performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        ui.waitForIdle()
+        tab(label).assertIsSelected()
+    }
+
+    private fun enter(label: String, text: String) {
+        ui.onNode(hasContentDescription(label) and hasSetTextAction())
+            .performScrollTo().assertIsDisplayed().performTextReplacement(text)
+    }
+
     @Test fun addOffersPasswordWithoutAskingForAFileOrSecretBeforeTrust() {
         val a = actions(null)
         // Model the content area of a small phone, then the remaining height with the IME open.
@@ -84,10 +99,12 @@ class SshPasswordRoboTest {
         owner.get().setContent { LauncherTheme {
             Box(Modifier.size(320.dp, if (keyboard) 268.dp else 480.dp)) { General(a, null, false) }
         } }
-        ui.onNodeWithText("Password").assertIsDisplayed().performClick()
-        ui.onNodeWithText("Password").assertIsSelected()
+        tab("General").assertIsSelected()
+        tab("Password").assertDoesNotExist()
         ui.runOnIdle { keyboard = true }
-        ui.onAllNodes(hasSetTextAction())[1].performScrollTo().performTextInput("demo.invalid")
+        enter("Host", "demo.invalid")
+        selectTab("SSH")
+        selectTab("Password")
         ui.onNodeWithText("Verify host").assertIsDisplayed()
         ui.onNodeWithText("Import a single-line password file").assertDoesNotExist()
         field.assertDoesNotExist()
@@ -170,22 +187,26 @@ class SshPasswordRoboTest {
                 }
             }
         } }
-        fun enter(label: String, text: String) {
-            ui.onNode(hasContentDescription(label) and hasSetTextAction())
-                .performScrollTo().assertIsDisplayed().performTextReplacement(text)
-        }
-        press(if (password) "Password" else "Tailscale")
+        val method = if (password) "Password" else "Tailscale"
+        tab("General").assertIsSelected()
+        tab(method).assertDoesNotExist()
         ui.runOnIdle { keyboard = true }
         enter("Display name", config.name)
         enter("Host", target.address)
+        enter("User", config.user)
+        selectTab("SSH")
+        selectTab(method)
         if (!password) {
+            selectTab("General")
             enter("Port", "2200")
             ui.onNodeWithText("Tailscale SSH needs port 22.").assertIsDisplayed()
             ui.onNodeWithText("Verify host").assertIsNotEnabled()
             ui.onNodeWithText("Save host").assertDoesNotExist()
             enter("Port", "22")
+            selectTab("SSH")
+            tab(method).assertIsSelected()
         }
-        enter("User", config.user)
+        ui.onNodeWithText("Import a single-line password file").assertDoesNotExist()
         field.assertDoesNotExist()
         ui.onNodeWithText("Verify host").assertIsDisplayed().assertIsEnabled().performClick()
         ui.runOnIdle { keyboard = false }
