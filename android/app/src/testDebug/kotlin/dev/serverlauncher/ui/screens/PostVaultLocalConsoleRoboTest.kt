@@ -25,6 +25,7 @@ import dev.serverlauncher.data.ShellResult
 import dev.serverlauncher.data.ShellState
 import dev.serverlauncher.data.VaultLease
 import dev.serverlauncher.data.VaultOwners
+import dev.serverlauncher.data.localPtyMessage
 import dev.serverlauncher.ui.nav.LauncherPreferences
 import dev.serverlauncher.ui.nav.Page
 import dev.serverlauncher.ui.nav.Shell
@@ -254,7 +255,10 @@ class PostVaultLocalConsoleRoboTest {
         fun choose(option: Pair<Int,String>) {
             val (label,exact) = option
             val before = lines.toList()
-            dialogAction(activity.getString(label)).performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+            val text = activity.getString(label)
+            ui.onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
+                .performScrollToNode(hasText(text) and hasClickAction())
+            dialogAction(text).assertIsDisplayed().assertIsEnabled().performClick()
             settle()
             field.assertTextEquals(exact)
             dialogAction(activity.getString(R.string.once)).assertDoesNotExist()
@@ -287,8 +291,15 @@ class PostVaultLocalConsoleRoboTest {
             settle()
             assertEquals(index + 1,lines.size)
             assertEquals(option.second,lines.last())
-            ui.runOnIdle { finish(index,output) }
+            val expected = if (option == pipe) ShellResult(ShellState.Finished,
+                "The isolated Android shell received two test inputs and returned the expected response over pipes. No interactive shell was opened.",0)
+            else ShellResult(ShellState.Finished,localPtyMessage(2),1)
+            ui.runOnIdle { finish(index,expected) }
             settle()
+            ui.onNodeWithText(activity.getString(R.string.local_console_output)).assertIsDisplayed()
+            marker(expected.text).assertIsDisplayed()
+            ui.onNodeWithText(activity.getString(R.string.local_console_exit,expected.exitCode)).assertIsDisplayed()
+            assertEquals(index + 1,lines.size)
         }
         assertEquals(listOf(pipe.second,pty.second),lines)
         verifyNoShareOrFallback()
