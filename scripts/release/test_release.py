@@ -138,8 +138,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(release.plan(self.sha, "43", release.tags(), {})[0], "0.0.2")
 
     def make_assets(self):
-        directory = Path("signed")
-        directory.mkdir()
+        directory = Path(tempfile.mkdtemp(prefix="signed-", dir="."))
         lines = []
         for ext in ("aab", "apks", "apk"):
             f = directory / f"server-launcher-0.0.1.{ext}"
@@ -181,17 +180,23 @@ class ReleaseTest(unittest.TestCase):
             release.publish(directory, self.version, self.sha, self.body, None, True, False)
         cmd.assert_not_called()
 
-    def publish_fixture(self, **edit):
+    def publish_fixture(self, *, tag_body=None, draft_body=None, resume=False, forbid_upload=False, **edit):
         directory = self.make_assets()
-        draft = {"draft": True, "id": 12, "tag_name": self.version, "body": self.body}
+        body = self.body if tag_body is None else tag_body
+        draft = {"draft": True, "id": 12, "tag_name": self.version,
+                 "body": body if draft_body is None else draft_body}
         tag = {"sha": "f" * 40, "object": {"sha": self.sha, "type": "commit"},
-               "message": self.body, "tag": self.version}
+               "message": body, "tag": self.version}
         calls = []
 
         def api(*args, data=None):
             self.assertEqual(args[0], "gh")
             calls.append((args, data))
+            if resume:
+                self.assertNotIn("POST", args)
             if args[1] == "release":
+                self.assertFalse(forbid_upload, "edited draft reached the asset upload")
+                self.assertEqual("--clobber" in args, resume)
                 draft.update(edit)
                 draft["assets"] = [{"name": f.name, "digest": "sha256:" + hashlib.sha256(f.read_bytes()).hexdigest()}
                                    for f in directory.iterdir()]
@@ -204,7 +209,7 @@ class ReleaseTest(unittest.TestCase):
             return json.dumps(tag if "/git/" in args[2] else draft)
 
         with patch.object(release, "command", side_effect=api), patch("builtins.print"):
-            release.publish(directory, self.version, self.sha, self.body, None, False, False)
+            release.publish(directory, self.version, self.sha, body, draft if resume else None, False, resume)
         return calls, draft
 
     def test_retargeted_draft_aborts_before_publication(self):
@@ -214,6 +219,19 @@ class ReleaseTest(unittest.TestCase):
     def test_edited_notes_abort_before_publication(self):
         with self.assertRaisesRegex(SystemExit, "Draft changed"):
             self.publish_fixture(body=self.body + "unexpected edit")
+
+    def test_resumed_draft_requires_the_canonical_display_notes_before_upload(self):
+        oversize = self.body + "    1234567 fixture commit\n" * 5_000
+        short_summary = self.marker + "\n\nSee CHANGELOG.md for the complete commit list.\n"
+        self.assertGreaterEqual(len(oversize.encode()), 120_000)
+        for tag_body, summary in ((self.body, self.body), (oversize, short_summary)):
+            with self.subTest(oversize=tag_body == oversize):
+                calls, draft = self.publish_fixture(tag_body=tag_body, draft_body=summary, resume=True)
+                self.assertEqual(draft["body"], summary)
+                self.assertEqual(json.loads(calls[-1][1]), {"draft": False, "make_latest": "false"})
+                with self.assertRaisesRegex(SystemExit, "Draft release notes differ"):
+                    self.publish_fixture(tag_body=tag_body, draft_body=summary + "unexpected prior edit",
+                                         resume=True, forbid_upload=True)
 
     def test_draft_upload_and_publication(self):
         calls, draft = self.publish_fixture()

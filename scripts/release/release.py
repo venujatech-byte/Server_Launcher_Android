@@ -162,15 +162,19 @@ def publish(directory, name, sha, body, row, latest, existing_tag):
     marker = body.partition("\n")[0]
     check_tag(name, sha, marker)
     retry = row is not None
+    summary = body if len(body.encode()) < 120_000 else (
+        marker + "\n\nSee CHANGELOG.md for the complete commit list.\n")
     if not row:
-        summary = body if len(body.encode()) < 120_000 else (
-            body.split("\n", 1)[0] + "\n\nSee CHANGELOG.md for the complete commit list.\n")
         row = post("/releases", tag_name=name, target_commitish=sha,
                    name=f"Server Launcher Android {name}", draft=True, body=summary)
     endpoint = REPO + f'/releases/{row["id"]}'
     draft = json.loads(command("gh", "api", endpoint))
-    if not draft["draft"] or draft["tag_name"] != name or draft["body"].partition("\n")[0] != marker:
+    draft_body = draft.get("body")
+    if (not draft["draft"] or draft["tag_name"] != name or not isinstance(draft_body, str)
+            or draft_body.partition("\n")[0] != marker):
         raise SystemExit("Only this push's own unpublished draft can be resumed")
+    if draft_body != summary:
+        raise SystemExit("Draft release notes differ from the original tag; restore the canonical notes before retrying")
     hashes[changelog] = digest(changelog)
     command("gh", "release", "upload", name, *hashes, *(["--clobber"] if retry else []))
     # A draft can be edited independently of its Git tag while assets upload.
