@@ -85,7 +85,7 @@ fun Console(a: Actions, name: String, initialTab: Int = 0) {
         return
     }
     review?.let { pending ->
-        WorkReview(a, label, pending) { result ->
+        WorkReview(a, label, pending, requireWindowFocus = !remote) { result ->
             termuxDenial?.finishReview()
             // The verified callback already unlinked this route. Keep only the fixed help.
             output = if (termuxDenial?.shown == true) null else result

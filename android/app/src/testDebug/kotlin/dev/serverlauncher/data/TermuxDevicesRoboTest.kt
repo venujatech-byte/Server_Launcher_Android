@@ -6,10 +6,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
 import dev.serverlauncher.R
 import dev.serverlauncher.ui.nav.LauncherPreferences
 import dev.serverlauncher.ui.nav.Shell
@@ -144,6 +146,42 @@ internal class TermuxDevicesRoboTest : TermuxFixture() {
         assertEquals(6, fake.starts)
     }
 
+    @Test fun localConsoleNeedsFreshConfirmationAfterWindowFocusLossWithoutPause() = withConnected {
+        link()
+        openConsole()
+        val before = fake.starts
+        val run = reviewConsoleRun()
+        val stale = checkNotNull(run.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+
+        focus(false)
+        ui.runOnIdle {
+            assertEquals(Lifecycle.State.RESUMED, activity.lifecycle.currentState)
+            assertFalse(activity.window.decorView.hasWindowFocus())
+            stale()
+        }
+        run.assertIsNotEnabled()
+        ui.onNodeWithText(activity.getString(R.string.execution_expired)).assertExists()
+        assertEquals(before, fake.starts)
+
+        focus(true)
+        ui.runOnIdle {
+            assertEquals(Lifecycle.State.RESUMED, activity.lifecycle.currentState)
+            assertTrue(activity.window.decorView.hasWindowFocus())
+            stale()
+        }
+        run.assertIsNotEnabled()
+        assertEquals(before, fake.starts)
+
+        ui.onNode(hasText(activity.getString(R.string.cancel_run)) and hasClickAction()).performClick()
+        settle()
+        beginConsoleRun()
+        focus(false)
+        respond(data("focused fixture output"))
+        focus(true)
+        ui.onNodeWithText("focused fixture output").assertIsDisplayed()
+        assertEquals(before + 1, fake.starts)
+    }
+
     private fun withConnected(block: Scene.() -> Unit) = withHostCore {
         integration.disconnect()
         integration.retire()
@@ -197,19 +235,22 @@ internal class TermuxDevicesRoboTest : TermuxFixture() {
         fun openConsole() {
             val console = activity.getString(R.string.console_title)
             ui.onNode(hasText(console) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
-            settle()
+            focus(true)
         }
-        fun beginConsoleRun() {
-            val before = fake.starts
+        fun reviewConsoleRun(): SemanticsNodeInteraction {
             val command = activity.getString(R.string.command)
             ui.onNode(hasContentDescription(command) and hasSetTextAction())
                 .performScrollTo().performTextReplacement("printf fixture")
             val review = activity.getString(R.string.review_command)
             ui.onNode(hasText(review) and hasClickAction()).performClick()
             settle()
-            val run = ui.onNodeWithText(activity.getString(R.string.once))
+            val run = ui.onNode(hasText(activity.getString(R.string.once)) and hasClickAction())
             ui.waitUntil(5_000) { runCatching { run.assertIsEnabled() }.isSuccess }
-            run.performClick()
+            return run.assertIsEnabled()
+        }
+        fun beginConsoleRun() {
+            val before = fake.starts
+            reviewConsoleRun().performClick()
             settle()
             assertEquals(before + 1, fake.starts)
             val sent = fake.sent.last()
