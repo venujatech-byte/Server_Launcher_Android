@@ -18,8 +18,11 @@ import dev.serverlauncher.ui.theme.*
 import uniffi.server_launcher_core.Session
 
 @Composable
-internal fun ReviewDownload(state: FileWorkspace, host: String, request: DocumentTransfer.Download, owner: Session) {
-    val cancel = { state.downloadReview = null }
+internal fun ReviewDownload(
+    state: FileWorkspace, host: String, review: FileDocumentReview<DocumentTransfer.Download>, owner: Session,
+) {
+    val request = review.request
+    val cancel = { state.clearDocumentReview(review) }
     AlertDialog(onDismissRequest = cancel, properties = fileDialog, containerColor = SurfaceColor,
         title = { Text(s(R.string.file_review_download)) },
         text = {
@@ -34,19 +37,26 @@ internal fun ReviewDownload(state: FileWorkspace, host: String, request: Documen
             }
         },
         dismissButton = { TextButton(cancel) { Text(s(R.string.cancel_run)) } },
-        confirmButton = { TextButton({
-            if (state.downloadReview === request && !state.busy && state.owns(owner)) { cancel(); state.copy(request) }
-        },enabled = !state.busy) { Text(s(R.string.file_download)) } })
+        confirmButton = {
+            val focused = reviewWindowFocus(review,cancel)
+            TextButton({ state.approvedDownload(review,owner,focused) },
+                enabled = !state.busy && state.showsDocumentReview(review,owner) && focused()) {
+                Text(s(R.string.file_download))
+            }
+        })
 }
 
 @Composable
-internal fun UploadReview(state: FileWorkspace, host: String, requests: List<DocumentTransfer.Upload>, owner: Session) {
+internal fun UploadReview(
+    state: FileWorkspace, host: String, review: FileDocumentReview<List<DocumentTransfer.Upload>>, owner: Session,
+) {
+    val requests = review.request
     val folder = requests.first().folder
-    val names = remember(requests) { requests.map { it.name }.toMutableStateList() }
+    val names = remember(review) { requests.map { it.name }.toMutableStateList() }
     val existing = remember(folder,state.directory) { state.existing(folder) }
     val size = remember(requests) { totalTransferSize(requests.map { it.expected }) }
     val allowed = uploadNamesAllowed(folder,names,existing)
-    val cancel = { state.review = null }
+    val cancel = { state.clearDocumentReview(review) }
     // Stabilize the outer width before measuring editable rows; wrap-content dialogs can loop.
     AlertDialog(onDismissRequest = cancel, containerColor = SurfaceColor,
         modifier = Modifier.padding(horizontal = 20.dp).widthIn(max = 560.dp).fillMaxWidth(),
@@ -72,10 +82,13 @@ internal fun UploadReview(state: FileWorkspace, host: String, requests: List<Doc
             }
         },
         dismissButton = { TextButton(cancel) { Text(s(R.string.cancel_run)) } },
-        confirmButton = { TextButton({ if (state.owns(owner)) state.approvedUpload(requests,names.toList()) },
-            enabled = allowed && !state.busy) {
-            Text(s(R.string.file_upload))
-        } })
+        confirmButton = {
+            val focused = reviewWindowFocus(review,cancel)
+            TextButton({ state.approvedUpload(review,owner,names.toList(),focused) },
+                enabled = allowed && !state.busy && state.showsDocumentReview(review,owner) && focused()) {
+                Text(s(R.string.file_upload))
+            }
+        })
 }
 
 @Composable

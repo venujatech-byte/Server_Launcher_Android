@@ -243,11 +243,11 @@ class FilePickerUiRoboTest {
                 ui.onNodeWithText("Import").assertDoesNotExist()
                 return
             }
-            ui.waitUntil(10_000) { screen?.review != null || (screen?.error ?: 0) != 0 }
+            ui.waitUntil(10_000) { screen?.uploadReview != null || (screen?.error ?: 0) != 0 }
             val restored = checkNotNull(screen)
             assertEquals(0,restored.error)
-            assertEquals("example.txt",restored.review?.single()?.name)
-            assertEquals("/srv/demo",restored.review?.single()?.folder)
+            assertEquals("example.txt",restored.uploadReview?.request?.single()?.name)
+            assertEquals("/srv/demo",restored.uploadReview?.request?.single()?.folder)
             assertTrue(restored.history.isEmpty() && restored.transfer == null)
             assertEquals(1,launches)
         } finally {

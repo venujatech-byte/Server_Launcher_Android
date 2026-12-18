@@ -190,7 +190,7 @@ internal fun WorkReview(
 
 /** Bind to the confirmation's window, which can be a dialog rather than the Activity's decor. */
 @Composable
-private fun reviewWindowFocus(request: WorkRequest, lostFocus: () -> Unit): () -> Boolean {
+internal fun reviewWindowFocus(request: Any, lostFocus: () -> Unit): () -> Boolean {
     val view = LocalView.current
     val window = LocalWindowInfo.current
     val owner = remember(request) { view to window }

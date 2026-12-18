@@ -47,6 +47,11 @@ internal class FilePasteReview(
     override fun toString() = "FilePasteReview"
 }
 
+/** Temporary document selection; after binding it belongs to exactly one verified session. */
+internal class FileDocumentReview<T : Any>(val request: T, internal val ticket: Long, owner: Session?) {
+    internal var owner by mutableStateOf(owner)
+}
+
 /** Scoped to this workspace screen. A document picker result never changes the selected host. */
 internal class FileWorkspace(
     private val actions: Actions, private val scope: CoroutineScope, private val resolver: ContentResolver,
@@ -99,9 +104,47 @@ internal class FileWorkspace(
         private set
     var history by mutableStateOf<List<TransferRow>>(emptyList())
         private set
-    var downloadReview by mutableStateOf<DocumentTransfer.Download?>(null)
+    var downloadReview by mutableStateOf<FileDocumentReview<DocumentTransfer.Download>?>(null)
+        private set
+    var uploadReview by mutableStateOf<FileDocumentReview<List<DocumentTransfer.Upload>>?>(null)
+        private set
     var phone by mutableStateOf<PhoneGrant?>(null)
-    var review by mutableStateOf<List<DocumentTransfer.Upload>?>(null)
+    private var documentRevision = Any()
+
+    fun clearDocumentReviews() {
+        documentRevision = Any()
+        downloadReview = null
+        uploadReview = null
+    }
+
+    fun clearDocumentReview(review: FileDocumentReview<*>) {
+        if (downloadReview === review) downloadReview = null
+        if (uploadReview === review) uploadReview = null
+    }
+
+    fun bindDocumentReview() {
+        // A saved-login picker can return before reconnection. Bind that selection only once.
+        val review = uploadReview ?: downloadReview ?: return
+        val owner = actions.verifiedSession?.takeIf(::owns)
+        val bound = review.owner
+        if (!VaultLease.current(review.ticket) || (bound != null && bound !== owner)) {
+            clearDocumentReview(review)
+        } else if (bound == null && owner != null) {
+            review.owner = owner
+        }
+    }
+
+    fun showsDocumentReview(review: FileDocumentReview<*>, owner: Session) =
+        (downloadReview === review || uploadReview === review) && review.owner === owner &&
+            VaultLease.current(review.ticket) && owns(owner)
+
+    private fun canReadDocumentChoice() =
+        !retired && !busy && scope.isActive && !actions.preview && foreground() && FileScope.current(actions) == route
+
+    private fun documentChoiceCurrent(revision: Any, owner: Session?, ticket: Long) =
+        documentRevision === revision && !retired && scope.isActive && !actions.preview && foreground() &&
+            FileScope.current(actions) == route && VaultLease.owners.state.value.id == ticket &&
+            (owner == null || owns(owner))
 
     fun ownsPhoneGrant(grant: PhoneGrant) = phone === grant && tab == 1 && !busy &&
         !retired && scope.isActive && !actions.preview && foreground() && FileScope.current(actions) == route
@@ -153,8 +196,7 @@ internal class FileWorkspace(
         clearFileClipboard()
         cancel()
         clearPreview()
-        review = null
-        downloadReview = null
+        clearDocumentReviews()
         if (connection?.host?.config?.unlock == true) {
             directory = null
             listingOwner = null
@@ -193,7 +235,11 @@ internal class FileWorkspace(
     }
 
     fun reviewDownload(file: ReviewedFile, uri: Uri) {
-        if (retired || busy || !scope.isActive || actions.preview) return
+        if (!canReadDocumentChoice()) return
+        clearDocumentReviews()
+        val revision = documentRevision
+        val owner = actions.verifiedSession
+        val ticket = VaultLease.owners.state.value.id
         pending = scope.launch {
             busy = true
             error = 0
@@ -201,20 +247,25 @@ internal class FileWorkspace(
             try {
                 val target = resolver.describeDocument(uri)
                 ensureActive()
+                if (!documentChoiceCurrent(revision,owner,ticket)) return@launch
                 if (target.size != null && target.size != 0uL) error = R.string.file_exists
-                else downloadReview = DocumentTransfer.Download(file.folder,file.entry,target)
+                else downloadReview = FileDocumentReview(DocumentTransfer.Download(file.folder,file.entry,target),ticket,owner)
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { error = failure(e) }
+            catch (e: Exception) { if (documentChoiceCurrent(revision,owner,ticket)) error = failure(e) }
             finally { busy = false }
         }
     }
 
     fun reviewUpload(folder: String, uris: List<Uri>) {
-        if (retired || busy || !scope.isActive || actions.preview) return
+        if (!canReadDocumentChoice()) return
         if (uris.size !in 1..MAX_BATCH_FILES || uris.distinct().size != uris.size) {
             error = R.string.file_batch_limit
             return
         }
+        clearDocumentReviews()
+        val revision = documentRevision
+        val owner = actions.verifiedSession
+        val ticket = VaultLease.owners.state.value.id
         pending = scope.launch {
             busy = true
             error = 0
@@ -226,9 +277,9 @@ internal class FileWorkspace(
                     DocumentTransfer.Upload(folder, doc.displayName, doc)
                 }
                 ensureActive()
-                review = requests
+                if (documentChoiceCurrent(revision,owner,ticket)) uploadReview = FileDocumentReview(requests,ticket,owner)
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { error = failure(e) }
+            catch (e: Exception) { if (documentChoiceCurrent(revision,owner,ticket)) error = failure(e) }
             finally { busy = false }
         }
     }
@@ -339,25 +390,38 @@ internal class FileWorkspace(
         catch (_: Exception) { publish(R.string.file_refresh_failed) }
     }
 
-    fun approvedUpload(requests: List<DocumentTransfer.Upload>, names: List<String>) {
-        if (requests !== review || requests.size != names.size) return
+    fun approvedUpload(
+        review: FileDocumentReview<List<DocumentTransfer.Upload>>, owner: Session, names: List<String>, focused: () -> Boolean,
+    ) {
+        val requests = review.request
+        if (requests.size != names.size) return
         val folder = requests.firstOrNull()?.folder ?: return
         if (requests.any { it.folder != folder } || !uploadNamesAllowed(folder,names,existing(folder))) return
-        val approved = requests.mapIndexed { i, item -> item.copy(name = names[i]) }
-        review = null
-        queue(approved)
+        approveDocument(review,owner,focused,requests.mapIndexed { i, item -> item.copy(name = names[i]) })
+    }
+
+    fun approvedDownload(review: FileDocumentReview<DocumentTransfer.Download>, owner: Session, focused: () -> Boolean) =
+        approveDocument(review,owner,focused,listOf(review.request))
+
+    private fun approveDocument(
+        review: FileDocumentReview<*>, owner: Session, focused: () -> Boolean, batch: List<DocumentTransfer>,
+    ) {
+        if (busy || !focused() || !showsDocumentReview(review,owner)) return
+        clearDocumentReview(review)
+        queue(batch,owner,review.ticket)
     }
 
     fun existing(folder: String): Set<String> =
         directory?.takeIf { it.path == folder }?.entries?.mapTo(mutableSetOf()) { it.name }.orEmpty()
 
-    fun copy(request: DocumentTransfer) = queue(listOf(request))
+    fun copy(request: DocumentTransfer) {
+        val owner = actions.verifiedSession ?: return
+        queue(listOf(request),owner,VaultLease.owners.state.value.id)
+    }
 
     private class TransferUnconfirmed : Exception()
 
-    private fun queue(batch: List<DocumentTransfer>) {
-        val owner = actions.verifiedSession ?: return
-        val ticket = VaultLease.owners.state.value.id
+    private fun queue(batch: List<DocumentTransfer>, owner: Session, ticket: Long) {
         fun current() = VaultLease.current(ticket) && owns(owner)
         fun requireCurrent() { if (!current()) throw TransferUnconfirmed() }
         runRemote(batch, transferCurrent = ::current) { session ->

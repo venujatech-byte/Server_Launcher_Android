@@ -14,6 +14,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import dev.serverlauncher.R
+import dev.serverlauncher.data.VaultLease
 import dev.serverlauncher.data.hasVerifiedRoute
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.Actions
@@ -46,13 +47,17 @@ fun Files(
                 Lifecycle.Event.ON_PAUSE -> {
                     state.clearFileClipboard()
                     state.clearPreview()
+                    state.clearDocumentReviews()
                 }
                 Lifecycle.Event.ON_STOP -> state.onStop()
                 else -> Unit
             }
         }
         val destination = NavController.OnDestinationChangedListener { controller, _, _ ->
-            if (controller.currentBackStackEntry !== entry) state.clearPreview()
+            if (controller.currentBackStackEntry !== entry) {
+                state.clearPreview()
+                state.clearDocumentReviews()
+            }
         }
         lifecycle.addObserver(observer)
         if (entry != null) navigation?.addOnDestinationChangedListener(destination)
@@ -67,9 +72,15 @@ fun Files(
     val upload: () -> Unit = { state.directory?.let { pick(FileChoice.Upload(it.path)) } }
     val download: (ReviewedFile) -> Unit = { pick(FileChoice.Download(it)) }
     val session = a.verifiedSession?.takeUnless { a.covered || a.preview }
+    val vault by VaultLease.owners.state.collectAsState()
+    LaunchedEffect(state,session,vault,state.uploadReview,state.downloadReview) { state.bindDocumentReview() }
     if (session != null) key(session) {
-        state.downloadReview?.let { ReviewDownload(state, state.endpoint ?: name, it, session) }
-        state.review?.let { UploadReview(state, state.endpoint ?: name, it, session) }
+        state.downloadReview?.takeIf { state.showsDocumentReview(it,session) }?.let {
+            key(it) { ReviewDownload(state, state.endpoint ?: name, it, session) }
+        }
+        state.uploadReview?.takeIf { state.showsDocumentReview(it,session) }?.let {
+            key(it) { UploadReview(state, state.endpoint ?: name, it, session) }
+        }
     }
     val host = a.connection?.host
     val config = host?.config
@@ -89,11 +100,11 @@ fun Files(
         if (state.busy && (state.tab != 2 || state.transfer == null)) {
             SectionHeader(s(R.string.file_busy),s(R.string.cancel_run),state::cancel)
         }
-        val pending = pick.cancelLogin != null || state.review != null || state.downloadReview != null
+        val pending = pick.cancelLogin != null || state.uploadReview != null || state.downloadReview != null
         if (session == null && !a.preview && config != null &&
             (pending || state.tab == 0) && hasVerifiedRoute(config.strict, config.address, host.info?.fingerprint)) {
             reconnect(a)
-            if (pending) TextButton({ pick.cancelLogin?.invoke(); state.review = null; state.downloadReview = null }) {
+            if (pending) TextButton({ pick.cancelLogin?.invoke(); state.clearDocumentReviews() }) {
                 Text(s(R.string.cancel_run))
             }
             return@ScreenScaffold

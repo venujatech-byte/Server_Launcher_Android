@@ -234,6 +234,8 @@ class PickerReconnectRoboTest {
             covered = false,recent = emptyList(),record = {},integration = null,servers = emptyList(),
             saveServer = { _,_,_ -> },openServer = {},preferences = LauncherPreferences(null),
             lock = {},canRestore = false,restored = {})
+        val vault = VaultLease.owners
+        val vaultTicket = if (png || locked) 0L else vault.claim(vault.state.value).also { check(it != 0L) }
         try {
             runBlocking {
                 if (password) connection.load { _,_ -> session() }
@@ -349,7 +351,8 @@ class PickerReconnectRoboTest {
         } finally {
             connection.close()
             scope.cancel()
-            owner.pause().stop().destroy()
+            try { owner.pause().stop().destroy() }
+            finally { if (vault.beginClose(vaultTicket)) vault.closed(vaultTicket) }
         }
     }
 }

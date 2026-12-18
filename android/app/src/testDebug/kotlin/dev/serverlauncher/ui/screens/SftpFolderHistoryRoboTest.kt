@@ -883,7 +883,13 @@ class SftpFolderHistoryRoboTest {
         }
     }
 
-    @Test fun remoteDownloadShowsTheActualAndroidDestinationNameBeforeAndAfterWriting() {
+    @Test fun remoteDownloadShowsTheActualAndroidDestinationNameBeforeAndAfterWriting() = downloadReview()
+    @Test fun replacedSessionCannotAdoptShownDownloadReview() = downloadReview(ReviewLoss.Session)
+    @Test fun blurredDownloadDialogCannotStartAQueuedWriteEvenAfterRefocus() = downloadReview(ReviewLoss.Window)
+
+    private enum class ReviewLoss { Session, Window }
+
+    private fun downloadReview(lost: ReviewLoss? = null) {
         val property = "uniffi.component.server_launcher_core.libraryOverride"
         val path = System.getenv("LAUNCHER_HOST_CORE")
         assumeTrue("Host fixture library required for real Shell entry",!path.isNullOrBlank())
@@ -999,6 +1005,40 @@ class SftpFolderHistoryRoboTest {
             assertEquals(0,starts.get())
             assertEquals(0,provider.writes.get())
             focusDialog()
+            if (lost != null) {
+                val stale = checkNotNull(download().assertIsEnabled().fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+                val dialog = checkNotNull(ShadowDialog.getLatestDialog()?.window?.decorView?.parent)
+                ui.runOnIdle {
+                    if (lost == ReviewLoss.Window) {
+                        Shadow.extract<ShadowViewRootImpl>(dialog).callWindowFocusChanged(false)
+                    } else {
+                        val current = checkNotNull(connection)
+                        val replacement = object : HostPeer() {
+                            override suspend fun beginRemoteDownload(folder: String, entry: RemoteEntry): RemoteTransfer {
+                                starts.incrementAndGet()
+                                error("a stale review reached the replacement session")
+                            }
+                        }
+                        current.close()
+                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            current.load(unlocked = true) { host,fingerprint ->
+                                assertEquals(config,host); assertEquals(pin,fingerprint); replacement
+                            }
+                        }
+                        assertSame(replacement,current.session)
+                    }
+                    assertEquals(Lifecycle.State.RESUMED,activity.lifecycle.currentState)
+                    stale()
+                }
+                settle()
+                ui.onNodeWithText(title).assertDoesNotExist()
+                focus(checkNotNull(activity.window.decorView.parent))
+                ui.runOnIdle { stale() }
+                settle()
+                assertEquals(0,starts.get())
+                assertEquals(0,provider.writes.get())
+                return
+            }
             tap(download())
             ui.waitUntil(5_000) { reader.isCompleted }
             val finished = activity.getString(R.string.file_finished)
@@ -1165,6 +1205,8 @@ class SftpFolderHistoryRoboTest {
             val review = activity.getString(R.string.file_review_upload)
             ui.waitUntil(7_000) { ui.onAllNodesWithText(review).fetchSemanticsNodes().isNotEmpty() }
             assertTrue(opened.isEmpty())
+            viewerWindowFocus(true)
+            settle()
             click(ui.onNode(hasText(activity.getString(R.string.file_upload)) and hasClickAction() and hasAnyAncestor(isDialog())))
             ui.waitUntil(7_000) { waiting.isCompleted }
             settle()
