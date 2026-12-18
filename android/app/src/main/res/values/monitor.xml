@@ -1,6 +1,8 @@
 <resources>
     <string name="monitor_top">Top apps</string>
     <string name="monitor_cpu">CPU</string>
+    <string name="monitor_highest_sensor">Highest sensor</string>
+    <string name="monitor_metric_unavailable">Unavailable</string>
     <string name="monitor_gpu">Graphics</string>
     <string name="monitor_storage">Storage</string>
     <string name="monitor_disk_io">Block I/O</string>

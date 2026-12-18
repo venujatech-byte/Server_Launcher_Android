@@ -1,6 +1,7 @@
 package dev.serverlauncher.ui.screens
 
 import android.text.format.DateFormat
+import android.view.ViewTreeObserver
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -11,10 +12,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.navigation.NavBackStackEntry
 import dev.serverlauncher.R
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
@@ -29,18 +33,42 @@ import uniffi.server_launcher_core.Session
 
 @Composable
 fun SystemMonitor(a: Actions, name: String) {
-    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
-    // Drop readings, history and polling permission when the view loses focus.
-    // Nothing sensitive is placed in a saved-state bundle or a persistent cache.
-    if (a.covered || lifecycle != Lifecycle.State.RESUMED) return
-    val local = a.workspace == "phone" || a.workspace == "termux"
-    val host = a.connection?.host
-    val config = host?.config
-    val session = if (local) null else a.connection?.session
-    val target = if (local) s(R.string.monitor_phone) else s(R.string.workspace_ssh, name)
-    val verified = config != null && config.id == a.workspace &&
-        hasVerifiedRoute(config.strict, config.address, host?.info?.fingerprint)
-    if (a.preview || !local && (session == null || !verified)) {
+    val entry = LocalLifecycleOwner.current
+    val lifecycle = entry.lifecycle
+    val lifecycleState by lifecycle.currentStateFlow.collectAsState()
+    val view = LocalView.current
+    val nav = LocalPickerNavigation.current
+    val latest by rememberUpdatedState(a)
+    val vault by VaultLease.owners.state.collectAsState()
+    var focused by remember(view,lifecycle) { mutableStateOf(view.hasWindowFocus()) }
+    var foreground by remember(view,lifecycle) { mutableIntStateOf(0) }
+    DisposableEffect(view,lifecycle) {
+        val tree = view.viewTreeObserver
+        val focus = ViewTreeObserver.OnWindowFocusChangeListener {
+            focused = it
+            if (!it) foreground++
+        }
+        val observer = LifecycleEventObserver { _,event ->
+            if (event == Lifecycle.Event.ON_PAUSE) foreground++
+        }
+        tree.addOnWindowFocusChangeListener(focus)
+        lifecycle.addObserver(observer)
+        focused = view.hasWindowFocus()
+        onDispose {
+            foreground++
+            if (tree.isAlive) tree.removeOnWindowFocusChangeListener(focus)
+            lifecycle.removeObserver(observer)
+        }
+    }
+    // Readings, history and live permission belong to one focused visit, not saved state.
+    if (a.covered || lifecycleState != Lifecycle.State.RESUMED) return
+    val local = a.deviceWorkspace
+    val connection = a.connection
+    val session = a.verifiedSession?.takeIf { connection?.host?.config?.id == a.workspace }
+    val config = remember(connection,session) { connection?.host?.config?.copy() }
+    val ticket = vault.id
+    val target = if (local) s(R.string.monitor_phone) else s(R.string.workspace_ssh,name)
+    if (a.preview || !local && (session == null || !VaultLease.current(ticket))) {
         ScreenScaffold(s(R.string.sensors), target, a.back) {
             if (local) InfoBanner(Tone.Info, s(R.string.monitor_scope), s(R.string.monitor_phone_hint))
             else Rows {
@@ -50,7 +78,14 @@ fun SystemMonitor(a: Actions, name: String) {
         }
         return
     }
-    key(a.workspace, session) {
+    val visit = foreground
+    fun ownsVisit() = foreground == visit && focused && view.isAttachedToWindow && view.hasWindowFocus() &&
+        lifecycle.currentState == Lifecycle.State.RESUMED && !latest.covered && !latest.preview &&
+        latest.workspace == a.workspace && latest.connection === connection &&
+        (nav == null || entry is NavBackStackEntry && nav.currentBackStackEntry === entry) &&
+        (local || session != null && config == connection?.host?.config &&
+            VaultLease.current(ticket) && latest.verifiedSession === session)
+    key(a.workspace,session,ticket) {
         var page by remember { mutableStateOf(MonitorPage.Sensors) }
         var origin by remember { mutableStateOf(MonitorPage.Processes) }
         var process by remember { mutableStateOf<PanelRow?>(null) }
@@ -64,9 +99,12 @@ fun SystemMonitor(a: Actions, name: String) {
             }
         }
         BackHandler(page != MonitorPage.Sensors, ::back)
-        key(page, process?.id) {
-            val activeFilters = if (page.processList) filters else remember { MonitorFilters() }
-            MonitorPanel(a, target, local, session, page, process, activeFilters, ::back,
+        val shownPage = page
+        val shownProcess = process
+        key(shownPage,shownProcess?.id) {
+            val activeFilters = if (shownPage.processList) filters else remember { MonitorFilters() }
+            MonitorPanel(a,name,target,local,session,shownPage,shownProcess,activeFilters,::back,
+                active = focused,visit = visit,current = { ownsVisit() && page == shownPage && process === shownProcess },
                 overview = { a.go(Page.Overview) },
                 open = { next ->
                     if (next.processList) {
@@ -108,32 +146,38 @@ private class Observation {
 }
 
 @Composable
-private fun observe(local: Boolean, session: Session?, page: MonitorPage, pid: String?): Observation {
-    val state = remember { Observation() }
+private fun observe(local: Boolean, session: Session?, page: MonitorPage, pid: String?,
+                    active: Boolean, visit: Int, current: () -> Boolean): Observation {
+    val state = remember(visit) { Observation() }
     val context = LocalContext.current.applicationContext
     val version = state.revision
-    LaunchedEffect(version) {
-        if (!state.requested) return@LaunchedEffect
+    val owns by rememberUpdatedState(current)
+    LaunchedEffect(state,version,active) {
+        if (!active || !state.requested || !owns()) {
+            state.busy = false
+            return@LaunchedEffect
+        }
         state.error = 0
         try {
-            collectMonitor(page, state.seconds, read = {
+            collectMonitor(page,state.seconds,read = {
+                if (!owns() || version != state.revision) throw CancellationException()
                 state.busy = true
                 withContext(Dispatchers.IO) {
                     if (local) readPhoneMonitor(context, page)
                     else readRemoteMonitor(requireNotNull(session), page, pid)
                 }
-            }, publish = { result ->
-                if (version == state.revision) {
-                    state.snapshot = result
+            },publish = { result ->
+                if (!owns() || version != state.revision) throw CancellationException()
+                state.snapshot = result
+                if (page != MonitorPage.Sensors || local)
                     state.chart = result.highlights.firstOrNull()?.let(state.chart::append) ?: MonitorLine("")
-                    state.updated = DateFormat.getTimeFormat(context).format(Date())
-                    state.busy = false
-                }
+                state.updated = DateFormat.getTimeFormat(context).format(Date())
+                state.busy = false
             })
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            if (version == state.revision) {
+            if (version == state.revision && owns()) {
                 state.snapshot = null
                 state.chart = MonitorLine("")
                 state.updated = ""
@@ -157,13 +201,13 @@ private fun observe(local: Boolean, session: Session?, page: MonitorPage, pid: S
 
 @Composable
 private fun MonitorPanel(
-    a: Actions, target: String, local: Boolean, session: Session?, page: MonitorPage, process: PanelRow?,
-    filters: MonitorFilters, back: () -> Unit, overview: () -> Unit,
+    a: Actions, name: String, target: String, local: Boolean, session: Session?, page: MonitorPage, process: PanelRow?,
+    filters: MonitorFilters, back: () -> Unit, active: Boolean, visit: Int, current: () -> Boolean, overview: () -> Unit,
     open: (MonitorPage) -> Unit, inspect: (PanelRow) -> Unit,
 ) {
-    val state = observe(local, session, page, process?.id)
-    var expanded by remember { mutableStateOf<PanelRow?>(null) }
+    var expanded by remember(visit) { mutableStateOf<PanelRow?>(null) }
     var logicalCpu by remember { mutableStateOf(false) }
+    val state = observe(local,session,page,process?.id,active && !logicalCpu && expanded == null,visit,current)
     if (logicalCpu) {
         LogicalCpuUsage(a, target) { logicalCpu = false }
         return
@@ -177,13 +221,15 @@ private fun MonitorPanel(
     val query = filters.query
     val sort = filters.sort
     val alerts = filters.alertsOnly
-    val visible by produceState(emptyList<PanelRow>(), rows, query, sort, alerts) {
-        value = withContext(Dispatchers.Default) { filterMonitor(page, rows, query, sort, alerts) }
+    val visible = key(state,rows,query,sort,alerts) {
+        produceState(emptyList<PanelRow>()) {
+            value = withContext(Dispatchers.Default) { filterMonitor(page,rows,query,sort,alerts) }
+        }.value
     }
     val dashboard = page == MonitorPage.Sensors
     val title = process?.let { s(R.string.monitor_pid_name, it.id, it.title) } ?: s(page.label)
     ScreenScaffold(title, target, back, trailing = {
-        IconButton(onClick = { state.request() }, enabled = !state.busy) {
+        IconButton(onClick = { if (current()) state.request() },enabled = active && !state.busy) {
             Glyph(R.drawable.ic_refresh_cw, if (state.busy) Dim else Blue, description = s(R.string.refresh))
         }
     }, scroll = false) {
@@ -193,24 +239,30 @@ private fun MonitorPanel(
                 val pages = MonitorPage.processPages
                 SegmentedTabs(pages.map { s(it.label) }, pages.indexOf(page)) { open(pages[it]) }
             }
-            if (!local && page == MonitorPage.Io && process != null) item {
+            if (active && !local && page == MonitorPage.Io && process != null) item {
                 ProcessIoRate(a, process.id)
             }
-            item {
-                MonitorStatus(state.busy, state.updated, state.seconds > 0)
-            }
+            if (!dashboard || local) item { MonitorStatus(state.busy,state.updated,state.seconds > 0) }
             if (state.error != 0) item {
                 InfoBanner(Tone.Warn, s(R.string.monitor_error), s(state.error), R.drawable.ic_triangle_alert)
                 if (!local) SectionHeader(s(R.string.monitor_connect), s(R.string.monitor_overview), overview)
             }
             val readings = state.snapshot?.highlights.orEmpty()
-            if (readings.isNotEmpty()) item {
-                MonitorHighlights(readings, state.chart)
-            }
+            if (dashboard && !local) item { MonitorOverviewValues(readings) }
+            else if (readings.isNotEmpty()) item { MonitorHighlights(readings,state.chart) }
             if (dashboard) {
-                item { SectionHeader(s(R.string.monitor_highlights, target)) }
-                item { MonitorGrid(local, open) }
-                if (local) item { Text(s(R.string.monitor_phone_hint), style = Body, color = Muted) }
+                item {
+                    SectionHeader(s(R.string.monitor_highlights,if (local) target else name))
+                    if (!local) MonitorStatus(state.busy,state.updated,state.seconds > 0)
+                }
+                item { MonitorGrid(local,open) { a.go(Page.Home) } }
+                if (local) item { Text(s(R.string.monitor_phone_hint),style = Body,color = Muted) }
+                else item {
+                    Rows {
+                        ListRow(R.drawable.ic_scroll_text,s(R.string.monitor_journal),s(R.string.monitor_host_journal),
+                            Tone.Info,{ open(MonitorPage.Journal) })
+                    }
+                }
             }
             if (!local && page == MonitorPage.Cpu && a.verifiedSession != null) item {
                 Rows {
@@ -222,7 +274,7 @@ private fun MonitorPanel(
                 }
             }
             if (page.canPoll()) item {
-                MonitorRefresh(state.seconds) { state.request(it, run = it != 0) }
+                MonitorRefresh(state.seconds,disclosure = dashboard) { if (current()) state.request(it,run = it != 0) }
             }
             if (page == MonitorPage.Storage && !local) item {
                 Rows {

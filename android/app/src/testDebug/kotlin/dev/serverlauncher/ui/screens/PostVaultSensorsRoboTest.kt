@@ -1,0 +1,169 @@
+package dev.serverlauncher.ui.screens
+
+import android.os.Looper
+import androidx.activity.compose.setContent
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.fragment.app.FragmentActivity
+import dev.serverlauncher.R
+import dev.serverlauncher.data.Connection
+import dev.serverlauncher.data.VaultLease
+import dev.serverlauncher.ui.nav.LauncherPreferences
+import dev.serverlauncher.ui.nav.Page
+import dev.serverlauncher.ui.nav.Shell
+import java.io.Closeable
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.*
+import org.junit.Assert.assertEquals
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowViewRootImpl
+import uniffi.server_launcher_core.*
+
+/** Ordinary post-vault Sensors entry; only typed synthetic provider readings. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "en-rUS-w390dp-h820dp-port-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class PostVaultSensorsRoboTest {
+    @get:Rule val ui = createEmptyComposeRule()
+
+    private open class Peer : Session(NoHandle) {
+        private var retired = false
+        override fun connected() = !retired
+        override fun retire() { retired = true }
+        override suspend fun summary() = Summary("Fixture Linux",0uL,null,null,1uL)
+        override fun metrics(listener: MetricListener): MetricsStream {
+            listener.ended()
+            return MetricsStream(NoHandle)
+        }
+
+        protected fun sample(cpu: String, memory: String, temperature: String? = null) = buildList {
+            add(PanelRow("cpu","CPU",cpu,"1 second sample",""))
+            add(PanelRow("ram","Memory",memory,"",""))
+            if (temperature != null) add(PanelRow("temp","Highest sensor",temperature,"fixture sensor",""))
+        }
+    }
+
+    private inner class Scene(peer: Peer) : Closeable {
+        private val property = "uniffi.component.server_launcher_core.libraryOverride"
+        private val hostCore = System.getenv("LAUNCHER_HOST_CORE").also {
+            assumeTrue("Optional host library for the Shell's activity journal",!it.isNullOrBlank())
+        }
+        private val previous = System.getProperty(property)
+        private val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val activity = controller.get()
+        private val vault = VaultLease.owners
+        private val ticket = vault.claim(vault.state.value).also { check(it != 0L) }
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        private var connection: Connection? = null
+
+        init {
+            val library = File(requireNotNull(hostCore))
+            require(library.isAbsolute && library.isFile && library.name == System.mapLibraryName("server_launcher_core"))
+            System.setProperty(property,library.absolutePath)
+            val host = HostConfig("sensor-fixture","Sensor fixture host","sensor.test.invalid",22u,"fixture","",
+                true,true,30u,false)
+            val workspaces = Workspaces(hosts = listOf(host),active = host.id,recent = emptyList(),
+                servers = emptyList(),identities = emptyMap(),pins = mapOf(host.id to "SHA256:" + "A".repeat(43)))
+            val preferences = LauncherPreferences(null).apply { startup(Page.Home,connect = false,check = false) }
+            activity.setContent {
+                Shell(emptyList(),linked = false,initial = workspaces,preferences = preferences,
+                    observeConnection = { connection = it })
+            }
+            settle()
+            focus(true)
+            ui.runOnIdle {
+                scope.launch { checkNotNull(connection).load(unlocked = true) { _,_ -> peer } }
+            }
+            ui.waitUntil(5_000) { connection?.session === peer }
+            settle()
+            click(text(R.string.sensors))
+        }
+
+        fun text(id: Int) = activity.getString(id)
+        fun click(label: String) {
+            val action = ui.onNode(hasText(label) and hasClickAction())
+            if (!action.isDisplayed()) action.performScrollTo()
+            action.assertIsDisplayed().assertIsEnabled().performClick()
+            settle()
+        }
+        fun settle() {
+            shadowOf(Looper.getMainLooper()).idle()
+            ui.mainClock.advanceTimeBy(600)
+            ui.waitForIdle()
+        }
+        fun focus(value: Boolean) {
+            val root = checkNotNull(activity.window.decorView.parent)
+            Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(value)
+            settle()
+        }
+        fun waitFor(label: String) {
+            ui.waitUntil(5_000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithText(label).assertIsDisplayed()
+        }
+
+        override fun close() {
+            scope.cancel()
+            try { controller.pause().stop().destroy() }
+            finally {
+                if (vault.current(ticket)) check(vault.beginClose(ticket))
+                check(vault.closed(ticket))
+                previous?.let { System.setProperty(property,it) } ?: System.clearProperty(property)
+            }
+        }
+    }
+
+    @Test fun measuredOverviewClearsOnActualFocusLossAndDropsLateSamples() {
+        val reads = AtomicInteger()
+        val pending = CompletableDeferred<Unit>()
+        val peer = object : Peer() {
+            override suspend fun monitor(source: MonitorSource, target: String): List<PanelRow> {
+                assertEquals(MonitorSource.HIGHLIGHTS,source)
+                assertEquals("",target)
+                return when (reads.incrementAndGet()) {
+                    1 -> sample("24.0%","39.0%","52.0 °C")
+                    2 -> {
+                        withContext(NonCancellable) { pending.await() }
+                        sample("87.0%","90.0%","71.0 °C")
+                    }
+                    3 -> sample("31.0%","41.0%")
+                    else -> error("Unexpected foreground sample")
+                }
+            }
+        }
+        try {
+            Scene(peer).use { scene ->
+                scene.waitFor("24.0%")
+                ui.onNodeWithText("39.0%").assertIsDisplayed()
+                ui.onNodeWithText("52.0 °C").assertIsDisplayed()
+                assertEquals(1,reads.get())
+                scene.click(scene.text(R.string.monitor_interval))
+                ui.onNodeWithText(scene.activity.getString(R.string.monitor_every,5)).performScrollTo().assertIsDisplayed()
+                assertEquals(1,reads.get()) // Looking at intervals does not opt in.
+                ui.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+                ui.onNodeWithContentDescription(scene.text(R.string.refresh)).assertIsEnabled().performClick()
+                ui.waitUntil(5_000) { reads.get() == 2 }
+                scene.focus(false)
+                ui.onNodeWithText("24.0%").assertDoesNotExist()
+                assertEquals(2,reads.get())
+                scene.focus(true)
+                scene.waitFor("31.0%")
+                ui.onNodeWithText("Unavailable").assertIsDisplayed()
+                pending.complete(Unit)
+                scene.settle()
+                ui.onNodeWithText("87.0%").assertDoesNotExist()
+                ui.onNodeWithText("71.0 °C").assertDoesNotExist()
+                assertEquals(3,reads.get())
+            }
+        } finally { pending.complete(Unit) }
+    }
+}

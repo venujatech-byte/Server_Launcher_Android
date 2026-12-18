@@ -32,6 +32,28 @@ internal fun MonitorStatus(busy: Boolean, updated: String, live: Boolean) {
 }
 
 @Composable
+internal fun MonitorOverviewValues(readings: List<PanelRow>) {
+    val cards = listOf("cpu" to R.string.monitor_cpu,"ram" to R.string.memory,"temp" to R.string.monitor_highest_sensor)
+    Grid(cards,96) { (key,label),cell ->
+        val reading = readings.firstOrNull { it.id == key }
+        val tint = when (key) {
+            "ram" -> Green
+            "temp" -> Orange
+            else -> Blue
+        }
+        val value = reading?.subtitle?.takeUnless { it.isBlank() }
+        Card(cell,radius = 18) {
+            Column(Modifier.heightIn(min = 82.dp).padding(horizontal = 10.dp,vertical = 12.dp),
+                verticalArrangement = Arrangement.SpaceBetween) {
+                Text(s(label),style = Body,color = Muted)
+                Text(value ?: s(R.string.monitor_metric_unavailable),style = if (value == null) Body else type(22,700),
+                    color = if (value == null) Muted else tint)
+            }
+        }
+    }
+}
+
+@Composable
 internal fun MonitorHighlights(readings: List<PanelRow>, chart: MonitorLine) {
     Grid(readings, 108) { reading, cell ->
         val tint = when (reading.id) {
@@ -85,9 +107,11 @@ private fun <T> Grid(values: List<T>, minimum: Int, tile: @Composable (T, Modifi
     }
 }
 
+private val hostMonitorTiles: List<MonitorPage?> = MonitorPage.hostPages.filterNot { it == MonitorPage.Journal } + null
+
 @Composable
-internal fun MonitorGrid(local: Boolean, open: (MonitorPage) -> Unit) {
-    val pages = if (local) MonitorPage.phonePages else MonitorPage.hostPages
+internal fun MonitorGrid(local: Boolean, open: (MonitorPage) -> Unit, overview: () -> Unit) {
+    val pages = if (local) MonitorPage.phonePages else hostMonitorTiles
     Grid(pages, 110) { page, cell ->
         val (icon, tone) = when (page) {
             MonitorPage.Top -> R.drawable.ic_chart_line to Tone.Good
@@ -101,20 +125,33 @@ internal fun MonitorGrid(local: Boolean, open: (MonitorPage) -> Unit) {
             MonitorPage.Bluetooth -> R.drawable.ic_link to Tone.Info
             MonitorPage.Temperature -> R.drawable.ic_chart_line to Tone.Warn
             MonitorPage.Processes -> R.drawable.ic_list_tree to Tone.Violet
+            null -> R.drawable.ic_activity to Tone.Aqua
             else -> R.drawable.ic_scroll_text to Tone.Aqua
         }
-        QuickTile(icon, s(page.label), tone.fg, cell) { open(page) }
+        QuickTile(icon,s(page?.label ?: R.string.monitor_overview),tone.fg,cell) {
+            if (page == null) overview() else open(page)
+        }
     }
 }
 
 @Composable
-internal fun MonitorRefresh(seconds: Int, choose: (Int) -> Unit) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        SectionHeader(s(R.string.monitor_interval))
+internal fun MonitorRefresh(seconds: Int, disclosure: Boolean = false, choose: (Int) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    if (disclosure) Rows {
+        ListRow(R.drawable.ic_refresh_cw,s(R.string.monitor_interval),
+            if (seconds == 0) s(R.string.monitor_manual) else s(R.string.monitor_every,seconds),
+            Tone.Info,{ expanded = !expanded }) {
+            Glyph(if (expanded) R.drawable.ic_chevron_down else R.drawable.ic_chevron_right,Dim)
+        }
+    }
+    if (disclosure && !expanded) return
+    Column(Modifier.fillMaxWidth(),verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (!disclosure) SectionHeader(s(R.string.monitor_interval))
         SegmentedTabs(monitorIntervals.map {
             if (it == 0) s(R.string.monitor_manual) else s(R.string.monitor_every, it)
         }, monitorIntervals.indexOf(seconds)) { index ->
             val selected = monitorIntervals[index]
+            if (disclosure) expanded = false
             if (selected != seconds) choose(selected)
         }
         Text(s(R.string.monitor_wait, MAX_MONITOR_SAMPLES), style = Body, color = Dim)
