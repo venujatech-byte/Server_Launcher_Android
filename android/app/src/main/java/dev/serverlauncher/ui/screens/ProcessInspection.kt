@@ -109,7 +109,7 @@ internal fun ProcessInspection(
                         }
                         if (shown == ProcessTab.Overview) {
                             if (status.isNotEmpty()) item { ProcessStats(status,
-                                "VmRSS" to R.string.monitor_process_resident,"Threads" to R.string.monitor_process_threads") }
+                                "VmRSS" to R.string.monitor_process_resident,"Threads" to R.string.monitor_process_threads) }
                             item {
                                 Text(s(R.string.monitor_process_overview_limit),style = Body,color = Muted)
                                 Rows {
