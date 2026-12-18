@@ -16,6 +16,7 @@ internal enum class TransferType(val label: Int, val progress: Int, val icon: In
     Upload(R.string.file_upload,R.string.file_sending,R.drawable.ic_arrow_up_right),
     Download(R.string.file_download,R.string.file_receiving,R.drawable.ic_smartphone),
     Copy(R.string.file_copy,R.string.file_copying,R.drawable.ic_copy),
+    Compress(R.string.file_compress_single,R.string.file_compressing,R.drawable.ic_file_text),
 }
 internal data class TransferRow(
     val name: String, val type: TransferType, val expected: ULong?,
@@ -27,7 +28,16 @@ private fun DocumentTransfer.row() = TransferRow(name,when (this) {
     is DocumentTransfer.Upload -> TransferType.Upload
     is DocumentTransfer.Download -> TransferType.Download
     is DocumentTransfer.Copy -> TransferType.Copy
+    is DocumentTransfer.Compress -> TransferType.Compress
 },expected)
+
+/** In-app reference only: never Android's clipboard, URI grants, file bytes, or persisted state. */
+internal class FilePasteReview(
+    val file: ReviewedFile, val folder: String, val cut: Boolean,
+    internal val owner: Session, internal val source: Any, internal val directory: RemoteDirectory,
+) {
+    override fun toString() = "FilePasteReview"
+}
 
 /** Scoped to this workspace screen. A document picker result never changes the selected host. */
 internal class FileWorkspace(
@@ -41,7 +51,10 @@ internal class FileWorkspace(
     val endpoint = connection?.host?.config?.let { accountEndpoint(it.address,it.port.toInt(),it.user) }
     private var pending: Job? = null
     private var retired = false
+    private class FileClip(val owner: Session, val file: ReviewedFile, val cut: Boolean)
+    private var fileClipboard by mutableStateOf<FileClip?>(null)
     var tab by mutableIntStateOf(if (startOnPhone || connection == null) 1 else 0)
+    private var listingOwner by mutableStateOf<Session?>(null)
     var directory by mutableStateOf<RemoteDirectory?>(null)
         private set
     var busy by mutableStateOf(false)
@@ -64,16 +77,55 @@ internal class FileWorkspace(
         !retired && scope.isActive && !actions.preview && foreground() && FileScope.current(actions) == route
 
     fun clearHistory() { history = emptyList() }
+
+    fun clearFileClipboard() { fileClipboard = null }
+
+    fun ownsListing(owner: Session): Boolean = listingOwner === owner && directory != null && owns(owner)
+
+    fun canReview(owner: Session, file: ReviewedFile): Boolean {
+        val current = directory ?: return false
+        return ownsListing(owner) && tab == 0 && !busy && current.path == file.folder &&
+            file.entry.kind == EntryKind.FILE && file.entry in current.entries
+    }
+
+    fun stagePaste(owner: Session, file: ReviewedFile, cut: Boolean): Boolean {
+        if (!canReview(owner,file) || (cut && file.entry.permissions?.let { it <= 511u } != true)) return false
+        fileClipboard = FileClip(owner,ReviewedFile(file.folder,file.entry.copy()),cut)
+        return true
+    }
+
+    fun preparePaste(owner: Session): FilePasteReview? {
+        val clip = fileClipboard ?: return null
+        val target = directory ?: return null
+        if (!ownsListing(owner) || clip.owner !== owner || tab != 0 || busy) return null
+        return FilePasteReview(clip.file,target.path,clip.cut,owner,clip,target)
+    }
+
+    fun canApprovePaste(owner: Session, review: FilePasteReview, name: String): Boolean =
+        !busy && tab == 0 && ownsListing(owner) && review.owner === owner && fileClipboard === review.source &&
+            directory === review.directory && validDestination(review.folder,name) &&
+            (review.folder != review.file.folder || name != review.file.entry.name) && name !in existing(review.folder)
+
+    fun approvePaste(owner: Session, review: FilePasteReview, name: String): Boolean {
+        if (!canApprovePaste(owner,review,name)) return false
+        val file = review.file
+        clearFileClipboard() // Eat the one-shot review before a possibly ambiguous network write.
+        if (review.cut) move(file,review.folder,name)
+        else copy(DocumentTransfer.Copy(file.folder,file.entry,review.folder,name))
+        return true
+    }
     fun cancel() { pending?.cancel() }
     fun dispose() { retired = true; phone = null; onStop() }
 
     fun onStop() {
+        clearFileClipboard()
         cancel()
         preview = null
         review = null
         downloadReview = null
         if (connection?.host?.config?.unlock == true) {
             directory = null
+            listingOwner = null
             transfer = null
             waiting = emptyList()
             history = emptyList()
@@ -164,7 +216,10 @@ internal class FileWorkspace(
             currentCoroutineContext().ensureActive()
             if (!current()) return@runRemote
             when (visit.finish(fresh.path)) {
-                SftpFolderHistory.Result.Listed -> directory = fresh
+                SftpFolderHistory.Result.Listed -> {
+                    listingOwner = session
+                    directory = fresh
+                }
                 SftpFolderHistory.Result.Changed -> throw RemoteFileException.Changed()
                 SftpFolderHistory.Result.Stale -> Unit
             }
@@ -196,10 +251,14 @@ internal class FileWorkspace(
         // A failed directory refresh must never invite the user to repeat an acknowledged mutation.
         notice = R.string.file_applied
         directory = null
+        listingOwner = null
         try {
             val refreshed = session.listRemoteDirectory(path)
             currentCoroutineContext().ensureActive()
-            directory = refreshed
+            if (owns(session)) {
+                listingOwner = session
+                directory = refreshed
+            }
         }
         catch (e: CancellationException) { throw e }
         catch (_: Exception) { notice = R.string.file_refresh_failed }

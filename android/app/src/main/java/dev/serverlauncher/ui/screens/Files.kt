@@ -41,7 +41,11 @@ fun Files(
     }
     DisposableEffect(state, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) state.onStop()
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> state.clearFileClipboard()
+                Lifecycle.Event.ON_STOP -> state.onStop()
+                else -> Unit
+            }
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); state.dispose() }
@@ -59,11 +63,13 @@ fun Files(
     val host = a.connection?.host
     val config = host?.config
     val subtitle = if (state.tab == 1) s(R.string.phone)
-        else state.endpoint?.let { s(R.string.file_workspace,it) } ?: name
-    ScreenScaffold(s(R.string.files), subtitle, a.back, scroll = false) {
-        SegmentedTabs(listOf(s(R.string.file_remote),s(R.string.phone),s(R.string.file_transfers)),state.tab) {
-            state.tab = it
-        }
+        else if (state.endpoint != null) s(R.string.file_workspace,name) else name
+    val task = state.transfer
+    val activeTransfers = state.waiting.size + if (task == null) 0 else 1
+    ScreenScaffold(s(R.string.files),subtitle,a.back,scroll = false,actions = {
+        if (state.tab != 2 && task != null) FileExplorerTransfer(task) { state.tab = 2 }
+    }) {
+        FileExplorerTabs(state.tab,activeTransfers) { state.tab = it }
         Spacer(Modifier.height(14.dp))
         if (state.error != 0) Text(s(state.error),Modifier.padding(8.dp),style = Body,color = Red)
         if (state.notice != 0) Text(s(state.notice),Modifier.padding(8.dp),style = Body,color = Muted)

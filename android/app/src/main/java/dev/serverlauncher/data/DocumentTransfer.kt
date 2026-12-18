@@ -42,16 +42,19 @@ internal sealed interface DocumentTransfer {
         override val name = file.name
         override val expected = file.size
     }
+    data class Compress(val file: RemoteEntry, override val folder: String, override val name: String) : DocumentTransfer {
+        override val expected = file.size
+    }
     data class Copy(val source: String, val file: RemoteEntry, override val folder: String, override val name: String) : DocumentTransfer {
         override val expected = file.size
     }
 }
 
 private suspend fun DocumentTransfer.publish(
-    session: Session, write: suspend (RemoteTransfer) -> ULong,
+    session: Session, expectedSize: ULong? = expected, write: suspend (RemoteTransfer) -> ULong,
 ): ULong {
     currentCoroutineContext().ensureActive()
-    return session.beginRemoteUpload(folder, name, expected).use { transfer ->
+    return session.beginRemoteUpload(folder, name, expectedSize).use { transfer ->
         var publishing = false
         try {
             val total = write(transfer)
@@ -89,6 +92,25 @@ internal suspend fun DocumentTransfer.copyDocument(
                     relayBlocks(request.expected, { source.readBlock() }, target::writeBlock, progress)
                 }
             }
+        }
+        is DocumentTransfer.Compress -> {
+            val size = expected ?: throw IOException()
+            val archive = session.beginRemoteDownload(folder,file).use { source ->
+                reviewedZip(file.name,size,{ source.readBlock() },progress)
+            }
+            try {
+                request.publish(session,archive.size.toULong()) { target ->
+                    var offset = 0
+                    while (offset < archive.size) {
+                        currentCoroutineContext().ensureActive()
+                        val end = minOf(offset + FILE_BLOCK_SIZE,archive.size)
+                        val block = archive.copyOfRange(offset,end)
+                        try { target.writeBlock(block) } finally { block.fill(0) }
+                        offset = end
+                    }
+                    size
+                }
+            } finally { archive.fill(0) }
         }
         is DocumentTransfer.Download -> {
             val target = request.destination

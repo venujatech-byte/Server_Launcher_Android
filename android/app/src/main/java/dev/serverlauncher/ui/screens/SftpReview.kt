@@ -16,25 +16,36 @@ import dev.serverlauncher.R
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.FieldRow
 import dev.serverlauncher.ui.theme.*
+import uniffi.server_launcher_core.Session
 
 internal enum class SftpChange(val title: Int, val description: Int) {
     Move(R.string.file_move,R.string.file_move_help),
+    Rename(R.string.file_rename_review,R.string.file_move_help),
+    Compress(R.string.file_compress_single,R.string.file_compress_single_help),
     Copy(R.string.file_copy,R.string.file_copy_help),
     Restrict(R.string.file_restrict,R.string.file_restrict_help),
 }
 
 @Composable
 internal fun SftpFileReview(
-    state: FileWorkspace, endpoint: String, file: ReviewedFile, change: SftpChange, back: () -> Unit, close: () -> Unit,
+    state: FileWorkspace, owner: Session, endpoint: String, file: ReviewedFile, change: SftpChange, back: () -> Unit, close: () -> Unit,
 ) {
     val original = file.entry.permissions ?: 0u
     var mode by remember(file) { mutableStateOf(original) }
     var folder by remember(file) { mutableStateOf(file.folder) }
-    var name by remember(file) { mutableStateOf(file.entry.name) }
+    var name by remember(file,change) {
+        val originalName = file.entry.name
+        val archive = "${originalName}.zip".takeIf(::validFileName) ?: "archive.zip"
+        mutableStateOf(if (change == SftpChange.Compress) archive else originalName)
+    }
     val source = childPath(file.folder,file.entry.name)
     val path = if (validDestination(folder,name)) childPath(folder,name) else null
-    val allowed = if (change == SftpChange.Restrict) canRestrictMode(original,mode)
-        else path != null && path != source
+    val allowed = state.canReview(owner,file) && when (change) {
+        SftpChange.Restrict -> canRestrictMode(original,mode)
+        SftpChange.Compress -> path != null && path != source && file.entry.size?.let { it <= FILE_ZIP_LIMIT } == true && zipEntryNameAllowed(file.entry.name) &&
+            name.endsWith(".zip",ignoreCase = true) && name !in state.existing(folder)
+        else -> path != null && path != source && name !in state.existing(folder)
+    }
 
     AlertDialog(onDismissRequest = back,properties = fileDialog,containerColor = SurfaceColor,
         title = { Text(s(change.title)) },
@@ -47,11 +58,15 @@ internal fun SftpFileReview(
                     PermissionBits(original, mode) { mode = it }
                     Text(s(R.string.file_mode_change,original.toString(8),mode.toString(8)),style = Mono,color = Ink)
                 } else {
-                    FieldRow(s(R.string.file_destination_folder),folder,onValue = { folder = it })
+                    if (change != SftpChange.Rename && change != SftpChange.Compress)
+                        FieldRow(s(R.string.file_destination_folder),folder,onValue = { folder = it })
                     FieldRow(s(R.string.file_name),name,last = true,onValue = { name = it })
                     when {
                         path == null -> Text(s(R.string.file_invalid_destination),color = Red)
                         path == source -> Text(s(R.string.file_choose_new),style = Body,color = Muted)
+                        name in state.existing(folder) -> Text(s(R.string.file_exists),style = Body,color = Red)
+                        change == SftpChange.Compress && !name.endsWith(".zip",ignoreCase = true) ->
+                            Text(s(R.string.file_zip_extension),style = Body,color = Muted)
                         else -> Text(s(R.string.file_destination_path,path),style = Mono,color = Ink)
                     }
                 }
@@ -60,12 +75,13 @@ internal fun SftpFileReview(
         dismissButton = { TextButton(back) { Text(s(R.string.back)) } },
         confirmButton = {
             TextButton({
-                if (allowed && !state.busy) {
+                if (allowed && state.canReview(owner,file)) {
                     close()
                     when (change) {
                         SftpChange.Restrict -> state.restrict(file,mode)
-                        SftpChange.Move -> state.move(file,folder,name)
+                        SftpChange.Move, SftpChange.Rename -> state.move(file,folder,name)
                         SftpChange.Copy -> state.copy(DocumentTransfer.Copy(file.folder,file.entry,folder,name))
+                        SftpChange.Compress -> state.copy(DocumentTransfer.Compress(file.entry,file.folder,name))
                     }
                 }
             },enabled = allowed && !state.busy) { Text(s(R.string.file_confirm)) }

@@ -1,0 +1,36 @@
+<resources>
+    <string name="explorer_copy">Copy</string>
+    <string name="explorer_cut">Cut</string>
+    <string name="explorer_paste">Paste</string>
+    <string name="explorer_rename">Rename</string>
+    <string name="explorer_delete">Delete</string>
+    <string name="explorer_compress">Compress</string>
+    <string name="explorer_permissions">Permissions</string>
+    <string name="explorer_delete_unavailable">Delete unavailable</string>
+    <string name="explorer_action_unavailable">Unavailable</string>
+    <string name="explorer_folder_readonly">This is a folder. Download is available for regular files only.</string>
+    <string name="explorer_remote_location">Remote · SFTP</string>
+    <string name="explorer_close_details">Close file details</string>
+    <string name="explorer_entry_details">Details for %1$s</string>
+    <string name="explorer_today">Today</string>
+    <string name="explorer_yesterday">Yesterday</string>
+    <string name="explorer_by_name">Name</string>
+    <string name="explorer_by_size">Size</string>
+    <string name="explorer_by_modified">Modified</string>
+    <string name="explorer_ascending">%1$s ↑</string>
+    <string name="explorer_descending">%1$s ↓</string>
+    <string name="explorer_hidden_off">Hidden off</string>
+    <string name="explorer_hidden_on">Hidden on</string>
+    <string name="explorer_grid">Show grid</string>
+    <string name="explorer_list">Show list</string>
+    <string name="explorer_select">Select</string>
+    <string name="explorer_done">Done</string>
+    <string name="explorer_home">Home</string>
+    <string name="explorer_parent_hint">Go up to parent folder</string>
+    <string name="explorer_copied_hint">Copy staged. Open a destination folder, then tap Paste to review.</string>
+    <string name="explorer_cut_hint">Cut staged. Open a destination folder, then tap Paste to review.</string>
+    <string name="explorer_listing_stale">Refresh the folder before using file actions on this connection.</string>
+    <string name="explorer_percent">%1$d%%</string>
+    <string name="explorer_transfer_title">%1$s %2$s</string>
+    <string name="explorer_transfer_count">%1$d active or queued</string>
+</resources>

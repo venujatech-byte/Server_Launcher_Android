@@ -3,8 +3,6 @@ package dev.serverlauncher.ui.screens
 import android.text.format.Formatter
 import android.view.ViewTreeObserver
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -21,10 +19,6 @@ import dev.serverlauncher.R
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.theme.*
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import uniffi.server_launcher_core.*
 
 internal val fileDialog = DialogProperties(securePolicy = protectedDialogPolicy)
@@ -35,14 +29,15 @@ internal fun fileSize(size: ULong?): String =
     else Formatter.formatShortFileSize(LocalContext.current, size.toLong())
 
 @Composable
-internal fun RemoteFiles(
+internal fun ColumnScope.RemoteFiles(
     state: FileWorkspace, owner: Session, initial: String, upload: () -> Unit, download: (ReviewedFile) -> Unit,
 ) {
     val view = LocalView.current
     val trail = remember(state,owner,view) { SftpFolderHistory() }
     var focused by remember(trail) { mutableStateOf(view.hasWindowFocus()) }
+    var home by remember(trail) { mutableStateOf<String?>(null) }
     fun ownsWindow() = focused && view.isAttachedToWindow && view.hasWindowFocus()
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { trail.clear() }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { trail.clear(); home = null }
     DisposableEffect(trail,view) {
         val tree = view.viewTreeObserver
         val listener = ViewTreeObserver.OnWindowFocusChangeListener {
@@ -58,8 +53,12 @@ internal fun RemoteFiles(
     }
     val folder = state.directory
     fun browse(path: String) {
-        if (ownsWindow() && state.directory === folder)
-            trail.browse(path,folder?.path)?.let { state.browse(owner,it,::ownsWindow) }
+        if (!ownsWindow() || state.directory !== folder) return
+        val visit = trail.browse(path,folder?.path) ?: return
+        if (path.isEmpty()) state.browse(owner,SftpFolderHistory.Visit(visit.path,visit.current) { canonical ->
+            visit.finish(canonical).also { if (it == SftpFolderHistory.Result.Listed) home = canonical }
+        },::ownsWindow)
+        else state.browse(owner,visit,::ownsWindow)
     }
     if (folder == null) {
         if (!state.busy) {
@@ -67,70 +66,130 @@ internal fun RemoteFiles(
             Spacer(Modifier.height(16.dp))
             BottomActions(s(R.string.file_browse),{ browse("") },icon = R.drawable.ic_folder,enabled = focused)
             if (initial.startsWith('/')) TextButton({ browse(initial.trimEnd('/').ifEmpty { "/" }) },enabled = focused) {
-                Text(s(R.string.start_directory) + ": " + initial)
+                Text(s(R.string.start_directory) + ": " + readableOutput(initial))
             }
         }
         return
     }
-    var query by remember(folder.path) { mutableStateOf("") }
-    var create by remember(folder) { mutableStateOf(false) }
-    var selected by remember(folder) { mutableStateOf<RemoteEntry?>(null) }
-    val rows = remember(folder,query) {
-        if (query.isEmpty()) folder.entries else folder.entries.filter { it.name.contains(query,ignoreCase = true) }
-    }
     val endpoint = state.endpoint ?: return
-    if (create) CreateFolder(endpoint,folder.path,{ create = false }) { name -> create = false; state.newFolder(folder.path,name) }
-    selected?.let { entry ->
-        FileDetails(state,endpoint,ReviewedFile(folder.path,entry),{ selected = null }) {
-            selected = null
-            download(ReviewedFile(folder.path,entry))
+    var query by remember(owner,folder.path) { mutableStateOf("") }
+    var sort by remember(state,owner) { mutableStateOf(ExplorerSort.Name) }
+    var ascending by remember(state,owner) { mutableStateOf(true) }
+    var hidden by remember(state,owner) { mutableStateOf(false) }
+    var grid by remember(state,owner) { mutableStateOf(false) }
+    var selecting by remember(owner,folder) { mutableStateOf(false) }
+    var marked by remember(owner,folder) { mutableStateOf<RemoteEntry?>(null) }
+    var detail by remember(owner,folder) { mutableStateOf<ReviewedFile?>(null) }
+    var change by remember(owner,folder) { mutableStateOf<SftpChange?>(null) }
+    var paste by remember(owner,folder) { mutableStateOf<FilePasteReview?>(null) }
+    var create by remember(owner,folder) { mutableStateOf(false) }
+    val rows = remember(folder,query,sort,ascending,hidden) { explorerRows(folder.entries,query,hidden,sort,ascending) }
+    fun inFolder() = state.directory === folder && state.owns(owner) && !state.busy
+    fun canReview(file: ReviewedFile) = inFolder() && state.canReview(owner,file)
+    fun can(tool: ExplorerAction, file: ReviewedFile?): Boolean {
+        if (!inFolder() || !state.ownsListing(owner)) return false
+        val entry = file?.entry
+        val regular = file != null && entry?.kind == EntryKind.FILE && canReview(file)
+        return when (tool) {
+            ExplorerAction.Folder, ExplorerAction.Upload -> true
+            ExplorerAction.Paste -> state.preparePaste(owner) != null
+            ExplorerAction.Delete -> false
+            ExplorerAction.Copy -> regular
+            ExplorerAction.Cut, ExplorerAction.Rename -> regular && entry?.permissions?.let { it <= 511u } == true
+            ExplorerAction.Preview -> regular && entry?.size?.let { it <= FILE_BLOCK_SIZE.toULong() } == true
+            ExplorerAction.Compress -> regular && entry != null && zipEntryNameAllowed(entry.name) &&
+                entry.size?.let { it <= FILE_ZIP_LIMIT } == true
+            ExplorerAction.Permissions -> regular && entry?.permissions?.let { canRestrictMode(it,256u) } == true
         }
     }
-    SearchField(query,s(R.string.file_search),{ query = it }) {
+    fun activate(tool: ExplorerAction,file: ReviewedFile?,inModal: Boolean = false) {
+        if ((!inModal && !ownsWindow()) || !can(tool,file)) return
+        when (tool) {
+            ExplorerAction.Folder -> create = true
+            ExplorerAction.Upload -> upload()
+            ExplorerAction.Paste -> paste = state.preparePaste(owner)
+            ExplorerAction.Copy, ExplorerAction.Cut -> if (file != null && state.stagePaste(owner,file,tool == ExplorerAction.Cut)) {
+                detail = null
+                change = null
+                marked = null
+                selecting = false
+            }
+            ExplorerAction.Preview -> if (file != null) {
+                detail = null
+                state.previewText(file)
+            }
+            ExplorerAction.Rename, ExplorerAction.Compress, ExplorerAction.Permissions -> if (file != null) {
+                detail = file
+                change = when (tool) {
+                    ExplorerAction.Rename -> SftpChange.Rename
+                    ExplorerAction.Compress -> SftpChange.Compress
+                    else -> SftpChange.Restrict
+                }
+            }
+            ExplorerAction.Delete -> Unit
+        }
+    }
+    fun see(entry: RemoteEntry) {
+        if (ownsWindow() && inFolder() && entry in folder.entries) {
+            detail = ReviewedFile(folder.path,entry)
+            change = null
+        }
+    }
+    val stagedPaste = paste
+    val activeDetail = detail
+    val reviewedChange = change
+    when {
+        create -> CreateFolder(endpoint,folder.path,{ create = false }) { name ->
+            create = false
+            if (inFolder() && state.ownsListing(owner)) state.newFolder(folder.path,name)
+        }
+        stagedPaste != null -> SftpPasteReview(state,owner,endpoint,stagedPaste) { paste = null }
+        activeDetail != null && reviewedChange != null ->
+            SftpFileReview(state,owner,endpoint,activeDetail,reviewedChange,{ change = null }) {
+                change = null; detail = null
+            }
+        activeDetail != null -> FileDetailsSheet(activeDetail,
+            { detail === activeDetail && change == null && inFolder() },{ can(it,activeDetail) },
+            { if (detail === activeDetail && change == null) detail = null },
+            { activate(it,activeDetail,inModal = true) },
+            activeDetail.entry.kind == EntryKind.FILE && canReview(activeDetail)) {
+                if (canReview(activeDetail)) {
+                    detail = null
+                    download(activeDetail)
+                }
+            }
+    }
+
+    fun step(forward: Boolean) {
+        if (ownsWindow() && state.directory === folder && detail == null && !create && paste == null)
+            trail.step(folder.path,forward)?.let { state.browse(owner,it,::ownsWindow) }
+    }
+    SearchField(query,s(R.string.file_search),{ if (it.length <= 255) query = it }) {
         IconButton({ browse(folder.path) },enabled = focused && !state.busy) {
             Glyph(R.drawable.ic_refresh_cw,description = s(R.string.refresh))
         }
     }
-    val parent = parentFolder(folder.path)
-    fun step(forward: Boolean) {
-        if (ownsWindow() && state.directory === folder && selected == null && !create)
-            trail.step(folder.path,forward)?.let { state.browse(owner,it,::ownsWindow) }
-    }
-    Row(Modifier.fillMaxWidth(),verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        IconButton({ step(false) },enabled = focused && !state.busy && trail.hasStep(folder.path,false)) {
-            Glyph(R.drawable.ic_arrow_left,description = s(R.string.file_previous_folder))
-        }
-        IconButton({ step(true) },enabled = focused && !state.busy && trail.hasStep(folder.path,true)) {
-            Glyph(R.drawable.ic_chevron_right,description = s(R.string.file_next_folder))
-        }
-        Text(folder.path,Modifier.weight(1f).padding(6.dp),style = Mono,color = Muted,maxLines = 2)
-        if (parent != null) TextButton({ browse(parent) }, enabled = focused && !state.busy) { Text(s(R.string.file_up)) }
-    }
-    if (folder.partial) Text(s(R.string.file_partial),Modifier.padding(6.dp),style = Body,color = Orange)
-    if (!state.busy) BottomActions(s(R.string.file_upload),upload,s(R.string.file_new_folder),{ create = true },
-        icon = R.drawable.ic_arrow_up_right, secondaryIcon = R.drawable.ic_plus)
+    FileExplorerPath(folder.path,home,trail.hasStep(folder.path,false),trail.hasStep(folder.path,true),
+        focused && !state.busy,::step,::browse)
+    val selected = marked?.takeIf { it in rows }?.let { ReviewedFile(folder.path,it) }
+    FileExplorerToolbar({ focused && can(it,selected) },{ activate(it,selected) })
     Spacer(Modifier.height(8.dp))
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        if (rows.isEmpty()) item { Text(s(R.string.file_empty),Modifier.padding(8.dp),style = Body,color = Muted) }
-        items(rows,key = { it.name }) { entry ->
-            val directory = entry.kind == EntryKind.DIRECTORY
-            val detail = when (entry.kind) {
-                EntryKind.DIRECTORY -> s(R.string.file_folder)
-                EntryKind.FILE -> fileSize(entry.size)
-                EntryKind.LINK -> s(R.string.file_link)
-                EntryKind.OTHER -> s(R.string.file_other)
-            }
-            Rows {
-                ListRow(if (directory) R.drawable.ic_folder else R.drawable.ic_file_text, entry.name,detail,
-                    if (directory) Tone.Warn else Tone.Info, {
-                        if (!state.busy) {
-                            if (directory) browse(childPath(folder.path,entry.name))
-                            else selected = entry
-                        }
-                    })
-            }
+    FileExplorerFilters(sort,ascending,hidden,grid,selecting,focused && !state.busy,
+        { option -> if (sort == option) ascending = !ascending else { sort = option; ascending = true } },
+        { hidden = !hidden },{ grid = !grid },{ selecting = !selecting; if (!selecting) marked = null })
+    val clipboard = if (focused && !state.busy) state.preparePaste(owner) else null
+    if (clipboard != null) Text(s(if (clipboard.cut) R.string.explorer_cut_hint else R.string.explorer_copied_hint),
+        Modifier.padding(top = 5.dp),style = Small,color = Blue)
+    if (!state.ownsListing(owner)) Text(s(R.string.explorer_listing_stale),Modifier.padding(top = 5.dp),style = Small,color = Muted)
+    if (folder.partial) Text(s(R.string.file_partial),Modifier.padding(6.dp),style = Body,color = Orange)
+    Spacer(Modifier.height(8.dp))
+    FileExplorerEntries(rows,selected?.entry,selecting,grid,focused && !state.busy,Modifier.weight(1f),{ entry ->
+        if (ownsWindow() && inFolder()) {
+            if (selecting) marked = if (marked == entry) null else entry
+            else if (entry.kind == EntryKind.DIRECTORY) browse(childPath(folder.path,entry.name))
+            else see(entry)
         }
-    }
+    },::see)
 }
 
 @Composable
@@ -148,46 +207,4 @@ private fun CreateFolder(endpoint: String, parent: String, cancel: () -> Unit, c
         },
         dismissButton = { TextButton(cancel) { Text(s(R.string.cancel_run)) } },
         confirmButton = { TextButton({ create(name) },enabled = validFileName(name)) { Text(s(R.string.file_create)) } })
-}
-
-@Composable
-private fun FileDetails(state: FileWorkspace, endpoint: String, file: ReviewedFile, cancel: () -> Unit, download: () -> Unit) {
-    val entry = file.entry
-    val folder = file.folder
-    val regular = entry.kind == EntryKind.FILE
-    var change by remember(file) { mutableStateOf<SftpChange?>(null) }
-    change?.let { kind ->
-        SftpFileReview(state,endpoint,file,kind,{ change = null },cancel)
-        return
-    }
-    AlertDialog(onDismissRequest = cancel, properties = fileDialog, containerColor = SurfaceColor,
-        title = { Text(s(R.string.file_info)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(s(R.string.file_workspace,endpoint),style = Label,color = Ink)
-                Text(childPath(folder,entry.name),style = Mono,color = Ink)
-                val modified = entry.modified?.let {
-                    DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault())
-                        .format(Instant.ofEpochSecond(it.toLong()))
-                }
-                KeyValueCard(s(R.string.file_size) to fileSize(entry.size),
-                    s(R.string.file_permissions) to (entry.permissions?.toString(8) ?: "–"),
-                    s(R.string.file_owner) to (entry.owner?.toString().orEmpty() + " / " + entry.group?.toString().orEmpty()),
-                    s(R.string.file_modified) to (modified ?: "–"))
-                Text(s(if (regular) R.string.file_save_copy else R.string.file_view_only),style = Body,color = Muted)
-                if (regular) {
-                    val permissions = entry.permissions
-                    if (entry.size?.let { it <= FILE_BLOCK_SIZE.toULong() } == true)
-                        TextButton({ cancel(); state.previewText(file) }) { Text(s(R.string.file_preview)) }
-                    TextButton({ change = SftpChange.Copy }) { Text(s(R.string.file_copy)) }
-                    if (permissions != null && permissions <= 511u) {
-                        TextButton({ change = SftpChange.Move }) { Text(s(R.string.file_move)) }
-                        if (canRestrictMode(permissions,256u))
-                            TextButton({ change = SftpChange.Restrict }) { Text(s(R.string.file_restrict)) }
-                    }
-                }
-            }
-        },
-        dismissButton = { TextButton(cancel) { Text(s(R.string.back)) } },
-        confirmButton = { if (regular) TextButton(download) { Text(s(R.string.file_download)) } })
 }

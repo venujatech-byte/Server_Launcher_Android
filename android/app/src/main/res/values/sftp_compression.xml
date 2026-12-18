@@ -1,0 +1,7 @@
+<resources>
+    <string name="file_rename_review">Rename</string>
+    <string name="file_compress_single">Compress as ZIP</string>
+    <string name="file_compressing">Compressing on this phone</string>
+    <string name="file_compress_single_help">Create a new ZIP on this host for one reviewed file up to 1 MiB. Data streams through this phone over SSH without saving a local file. Existing files are not replaced.</string>
+    <string name="file_zip_extension">Use a name ending in .zip</string>
+</resources>

@@ -26,6 +26,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowViewRootImpl
 import uniffi.server_launcher_core.*
 
@@ -80,7 +81,7 @@ class SftpFolderHistoryRoboTest {
         assertEquals(SftpFolderHistory.Result.Stale,second.finish("/home/demo/elsewhere"))
     }
 
-    private class HostPeer : Session(NoHandle) {
+    private open class HostPeer : Session(NoHandle) {
         var retired = false
         val requests = mutableListOf<String>()
         var missing = false
@@ -224,7 +225,8 @@ class SftpFolderHistoryRoboTest {
             ui.runOnIdle { beforeLoss() }
             assertEquals(7,peer.requests.size)
             // Only new deliberate visits reconstruct a trail.
-            click(action(activity.getString(R.string.file_up)))
+            click(ui.onNode((hasText(activity.getString(R.string.file_up)) or
+                hasContentDescription(activity.getString(R.string.file_up))) and hasClickAction()))
             click(action("inside"))
             ui.runOnIdle { peer.slow = pending }
             click(back)
@@ -249,4 +251,99 @@ class SftpFolderHistoryRoboTest {
             finally { previous?.let { System.setProperty(property,it) } ?: System.clearProperty(property) }
         }
     }
+
+    @Test fun postVaultCutRequiresExactFolderReviewAndDispatchesOnlyAfterConfirm() {
+        val property = "uniffi.component.server_launcher_core.libraryOverride"
+        val path = System.getenv("LAUNCHER_HOST_CORE")
+        assumeTrue("Host fixture library required for real Shell entry",!path.isNullOrBlank())
+        val library = File(requireNotNull(path))
+        require(library.isAbsolute && library.isFile && library.name == System.mapLibraryName("server_launcher_core"))
+        val previous = System.getProperty(property)
+        System.setProperty(property,library.absolutePath)
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val activity = controller.get()
+        val config = HostConfig("sftp-clip-fixture","SFTP test host","host.test.invalid",22u,"demo","",true,true,30u,true)
+        val pin = "SHA256:" + "A".repeat(43)
+        val workspaces = Workspaces(hosts = listOf(config),active = config.id,recent = emptyList(),
+            servers = emptyList(),identities = emptyMap(),pins = mapOf(config.id to pin))
+        val original = RemoteEntry("draft.txt",EntryKind.FILE,12uL,1u,384u,1000u,1000u)
+        var current = original
+        val moves = mutableListOf<String>()
+        val peer = object : HostPeer() {
+            override suspend fun listRemoteDirectory(path: String): RemoteDirectory {
+                check(path.isEmpty() || path == "/srv/demo")
+                return RemoteDirectory("/srv/demo",listOf(current),false)
+            }
+            override suspend fun moveRemoteFile(folder: String, entry: RemoteEntry, destination: String, name: String) {
+                assertEquals(original,entry)
+                assertEquals("/srv/demo",folder)
+                assertEquals("/srv/demo",destination)
+                moves += name
+                current = entry.copy(name = name)
+            }
+        }
+        var connection: Connection? = null
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        fun settle() {
+            shadowOf(Looper.getMainLooper()).idle()
+            ui.mainClock.advanceTimeBy(800)
+            ui.waitForIdle()
+        }
+        fun action(text: String) = ui.onNode(hasText(text) and hasClickAction())
+        fun click(node: SemanticsNodeInteraction) { node.assertIsEnabled().performClick(); settle() }
+        try {
+            activity.enableEdgeToEdge()
+            val preferences = LauncherPreferences(null)
+            activity.setContent {
+                Shell(emptyList(),linked = false,initial = workspaces,preferences = preferences,
+                    observeConnection = { connection = it })
+            }
+            settle()
+            ui.runOnIdle {
+                scope.launch {
+                    checkNotNull(connection).load(unlocked = true) { host,pinned ->
+                        assertEquals(config,host)
+                        assertEquals(pin,pinned)
+                        peer
+                    }
+                }
+            }
+            ui.waitUntil(5_000) { connection?.session === peer }
+            settle()
+            action(activity.getString(R.string.files)).performScrollTo().performClick()
+            settle()
+            val root = checkNotNull(activity.window.decorView.parent)
+            Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true)
+            settle()
+            click(action(activity.getString(R.string.file_browse)))
+            click(ui.onNode(hasContentDescription(activity.getString(R.string.explorer_entry_details,"draft.txt")) and hasClickAction()))
+            ui.runOnIdle {
+                ShadowDialog.getLatestDialog()?.window?.decorView?.parent?.let {
+                    Shadow.extract<ShadowViewRootImpl>(it).callWindowFocusChanged(true)
+                }
+            }
+            settle()
+            click(ui.onNode(hasText(activity.getString(R.string.explorer_cut)) and hasClickAction() and hasAnyAncestor(isDialog())))
+            Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true)
+            settle()
+            ui.runOnIdle { assertTrue(moves.isEmpty()) }
+            val paste = ui.onNode(hasContentDescription(activity.getString(R.string.explorer_paste)) and hasClickAction())
+            click(paste)
+            val confirm = ui.onNode(hasText(activity.getString(R.string.file_confirm)) and hasClickAction() and hasAnyAncestor(isDialog()))
+            confirm.assertIsNotEnabled()
+            ui.runOnIdle { assertTrue(moves.isEmpty()) }
+            ui.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement("moved.txt")
+            settle()
+            click(confirm)
+            ui.runOnIdle { assertEquals(listOf("moved.txt"),moves) }
+            ui.onNodeWithText("moved.txt").assertIsDisplayed()
+            paste.assertIsNotEnabled()
+            assertNull(shadowOf(activity).nextStartedActivity)
+        } finally {
+            scope.cancel()
+            try { controller.pause().stop().destroy() }
+            finally { previous?.let { System.setProperty(property,it) } ?: System.clearProperty(property) }
+        }
+    }
+
 }
