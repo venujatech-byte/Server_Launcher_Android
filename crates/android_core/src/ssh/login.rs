@@ -209,7 +209,7 @@ async fn establish(
         workspace: cfg.id,
         active,
         retired: tokio::sync::watch::channel(false).0,
-        terminal_open: Default::default(),
+        terminal_leases: Default::default(),
     }))
 }
 

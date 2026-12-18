@@ -27,6 +27,7 @@ const IDLE: Duration = Duration::from_secs(300);
 const WRITE: Duration = Duration::from_secs(3);
 const CLOSE: Duration = Duration::from_secs(1);
 const INPUT_BYTES: usize = 1024;
+const TERMINAL_LEASE_LIMIT: usize = 3;
 // Charge each data packet so invisible/tiny output cannot monopolize a worker.
 const OUTPUT_RATE: usize = 512 * 1024;
 
@@ -73,7 +74,8 @@ struct Lease(Arc<Session>);
 
 impl Drop for Lease {
     fn drop(&mut self) {
-        self.0.terminal_open.store(false, Release);
+        let previous = self.0.terminal_leases.fetch_sub(1, Release);
+        debug_assert!((1..=TERMINAL_LEASE_LIMIT).contains(&previous));
     }
 }
 
@@ -116,9 +118,12 @@ impl Session {
         if !self.connected() {
             return Err(Trust);
         }
-        self.terminal_open
-            .compare_exchange(false, true, AcqRel, Acquire)
+        self.terminal_leases
+            .fetch_update(AcqRel, Acquire, |count| {
+                (count < TERMINAL_LEASE_LIMIT).then_some(count + 1)
+            })
             .map_err(|_| Failed)?;
+        let lease = Lease(self.clone());
         let (stop, retired) = watch::channel(false);
         let (keys, input) = mpsc::channel(1);
         let (ready, acknowledged) = oneshot::channel();
@@ -132,13 +137,7 @@ impl Session {
         });
         // A cancelled UniFFI open drops the sole terminal handle and signals this
         // actor. Never leave an opening task waiting for a silent peer indefinitely.
-        drop(RUNTIME.spawn(serve(
-            Lease(self.clone()),
-            retired,
-            input,
-            terminal.output.clone(),
-            ready,
-        )));
+        drop(RUNTIME.spawn(serve(lease, retired, input, terminal.output.clone(), ready)));
         acknowledged.await.map_err(|_| Offline)??;
         if !live(&self, &terminal.stop.subscribe()) {
             return Err(Offline);

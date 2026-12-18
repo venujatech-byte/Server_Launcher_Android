@@ -162,7 +162,7 @@ async fn docker_sudo_probe_transmits_only_once_for_a_pinned_stderr_challenge() {
             workspace: "fixture".into(),
             active,
             retired: watch::channel(false).0,
-            terminal_open: Default::default(),
+            terminal_leases: Default::default(),
         });
         let outcome = tokio::time::timeout(
             Duration::from_secs(5),

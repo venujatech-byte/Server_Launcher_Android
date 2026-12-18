@@ -24,6 +24,7 @@ enum Seen {
     Pty,
     Shell,
     Input(Vec<u8>),
+    TaggedInput(ChannelId, Vec<u8>),
     Close,
     UnexpectedExec,
 }
@@ -34,6 +35,7 @@ struct Peer {
     shell: Option<oneshot::Receiver<bool>>,
     close_after_banner: bool,
     burst: bool,
+    multiple: bool,
 }
 
 impl Peer {
@@ -75,7 +77,12 @@ impl server::Handler for Peer {
         assert_eq!((term, cols, rows, w, h), ("dumb", 80, 24, 0, 0));
         assert!(modes.is_empty());
         self.seen(Seen::Pty);
-        if self.pty.take().unwrap().await.unwrap_or(false) {
+        let approved = if let Some(approval) = self.pty.take() {
+            approval.await.unwrap_or(false)
+        } else {
+            self.multiple
+        };
+        if approved {
             session.channel_success(channel)
         } else {
             session.channel_failure(channel)
@@ -88,7 +95,12 @@ impl server::Handler for Peer {
         session: &mut server::Session,
     ) -> std::result::Result<(), Self::Error> {
         self.seen(Seen::Shell);
-        if !self.shell.take().unwrap().await.unwrap_or(false) {
+        let approved = if let Some(approval) = self.shell.take() {
+            approval.await.unwrap_or(false)
+        } else {
+            self.multiple
+        };
+        if !approved {
             return session.channel_failure(channel);
         }
         session.channel_success(channel)?;
@@ -108,11 +120,15 @@ impl server::Handler for Peer {
 
     async fn data(
         &mut self,
-        _: ChannelId,
+        channel: ChannelId,
         data: &[u8],
         _: &mut server::Session,
     ) -> std::result::Result<(), Self::Error> {
-        self.seen(Seen::Input(data.to_vec()));
+        self.seen(if self.multiple {
+            Seen::TaggedInput(channel, data.to_vec())
+        } else {
+            Seen::Input(data.to_vec())
+        });
         Ok(())
     }
 
@@ -151,6 +167,10 @@ impl Lab {
     }
 
     async fn with_burst(close_after_banner: bool, burst: bool) -> Self {
+        Self::configured(close_after_banner, burst, false).await
+    }
+
+    async fn configured(close_after_banner: bool, burst: bool, multiple: bool) -> Self {
         let mut seed = Zeroizing::new([0; 32]);
         getrandom::fill(&mut *seed).unwrap();
         let key = PrivateKey::new(Ed25519Keypair::from_seed(&seed).into(), "").unwrap();
@@ -165,6 +185,7 @@ impl Lab {
             shell: Some(shell_rx),
             close_after_banner,
             burst,
+            multiple,
         };
         let cfg = server::Config {
             keys: vec![key],
@@ -186,7 +207,7 @@ impl Lab {
                 workspace: "fixture".into(),
                 active,
                 retired: watch::channel(false).0,
-                terminal_open: Default::default(),
+                terminal_leases: Default::default(),
             }),
             route,
             seen,
@@ -234,10 +255,6 @@ async fn both_acknowledgements_and_manual_input_on_a_single_channel() {
     timeout(Duration::from_secs(8), async {
         let mut lab = Lab::new(false).await;
         let opening = lab.request().await;
-        assert!(matches!(
-            lab.connection.clone().open_terminal().await,
-            Err(Failed)
-        ));
         let terminal = lab.allow(opening).await;
         banner(&terminal).await;
         assert!(matches!(
@@ -264,6 +281,75 @@ async fn both_acknowledgements_and_manual_input_on_a_single_channel() {
         lab.sees(Seen::Open).await;
         other.close().await.unwrap();
         lab.sees(Seen::Close).await;
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn three_explicit_pty_leases_have_distinct_input_and_release_only_the_closed_slot() {
+    timeout(Duration::from_secs(12), async {
+        let mut lab = Lab::configured(false, false, true).await;
+        let pending = lab.request().await;
+        let first = lab.allow(pending).await;
+        banner(&first).await;
+
+        let second = lab.connection.clone().open_terminal().await.unwrap();
+        lab.sees(Seen::Open).await;
+        lab.sees(Seen::Pty).await;
+        lab.sees(Seen::Shell).await;
+        banner(&second).await;
+        let third = lab.connection.clone().open_terminal().await.unwrap();
+        lab.sees(Seen::Open).await;
+        lab.sees(Seen::Pty).await;
+        lab.sees(Seen::Shell).await;
+        banner(&third).await;
+
+        assert!(matches!(
+            lab.connection.clone().open_terminal().await,
+            Err(Failed)
+        ));
+        first.clone().send_text(b"first".to_vec()).await.unwrap();
+        second.clone().send_text(b"second".to_vec()).await.unwrap();
+        let Some(Seen::TaggedInput(first_id, first_bytes)) = lab.seen.recv().await else {
+            panic!("missing first input")
+        };
+        let Some(Seen::TaggedInput(second_id, second_bytes)) = lab.seen.recv().await else {
+            panic!("missing second input")
+        };
+        assert_ne!(first_id, second_id);
+        assert_eq!(first_bytes, b"first");
+        assert_eq!(second_bytes, b"second");
+
+        second.disconnect();
+        lab.sees(Seen::Close).await;
+        while lab.connection.terminal_leases.load(Acquire) != 2 {
+            tokio::task::yield_now().await;
+        }
+        assert!(matches!(
+            second.press(TerminalKey::Enter).await,
+            Err(Offline)
+        ));
+        let fourth = lab.connection.clone().open_terminal().await.unwrap();
+        lab.sees(Seen::Open).await;
+        lab.sees(Seen::Pty).await;
+        lab.sees(Seen::Shell).await;
+        banner(&fourth).await;
+        assert!(matches!(
+            lab.connection.clone().open_terminal().await,
+            Err(Failed)
+        ));
+
+        lab.route.send_replace(Some("different".into()));
+        for other in [first, third, fourth] {
+            assert!(matches!(
+                other.press(TerminalKey::Enter).await,
+                Err(Offline)
+            ));
+        }
+        for _ in 0..3 {
+            lab.sees(Seen::Close).await;
+        }
     })
     .await
     .unwrap();
