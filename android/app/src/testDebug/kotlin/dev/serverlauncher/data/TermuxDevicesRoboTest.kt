@@ -13,6 +13,7 @@ import androidx.fragment.app.FragmentActivity
 import dev.serverlauncher.R
 import dev.serverlauncher.ui.nav.LauncherPreferences
 import dev.serverlauncher.ui.nav.Shell
+import dev.serverlauncher.ui.screens.TermuxDenialNotice
 import java.io.Closeable
 import org.junit.Assert.*
 import org.junit.Rule
@@ -86,6 +87,63 @@ internal class TermuxDevicesRoboTest : TermuxFixture() {
         assertEquals(7, fake.starts)
     }
 
+    @Test fun clearingOldRelinkHelpDoesNotRetireTheCurrentReview() {
+        val notice = TermuxDenialNotice { true }
+        val current = notice.capture()
+        notice.clearRefusal()
+        current()
+        assertTrue(notice.shown)
+        notice.clearRefusal()
+        assertFalse(notice.shown)
+        current() // A consumed refusal cannot reopen after relinking.
+        assertFalse(notice.shown)
+    }
+
+    @Test fun consoleShowsOnlyItsOwnReviewedExternalAppsDenial() = withConnected {
+        val optOut = activity.getString(R.string.device_termux_opt_out)
+        val privateDetail = "PRIVATE_TERMUX_DETAIL"
+        link()
+        openConsole()
+
+        beginConsoleRun()
+        respond(refusal().apply { putString("errmsg", "Unrelated path contains allow-external-apps: $privateDetail") })
+        settle()
+        ui.onNodeWithText(optOut).assertDoesNotExist()
+        ui.onNodeWithText(privateDetail, substring = true).assertDoesNotExist()
+        assertTrue(storage.contains("linkedInstall"))
+
+        openHome()
+        openConsole()
+        beginConsoleRun()
+        respond(refusal().apply { putString("errmsg", "Error: $policy\n$privateDetail") })
+        settle()
+        ui.onNodeWithText(optOut).assertIsDisplayed()
+        ui.onNode(hasText(label) and hasClickAction()).assertIsDisplayed()
+        ui.onNodeWithText(privateDetail, substring = true).assertDoesNotExist()
+        assertTrue(fake.granted)
+        assertFalse(storage.contains("linkedInstall"))
+        assertEquals(3, fake.starts)
+
+        openHome()
+        openConnected()
+        link()
+        openConsole()
+        ui.onNodeWithText(optOut).assertDoesNotExist()
+        beginConsoleRun()
+        val retired = fake.sent.lastIndex
+        openHome()
+        openConsole()
+        beginConsoleRun()
+        deliver(refusal(), retired)
+        settle()
+        ui.onNodeWithText(optOut).assertDoesNotExist()
+        assertTrue(storage.contains("linkedInstall"))
+        respond(data("fixture\n"))
+        settle()
+        ui.onNodeWithText(optOut).assertDoesNotExist()
+        assertEquals(6, fake.starts)
+    }
+
     private fun withConnected(block: Scene.() -> Unit) = withHostCore {
         integration.disconnect()
         integration.retire()
@@ -135,6 +193,29 @@ internal class TermuxDevicesRoboTest : TermuxFixture() {
             val home = activity.resources.getStringArray(R.array.nav).first()
             ui.onNode(hasText(home) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
             settle()
+        }
+        fun openConsole() {
+            val console = activity.getString(R.string.console_title)
+            ui.onNode(hasText(console) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
+            settle()
+        }
+        fun beginConsoleRun() {
+            val before = fake.starts
+            val command = activity.getString(R.string.command)
+            ui.onNode(hasContentDescription(command) and hasSetTextAction())
+                .performScrollTo().performTextReplacement("printf fixture")
+            val review = activity.getString(R.string.review_command)
+            ui.onNode(hasText(review) and hasClickAction()).performClick()
+            settle()
+            val run = ui.onNodeWithText(activity.getString(R.string.once))
+            ui.waitUntil(5_000) { runCatching { run.assertIsEnabled() }.isSuccess }
+            run.performClick()
+            settle()
+            assertEquals(before + 1, fake.starts)
+            val sent = fake.sent.last()
+            assertEquals(TERMUX_BIN + "sh", sent.getStringExtra("com.termux.RUN_COMMAND_PATH"))
+            assertEquals("printf fixture", sent.getStringExtra("com.termux.RUN_COMMAND_STDIN"))
+            assertTrue(sent.getBooleanExtra("com.termux.RUN_COMMAND_BACKGROUND", false))
         }
         fun openConnected() {
             ui.onNode(hasText(activity.getString(R.string.devices)) and hasClickAction()).performClick()

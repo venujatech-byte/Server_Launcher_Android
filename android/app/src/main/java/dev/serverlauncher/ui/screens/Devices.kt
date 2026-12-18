@@ -29,7 +29,7 @@ fun Devices(a: Actions, name: String): Unit = key(a.workspace) {
         Spacer(Modifier.height(16.dp))
     }
     if (tab == 1) {
-        val notice = if (local) rememberDeviceTermuxNotice(a) else null
+        val notice = if (local) rememberTermuxDenialNotice(a) else null
         key(a.connection?.session, a.integration?.linked) {
             ConnectedPhones(a, local, target, tabs, notice)
         }
@@ -66,7 +66,7 @@ internal fun WorkRequest.forInventory(captured: Long) = WorkRequest(workspace, k
 
 @Composable
 private fun ConnectedPhones(a: Actions, local: Boolean, target: String, tabs: @Composable () -> Unit,
-                            notice: DeviceTermuxNotice?) {
+                            notice: TermuxDenialNotice?) {
     val available = !a.preview && if (local) a.integration?.linked == true
         else a.verifiedSession != null
     var devices by remember { mutableStateOf<List<ListedPhone>?>(null) }
@@ -122,8 +122,7 @@ private fun ConnectedPhones(a: Actions, local: Boolean, target: String, tabs: @C
         if (phone == null) tabs()
         issue?.let { WorkspaceNotice("Status unavailable", it, true) }
         if (!available) {
-            if (notice?.shown == true)
-                WorkspaceNotice(s(R.string.link_termux), s(R.string.device_termux_opt_out), true)
+            TermuxDenialBanner(notice)
             Rows {
                 ListRow(R.drawable.ic_link, if (local) s(R.string.link_termux) else "Connect a verified SSH host",
                     "ADB must already be installed on the selected runtime.", Tone.Warn,

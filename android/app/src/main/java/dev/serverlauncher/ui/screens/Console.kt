@@ -17,7 +17,8 @@ import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
 
 /** Called only after the user selects a specific entry or types a one-shot request. */
-internal fun snippetRequest(a: Actions, item: Snippet, kind: ActivityKind, profile: String? = null): WorkRequest {
+internal fun snippetRequest(a: Actions, item: Snippet, kind: ActivityKind, profile: String? = null,
+                            onExternalAppsDenied: (() -> Unit)? = null): WorkRequest {
     if (!a.deviceWorkspace) return remoteRequest(a, kind, R.string.execution_command_warning) { session ->
         if (item.interpreter == Interpreter.Shell) session.prepareScriptAt(item.source, item.directory)
         else session.preparePythonAt(item.source, item.directory)
@@ -32,7 +33,7 @@ internal fun snippetRequest(a: Actions, item: Snippet, kind: ActivityKind, profi
     }) {
         if (request.validationError != null || integration == null) return@WorkRequest null
         PreparedWork(request.review) {
-            val result = integration.executeReviewed(request)
+            val result = integration.executeReviewed(request, 60_000L, onExternalAppsDenied)
             ExecutionOutput(result.stdout, result.stderr, result.exitCode?.toLong(), result.truncated, result.message)
         }
     }
@@ -51,6 +52,7 @@ fun Console(a: Actions, name: String, initialTab: Int = 0) {
     var request by remember { mutableIntStateOf(0) }
     var error by remember { mutableIntStateOf(0) }
     val remote = !a.deviceWorkspace
+    val termuxDenial = if (remote) null else rememberTermuxDenialNotice(a)
     val cwd = consoleDirectory(!remote, profile, a.integration?.directory, folders)
     val label = when {
         remote -> s(R.string.workspace_ssh, name)
@@ -75,7 +77,7 @@ fun Console(a: Actions, name: String, initialTab: Int = 0) {
                 1 -> ActivityKind.Command
                 else -> ActivityKind.Script
             }
-            review = snippetRequest(a, item, kind, profile)
+            review = snippetRequest(a, item, kind, profile, termuxDenial?.capture())
         }
     }
     output?.let { result ->
@@ -83,7 +85,12 @@ fun Console(a: Actions, name: String, initialTab: Int = 0) {
         return
     }
     review?.let { pending ->
-        WorkReview(a, label, pending) { result -> output = result; review = null }
+        WorkReview(a, label, pending) { result ->
+            termuxDenial?.finishReview()
+            // The verified callback already unlinked this route. Keep only the fixed help.
+            output = if (termuxDenial?.shown == true) null else result
+            review = null
+        }
         return
     }
     val currentBook = book
@@ -133,8 +140,10 @@ fun Console(a: Actions, name: String, initialTab: Int = 0) {
             item {
                 SegmentedTabs(labels, tab) { tab = it; query = ""; error = 0 }
                 Spacer(Modifier.height(14.dp))
-                if (!remote) RuntimeSelector(a, profile) { profile = it; error = 0 }
-                else if (!available) {
+                if (!remote) {
+                    RuntimeSelector(a, profile) { profile = it; error = 0 }
+                    if (a.integration?.linked == false) TermuxDenialBanner(termuxDenial)
+                } else if (!available) {
                     if (!LocalManagedSshPending.current) Rows {
                         ListRow(R.drawable.ic_link, s(R.string.project_ssh_status), s(R.string.connect_first), Tone.Warn,
                             { a.go(Page.Overview) })
