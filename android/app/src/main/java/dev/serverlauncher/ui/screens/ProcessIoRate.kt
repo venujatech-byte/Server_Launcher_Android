@@ -23,18 +23,19 @@ import uniffi.server_launcher_core.ProcessIoSample
 
 /** Review the current process, not the potentially stale occupant in the list. */
 @Composable
-internal fun ProcessIoRate(a: Actions, selectedPid: String) {
+internal fun ProcessIoRate(a: Actions, selectedPid: String, ownsPane: () -> Boolean = { true }) {
     val session = a.verifiedSession ?: return
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val view = LocalView.current
     key(a.workspace, session, selectedPid, lifecycle, view) {
         val current by rememberUpdatedState(a)
+        val paneCurrent by rememberUpdatedState(ownsPane)
         val scope = rememberCoroutineScope()
         var prepared by remember { mutableStateOf<ProcessIoReview?>(null) }
         var job by remember { mutableStateOf<Job?>(null) }
         var result by remember { mutableStateOf<ProcessIoSample?>(null) }
         var failed by remember { mutableStateOf(false) }
-        fun owns() = !current.preview && !current.covered && current.verifiedSession === session &&
+        fun owns() = paneCurrent() && !current.preview && !current.covered && current.verifiedSession === session &&
             view.hasWindowFocus() && lifecycle.currentState == Lifecycle.State.RESUMED
         fun clear() {
             job?.cancel()

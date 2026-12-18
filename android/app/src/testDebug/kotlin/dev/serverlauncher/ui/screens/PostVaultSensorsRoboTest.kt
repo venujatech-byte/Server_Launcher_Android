@@ -207,6 +207,102 @@ class PostVaultSensorsRoboTest {
         }
     }
 
+    @Test
+    @Config(sdk = [36], qualifiers = "en-rUS-w320dp-h650dp-port-mdpi")
+    fun processTabsUseExactPidAndDoNotReadItAgainAfterRefocusWithoutRefresh() {
+        val reads = CopyOnWriteArrayList<String>()
+        val release = CompletableDeferred<Unit>()
+        val maps = AtomicInteger()
+        val peer = object : Peer() {
+            override suspend fun panel(panel: RemotePanel, target: String): List<PanelRow> = when (panel) {
+                RemotePanel.PROCESSES -> {
+                    assertEquals("",target)
+                    listOf(PanelRow("731","fixture list process","PID 731 · fixture",
+                        "36 MiB resident · 2.5% memory · S","5.0% CPU"))
+                }
+                RemotePanel.PROCESS_DETAIL -> {
+                    assertEquals("731",target)
+                    reads += "status"
+                    listOf(field("Pid","731"),field("Name","Fixture worker"),field("State","S (sleeping)"),
+                        field("VmRSS","36864 kB"),field("Threads","11"),field("PPid","4242"),
+                        field("cmdline","not a public status field"))
+                }
+                else -> error("Unexpected process panel")
+            }
+            override suspend fun monitor(source: MonitorSource, target: String): List<PanelRow> = when (source) {
+                MonitorSource.HIGHLIGHTS -> {
+                    assertEquals("",target)
+                    sample("24.0%","39.0%")
+                }
+                MonitorSource.DESCRIPTORS -> {
+                    assertEquals("731",target)
+                    reads += "descriptors"
+                    listOf(PanelRow("0","ignored","ignored","fixture hidden path",""),
+                        field("23","Open descriptor"))
+                }
+                MonitorSource.PROCESS_MEMORY -> {
+                    assertEquals("731",target)
+                    reads += "maps"
+                    if (maps.incrementAndGet() == 1) {
+                        withContext(NonCancellable) { release.await() }
+                        listOf(field("Rss","999.0 MiB"))
+                    } else listOf(field("Rss","36.0 MiB"),field("Pss","21.0 MiB"))
+                }
+                else -> error("Unexpected process reading")
+            }
+        }
+        try {
+            Scene(peer).use { scene ->
+                scene.waitFor("24.0%")
+                scene.click(scene.text(R.string.monitor_top))
+                scene.waitFor("fixture list process")
+                scene.click("fixture list process")
+                scene.waitFor("Fixture worker")
+                scene.click(scene.text(R.string.monitor_process_details_tab))
+                ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("4242"))
+                scene.waitFor("4242")
+                ui.onNodeWithText("not a public status field").assertDoesNotExist()
+                assertEquals(listOf("status"),reads.toList())
+
+                scene.click(scene.text(R.string.monitor_files))
+                ui.waitUntil(5_000) { reads.size == 2 }
+                ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("FD 23"))
+                scene.waitFor("FD 23")
+                ui.onNodeWithText("fixture hidden path").assertDoesNotExist()
+                ui.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+                ui.onNodeWithContentDescription(scene.text(R.string.monitor_process_find_fd)).performTextReplacement("23")
+                scene.settle()
+                ui.onNodeWithText("FD 0").assertDoesNotExist()
+                scene.click(scene.text(R.string.monitor_maps))
+                ui.waitUntil(5_000) { maps.get() == 1 }
+
+                scene.focus(false)
+                scene.focus(true)
+                scene.click(scene.text(R.string.monitor_process_details_tab))
+                scene.waitFor(scene.text(R.string.monitor_process_refresh_pid))
+                ui.onNodeWithText("Fixture worker").assertDoesNotExist()
+                scene.click(scene.text(R.string.monitor_files))
+                scene.waitFor(scene.text(R.string.monitor_process_refresh_pid))
+                scene.click(scene.text(R.string.monitor_maps))
+                release.complete(Unit)
+                scene.settle()
+                assertEquals(listOf("status","descriptors","maps"),reads.toList())
+                ui.onNodeWithText("999.0 MiB").assertDoesNotExist()
+                ui.onNodeWithContentDescription(scene.text(R.string.refresh)).assertIsEnabled().performClick()
+                ui.waitUntil(5_000) { maps.get() == 2 }
+                ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("36.0 MiB"))
+                scene.waitFor("36.0 MiB")
+                assertEquals(listOf("status","descriptors","maps","maps"),reads.toList())
+                ui.onNodeWithText("999.0 MiB").assertDoesNotExist()
+                ui.runOnIdle { scene.activity.onBackPressedDispatcher.onBackPressed() }
+                scene.settle()
+                scene.waitFor("fixture list process")
+            }
+        } finally { release.complete(Unit) }
+    }
+
+    private fun field(key: String,value: String) = PanelRow(key,key,value,"","")
+
     @Test fun measuredOverviewClearsOnActualFocusLossAndDropsLateSamples() {
         val reads = AtomicInteger()
         val pending = CompletableDeferred<Unit>()

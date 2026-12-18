@@ -88,12 +88,11 @@ fun SystemMonitor(a: Actions, name: String) {
             VaultLease.current(ticket) && latest.verifiedSession === session)
     key(a.workspace,session,ticket) {
         var page by remember { mutableStateOf(MonitorPage.Sensors) }
-        var origin by remember { mutableStateOf(MonitorPage.Processes) }
-        var process by remember { mutableStateOf<PanelRow?>(null) }
+        var process by remember { mutableStateOf<ProcessSelection?>(null) }
         val filters = remember { MonitorFilters() }
         fun back() {
             when {
-                page.processDetail -> { page = origin; process = null }
+                process != null -> { page = checkNotNull(process).origin; process = null }
                 page == MonitorPage.Disk || page == MonitorPage.WholeDisks -> page = MonitorPage.Storage
                 page != MonitorPage.Sensors -> page = MonitorPage.Sensors
                 else -> a.back()
@@ -102,11 +101,17 @@ fun SystemMonitor(a: Actions, name: String) {
         BackHandler(page != MonitorPage.Sensors, ::back)
         val shownPage = page
         val shownProcess = process
-        key(shownPage,shownProcess?.id) {
+        val current = { ownsVisit() && page == shownPage && process === shownProcess }
+        if (shownProcess != null && session != null) {
+            key(shownProcess) {
+                ProcessInspection(a,target,session,shownProcess.pid,shownPage == MonitorPage.Io,
+                    active = focused,visit = visit,automatic = visit == shownProcess.visit,
+                    current = current,back = ::back)
+            }
+        } else key(shownPage) {
             val activeFilters = if (shownPage.processList) filters else remember { MonitorFilters() }
-            MonitorPanel(a,name,target,local,session,shownPage,shownProcess,activeFilters,::back,
-                active = focused,visit = visit,current = { ownsVisit() && page == shownPage && process === shownProcess },
-                overview = { a.go(Page.Overview) },
+            MonitorPanel(a,name,target,local,session,shownPage,activeFilters,::back,
+                active = focused,visit = visit,current = current,overview = { a.go(Page.Overview) },
                 open = { next ->
                     if (next.processList) {
                         filters.query = ""
@@ -115,13 +120,17 @@ fun SystemMonitor(a: Actions, name: String) {
                     }
                     page = next
                 },inspect = { row,detail ->
-                    origin = page
-                    process = row
-                    page = detail
+                    val pid = row.id
+                    if (current() && pid.toIntOrNull()?.let { it > 0 && it.toString() == pid } == true) {
+                        process = ProcessSelection(pid,page,visit)
+                        page = detail
+                    }
                 })
         }
     }
 }
+
+private data class ProcessSelection(val pid: String,val origin: MonitorPage,val visit: Int)
 
 private class MonitorFilters {
     var query by mutableStateOf("")
@@ -130,7 +139,7 @@ private class MonitorFilters {
     var alertsOnly by mutableStateOf(false)
 }
 
-private class Observation(firstRead: Boolean) {
+internal class MonitorObservation(firstRead: Boolean) {
     var snapshot by mutableStateOf<MonitorSnapshot?>(null)
     var chart by mutableStateOf(MonitorLine(""))
     var busy by mutableStateOf(firstRead)
@@ -149,11 +158,10 @@ private class Observation(firstRead: Boolean) {
 }
 
 @Composable
-private fun observe(local: Boolean, session: Session?, page: MonitorPage, pid: String?,
-                    active: Boolean, visit: Int, current: () -> Boolean): Observation {
-    val selectedVisit = remember { visit }
-    // After losing focus a numeric PID may refer to another process. Retain the pane, not permission to re-read it.
-    val state = remember(visit) { Observation(!page.processDetail || visit == selectedVisit) }
+internal fun observeMonitor(local: Boolean, session: Session?, page: MonitorPage, pid: String?,
+                            active: Boolean, visit: Int, automatic: Boolean = true,
+                            current: () -> Boolean): MonitorObservation {
+    val state = remember(visit) { MonitorObservation(automatic) }
     val context = LocalContext.current.applicationContext
     val version = state.revision
     val owns by rememberUpdatedState(current)
@@ -206,13 +214,13 @@ private fun observe(local: Boolean, session: Session?, page: MonitorPage, pid: S
 
 @Composable
 private fun MonitorPanel(
-    a: Actions, name: String, target: String, local: Boolean, session: Session?, page: MonitorPage, process: PanelRow?,
+    a: Actions, name: String, target: String, local: Boolean, session: Session?, page: MonitorPage,
     filters: MonitorFilters, back: () -> Unit, active: Boolean, visit: Int, current: () -> Boolean, overview: () -> Unit,
     open: (MonitorPage) -> Unit, inspect: (PanelRow, MonitorPage) -> Unit,
 ) {
     var expanded by remember(visit) { mutableStateOf<PanelRow?>(null) }
     var logicalCpu by remember { mutableStateOf(false) }
-    val state = observe(local,session,page,process?.id,active && !logicalCpu && expanded == null,visit,current)
+    val state = observeMonitor(local,session,page,null,active && !logicalCpu && expanded == null,visit,current = current)
     if (logicalCpu) {
         LogicalCpuUsage(a, target) { logicalCpu = false }
         return
@@ -237,8 +245,7 @@ private fun MonitorPanel(
     val metric = filters.top
     var options by remember(visit) { mutableStateOf(false) }
     BackHandler(enabled = top && options) { options = false }
-    val title = process?.let { s(R.string.monitor_pid_name, it.id, it.title) } ?: s(page.label)
-    ScreenScaffold(title, target, back, trailing = {
+    ScreenScaffold(s(page.label), target, back, trailing = {
         if (top) IconButton({ if (current()) options = !options },enabled = active) {
             Glyph(R.drawable.ic_ellipsis,description = s(R.string.monitor_top_options))
         } else IconButton(onClick = { if (current()) state.request() },enabled = active && !state.busy) {
@@ -265,13 +272,6 @@ private fun MonitorPanel(
             }
         }
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            if (page.processDetail) item {
-                val pages = MonitorPage.processPages
-                SegmentedTabs(pages.map { s(it.label) }, pages.indexOf(page)) { open(pages[it]) }
-            }
-            if (active && !local && page == MonitorPage.Io && process != null) item {
-                ProcessIoRate(a, process.id)
-            }
             if (!dashboard || local) item { MonitorStatus(state.busy,state.updated,state.seconds > 0) }
             if (state.error != 0) item {
                 InfoBanner(Tone.Warn, s(R.string.monitor_error), s(state.error), R.drawable.ic_triangle_alert)
@@ -348,8 +348,9 @@ private fun MonitorPanel(
                         }
                     } else MonitorRow(row) {
                         if (current()) {
-                            if (page.processList) inspect(row,MonitorPage.Process)
-                            else {
+                            if (page.processList) {
+                                if (state.snapshot === snapshot) inspect(row,MonitorPage.Process)
+                            } else {
                                 state.request(run = false)
                                 expanded = row
                             }

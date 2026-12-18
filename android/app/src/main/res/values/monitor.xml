@@ -24,9 +24,9 @@
     <string name="monitor_temp">Temperature</string>
     <string name="monitor_processes">Processes</string>
     <string name="monitor_journal">Journal</string>
-    <string name="monitor_process">Properties</string>
+    <string name="monitor_process">Process details</string>
     <string name="monitor_files">Files</string>
-    <string name="monitor_maps">Memory</string>
+    <string name="monitor_maps">Maps</string>
     <string name="monitor_io">I/O</string>
     <string name="monitor_io_rate_review">Review I/O rate</string>
     <string name="monitor_io_rate_identity">Check the process currently using this PID. Only this reviewed identity will be measured.</string>
@@ -92,7 +92,6 @@
     <string name="monitor_all">All</string>
     <string name="monitor_alerts">Warnings and errors</string>
     <string name="monitor_pid">PID</string>
-    <string name="monitor_pid_name">PID %1$s · %2$s</string>
     <string name="monitor_details">Full reading</string>
     <string name="monitor_no_matches">No matching readings</string>
     <string name="monitor_count">%1$d of %2$d</string>
