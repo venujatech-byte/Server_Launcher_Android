@@ -174,9 +174,14 @@ class PostVaultLocalConsoleRoboTest {
     private val field get() = ui.onNodeWithContentDescription("Android command")
     private fun approveAction(): () -> Boolean {
         field.performTextReplacement("id")
-        tapDialog("Review")
-        ui.onNodeWithText("Run on this phone?").assertIsDisplayed()
-        return dialogAction("Run once").assertIsDisplayed().fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        return reviewDraft("id")
+    }
+    private fun reviewDraft(exact: String): () -> Boolean {
+        tapDialog(activity.getString(R.string.review))
+        ui.onNodeWithText(activity.getString(R.string.local_console_review)).assertIsDisplayed()
+        ui.onNode(hasText(exact) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        return dialogAction(activity.getString(R.string.once)).assertIsDisplayed()
+            .fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
     }
     private fun start(): () -> Boolean {
         val before = lines.size
@@ -237,6 +242,55 @@ class PostVaultLocalConsoleRoboTest {
         settle()
         ui.onNodeWithText("unavailable",substring = true,ignoreCase = true).assertIsDisplayed()
         assertEquals(listOf("id","id"),lines)
+        verifyNoShareOrFallback()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h520dp-port-mdpi")
+    fun phoneDiagnosticChoicesOnlyFillTheDraftUntilEachExplicitReview() {
+        openConsole()
+        val pipe = R.string.local_console_pipe to "pipe-check"
+        val pty = R.string.local_console_pty to "pty-check"
+        fun choose(option: Pair<Int,String>) {
+            val (label,exact) = option
+            val before = lines.toList()
+            dialogAction(activity.getString(label)).performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+            settle()
+            field.assertTextEquals(exact)
+            dialogAction(activity.getString(R.string.once)).assertDoesNotExist()
+            assertEquals(before,lines)
+        }
+
+        choose(pipe)
+        val canceled = reviewDraft(pipe.second)
+        tapDialog(activity.getString(R.string.cancel_run))
+        ui.runOnIdle { canceled() }
+        assertTrue(lines.isEmpty())
+
+        choose(pty)
+        val retired = reviewDraft(pty.second)
+        viewerWindowFocus(false)
+        settle()
+        assertEquals(Lifecycle.State.RESUMED,activity.lifecycle.currentState)
+        ui.runOnIdle { retired() }
+        assertTrue(lines.isEmpty())
+        field.assertDoesNotExist()
+
+        focusActivity()
+        openConsole(fromHome = false)
+        dialogAction(activity.getString(R.string.review)).assertIsNotEnabled()
+        listOf(pipe,pty).forEachIndexed { index, option ->
+            choose(option)
+            val approved = reviewDraft(option.second)
+            assertEquals(index,lines.size)
+            ui.runOnIdle { approved(); approved() }
+            settle()
+            assertEquals(index + 1,lines.size)
+            assertEquals(option.second,lines.last())
+            ui.runOnIdle { finish(index,output) }
+            settle()
+        }
+        assertEquals(listOf(pipe.second,pty.second),lines)
         verifyNoShareOrFallback()
     }
 

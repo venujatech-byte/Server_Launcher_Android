@@ -140,6 +140,11 @@ private fun LocalCommandConsole(
             onDispose { if (tree.isAlive) tree.removeOnWindowFocusChangeListener(listen) }
         }
         fun eligible() = !retired && current() && view.isAttachedToWindow && view.hasWindowFocus()
+        fun chooseDiagnostic(tool: ConsoleTool) {
+            if (!eligible() || review != null || task != null) return
+            draft.forgetSecret()
+            draft.setTextAndPlaceCursorAtEnd(tool.line)
+        }
         fun stop() {
             if (!eligible()) return
             val waiting = task ?: return
@@ -204,6 +209,17 @@ private fun LocalCommandConsole(
                 val chunks = remember(outcome) { outputChunks(outcome?.text.orEmpty()) }
                 val list = remember(reviewed,outcome) { LazyListState() }
                 LazyColumn(Modifier.fillMaxSize(),state = list,verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (reviewed == null && !running && focused && current()) item {
+                        SectionHeader(s(R.string.local_console_diagnostics))
+                        Rows {
+                            ListRow(R.drawable.ic_arrow_right_left,s(R.string.local_console_pipe),
+                                s(R.string.local_console_pipe_hint),onClick = { chooseDiagnostic(ConsoleTool.PipeCheck) })
+                            ListRow(R.drawable.ic_terminal,s(R.string.local_console_pty),
+                                s(R.string.local_console_pty_hint),onClick = { chooseDiagnostic(ConsoleTool.PtyCheck) })
+                        }
+                        Text(s(R.string.local_console_pick_hint),style = Small,color = Muted,
+                            modifier = Modifier.padding(top = 6.dp))
+                    }
                     if (reviewed != null) item {
                         Text(reviewed.text,style = Mono,color = Ink,modifier = Modifier.fillMaxWidth())
                     } else if (running) item {
