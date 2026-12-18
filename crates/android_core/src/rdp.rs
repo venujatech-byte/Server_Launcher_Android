@@ -118,6 +118,41 @@ fn offer_transport(protocol: SecurityProtocol, channel_id: Option<u16>) -> bool 
 
 #[uniffi::export]
 impl Session {
+    pub async fn test_rdp_transport(
+        self: Arc<Self>,
+        expected_sha256: Vec<u8>,
+        security: RdpSecurity,
+    ) -> Result<()> {
+        let pin: [u8; 32] = expected_sha256.try_into().map_err(|_| Trust)?;
+        if pin == [0; 32] {
+            return Err(Trust);
+        }
+        if !self.connected() {
+            return Err(Offline);
+        }
+        scoped(async move {
+            let open = async {
+                let channel = self
+                    .handle
+                    .channel_open_direct_tcpip(LOOPBACK, 3389, LOOPBACK, 0)
+                    .await
+                    .map_err(|_| Offline)?;
+                let lease = Route::new(Arc::new({
+                    let owner = self.clone();
+                    move || owner.connected()
+                }));
+                handshake::test_transport(lease.guard(channel.into_stream()), security, pin).await
+            };
+            tokio::select! {
+                biased;
+                _ = self.until_retired() => Err(Offline),
+                result = timeout(Duration::from_secs(8), open) => result.unwrap_or(Err(Offline)),
+            }
+        })
+        .await
+        .map_err(|_| Offline)?
+    }
+
     // Keep the ephemeral password out of Kotlin data classes and their toString().
     #[expect(
         clippy::too_many_arguments,

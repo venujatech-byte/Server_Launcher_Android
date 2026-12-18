@@ -48,10 +48,8 @@ pub(super) async fn discard(
     Ok(())
 }
 
-async fn login(
-    io: &mut (impl AsyncRead + AsyncWrite + Unpin),
-    password: Zeroizing<Vec<u8>>,
-) -> Result<()> {
+/// Negotiate RFB 3.8 and inspect the advertised methods without choosing one.
+pub(super) async fn verify_offer(io: &mut (impl AsyncRead + AsyncWrite + Unpin)) -> Result<()> {
     let mut version = [0; 12];
     io.read_exact(&mut version).await.map_err(|_| Offline)?;
     if &version != VERSION {
@@ -65,8 +63,15 @@ async fn login(
     if !offered.contains(&2) {
         return Err(Trust);
     }
-    io.write_u8(2).await.map_err(|_| Offline)?;
+    Ok(())
+}
 
+async fn login(
+    io: &mut (impl AsyncRead + AsyncWrite + Unpin),
+    password: Zeroizing<Vec<u8>>,
+) -> Result<()> {
+    verify_offer(io).await?;
+    io.write_u8(2).await.map_err(|_| Offline)?;
     let mut response = Zeroizing::new([0; 16]);
     io.read_exact(&mut *response).await.map_err(|_| Offline)?;
     let mut key = Zeroizing::new([0; 8]);

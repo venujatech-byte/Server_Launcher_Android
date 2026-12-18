@@ -118,6 +118,41 @@ async fn authenticate<S: AsyncRead + AsyncWrite + Unpin + Send + Sync>(
     Ok(())
 }
 
+async fn pinned_transport<S: AsyncRead + AsyncWrite + Unpin + Send + Sync>(
+    stream: S,
+    connector: &mut ClientConnector,
+    security: RdpSecurity,
+    pin: [u8; 32],
+) -> Result<(TlsStream<S>, rdp::ShouldUpgrade)> {
+    let mut plain = TokioFramed::new(stream);
+    let upgrade = rdp::connect_begin(&mut plain, connector)
+        .await
+        .map_err(|_| RdpNegotiation)?;
+    let (stream, trailing) = plain.into_inner();
+    if !selected(connector, security) || !trailing.is_empty() {
+        return Err(RdpNegotiation);
+    }
+
+    let tls = TlsConnector::from(Arc::new(certificate::config(pin).map_err(|_| Trust)?))
+        .connect(ServerName::try_from(LOOPBACK).map_err(|_| Trust)?, stream)
+        .await
+        .map_err(|_| Trust)?;
+    Ok((tls, upgrade))
+}
+
+/// The explicit test closes after pinned TLS. It never sends CredSSP or an
+/// RDP Client Info packet, so success is not proof a desktop login works.
+pub(super) async fn test_transport<S: AsyncRead + AsyncWrite + Unpin + Send + Sync>(
+    stream: S,
+    security: RdpSecurity,
+    pin: [u8; 32],
+) -> Result<()> {
+    let config = options::config(super::Size(1024, 768), security, false);
+    let mut connector = ClientConnector::new(config, ([127, 0, 0, 1], 0).into());
+    pinned_transport(stream, &mut connector, security, pin).await?;
+    Ok(())
+}
+
 pub(super) async fn connect<S: AsyncRead + AsyncWrite + Unpin + Send + Sync>(
     stream: S,
     mut login: Login,
@@ -134,19 +169,8 @@ pub(super) async fn connect<S: AsyncRead + AsyncWrite + Unpin + Send + Sync>(
     if let Some(file) = login.shared_file.take() {
         super::drive::attach(&mut connector, file, login.audio.is_some());
     }
-    let mut plain = TokioFramed::new(stream);
-    let upgrade = rdp::connect_begin(&mut plain, &mut connector)
-        .await
-        .map_err(|_| RdpNegotiation)?;
-    let (stream, trailing) = plain.into_inner();
-    if !selected(&connector, login.security) || !trailing.is_empty() {
-        return Err(RdpNegotiation);
-    }
-
-    let tls = TlsConnector::from(Arc::new(certificate::config(login.pin).map_err(|_| Trust)?))
-        .connect(ServerName::try_from(LOOPBACK).map_err(|_| Trust)?, stream)
-        .await
-        .map_err(|_| Trust)?;
+    let (tls, upgrade) =
+        pinned_transport(stream, &mut connector, login.security, login.pin).await?;
     let public_key = tls
         .get_ref()
         .1

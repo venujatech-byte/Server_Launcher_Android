@@ -109,6 +109,36 @@ fn permitted(port: u16, password: &[u8]) -> bool {
 
 #[uniffi::export]
 impl Session {
+    pub async fn test_vnc_transport(self: Arc<Self>, port: u16) -> Result<()> {
+        if !(5900..=5999).contains(&port) {
+            return Err(Failed);
+        }
+        if !self.connected() {
+            return Err(Offline);
+        }
+        scoped(async move {
+            let open = async {
+                let channel = self
+                    .handle
+                    .channel_open_direct_tcpip("127.0.0.1", port.into(), "127.0.0.1", 0)
+                    .await
+                    .map_err(|_| Offline)?;
+                let lease = Route::new(Arc::new({
+                    let owner = self.clone();
+                    move || owner.connected()
+                }));
+                protocol::verify_offer(&mut lease.guard(channel.into_stream())).await
+            };
+            tokio::select! {
+                biased;
+                _ = self.until_retired() => Err(Offline),
+                result = timeout(Duration::from_secs(8), open) => result.unwrap_or(Err(Offline)),
+            }
+        })
+        .await
+        .map_err(|_| Offline)?
+    }
+
     pub async fn open_vnc(
         self: Arc<Self>,
         port: u16,

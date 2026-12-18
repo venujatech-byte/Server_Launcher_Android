@@ -307,3 +307,20 @@ async fn text_is_one_explicit_write_of_paired_keysyms_or_nothing() {
 
 mod copy_rect;
 mod sharing;
+
+#[tokio::test]
+async fn transport_probe_stops_before_selecting_security_or_sending_login() {
+    for (offer, supported) in [
+        (b"\x02\x01\x02".as_slice(), true),
+        (b"\x01\x01".as_slice(), false),
+    ] {
+        let (mut probe, mut peer) = io::duplex(128);
+        peer.write_all(b"RFB 003.008\n").await.unwrap();
+        peer.write_all(offer).await.unwrap();
+        assert_eq!(protocol::verify_offer(&mut probe).await.is_ok(), supported);
+        drop(probe);
+        let mut observed = Vec::new();
+        peer.read_to_end(&mut observed).await.unwrap();
+        assert_eq!(observed, b"RFB 003.008\n");
+    }
+}

@@ -133,3 +133,45 @@ async fn synthetic_pinned_tls() {
         }
     }
 }
+
+#[tokio::test]
+#[ignore = "Runs OpenSSL 3 to create a disposable test leaf in memory"]
+async fn transport_probe_verifies_leaf_without_sending_any_login() {
+    let (acceptor, pin) = fixture();
+    for mode in [Nla, XrdpTls] {
+        for good in [true, false] {
+            let (client, mut peer) = io::duplex(32_768);
+            let mut expected = pin;
+            if !good {
+                expected[0] ^= 1;
+            }
+            let server = async {
+                peer.read_exact(&mut [0; 19]).await.unwrap();
+                let response = X224(ConnectionConfirm::Response {
+                    flags: ResponseFlags::empty(),
+                    protocol: match mode {
+                        Nla => Protocol::HYBRID_EX,
+                        XrdpTls => Protocol::SSL,
+                    },
+                });
+                peer.write_all(&encode_vec(&response).unwrap())
+                    .await
+                    .unwrap();
+                if let Ok(mut tls) = acceptor.accept(peer).await {
+                    assert_eq!(tls.read(&mut [0; 1]).await.unwrap_or(0), 0);
+                } else {
+                    assert!(!good);
+                }
+            };
+            let (outcome, ()) = timeout(Duration::from_secs(3), async {
+                tokio::join!(handshake::test_transport(client, mode, expected), server)
+            })
+            .await
+            .unwrap();
+            assert!(matches!(
+                (good, outcome),
+                (true, Ok(())) | (false, Err(Trust))
+            ));
+        }
+    }
+}
