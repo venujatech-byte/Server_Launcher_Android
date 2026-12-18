@@ -20,6 +20,7 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
     var keyIn: (TerminalKey) -> Boolean = { false }
     var modifiedLetter: (Char) -> Boolean? = { null }
     var clearModifiers: () -> Unit = {}
+    var entryResolved: () -> Unit = {}
     private var heldChordKey = KeyEvent.KEYCODE_UNKNOWN
     private var connection: Editor? = null
     private var accent = 0
@@ -52,12 +53,21 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
         }
     }
 
+    /** Never queue shortcut punctuation ahead of the soft keyboard's unresolved text. */
+    fun accessoryLiteral(value: String): Boolean =
+        (value == "/" || value == "-") && canUseKeys() && canSwitchTab() && textIn(value)
+
     /** Switching must not discard one half of a not-yet-submitted remote line. */
     fun canSwitchTab() = !interrupted && accent == 0 && connection?.draft?.unresolved != true
 
+    private fun reportResolved() { if (canSwitchTab()) entryResolved() }
+
+    private fun eraseComposition(draft: TerminalImeText?) =
+        (draft?.eraseComposition() == true).also { if (it) reportResolved() }
+
     fun accessoryErase(): Boolean {
         if (!canUseKeys()) return false
-        if (hasFocus() && connection?.draft?.eraseComposition() == true) return true
+        if (hasFocus() && eraseComposition(connection?.draft)) return true
         return keyIn(TerminalKey.ERASE)
     }
 
@@ -108,6 +118,7 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
         keyIn = { false }
         modifiedLetter = { null }
         clearModifiers = {}
+        entryResolved = {}
         super.onDetachedFromWindow()
     }
 
@@ -179,7 +190,7 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
             if (event.action == KeyEvent.ACTION_DOWN) {
                 accent = 0
                 when {
-                    key == TerminalKey.ERASE && draft?.eraseComposition() == true -> Unit
+                    key == TerminalKey.ERASE && eraseComposition(draft) -> Unit
                     key == TerminalKey.ENTER -> submit(draft)
                     else -> {
                         // Even a queued Escape or interrupt is not proof that the host
@@ -187,6 +198,7 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
                         if (draft?.unresolved == true) interrupted = true
                         draft?.clear()
                         keyIn(key)
+                        reportResolved()
                     }
                 }
             }
@@ -226,14 +238,22 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
 
         override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean {
             ordinaryText()
-            return draft.compose(text).also { if (it && text.isNotEmpty()) interrupted = false }
+            return accepted(text,draft.compose(text))
         }
 
         override fun finishComposingText(): Boolean { ordinaryText(); return draft.finish() }
 
         override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
             ordinaryText()
-            return draft.commit(text).also { if (it && text.isNotEmpty()) interrupted = false }
+            return accepted(text,draft.commit(text))
+        }
+
+        private fun accepted(text: CharSequence, received: Boolean): Boolean {
+            if (received) {
+                if (text.isNotEmpty()) interrupted = false
+                reportResolved()
+            }
+            return received
         }
 
         fun submit() = active() && this@TerminalKeyboard.submit(draft)
@@ -242,7 +262,7 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
         override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
             ordinaryText()
             return active() && beforeLength == 1 && afterLength == 0 &&
-                (draft.eraseComposition() || keyIn(TerminalKey.ERASE))
+                (eraseComposition(draft) || keyIn(TerminalKey.ERASE))
         }
 
         override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int) =

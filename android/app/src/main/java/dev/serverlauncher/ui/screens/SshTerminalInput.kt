@@ -24,7 +24,7 @@ internal class TerminalEditorHandle { var view: TerminalKeyboard? = null }
 
 @Composable
 internal fun TerminalInput(run: SshTerminalRun, focused: Boolean, editor: TerminalEditorHandle) {
-    var submitRefused by remember(run) { mutableStateOf(false) }
+    var inputNotice by remember(run) { mutableIntStateOf(0) }
     val modifiers = remember(run) { TerminalModifiers() }
     DisposableEffect(run) { onDispose { modifiers.clear() } }
     fun fixedKey(value: TerminalKey) { modifiers.clear(); run.key(value) }
@@ -51,7 +51,8 @@ internal fun TerminalInput(run: SshTerminalRun, focused: Boolean, editor: Termin
                     view.setPadding(padding,0,padding,0)
                     view.setTextColor(if (focused) ink else dim)
                     view.ready = { focused && run.acceptsInput() }
-                    view.textIn = { value -> run.text(value).also { if (it) submitRefused = false } }
+                    view.textIn = { value -> run.text(value).also { if (it) inputNotice = 0 } }
+                    view.entryResolved = { if (inputNotice == R.string.terminal_literal_pending) inputNotice = 0 }
                     view.keyIn = run::key
                     view.modifiedLetter = ::letter
                     view.clearModifiers = modifiers::clear
@@ -67,15 +68,15 @@ internal fun TerminalInput(run: SshTerminalRun, focused: Boolean, editor: Termin
         }
         TerminalKeyButton("↵",focused,cell,s(R.string.terminal_enter)) {
             modifiers.clear()
-            submitRefused = editor.view?.accessoryEnter() != true
+            inputNotice = if (editor.view?.accessoryEnter() == true) 0 else R.string.terminal_input_unfinished
         }
     }
     TerminalExtraKeys(focused,modifiers,::fixedKey,{ value ->
         modifiers.clear()
-        run.text(value)
+        inputNotice = if (editor.view?.accessoryLiteral(value) == true) 0 else R.string.terminal_literal_pending
     },canArm = { focused && run.acceptsInput() && editor.view?.canSwitchTab() != false },
         letter = { letter(it) })
-    if (submitRefused) Text(s(R.string.terminal_input_unfinished),color = Orange,style = Small)
+    if (inputNotice != 0) Text(s(inputNotice),color = Orange,style = Small)
 }
 
 @Composable

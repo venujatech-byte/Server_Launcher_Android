@@ -26,6 +26,7 @@
     <string name="terminal_up">Up arrow</string>
     <string name="terminal_right">Right arrow</string>
     <string name="terminal_input_unfinished">Enter was not sent. Re-enter any unfinished text first.</string>
+    <string name="terminal_literal_pending">Key not sent. Finish or correct the keyboard entry, then tap again.</string>
     <string name="terminal_input_overflow">Input could not keep up. The shell was closed instead of skipping keystrokes. The host may have received earlier input.</string>
     <string name="terminal_remote_title">Remote SSH</string>
     <string name="terminal_add_tab">Add terminal tab</string>

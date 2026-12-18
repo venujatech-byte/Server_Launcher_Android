@@ -134,19 +134,55 @@ class SshTerminalTabsRoboTest {
             val prompt = ui.onNodeWithText("fixture prompt").getUnclippedBoundsInRoot()
             assertTrue("A short transcript starts at the top of the output",prompt.top < viewport.top + 28.dp)
 
+            fun literal(value: String) {
+                ui.onNode(hasText(value) and hasClickAction()).assertIsDisplayed().assertIsEnabled().performClick()
+                settle()
+            }
+            // The shortcut works without opening a soft keyboard.
+            literal("-")
+            ui.waitUntil(5_000) { peers[0].text == listOf("-") }
+            val blocked = ui.onNodeWithText(text(R.string.terminal_literal_pending))
             var obsolete: InputConnection? = null
             ui.runOnIdle {
                 val editor = checkNotNull(checkNotNull(ShadowDialog.getLatestDialog()?.window).decorView.input())
                 assertTrue(editor.requestFocus())
                 obsolete = checkNotNull(editor.onCreateInputConnection(EditorInfo()))
+                assertTrue(checkNotNull(obsolete).setComposingText("x",1))
+            }
+            literal("/")
+            literal("-")
+            blocked.assertIsDisplayed()
+            assertEquals(listOf("-"),peers[0].text)
+            ui.runOnIdle { assertTrue(checkNotNull(obsolete).deleteSurroundingText(1,0)) }
+            settle()
+            blocked.assertDoesNotExist()
+            assertTrue(peers[0].keys.isEmpty())
+
+            ui.runOnIdle {
+                assertTrue(checkNotNull(obsolete).setComposingText("interrupted fixture",1))
+                checkNotNull(obsolete).closeConnection()
+            }
+            literal("/")
+            blocked.assertIsDisplayed()
+            assertEquals(listOf("-"),peers[0].text)
+            ui.runOnIdle {
+                val editor = checkNotNull(checkNotNull(ShadowDialog.getLatestDialog()?.window).decorView.input())
+                obsolete = checkNotNull(editor.onCreateInputConnection(EditorInfo()))
                 assertTrue(checkNotNull(obsolete).setComposingText("unfinished fixture",1))
             }
+            literal("/")
+            blocked.assertIsDisplayed()
             add.assertIsEnabled().performClick()
             settle()
             tab(2).assertDoesNotExist()
             ui.onNodeWithText(text(R.string.terminal_tab_pending)).assertIsDisplayed()
             ui.runOnIdle { assertTrue(checkNotNull(obsolete).commitText("finished fixture",1)) }
-            ui.waitUntil(5_000) { peers[0].text == listOf("finished fixture") }
+            ui.waitUntil(5_000) { peers[0].text == listOf("-","finished fixture") }
+            blocked.assertDoesNotExist()
+            literal("/")
+            literal("-")
+            ui.waitUntil(5_000) { peers[0].text == listOf("-","finished fixture","/","-") }
+            assertTrue(peers[0].keys.isEmpty() && peers.drop(1).all { it.text.isEmpty() })
             add.performClick()
             settle()
             tab(2).assertIsSelected()
