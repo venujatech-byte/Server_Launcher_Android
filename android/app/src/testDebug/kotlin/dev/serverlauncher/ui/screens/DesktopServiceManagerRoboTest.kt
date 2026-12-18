@@ -12,6 +12,7 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -116,6 +117,7 @@ class DesktopServiceManagerRoboTest {
         var checks = 0
         var logins = 0
         var borrowedPassword: ByteArray? = null
+        var blockedLogin: CompletableDeferred<Unit>? = null
         var xrdpState = DesktopUnitState.FAILED
         var xrdpListener = DesktopListenerState.LOOPBACK_OBSERVED
         val xrdpPrepared = CopyOnWriteArrayList<XrdpControl>()
@@ -172,6 +174,7 @@ class DesktopServiceManagerRoboTest {
                 assertArrayEquals("one-pass".encodeToByteArray(),password)
                 borrowedPassword = password
                 logins++
+                blockedLogin?.let { waited -> withContext(NonCancellable) { waited.await() } }
             }
             override suspend fun desktopServiceStatus(protocol: DesktopServiceKind, port: UShort): DesktopServiceStatus {
                 assertEquals(expectedProtocol,protocol)
@@ -395,13 +398,15 @@ class DesktopServiceManagerRoboTest {
 
             if (login) {
                 assertEquals(0,logins)
-                val passwordField = ui.onNode(hasContentDescription(text(R.string.vnc_password)) and hasSetTextAction())
+                val passwordSemantics = SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)
+                val passwordField = ui.onNode(hasContentDescription(text(R.string.vnc_password)) and
+                    hasSetTextAction() and passwordSemantics)
                 press(text(R.string.manager_vnc_login_test_title))
                 passwordField.performScrollTo().assertIsDisplayed()
                 ui.onNode(hasText(text(R.string.manager_vnc_login_test_confirm)) and hasClickAction()).assertIsNotEnabled()
                 passwordField.performTextInput("one-pass")
                 assertEquals(0,logins)
-                ui.onNodeWithText("one-pass").assertDoesNotExist()
+                ui.onNode(hasText("one-pass") and !passwordSemantics).assertDoesNotExist()
                 press(text(R.string.manager_vnc_login_test_confirm))
                 ui.onNodeWithText(text(R.string.manager_vnc_login_test_ok)).performScrollTo().assertIsDisplayed()
                 assertEquals(1,checks)
@@ -419,8 +424,64 @@ class DesktopServiceManagerRoboTest {
                 Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true)
                 settle()
                 press(text(R.string.manager_vnc_login_test_title))
-                ui.onNode(hasText(text(R.string.manager_vnc_login_test_confirm)) and hasClickAction()).assertIsNotEnabled()
+                val confirm = ui.onNode(hasText(text(R.string.manager_vnc_login_test_confirm)) and hasClickAction())
+                fun tabNode(id: Int) = ui.onNode(hasText(text(id)) and
+                    SemanticsMatcher.expectValue(SemanticsProperties.Role,Role.Tab))
+                fun queuedConfirm(): () -> Boolean {
+                    confirm.assertIsNotEnabled()
+                    passwordField.performScrollTo().performTextInput("one-pass")
+                    settle()
+                    return confirm.assertIsEnabled().fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+                }
+
+                val oldConfirm = queuedConfirm()
+                val hostTab = tabNode(R.string.manager_host)
+                val openHost = hostTab.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+                ui.runOnIdle { openHost(); oldConfirm() }
+                settle()
+                hostTab.assertIsSelected()
                 assertEquals(1,logins)
+                passwordField.assertDoesNotExist()
+
+                tab(R.string.manager_status)
+                press(text(R.string.manager_vnc_login_test_title))
+                val previousVisit = queuedConfirm()
+                val statusTab = tabNode(R.string.manager_status)
+                val leaveStatus = hostTab.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+                val openStatus = statusTab.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+                ui.runOnIdle { leaveStatus(); openStatus(); previousVisit() }
+                settle()
+                statusTab.assertIsSelected()
+                assertEquals(1,logins)
+                passwordField.assertDoesNotExist()
+
+                val waitForResult = CompletableDeferred<Unit>()
+                ui.runOnIdle { blockedLogin = waitForResult }
+                val startAgain = text(R.string.manager_vnc_login_test_title)
+                val working = text(R.string.manager_vnc_login_test_working)
+                press(startAgain)
+                confirm.assertIsNotEnabled()
+                passwordField.performScrollTo().performTextInput("one-pass")
+                press(text(R.string.manager_vnc_login_test_confirm))
+                ui.waitUntil(5_000) { logins == 2 }
+                ui.onNodeWithText(working).assertExists()
+                val window = Shadow.extract<ShadowViewRootImpl>(root)
+                window.callWindowFocusChanged(false)
+                settle()
+                window.callWindowFocusChanged(true)
+                settle()
+                ui.onNode(hasText(startAgain) and hasClickAction()).assertIsEnabled()
+                ui.onNodeWithText(working).assertDoesNotExist()
+
+                ui.runOnIdle { waitForResult.complete(Unit) }
+                settle()
+                ui.waitUntil(5_000) { borrowedPassword?.all { it == 0.toByte() } == true }
+                ui.onNodeWithText(text(R.string.manager_vnc_login_test_ok)).assertDoesNotExist()
+                ui.onNodeWithText(text(R.string.manager_vnc_login_test_failed)).assertDoesNotExist()
+                ui.onNodeWithText(text(R.string.vnc_private)).assertDoesNotExist()
+                passwordField.assertDoesNotExist()
+                assertEquals(2,logins)
+                assertEquals(1,checks)
                 return
             }
             ui.onNodeWithContentDescription(text(R.string.manager_refresh)).assertIsEnabled().performClick()
@@ -457,6 +518,7 @@ class DesktopServiceManagerRoboTest {
             ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)).assertDoesNotExist()
             assertNull(shadowOf(activity).nextStartedActivity)
         } finally {
+            blockedLogin?.complete(Unit)
             auth.cancel()
             try { owner.pause().stop().destroy() }
             finally {

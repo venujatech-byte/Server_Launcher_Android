@@ -62,6 +62,11 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
     key(a.workspace,owner,config,pin,session,ticket,target,view,lifecycle) {
         val scope = rememberCoroutineScope()
         var tab by remember { mutableStateOf(ManagerTab.Status) }
+        var statusVisit by remember { mutableStateOf(Any()) }
+        fun selectTab(next: ManagerTab) {
+            if (tab == ManagerTab.Status && next != tab) statusVisit = Any()
+            tab = next
+        }
         var startVnc by remember { mutableStateOf(false) }
         var lastStart by remember { mutableStateOf<VncStartReceipt?>(null) }
         var xrdpReview by remember { mutableStateOf<WorkRequest?>(null) }
@@ -170,17 +175,22 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
                         Text(s(if (connected) R.string.manager_private else R.string.manager_no_session),
                             style = Body,color = Muted,modifier = Modifier.padding(top = 4.dp))
                     }) {
-                    SegmentedTabs(ManagerTab.entries.map { s(it.label) },tab.ordinal) { tab = ManagerTab.entries[it] }
+                    SegmentedTabs(ManagerTab.entries.map { s(it.label) },tab.ordinal) { selectTab(ManagerTab.entries[it]) }
                     key(tab) {
                         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
                             .padding(vertical = 14.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             when (tab) {
                                 ManagerTab.Status -> {
-                                    DesktopManagerStatus(target,visible,os,connected,{ tab = ManagerTab.Setup },{ tab = ManagerTab.Manual })
+                                    DesktopManagerStatus(target,visible,os,connected,{ selectTab(ManagerTab.Setup) },{ selectTab(ManagerTab.Manual) })
                                     if (target.rdp) DesktopXrdpControls(reportedOs,visible,ready && work == null,::reviewXrdp)
-                                    DesktopTransportCheck(target,session,ready && work == null,
-                                        accountEndpoint(config.address,config.port.toInt(),config.user),pin) {
-                                        foreground() && work == null
+                                    val visit = statusVisit
+                                    // A queued confirmation cannot outlive this Status visit, even between frames.
+                                    key(visit) {
+                                        DesktopTransportCheck(target,session,ready && work == null,
+                                            accountEndpoint(config.address,config.port.toInt(),config.user),pin) {
+                                            statusVisit === visit && tab == ManagerTab.Status && !startVnc &&
+                                                xrdpReview == null && xrdpOutput == null && foreground() && work == null
+                                        }
                                     }
                                     if (work != null) Text(s(R.string.manager_reading),style = Body,color = Muted)
                                     else if (failed) Text(s(R.string.manager_read_failed),style = Body,color = Red)
@@ -193,7 +203,7 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
                                     }
                                 }
                                 ManagerTab.Host -> DesktopManagerHost(config,pin,visible,os,uptime,connected)
-                                ManagerTab.Setup -> DesktopManagerSetup(target,visible,os) { tab = ManagerTab.Manual }
+                                ManagerTab.Setup -> DesktopManagerSetup(target,visible,os) { selectTab(ManagerTab.Manual) }
                                 ManagerTab.Manual -> DesktopManagerManual(target)
                                 ManagerTab.History -> {
                                     val receipt = lastStart

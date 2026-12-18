@@ -24,6 +24,7 @@ import dev.serverlauncher.ui.theme.Red
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import uniffi.server_launcher_core.RdpSecurity
 import uniffi.server_launcher_core.RemoteException
@@ -90,21 +91,21 @@ internal fun DesktopTransportCheck(
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val token = coroutineContext[Job]
             try {
-                if (!currentForeground()) return@launch
+                if (!isActive || work !== token || !currentForeground()) return@launch
                 if (approved != null) verified.testRdpTransport(approved,mode)
                 else if (password != null) verified.testVncLogin(target.port,password)
                 else verified.testVncTransport(target.port)
-                if (work === token && currentForeground()) status = when {
+                if (isActive && work === token && currentForeground()) status = when {
                     password != null -> R.string.manager_vnc_login_test_ok
                     target.rdp -> R.string.manager_transport_rdp_ok
                     else -> R.string.manager_transport_vnc_ok
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (changed: RemoteException.Trust) {
-                if (work === token && currentForeground()) status =
+                if (isActive && work === token && currentForeground()) status =
                     if (target.rdp) R.string.manager_transport_rdp_trust else R.string.manager_transport_vnc_trust
             } catch (_: Exception) {
-                if (work === token && currentForeground()) status =
+                if (isActive && work === token && currentForeground()) status =
                     if (password != null) R.string.manager_vnc_login_test_failed else R.string.manager_transport_failed
             } finally {
                 if (work === token) work = null
