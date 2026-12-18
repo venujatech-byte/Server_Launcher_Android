@@ -49,23 +49,28 @@ internal class ViewerFrame(val width: Int, val height: Int, private val copyAllo
                     w <= width - source.x.toInt() && h <= height - source.y.toInt())
             }
         }
+        var wrotePixels = false
         for (rect in rects) {
             val x = rect.x.toInt()
             val y = rect.y.toInt()
             val w = rect.width.toInt()
             val h = rect.height.toInt()
             val source = rect.copyFrom
-            if (source == null) paintViewerBgra(bitmap,rect.bgra,x,y,w,h,stripe)
-            else copyRect(source,x,y,w,h)
+            if (source == null) {
+                paintViewerBgra(bitmap,rect.bgra,x,y,w,h,stripe)
+                wrotePixels = true
+            } else if (copyRect(source,x,y,w,h)) {
+                wrotePixels = true
+            }
         }
         if (fullRaw) seeded = true
-        revision++
+        if (wrotePixels) revision++
     }
 
-    private fun copyRect(source: DesktopPoint, x: Int, y: Int, w: Int, h: Int) {
+    private fun copyRect(source: DesktopPoint, x: Int, y: Int, w: Int, h: Int): Boolean {
         val sx = source.x.toInt()
         val sy = source.y.toInt()
-        if (sx == x && sy == y) return
+        if (sx == x && sy == y) return false
         // Read the whole stripe before writing. When moving down, walk from
         // the bottom so a destination never overwrites the next source stripe.
         val rowsPerStripe = stripe.size / w
@@ -77,6 +82,7 @@ internal class ViewerFrame(val width: Int, val height: Int, private val copyAllo
             bitmap.setPixels(stripe,0,w,x,y + row,w,rows)
             left -= rows
         }
+        return true
     }
 
     fun clear() {

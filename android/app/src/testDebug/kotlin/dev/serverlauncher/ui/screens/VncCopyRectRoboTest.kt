@@ -118,6 +118,32 @@ class VncCopyRectRoboTest {
         assertEquals(Color.RED,nonVnc.image.asAndroidBitmap().getPixel(2,2))
     }
 
+    @Test fun selfCopiesValidateButDoNotInvalidateTheSeededBitmap() {
+        val frame = ViewerFrame(4,4,copyAllowed = true)
+        val bitmap = frame.image.asAndroidBitmap()
+        val self = Move(1,1,1,1,2,2).event()
+        val whole = Move(0,0,0,0,4,4).event()
+        val seed = raw(0,0,4,4) { x,y -> if (x == 1 && y == 1) Color.RED else Color.BLUE }
+        assertThrows(IllegalArgumentException::class.java) { frame.paint(listOf(self)) }
+        assertEquals(0,frame.revision)
+        assertEquals(Color.BLACK,bitmap.getPixel(1,1))
+        frame.paint(listOf(seed))
+        val before = IntArray(16).also { bitmap.read(it) }
+        assertEquals(Color.RED,before[5])
+        frame.paint(listOf(self,whole))
+        for (invalid in listOf(Move(3,3,3,3,2,2).event(),self.copy(bgra = byteArrayOf(1)))) {
+            assertThrows(IllegalArgumentException::class.java) { frame.paint(listOf(self,invalid)) }
+        }
+        assertEquals(1,frame.revision)
+        assertSame(bitmap,frame.image.asAndroidBitmap())
+        assertArrayEquals(before,IntArray(16).also { bitmap.read(it) })
+
+        val nonVnc = ViewerFrame(4,4)
+        nonVnc.paint(listOf(seed))
+        assertThrows(IllegalArgumentException::class.java) { nonVnc.paint(listOf(self)) }
+        assertEquals(1,nonVnc.revision)
+    }
+
     @Test fun mixedUpdatesFollowWireOrderAndMalformedCopyNeverPartlyPaints() {
         val frame = ViewerFrame(8,8,copyAllowed = true)
         val bitmap = frame.image.asAndroidBitmap()
@@ -135,7 +161,8 @@ class VncCopyRectRoboTest {
             assertEquals(Color.BLUE,bitmap.getPixel(3,3))
             assertEquals(1,frame.revision)
         }
-        frame.paint(listOf(red,copy,green))
+        val self = Move(1,1,1,1,1,1).event()
+        frame.paint(listOf(self,red,copy,self,green))
         assertEquals(Color.RED,bitmap.getPixel(3,3))
         assertEquals(Color.GREEN,bitmap.getPixel(1,1))
         assertEquals(2,frame.revision)
