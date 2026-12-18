@@ -19,6 +19,9 @@ import dev.serverlauncher.data.DesktopBook
 import dev.serverlauncher.ui.nav.LauncherPreferences
 import dev.serverlauncher.ui.nav.Shell
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -138,16 +141,20 @@ class PostVaultViewerEntryRoboTest {
         val expectedVncPort = 5900 + (displayNumber ?: 0)
         val transport = Owner(input,expectedVncPort,savedCustomRdp ?: customRdp ?: (1024 to 768))
         val stored = AtomicReference<String?>(null)
+        val writes = AtomicInteger()
+        val holdNextRead = AtomicReference<(() -> Unit)?>(null)
         val fixtureBook: (String) -> DesktopBook = { workspace ->
             check(workspace == cfg.id)
             DesktopBook(workspace,{ ws,key ->
                 check(ws == workspace && key == "desktop")
+                holdNextRead.getAndSet(null)?.invoke()
                 stored.get()
             },{ ws,key,expected,next ->
                 check(ws == workspace && key == "desktop")
                 synchronized(stored) {
                     check(stored.get() == expected)
                     stored.set(next)
+                    writes.incrementAndGet()
                 }
             })
         }
@@ -207,14 +214,21 @@ class PostVaultViewerEntryRoboTest {
                         SemanticsMatcher.expectValue(SemanticsProperties.Role,Role.Tab))
                         .performScrollTo().assertIsDisplayed().performClick()
                     settle()
-                    press(R.string.host_desktop_load)
+                }
+                fun waitForLoaded() {
                     ui.waitUntil(5_000) {
                         shadowOf(Looper.getMainLooper()).idle()
                         ui.onAllNodesWithText(activity.getString(R.string.host_desktop_save))
                             .fetchSemanticsNodes().isNotEmpty()
                     }
                 }
+                fun closeEditor() {
+                    ui.onNode(hasContentDescription(activity.getString(R.string.back)) and hasClickAction()).performClick()
+                    settle()
+                }
                 openEditor()
+                press(R.string.host_desktop_load)
+                waitForLoaded()
                 press(R.string.rdp_custom_size)
                 val save = action(activity.getString(R.string.host_desktop_save))
                 sizeField(R.string.rdp_custom_width).performScrollTo().performTextReplacement("1201")
@@ -227,9 +241,40 @@ class PostVaultViewerEntryRoboTest {
                 save.performScrollTo().assertIsEnabled().performClick()
                 ui.waitUntil(5_000) { stored.get()?.contains("\"fixedRdp\"") == true }
                 settle()
-                ui.onNode(hasContentDescription(activity.getString(R.string.back)) and hasClickAction()).performClick()
-                settle()
+                val saved = stored.get()
+                closeEditor()
                 openEditor()
+                val reading = CountDownLatch(1)
+                val finishRead = CountDownLatch(1)
+                holdNextRead.set {
+                    reading.countDown()
+                    check(finishRead.await(15,TimeUnit.SECONDS))
+                }
+                try {
+                    press(R.string.host_desktop_load)
+                    ui.waitUntil(5_000) { reading.count == 0L }
+                    press(R.string.rdp_custom_size)
+                    sizeField(R.string.rdp_custom_width).performScrollTo().performTextReplacement("12")
+                    settle()
+                    finishRead.countDown()
+                    waitForLoaded()
+                    sizeField(R.string.rdp_custom_width).performScrollTo().assertTextEquals("12")
+                    save.performScrollTo().assertIsNotEnabled()
+                    // A matching valid draft recognizes the fetched baseline, without writing it back.
+                    sizeField(R.string.rdp_custom_width).performScrollTo()
+                        .performTextReplacement(savedCustomRdp.first.toString())
+                    sizeField(R.string.rdp_custom_height).performScrollTo()
+                        .performTextReplacement(savedCustomRdp.second.toString())
+                    settle()
+                    save.performScrollTo().assertIsNotEnabled()
+                    assertEquals(saved,stored.get())
+                    assertEquals(1,writes.get())
+                    assertEquals(0,transport.calls)
+                } finally { finishRead.countDown() }
+                closeEditor()
+                openEditor()
+                press(R.string.host_desktop_load)
+                waitForLoaded()
                 ui.waitUntil(5_000) {
                     shadowOf(Looper.getMainLooper()).idle()
                     ui.onAllNodesWithContentDescription(activity.getString(R.string.rdp_custom_width))

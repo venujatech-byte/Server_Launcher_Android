@@ -38,6 +38,11 @@ internal data class ViewerEditorDefaults(
     val customSize: RdpCustomSize? = null,
 )
 
+private data class ViewerFormDraft(
+    val port: String, val tls: Boolean, val preset: RdpSize, val custom: Boolean,
+    val width: String, val height: String, val useSsh: Boolean,
+)
+
 // The production book still uses the same native notebook CAS. A synthetic entry fixture can
 // supply storage without touching device credentials or bypassing any of the host gates.
 internal val LocalHostDesktopBook = staticCompositionLocalOf<(String) -> DesktopBook> {
@@ -94,9 +99,11 @@ internal fun HostDesktopForm(a: Actions, protocol: ViewerProtocol, address: Stri
         fun current(): Boolean = stillSaved && !latest.preview && !latest.covered && binding != null &&
             lifecycle.currentState == Lifecycle.State.RESUMED &&
             desktopBinding(latest.connection?.host,latest.workspace,address) == binding
+        fun rawDraft() = ViewerFormDraft(port,tls,size.preset,size.custom,size.width,size.height,useSsh)
         fun change(write: HostViewerSettings? = null) {
             if (!current() || job?.isActive == true || write != null && snapshot == null) return
             val previous = snapshot
+            val beforeLoad = if (write == null) rawDraft() else null
             job = scope.launch {
                 problem = false
                 try {
@@ -105,7 +112,8 @@ internal fun HostDesktopForm(a: Actions, protocol: ViewerProtocol, address: Stri
                     }
                     if (!current()) return@launch
                     snapshot = result
-                    if (write == null) result.profiles.settings(protocol,binding)?.let {
+                    // Keep the fetched save baseline without replacing edits made during the load.
+                    if (beforeLoad != null && beforeLoad == rawDraft()) result.profiles.settings(protocol,binding)?.let {
                         port = it.port.toString()
                         tls = it.xrdpTls
                         size.load(it.rdpSize,it.customRdpSize)
