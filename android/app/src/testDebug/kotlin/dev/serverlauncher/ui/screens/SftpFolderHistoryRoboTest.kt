@@ -209,8 +209,26 @@ class SftpFolderHistoryRoboTest {
             val back = edge(R.string.file_previous_folder)
             val forward = edge(R.string.file_next_folder)
             back.assertIsNotEnabled()
+            val done = action(activity.getString(R.string.explorer_done))
+            fun hold(name: String) {
+                action(name).assertIsDisplayed().performTouchInput { longClick() }
+                settle()
+                action(name).assertIsSelected()
+                done.assertIsDisplayed()
+                ui.onAllNodes(isDialog()).assertCountEquals(0)
+            }
+            hold("inside")
+            edge(R.string.explorer_copy).assertIsNotEnabled()
+            assertEquals(listOf(""),peer.requests)
+            click(done)
             click(action("inside"))
             ui.onNodeWithText("inside-1").assertIsDisplayed()
+            click(edge(R.string.explorer_grid))
+            hold("tiny.txt")
+            edge(R.string.explorer_copy).assertIsEnabled()
+            assertEquals(listOf("","/srv/demo/inside"),peer.requests)
+            click(done)
+            click(edge(R.string.explorer_list))
             forward.assertIsNotEnabled()
 
             fun sortLabel(label: Int, ascending: Boolean) =

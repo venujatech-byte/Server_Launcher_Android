@@ -21,7 +21,7 @@ import dev.serverlauncher.ui.theme.*
 @Composable
 fun ScreenScaffold(title: String, subtitle: String, onBack: () -> Unit,
                    leading: Int = R.drawable.ic_arrow_left, trailing: @Composable () -> Unit = {}, actions: @Composable () -> Unit = {},
-                   scroll: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+                   scroll: Boolean = true, flushBottom: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize().background(Background), contentAlignment = Alignment.TopCenter) {
         val compact = maxHeight < 440.dp
         Column(Modifier.widthIn(max = 840.dp).fillMaxSize().padding(horizontal = 16.dp)) {
@@ -38,9 +38,9 @@ fun ScreenScaffold(title: String, subtitle: String, onBack: () -> Unit,
                 Box(Modifier.offset(x = 4.dp)) { trailing() }
             }
             Column(Modifier.weight(1f).then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                .padding(bottom = if (compact) 6.dp else 18.dp), content = content)
+                .padding(bottom = if (flushBottom && !scroll) 0.dp else if (compact) 6.dp else 18.dp), content = content)
             actions()
-            Spacer(Modifier.height(if (compact) 4.dp else 24.dp))
+            if (!flushBottom) Spacer(Modifier.height(if (compact) 4.dp else 24.dp))
         }
     }
 }

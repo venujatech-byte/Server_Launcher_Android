@@ -78,7 +78,7 @@ internal fun RemoteOverview(a: Actions, host: Host, info: Remote, home: Boolean,
         }
     }
     ScreenScaffold(host.name, s(R.string.ssh_os, host.os), if (home) a.panel else a.back,
-        leading = if (home) R.drawable.ic_server else R.drawable.ic_arrow_left,
+        leading = if (home) R.drawable.ic_server else R.drawable.ic_arrow_left, flushBottom = home,
         trailing = { IconButton(refresh) { Glyph(R.drawable.ic_refresh_cw, description = s(R.string.refresh)) } }) {
         check.Message()
         if (connection != null) {

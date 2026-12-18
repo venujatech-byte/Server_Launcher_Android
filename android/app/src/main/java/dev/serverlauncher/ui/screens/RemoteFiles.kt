@@ -204,6 +204,11 @@ internal fun ColumnScope.RemoteFiles(
             else if (entry.kind == EntryKind.DIRECTORY) browse(childPath(folder.path,entry.name))
             else see(entry)
         }
+    },{ entry ->
+        if (ownsWindow() && inFolder() && entry in folder.entries) {
+            selecting = true
+            marked = entry
+        }
     },::see)
 }
 

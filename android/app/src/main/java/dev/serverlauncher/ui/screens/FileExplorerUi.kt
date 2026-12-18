@@ -3,6 +3,7 @@ package dev.serverlauncher.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -133,9 +134,10 @@ internal fun FileExplorerPath(path: String, home: String?, back: Boolean, forwar
             }
         }
         val parent = parentFolder(path)
-        IconButton({ parent?.let(browse) },enabled = enabled && parent != null,
-            modifier = Modifier.background(SurfaceColor,RoundedCornerShape(10.dp))) {
-            Glyph(R.drawable.ic_files_up,description = s(R.string.file_up))
+        IconButton({ parent?.let(browse) },Modifier.size(48.dp),enabled = enabled && parent != null) {
+            Box(Modifier.size(32.dp).background(SurfaceColor,RoundedCornerShape(8.dp)),contentAlignment = Alignment.Center) {
+                Glyph(R.drawable.ic_files_up,size = 18,description = s(R.string.file_up))
+            }
         }
     }
 }
@@ -261,7 +263,9 @@ private fun fileCaption(entry: RemoteEntry): String = when (entry.kind) {
 
 @Composable
 internal fun FileExplorerEntries(entries: List<RemoteEntry>,marked: RemoteEntry?,selecting: Boolean,grid: Boolean,enabled: Boolean,
-                                 modifier: Modifier, open: (RemoteEntry) -> Unit, details: (RemoteEntry) -> Unit) {
+                                 modifier: Modifier, open: (RemoteEntry) -> Unit, select: (RemoteEntry) -> Unit,
+                                 details: (RemoteEntry) -> Unit) {
+    val selectLabel = s(R.string.explorer_long_press_select)
     if (entries.isEmpty()) {
         Text(s(R.string.file_empty),modifier.padding(8.dp),style = Body,color = Muted)
     } else if (grid) {
@@ -269,7 +273,8 @@ internal fun FileExplorerEntries(entries: List<RemoteEntry>,marked: RemoteEntry?
             horizontalArrangement = Arrangement.spacedBy(6.dp),verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(entries,key = { it.name }) { entry ->
                 val (icon,tone) = remember(entry) { explorerArt(entry) }
-                Card(Modifier.clickable(enabled = enabled,role = Role.Button) { open(entry) }
+                Card(Modifier.combinedClickable(enabled = enabled,role = Role.Button,
+                    onLongClickLabel = selectLabel,onLongClick = { select(entry) },onClick = { open(entry) })
                     .then(if (selecting) Modifier.semantics { selected = marked == entry } else Modifier),
                     color = if (marked == entry) Secondary else SurfaceColor,radius = 16) {
                     Row(Modifier.fillMaxWidth().padding(start = 12.dp),verticalAlignment = Alignment.CenterVertically) {
@@ -289,7 +294,8 @@ internal fun FileExplorerEntries(entries: List<RemoteEntry>,marked: RemoteEntry?
             itemsIndexed(entries,key = { _,entry -> entry.name }) { index,entry ->
                 val (icon,tone) = remember(entry) { explorerArt(entry) }
                 Column(Modifier.fillMaxWidth().background(if (marked == entry) Secondary else SurfaceColor)) {
-                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = enabled,role = Role.Button) { open(entry) }
+                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).combinedClickable(enabled = enabled,role = Role.Button,
+                        onLongClickLabel = selectLabel,onLongClick = { select(entry) },onClick = { open(entry) })
                         .then(if (selecting) Modifier.semantics { selected = marked == entry } else Modifier)
                         .padding(start = 14.dp),horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically) {

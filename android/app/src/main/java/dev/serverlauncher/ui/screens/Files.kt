@@ -77,7 +77,7 @@ fun Files(
         else if (state.endpoint != null) s(R.string.file_workspace,name) else name
     val task = state.transfer
     val activeTransfers = state.waiting.size + if (task == null) 0 else 1
-    ScreenScaffold(s(R.string.files),subtitle,a.back,scroll = false,actions = {
+    ScreenScaffold(s(R.string.files),subtitle,a.back,scroll = false,flushBottom = true,actions = {
         if (state.tab != 2 && task != null) FileExplorerTransfer(task) { state.tab = 2 }
     }) {
         FileExplorerTabs(state.tab,activeTransfers) { state.tab = it }
