@@ -12,5 +12,5 @@
     <string name="settings_capture_hint">Open a separate, read-only view without workspace details.</string>
     <string name="settings_capture_only">This read-only view contains no workspace details and does not change your settings.</string>
     <string name="settings_capture_presets">This read-only view shows preset choices only, without custom colors or text input.</string>
-    <string name="settings_capture_locked">These settings keep normal screenshot protection when App Lock or the vault password is on. The screenshot-safe Diagnostics report is still available.</string>
+    <string name="settings_capture_locked">The separate screenshot view is unavailable with App Lock or a vault password. Use Settings → Diagnostics → Open screenshot-safe report instead.</string>
 </resources>
