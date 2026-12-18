@@ -1,5 +1,8 @@
 package dev.serverlauncher.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+
 import android.os.Looper
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +30,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowViewRootImpl
 import uniffi.server_launcher_core.*
 
@@ -52,6 +56,7 @@ class ServiceLinksRoboTest {
                     "CPUUsageNSec=300000000\nMemoryCurrent=18874368\nMainPID=1742\nUnitFileState=disabled\n"
             name == "app.service" && view == UnitView.FILES ->
                 "FragmentPath=/fixture/app.service\nSourcePath=\nDropInPaths=/fixture/override.conf\n"
+            name == "app.service" && view == UnitView.JOURNAL -> "keep this journal line\nhide unrelated line\n"
             name == "backend.service" && view == UnitView.STATUS -> {
                 status += user
                 // Return a deliberately non-cooperative reply after cancellation.
@@ -93,6 +98,7 @@ class ServiceLinksRoboTest {
         val current = mutableStateOf(actions(original))
         private val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         private val activity = controller.get()
+        val clipboard get() = requireNotNull(activity.getSystemService(ClipboardManager::class.java))
         private val list get() = ui.onNode(hasScrollToIndexAction())
 
         init {
@@ -103,6 +109,13 @@ class ServiceLinksRoboTest {
         fun focus(focused: Boolean) {
             val root = checkNotNull(activity.window.decorView.parent)
             Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(focused)
+            shadowOf(Looper.getMainLooper()).idle()
+            ui.waitForIdle()
+        }
+
+        fun focusCopyDialog() {
+            val root = checkNotNull(ShadowDialog.getLatestDialog()?.window?.decorView?.parent)
+            Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true)
             shadowOf(Looper.getMainLooper()).idle()
             ui.waitForIdle()
         }
@@ -157,6 +170,31 @@ class ServiceLinksRoboTest {
         ui.onNodeWithText("Open file location").assertDoesNotExist()
         ui.onNodeWithText("Restart service").assertDoesNotExist()
         assertTrue(scene.first.status.isEmpty())
+    }
+
+    @Test fun journalCopyUsesOnlyMatchingOutputAndRequiresAStillCurrentReview() = Scene().use { scene ->
+        scene.press("app.service")
+        scene.press("Journal")
+        ui.onNodeWithContentDescription("Filter journal entries").performTextReplacement("keep")
+        ui.waitUntil(5_000) { ui.onAllNodesWithText("keep this journal line",substring = true).fetchSemanticsNodes().isNotEmpty() }
+        ui.runOnIdle { scene.clipboard.setPrimaryClip(ClipData.newPlainText("fixture","previous clipboard")) }
+        fun clipboardText() = scene.clipboard.primaryClip?.getItemAt(0)?.text?.toString()
+        val confirmation = ui.onNode(hasText("Copy") and hasClickAction() and hasAnyAncestor(isDialog()))
+        scene.press("Copy")
+        ui.onNodeWithText("Copy shown journal?").assertIsDisplayed()
+        assertEquals("previous clipboard",clipboardText())
+        scene.press("Cancel")
+        assertEquals("previous clipboard",clipboardText())
+        scene.focus(true)
+        scene.press("Copy")
+        scene.focusCopyDialog()
+        confirmation.assertIsDisplayed().assertIsEnabled().performClick()
+        assertEquals("keep this journal line",clipboardText())
+        scene.focus(true)
+        scene.press("Copy")
+        ui.runOnIdle { scene.current.value = scene.actions(scene.replacement) }
+        ui.onNodeWithText("Copy shown journal?").assertDoesNotExist()
+        assertEquals("keep this journal line",clipboardText())
     }
 
     @Test fun canonicalDirectServiceIsReadOnlyOnceInEachScope() = Scene().use { scene ->

@@ -65,5 +65,9 @@
     <string name="service_journal_title">Journal · last 300 entries</string>
     <string name="service_empty_journal">No matching journal entries</string>
     <string name="service_save_journal">Save visible journal</string>
+    <string name="service_copy_journal">Copy shown journal?</string>
+    <string name="service_journal_copy_privacy">Copy the matching entries as shown to Android’s clipboard? Journal entries can contain secrets.</string>
+    <string name="service_journal_copied">Shown journal copied.</string>
+    <string name="service_journal_not_copied">Could not copy the shown journal. Use Save visible journal instead.</string>
     <string name="service_journal_privacy">Save a plain-text snapshot of the matching entries? Raw entries can contain secrets and hidden control characters.</string>
 </resources>

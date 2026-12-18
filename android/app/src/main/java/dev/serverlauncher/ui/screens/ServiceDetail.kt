@@ -70,7 +70,7 @@ internal fun UnitDetail(a: Actions, target: String, user: Boolean, unit: String,
             s(R.string.service_links),s(R.string.service_journal)),tab) { tab = it }
         Spacer(Modifier.height(10.dp))
         when (view) {
-            UnitView.JOURNAL -> ServiceJournal(a,user,unit,revision)
+            UnitView.JOURNAL -> ServiceJournal(a,user,unit,revision,systemd = true)
             UnitView.DEPENDENCIES -> UnitLinks(a,user,unit,revision) {
                 !leaving && tab == UnitView.DEPENDENCIES.ordinal && refresh == revision
             }
