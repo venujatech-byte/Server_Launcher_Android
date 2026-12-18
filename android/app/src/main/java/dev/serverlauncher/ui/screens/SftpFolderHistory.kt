@@ -27,8 +27,10 @@ internal class SftpFolderHistory {
                 position = if (tracked && canonical == at.current) Position(at.paths,at.index)
                 else {
                     val prefix = if (tracked) at.paths.take(at.index + 1) else emptyList()
-                    val paths = (prefix + canonical).takeLast(16)
-                    Position(paths,paths.lastIndex)
+                    val paths = prefix + canonical
+                    // Keep the first canonical folder reachable even after the recent trail fills.
+                    val bounded = if (paths.size <= 16) paths else listOf(paths.first()) + paths.takeLast(15)
+                    Position(bounded,bounded.lastIndex)
                 }
                 Result.Listed
             }

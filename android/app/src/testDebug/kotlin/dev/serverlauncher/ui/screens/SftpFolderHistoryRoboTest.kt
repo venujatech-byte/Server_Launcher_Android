@@ -55,7 +55,7 @@ import uniffi.server_launcher_core.*
 class SftpFolderHistoryRoboTest {
     @get:Rule val ui = createEmptyComposeRule()
 
-    @Test fun onlySuccessfulCanonicalVisitsAdvanceAndTheNewestSixteenRemain() {
+    @Test fun onlySuccessfulCanonicalVisitsAdvanceAndKeepTheStartingFolder() {
         val history = SftpFolderHistory()
         repeat(20) { index ->
             val shown = if (index == 0) null else "/item-" + (index - 1)
@@ -73,8 +73,9 @@ class SftpFolderHistoryRoboTest {
             shown = visit.path
             assertEquals(SftpFolderHistory.Result.Listed,visit.finish(shown))
         }
-        assertEquals("/item-4",shown)
+        assertEquals("/item-0",shown)
         assertFalse(history.hasStep(shown,false))
+        assertEquals("/item-5",history.step(shown,true)?.path)
         assertTrue(history.hasStep(shown,true))
         val refresh = history.browse(shown,shown)!!
         assertEquals(SftpFolderHistory.Result.Listed,refresh.finish(shown))
@@ -170,6 +171,10 @@ class SftpFolderHistoryRoboTest {
         fun action(text: String) = ui.onNode(hasText(text) and hasClickAction())
         fun edge(id: Int) = ui.onNode(hasContentDescription(activity.getString(id)) and hasClickAction())
         fun click(node: SemanticsNodeInteraction) { node.assertIsEnabled().performClick(); settle() }
+        fun systemBack() {
+            ui.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
+            settle()
+        }
         fun windowFocus(value: Boolean) {
             val root = checkNotNull(activity.window.decorView.parent)
             Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(value)
@@ -247,8 +252,7 @@ class SftpFolderHistoryRoboTest {
             assertTrue(top("inside-1") < top("tiny.txt"))
             click(sortLabel(R.string.explorer_by_size,false))
             edge(R.string.explorer_close_sort).assertIsDisplayed()
-            ui.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
-            settle()
+            systemBack()
             sortLabel(R.string.explorer_by_size,false).assertIsDisplayed()
             edge(R.string.explorer_close_sort).assertDoesNotExist()
             back.assertIsEnabled()
@@ -268,7 +272,7 @@ class SftpFolderHistoryRoboTest {
             forward.assertIsNotEnabled()
 
             ui.runOnIdle { peer.relocated = false }
-            click(back)
+            systemBack()
             ui.onNodeWithText("fresh home").assertIsDisplayed()
             click(forward)
             ui.onNodeWithText("inside-2").assertIsDisplayed()
@@ -276,7 +280,9 @@ class SftpFolderHistoryRoboTest {
 
             val beforeLoss = back.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
             ui.runOnIdle { peer.slow = focusPending }
-            click(back)
+            systemBack()
+            systemBack()
+            assertEquals(7,peer.requests.size)
             windowFocus(false)
             windowFocus(true)
             ui.runOnIdle { peer.slow = null; focusPending.complete(Unit) }
@@ -306,6 +312,14 @@ class SftpFolderHistoryRoboTest {
             back.assertIsNotEnabled()
             forward.assertIsNotEnabled()
             assertTrue(replacement.requests.isEmpty())
+            click(edge(R.string.file_up))
+            click(action("inside"))
+            systemBack()
+            ui.onNodeWithText("fresh home").assertIsDisplayed()
+            back.assertIsNotEnabled()
+            systemBack()
+            ui.onNode(hasText(cfg.name) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertIsDisplayed()
+            assertEquals(listOf("/srv/demo","/srv/demo/inside","/srv/demo"),replacement.requests)
             assertNull(shadowOf(activity).nextStartedActivity)
         } finally {
             focusPending.complete(Unit)

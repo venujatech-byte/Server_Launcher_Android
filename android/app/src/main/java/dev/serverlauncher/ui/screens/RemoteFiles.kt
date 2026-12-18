@@ -1,5 +1,7 @@
 package dev.serverlauncher.ui.screens
 
+import androidx.activity.compose.BackHandler
+
 import android.text.format.Formatter
 import android.view.ViewTreeObserver
 import androidx.compose.foundation.layout.*
@@ -173,15 +175,18 @@ internal fun ColumnScope.RemoteFiles(
     }
 
     fun step(forward: Boolean) {
-        if (ownsWindow() && state.directory === folder && detail == null && !create && paste == null)
+        if (ownsWindow() && inFolder() && detail == null && !create && paste == null)
             trail.step(folder.path,forward)?.let { state.browse(owner,it,::ownsWindow) }
     }
+    val hasPrevious = trail.hasStep(folder.path,false)
+    // Sorting and protected review windows handle Back themselves. At the first visit, fall through to navigation.
+    BackHandler(enabled = hasPrevious && activeDetail == null && !create && stagedPaste == null) { step(false) }
     SearchField(query,s(R.string.file_search),{ if (it.length <= 255) query = it }) {
         IconButton({ browse(folder.path) },enabled = focused && !state.busy) {
             Glyph(R.drawable.ic_refresh_cw,description = s(R.string.refresh))
         }
     }
-    FileExplorerPath(folder.path,home,trail.hasStep(folder.path,false),trail.hasStep(folder.path,true),
+    FileExplorerPath(folder.path,home,hasPrevious,trail.hasStep(folder.path,true),
         focused && !state.busy,::step,::browse)
     val selected = marked?.takeIf { it in rows }?.let { ReviewedFile(folder.path,it) }
     FileExplorerToolbar({ focused && can(it,selected) },{ activate(it,selected) })
