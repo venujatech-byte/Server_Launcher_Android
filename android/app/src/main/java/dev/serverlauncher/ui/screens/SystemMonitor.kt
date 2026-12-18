@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -109,13 +110,14 @@ fun SystemMonitor(a: Actions, name: String) {
                 open = { next ->
                     if (next.processList) {
                         filters.query = ""
+                        filters.top = TopMetric.Cpu
                         filters.sort = if (next == MonitorPage.Top) MonitorSort.Cpu else MonitorSort.Pid
                     }
                     page = next
-                }, inspect = {
+                },inspect = { row,detail ->
                     origin = page
-                    process = it
-                    page = MonitorPage.Process
+                    process = row
+                    page = detail
                 })
         }
     }
@@ -124,6 +126,7 @@ fun SystemMonitor(a: Actions, name: String) {
 private class MonitorFilters {
     var query by mutableStateOf("")
     var sort by mutableStateOf(MonitorSort.Cpu)
+    var top by mutableStateOf(TopMetric.Cpu)
     var alertsOnly by mutableStateOf(false)
 }
 
@@ -203,7 +206,7 @@ private fun observe(local: Boolean, session: Session?, page: MonitorPage, pid: S
 private fun MonitorPanel(
     a: Actions, name: String, target: String, local: Boolean, session: Session?, page: MonitorPage, process: PanelRow?,
     filters: MonitorFilters, back: () -> Unit, active: Boolean, visit: Int, current: () -> Boolean, overview: () -> Unit,
-    open: (MonitorPage) -> Unit, inspect: (PanelRow) -> Unit,
+    open: (MonitorPage) -> Unit, inspect: (PanelRow, MonitorPage) -> Unit,
 ) {
     var expanded by remember(visit) { mutableStateOf<PanelRow?>(null) }
     var logicalCpu by remember { mutableStateOf(false) }
@@ -217,7 +220,8 @@ private fun MonitorPanel(
         MonitorReading(target, selected) { expanded = null }
         return
     }
-    val rows = state.snapshot?.rows.orEmpty()
+    val snapshot = state.snapshot
+    val rows = snapshot?.rows.orEmpty()
     val query = filters.query
     val sort = filters.sort
     val alerts = filters.alertsOnly
@@ -227,13 +231,37 @@ private fun MonitorPanel(
         }.value
     }
     val dashboard = page == MonitorPage.Sensors
+    val top = page == MonitorPage.Top
+    val metric = filters.top
+    var options by remember(visit) { mutableStateOf(false) }
+    BackHandler(enabled = top && options) { options = false }
     val title = process?.let { s(R.string.monitor_pid_name, it.id, it.title) } ?: s(page.label)
     ScreenScaffold(title, target, back, trailing = {
-        IconButton(onClick = { if (current()) state.request() },enabled = active && !state.busy) {
-            Glyph(R.drawable.ic_refresh_cw, if (state.busy) Dim else Blue, description = s(R.string.refresh))
+        if (top) IconButton({ if (current()) options = !options },enabled = active) {
+            Glyph(R.drawable.ic_ellipsis,description = s(R.string.monitor_top_options))
+        } else IconButton(onClick = { if (current()) state.request() },enabled = active && !state.busy) {
+            Glyph(R.drawable.ic_refresh_cw,if (state.busy) Dim else Blue,description = s(R.string.refresh))
         }
-    }, scroll = false) {
-        if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Blue)
+    },scroll = false) {
+        if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth(),color = Blue)
+        if (top) {
+            TopAppsControls(metric,query,sort,choose = {
+                if (filters.top != it) {
+                    filters.top = it
+                    filters.sort = it.sort
+                }
+            },search = { filters.query = it },sortByPid = {
+                filters.sort = if (sort == MonitorSort.Pid) filters.top.sort else MonitorSort.Pid
+            })
+            if (options) {
+                TextButton({ if (current() && !state.busy) { options = false; state.request() } },enabled = !state.busy) {
+                    Text(s(R.string.refresh))
+                }
+                MonitorRefresh(state.seconds,enabled = !state.busy) {
+                    if (current() && !state.busy) { options = false; state.request(it,run = it != 0) }
+                }
+            }
+        }
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             if (page.processDetail) item {
                 val pages = MonitorPage.processPages
@@ -249,7 +277,7 @@ private fun MonitorPanel(
             }
             val readings = state.snapshot?.highlights.orEmpty()
             if (dashboard && !local) item { MonitorOverviewValues(readings) }
-            else if (readings.isNotEmpty()) item { MonitorHighlights(readings,state.chart) }
+            else if (!top && readings.isNotEmpty()) item { MonitorHighlights(readings,state.chart) }
             if (dashboard) {
                 item {
                     SectionHeader(s(R.string.monitor_highlights,if (local) target else name))
@@ -273,7 +301,7 @@ private fun MonitorPanel(
                         })
                 }
             }
-            if (page.canPoll()) item {
+            if (!top && page.canPoll()) item {
                 MonitorRefresh(state.seconds,disclosure = dashboard) { if (current()) state.request(it,run = it != 0) }
             }
             if (page == MonitorPage.Storage && !local) item {
@@ -293,7 +321,7 @@ private fun MonitorPanel(
                 InfoBanner(Tone.Quiet, s(R.string.monitor_empty), s(detail), R.drawable.ic_info)
             }
             if (rows.isNotEmpty()) {
-                if (page.processList || page == MonitorPage.Journal) item {
+                if (!top && (page.processList || page == MonitorPage.Journal)) item {
                     if (page.processList) SegmentedTabs(
                         listOf(s(R.string.monitor_cpu), s(R.string.memory), s(R.string.monitor_pid)),
                         filters.sort.ordinal,
@@ -302,20 +330,27 @@ private fun MonitorPanel(
                         if (alerts) 1 else 0) { filters.alertsOnly = it == 1 }
                 }
                 item {
-                    SearchField(query, s(if (page.processList) R.string.monitor_find_process else R.string.monitor_filter),
+                    if (!top) SearchField(query,s(if (page.processList) R.string.monitor_find_process else R.string.monitor_filter),
                         { filters.query = it.take(128) })
-                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(s(page.label), style = Section, color = Ink, modifier = Modifier.weight(1f))
+                    Row(Modifier.fillMaxWidth().padding(top = 12.dp),horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(s(if (top) R.string.monitor_top_active else page.label),style = Section,color = Ink,modifier = Modifier.weight(1f))
                         Text(s(R.string.monitor_count, visible.size, rows.size), style = Body, color = Muted)
                     }
                 }
                 if (visible.isEmpty()) item { Text(s(R.string.monitor_no_matches), style = Body, color = Muted) }
                 items(visible) { row ->
-                    MonitorRow(row) {
-                        if (page.processList) inspect(row)
-                        else {
-                            state.request(run = false)
-                            expanded = row
+                    if (top) TopAppRow(row,metric,active) {
+                        if (current() && state.snapshot === snapshot && filters.top == metric &&
+                            filters.query == query && filters.sort == sort) {
+                            inspect(row,if (metric == TopMetric.Disk) MonitorPage.Io else MonitorPage.Process)
+                        }
+                    } else MonitorRow(row) {
+                        if (current()) {
+                            if (page.processList) inspect(row,MonitorPage.Process)
+                            else {
+                                state.request(run = false)
+                                expanded = row
+                            }
                         }
                     }
                 }

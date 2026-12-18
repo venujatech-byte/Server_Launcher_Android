@@ -135,7 +135,7 @@ internal fun MonitorGrid(local: Boolean, open: (MonitorPage) -> Unit, overview: 
 }
 
 @Composable
-internal fun MonitorRefresh(seconds: Int, disclosure: Boolean = false, choose: (Int) -> Unit) {
+internal fun MonitorRefresh(seconds: Int, disclosure: Boolean = false, enabled: Boolean = true, choose: (Int) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     if (disclosure) Rows {
         ListRow(R.drawable.ic_refresh_cw,s(R.string.monitor_interval),
@@ -149,11 +149,11 @@ internal fun MonitorRefresh(seconds: Int, disclosure: Boolean = false, choose: (
         if (!disclosure) SectionHeader(s(R.string.monitor_interval))
         SegmentedTabs(monitorIntervals.map {
             if (it == 0) s(R.string.monitor_manual) else s(R.string.monitor_every, it)
-        }, monitorIntervals.indexOf(seconds)) { index ->
+        },monitorIntervals.indexOf(seconds),if (!enabled) null else { index ->
             val selected = monitorIntervals[index]
             if (disclosure) expanded = false
             if (selected != seconds) choose(selected)
-        }
+        })
         Text(s(R.string.monitor_wait, MAX_MONITOR_SAMPLES), style = Body, color = Dim)
     }
 }

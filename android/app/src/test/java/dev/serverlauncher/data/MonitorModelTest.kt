@@ -3,6 +3,7 @@ package dev.serverlauncher.data
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
+import uniffi.server_launcher_core.MonitorSource
 import uniffi.server_launcher_core.NoHandle
 import uniffi.server_launcher_core.PanelRow
 import uniffi.server_launcher_core.RemotePanel
@@ -36,6 +37,36 @@ class MonitorModelTest {
             assertEquals(listOf("7", "102"), visible.map { it.id })
         }
         assertSame(tied, filterMonitor(MonitorPage.Journal, tied, " ", MonitorSort.Cpu, false))
+    }
+
+    @Test fun topReadsOnlyProcessRowsWhileDedicatedCpuStillGetsAMeasuredSample() = runBlocking {
+        val calls = mutableListOf<RemotePanel>()
+        var highlights = 0
+        val cpu = PanelRow("cpu","CPU","24.0%","1 second sample","")
+        val inventory = PanelRow("Architecture","Architecture","x86_64","","")
+        val peer = object : Session(NoHandle) {
+            override fun connected() = true
+            override suspend fun panel(panel: RemotePanel, target: String): List<PanelRow> {
+                assertEquals("",target)
+                calls += panel
+                return when (panel) {
+                    RemotePanel.PROCESSES -> processes
+                    RemotePanel.CPU -> listOf(inventory)
+                    else -> error("Unexpected monitor panel")
+                }
+            }
+            override suspend fun monitor(source: MonitorSource, target: String): List<PanelRow> {
+                assertEquals(MonitorSource.HIGHLIGHTS,source)
+                assertEquals("",target)
+                highlights++
+                return listOf(cpu,PanelRow("ram","Memory","39.0%","",""))
+            }
+        }
+        assertEquals(MonitorSnapshot(processes),readRemoteMonitor(peer,MonitorPage.Top,null))
+        assertEquals(0,highlights)
+        assertEquals(MonitorSnapshot(listOf(inventory),listOf(cpu)),readRemoteMonitor(peer,MonitorPage.Cpu,null))
+        assertEquals(listOf(RemotePanel.PROCESSES,RemotePanel.CPU),calls)
+        assertEquals(1,highlights)
     }
 
     @Test fun ramUsesOneSnapshotAndRejectsRetiredSessions() = runBlocking {

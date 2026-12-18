@@ -33,7 +33,7 @@ internal suspend fun readRemoteMonitor(session: Session, page: MonitorPage, pid:
     }
     val highlights = when (page) {
         MonitorPage.Sensors -> rows
-        MonitorPage.Cpu, MonitorPage.Top -> {
+        MonitorPage.Cpu -> {
             try {
                 session.monitor(MonitorSource.HIGHLIGHTS, "").filter { it.id == "cpu" }
             } catch (_: RemoteException.Failed) {

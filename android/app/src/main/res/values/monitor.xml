@@ -1,5 +1,11 @@
 <resources>
     <string name="monitor_top">Top apps</string>
+    <string name="monitor_top_disk">Disk</string>
+    <string name="monitor_top_options">Top apps options</string>
+    <string name="monitor_top_active">Active processes</string>
+    <string name="monitor_top_sort_pid">Sort by PID</string>
+    <string name="monitor_top_sort_usage">Sort by usage</string>
+    <string name="monitor_top_disk_hint">Processes are listed by PID, not disk usage. Open one to inspect its available I/O.</string>
     <string name="monitor_cpu">CPU</string>
     <string name="monitor_highest_sensor">Highest sensor</string>
     <string name="monitor_metric_unavailable">Unavailable</string>

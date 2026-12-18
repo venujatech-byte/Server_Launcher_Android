@@ -14,6 +14,7 @@ import dev.serverlauncher.ui.nav.Shell
 import java.io.Closeable
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
@@ -119,6 +120,82 @@ class PostVaultSensorsRoboTest {
                 check(vault.closed(ticket))
                 previous?.let { System.setProperty(property,it) } ?: System.clearProperty(property)
             }
+        }
+    }
+
+    @Test fun topAppsSortsRealReadingsAndDiskOnlyInspectsTheSelectedPid() {
+        val highlights = AtomicInteger()
+        val processes = AtomicInteger()
+        val reviewed = AtomicInteger()
+        val inspected = AtomicReference<String>()
+        val peer = object : Peer() {
+            override suspend fun panel(panel: RemotePanel, target: String): List<PanelRow> {
+                assertEquals(RemotePanel.PROCESSES,panel)
+                assertEquals("",target)
+                processes.incrementAndGet()
+                return listOf(
+                    PanelRow("701","cpu fixture","PID 701 · fixture","8 MiB resident · 1.2% memory · S","205.5% CPU"),
+                    PanelRow("731","memory fixture","PID 731 · fixture","36 MiB resident · 48.7% memory · R","5.0% CPU"),
+                    PanelRow("19","small fixture","PID 19 · fixture","1 MiB resident · 0.1% memory · S","0.4% CPU"),
+                )
+            }
+
+            override suspend fun monitor(source: MonitorSource, target: String): List<PanelRow> = when (source) {
+                MonitorSource.HIGHLIGHTS -> {
+                    assertEquals("",target)
+                    highlights.incrementAndGet()
+                    sample("24.0%","39.0%")
+                }
+                MonitorSource.PROCESS_IO -> {
+                    check(inspected.compareAndSet(null,target))
+                    listOf(PanelRow("read_bytes","read_bytes","64 KiB","",""))
+                }
+                else -> error("Unexpected monitor source")
+            }
+
+            override suspend fun prepareProcessIoRate(selectedPid: String): ProcessIoReview {
+                reviewed.incrementAndGet()
+                error("The test does not request an I/O rate review")
+            }
+        }
+        Scene(peer).use { scene ->
+            scene.waitFor("24.0%")
+            scene.click(scene.text(R.string.monitor_top))
+            scene.waitFor("205.5%")
+            fun top(name: String) = ui.onNodeWithText(name).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+            check(top("cpu fixture") < top("memory fixture"))
+            ui.onNodeWithText("24.0%").assertDoesNotExist()
+            ui.onNodeWithText(scene.text(R.string.monitor_interval)).assertDoesNotExist()
+            ui.onNodeWithContentDescription(scene.text(R.string.monitor_top_options)).performClick()
+            ui.onNodeWithText(scene.text(R.string.monitor_interval)).assertIsDisplayed()
+            ui.runOnIdle { scene.activity.onBackPressedDispatcher.onBackPressed() }
+            scene.settle()
+            ui.onNodeWithText(scene.text(R.string.monitor_interval)).assertDoesNotExist()
+
+            scene.click(scene.text(R.string.memory))
+            scene.waitFor("48.7%")
+            check(top("memory fixture") < top("cpu fixture"))
+            ui.onNodeWithContentDescription(scene.text(R.string.monitor_top_sort_pid)).performClick()
+            scene.waitFor("48.7%")
+            ui.waitUntil(5_000) { top("small fixture") < top("memory fixture") }
+
+            ui.onNodeWithContentDescription(scene.text(R.string.monitor_find_process)).performTextReplacement("731")
+            scene.settle()
+            scene.waitFor("memory fixture")
+            ui.onNodeWithText("cpu fixture").assertDoesNotExist()
+            scene.click(scene.text(R.string.monitor_top_disk))
+            ui.onNodeWithText(scene.text(R.string.monitor_top_disk_hint)).assertIsDisplayed()
+            ui.onNodeWithText("48.7%").assertDoesNotExist()
+            assertEquals(1,processes.get())
+            assertEquals(1,highlights.get())
+            assertEquals(null,inspected.get())
+
+            scene.click("memory fixture")
+            scene.waitFor("64 KiB")
+            ui.onNodeWithText(scene.text(R.string.monitor_io_rate_review)).assertIsDisplayed()
+            assertEquals("731",inspected.get())
+            assertEquals(0,reviewed.get())
+            assertEquals(1,highlights.get())
         }
     }
 
