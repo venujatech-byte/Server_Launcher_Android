@@ -2,11 +2,12 @@
     <string name="service_title">systemd</string>
     <string name="service_system">System</string>
     <string name="service_user">User</string>
-    <string name="service_find">Find a systemd service</string>
-    <string name="service_all_count">All · %1$d</string>
-    <string name="service_active_count">Active · %1$d</string>
-    <string name="service_failed_count">Failed · %1$d</string>
-    <string name="service_idle_count">Idle · %1$d</string>
+    <string name="service_find">Find a systemd unit</string>
+    <string name="service_running">Running</string>
+    <string name="service_failed">Failed</string>
+    <string name="service_stopped">Stopped</string>
+    <string name="service_count">%1$d</string>
+    <string name="service_show_all">Show all</string>
     <string name="service_loaded">Loaded services</string>
     <string name="service_runtime">Loaded</string>
     <string name="service_installed">Installed files</string>

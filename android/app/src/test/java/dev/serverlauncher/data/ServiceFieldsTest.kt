@@ -38,9 +38,11 @@ class ServiceFieldsTest {
     @Test fun parseExactStatusAndNeverTreatTransitionAsInactive() {
         val fields = serviceFields("Description=job=sync\nMainPID=31\nMainPID=44\nAfter=\nIgnore this\n")
         assertEquals(mapOf("Description" to "job=sync", "MainPID" to "31"), fields)
-        assertFalse(ServiceState.Inactive.accepts("activating"))
-        assertTrue(ServiceState.Failed.accepts("failed"))
-        assertFalse(ServiceState.Active.accepts("inactive"))
+        assertNull(serviceState("activating","start"))
+        assertNull(serviceState("active","exited"))
+        assertEquals(ServiceState.Running,serviceState("active","running"))
+        assertEquals(ServiceState.Failed,serviceState("failed","failed"))
+        assertEquals(ServiceState.Stopped,serviceState("inactive","dead"))
     }
 
     @Test fun unsetCountersAndMissingProjectKeysAreNotZeroOrGlobalServiceNames() {

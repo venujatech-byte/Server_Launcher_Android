@@ -158,7 +158,11 @@ class DesktopServiceManagerRoboTest {
             override fun retire() = Unit
             override suspend fun summary() = Summary(if (control) "Debian GNU/Linux 12 (bookworm)" else "Fixture Linux",
                 65uL,null,null,1uL)
-            override suspend fun units(user: Boolean): List<ServiceRow> = emptyList()
+            override suspend fun units(user: Boolean): List<ServiceRow> = if (!checkRelocation) emptyList() else
+                listOf(ServiceRow("finished-once.service","loaded","active","exited","One-shot"),
+                    ServiceRow("cancelled.service","loaded","failed","failed","Fixture failure"),
+                    ServiceRow("stopped.service","loaded","inactive","dead","Fixture stopped")) +
+                    List(24) { ServiceRow("worker-$it.service","loaded","active","running","Worker") }
             override suspend fun systemdReadiness(user: Boolean): ManagerReadiness {
                 managerReads++
                 check(readiness && rdp)
@@ -281,6 +285,24 @@ class DesktopServiceManagerRoboTest {
                 press(text(R.string.service_title))
                 ui.onNodeWithText(text(R.string.manager_open_xrdp)).assertDoesNotExist()
                 ui.onNodeWithText(text(R.string.manager_open_tigervnc)).assertDoesNotExist()
+                val running = ui.onNode(hasText(text(R.string.service_running)) and hasClickAction())
+                ui.waitUntil(5_000) { running.isDisplayed() }
+                running.assertTextContains("24")
+                val list = ui.onNode(hasScrollToIndexAction())
+                list.performScrollToIndex(19)
+                list.performScrollToNode(hasText("worker-23.service"))
+                ui.onNodeWithText("worker-23.service").assertIsDisplayed()
+                for (label in listOf(R.string.service_system,R.string.service_user,R.string.service_manager_check,
+                    R.string.service_find,R.string.service_failed,R.string.service_stopped,R.string.service_loaded)) {
+                    val title = text(label)
+                    val control = if (label == R.string.service_find) ui.onNodeWithContentDescription(title)
+                        else ui.onNodeWithText(title)
+                    control.assertIsDisplayed()
+                }
+                running.assertIsDisplayed()
+                press(text(R.string.service_failed))
+                ui.onNodeWithText("cancelled.service").assertIsDisplayed()
+                ui.onNodeWithText("worker-23.service").assertDoesNotExist()
                 ui.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
                 settle()
             }

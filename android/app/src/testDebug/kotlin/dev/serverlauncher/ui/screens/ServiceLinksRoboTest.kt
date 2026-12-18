@@ -105,8 +105,10 @@ class ServiceLinksRoboTest {
         }
 
         fun press(label: String) {
-            list.performScrollToNode(hasText(label) and hasClickAction())
-            ui.onNode(hasText(label) and hasClickAction()).assertIsDisplayed().performClick()
+            val matcher = hasText(label) and hasClickAction()
+            val action = ui.onNode(matcher)
+            if (!action.isDisplayed()) list.performScrollToNode(matcher)
+            action.assertIsDisplayed().performClick()
             ui.waitForIdle()
         }
 

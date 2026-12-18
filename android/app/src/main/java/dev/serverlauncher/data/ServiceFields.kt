@@ -1,12 +1,12 @@
 package dev.serverlauncher.data
 
-internal enum class ServiceState { All, Active, Failed, Inactive }
+internal enum class ServiceState { Running, Failed, Stopped }
 
-internal fun ServiceState.accepts(value: String): Boolean = when (this) {
-    ServiceState.All -> true
-    ServiceState.Active -> value == "active"
-    ServiceState.Failed -> value == "failed"
-    ServiceState.Inactive -> value == "inactive"
+internal fun serviceState(active: String, substate: String): ServiceState? = when {
+    active == "active" && substate == "running" -> ServiceState.Running
+    active == "failed" -> ServiceState.Failed
+    active == "inactive" -> ServiceState.Stopped
+    else -> null
 }
 
 // Read only the exact fields requested by the native systemctl show command.
