@@ -8,4 +8,10 @@
     <string name="manager_transport_vnc_ok">RFB 3.8 answered and offered VNC authentication. Desktop login was not tested.</string>
     <string name="manager_transport_vnc_trust">This listener did not offer the supported VNC authentication method.</string>
     <string name="manager_transport_failed">The tunnel or protocol check did not finish. Check the selected service and try again.</string>
+    <string name="manager_vnc_login_test_title">Test VNC password</string>
+    <string name="manager_vnc_login_test_review">Try this password once through the verified SSH tunnel. This does not open a viewer, join a desktop, or save the password.</string>
+    <string name="manager_vnc_login_test_confirm">Test password once</string>
+    <string name="manager_vnc_login_test_working">Testing the password once…</string>
+    <string name="manager_vnc_login_test_ok">The VNC server accepted the password. No desktop session was joined.</string>
+    <string name="manager_vnc_login_test_failed">The password check did not succeed. Check the VNC service and password before trying again.</string>
 </resources>

@@ -1,9 +1,14 @@
 package dev.serverlauncher.ui.screens
 
+import android.view.ViewTreeObserver
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource as s
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.serverlauncher.R
 import dev.serverlauncher.data.groupedFingerprint
 import dev.serverlauncher.data.rdpFingerprint
@@ -24,13 +29,18 @@ import uniffi.server_launcher_core.RdpSecurity
 import uniffi.server_launcher_core.RemoteException
 import uniffi.server_launcher_core.Session
 
-/** One explicit transport check only. Opening the viewer and login are separate. */
+/** One foreground check at a time. Transport, VNC password and viewer actions are distinct. */
 @Composable
 internal fun DesktopTransportCheck(
-    target: DesktopServiceTarget, session: Session?, ready: Boolean, foreground: () -> Boolean,
+    target: DesktopServiceTarget, session: Session?, ready: Boolean, account: String, sshPin: String?,
+    foreground: () -> Boolean,
 ) = key(target,session) {
     val currentForeground by rememberUpdatedState(foreground)
     val scope = rememberCoroutineScope()
+    val view = LocalView.current
+    val secret = remember { TextFieldState() }
+    var vncReview by remember { mutableStateOf(false) }
+    var checkingPassword by remember { mutableStateOf(false) }
     var entered by remember { mutableStateOf("") }
     var showReview by remember { mutableStateOf(false) }
     var security by remember { mutableStateOf(RdpSecurity.NLA) }
@@ -42,18 +52,39 @@ internal fun DesktopTransportCheck(
         work = null
         task?.cancel()
         entered = ""
+        secret.forgetSecret()
+        vncReview = false
+        checkingPassword = false
         showReview = false
         security = RdpSecurity.NLA
         status = 0
     }
     LaunchedEffect(ready) { if (!ready) clear() }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { clear() }
+    DisposableEffect(view,secret) {
+        val tree = view.viewTreeObserver
+        val listener = ViewTreeObserver.OnWindowFocusChangeListener { if (!it) clear() }
+        tree.addOnWindowFocusChangeListener(listener)
+        onDispose {
+            if (tree.isAlive) tree.removeOnWindowFocusChangeListener(listener)
+            clear()
+        }
+    }
 
-    fun test(certificate: ByteArray? = null) {
-        val verified = session ?: return
-        if (work != null || !currentForeground() || target.rdp && certificate == null) return
+    fun test(certificate: ByteArray? = null, password: ByteArray? = null) {
+        val verified = session
+        if (verified == null || !ready || work != null || !currentForeground() ||
+            (target.rdp && (certificate == null || password != null)) ||
+            (!target.rdp && (certificate != null || (password != null && (!vncReview || sshPin == null))))) {
+            password?.fill(0)
+            return
+        }
         val mode = security
         val approved = certificate?.copyOf()
         entered = ""
+        secret.forgetSecret()
+        vncReview = false
+        checkingPassword = password != null
         showReview = false
         status = 0
         val job = scope.launch(start = CoroutineStart.LAZY) {
@@ -61,20 +92,26 @@ internal fun DesktopTransportCheck(
             try {
                 if (!currentForeground()) return@launch
                 if (approved != null) verified.testRdpTransport(approved,mode)
+                else if (password != null) verified.testVncLogin(target.port,password)
                 else verified.testVncTransport(target.port)
-                if (work === token && currentForeground()) status =
-                    if (target.rdp) R.string.manager_transport_rdp_ok else R.string.manager_transport_vnc_ok
+                if (work === token && currentForeground()) status = when {
+                    password != null -> R.string.manager_vnc_login_test_ok
+                    target.rdp -> R.string.manager_transport_rdp_ok
+                    else -> R.string.manager_transport_vnc_ok
+                }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (changed: RemoteException.Trust) {
                 if (work === token && currentForeground()) status =
                     if (target.rdp) R.string.manager_transport_rdp_trust else R.string.manager_transport_vnc_trust
             } catch (_: Exception) {
-                if (work === token && currentForeground()) status = R.string.manager_transport_failed
+                if (work === token && currentForeground()) status =
+                    if (password != null) R.string.manager_vnc_login_test_failed else R.string.manager_transport_failed
             } finally {
-                approved?.fill(0)
                 if (work === token) work = null
             }
         }
+        // Also clear on cancellation before a lazy coroutine reaches its body.
+        job.invokeOnCompletion { password?.fill(0); approved?.fill(0) }
         work = job
         job.start()
     }
@@ -95,7 +132,7 @@ internal fun DesktopTransportCheck(
             Text(s(R.string.manager_transport_confirm_pin))
         }
         TextButton(::clear) { Text(s(R.string.cancel_run)) }
-    } else {
+    } else if (!vncReview) {
         TextButton({
             if (currentForeground()) {
                 if (target.rdp) showReview = true else test()
@@ -104,9 +141,32 @@ internal fun DesktopTransportCheck(
             Text(s(R.string.manager_transport_title))
         }
     }
-    if (ready && work != null) Text(s(R.string.manager_transport_working),style = Body,color = Muted)
+    if (!target.rdp && sshPin != null) {
+        if (ready && vncReview) {
+            val valid = vncPasswordAllowed(secret.text)
+            Text(s(R.string.manager_vnc_login_test_review),style = Body,color = Muted)
+            Text(s(R.string.vnc_path,account,target.port.toInt()),style = Mono,color = Muted)
+            Text(s(R.string.saved_fingerprint) + " " + sshPin,style = Mono,color = Muted)
+            Rows { VaultPasswordField(s(R.string.vnc_password),secret,true,maxLength = 9) }
+            if (!valid && secret.text.isNotEmpty()) Text(s(R.string.vnc_password_hint),style = Body,color = Muted)
+            TextButton({
+                val value = secret.text
+                if (vncPasswordAllowed(value) && currentForeground()) {
+                    test(password = ByteArray(value.length) { value[it].code.toByte() })
+                }
+            },enabled = valid && work == null) { Text(s(R.string.manager_vnc_login_test_confirm)) }
+            TextButton(::clear) { Text(s(R.string.cancel_run)) }
+        } else {
+            TextButton({
+                if (currentForeground()) { vncReview = true; status = 0 }
+            },enabled = ready && work == null) { Text(s(R.string.manager_vnc_login_test_title)) }
+        }
+    }
+    if (ready && work != null) Text(s(if (checkingPassword) R.string.manager_vnc_login_test_working
+        else R.string.manager_transport_working),style = Body,color = Muted)
     if (ready && status != 0) {
-        val success = status == R.string.manager_transport_vnc_ok || status == R.string.manager_transport_rdp_ok
+        val success = status == R.string.manager_transport_vnc_ok || status == R.string.manager_transport_rdp_ok ||
+            status == R.string.manager_vnc_login_test_ok
         Text(s(status),style = Body,color = if (success) Green else Red)
     }
 }

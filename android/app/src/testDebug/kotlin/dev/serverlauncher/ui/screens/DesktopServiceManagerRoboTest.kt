@@ -53,6 +53,8 @@ class DesktopServiceManagerRoboTest {
 
     @Test fun desktopOpensReadOnlyXrdpManagerAndReturnsToViewerDraft() = exercise(rdp = true)
     @Test fun servicesOpensTigerVncManagerWithClearlySelectedDefault() = exercise(rdp = false)
+    @Test fun vncPasswordTestNeedsAnExplicitMaskedReviewAndClearsItOnFocusLoss() =
+        exercise(rdp = false, login = true)
     @Test fun vncStartRequiresAValidDraftAndOneSeparateReview() = exercise(rdp = false,start = true)
     @Test fun xrdpActionsNeedCurrentServiceObservationAndExplicitReviewedRun() = exercise(rdp = true,control = true)
 
@@ -86,7 +88,9 @@ class DesktopServiceManagerRoboTest {
         }
     }
 
-    private fun exercise(rdp: Boolean, start: Boolean = false, export: ExportCase? = null, control: Boolean = false) {
+    private fun exercise(
+        rdp: Boolean, start: Boolean = false, export: ExportCase? = null, control: Boolean = false, login: Boolean = false,
+    ) {
         val libraryOverride = "uniffi.component.server_launcher_core.libraryOverride"
         val path = System.getenv("LAUNCHER_HOST_CORE")
         assumeTrue("Optional host library for the Shell's activity journal", !path.isNullOrBlank())
@@ -110,6 +114,8 @@ class DesktopServiceManagerRoboTest {
         val preparations = AtomicInteger()
         var starts = 0
         var checks = 0
+        var logins = 0
+        var borrowedPassword: ByteArray? = null
         var xrdpState = DesktopUnitState.FAILED
         var xrdpListener = DesktopListenerState.LOOPBACK_OBSERVED
         val xrdpPrepared = CopyOnWriteArrayList<XrdpControl>()
@@ -159,6 +165,13 @@ class DesktopServiceManagerRoboTest {
                 check(!rdp)
                 assertEquals(expectedPort,port)
                 checks++
+            }
+            override suspend fun testVncLogin(port: UShort, password: ByteArray) {
+                check(login && !rdp)
+                assertEquals(expectedPort,port)
+                assertArrayEquals("one-pass".encodeToByteArray(),password)
+                borrowedPassword = password
+                logins++
             }
             override suspend fun desktopServiceStatus(protocol: DesktopServiceKind, port: UShort): DesktopServiceStatus {
                 assertEquals(expectedProtocol,protocol)
@@ -380,6 +393,36 @@ class DesktopServiceManagerRoboTest {
             assertEquals(1,checks)
             ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)).assertDoesNotExist()
 
+            if (login) {
+                assertEquals(0,logins)
+                val passwordField = ui.onNode(hasContentDescription(text(R.string.vnc_password)) and hasSetTextAction())
+                press(text(R.string.manager_vnc_login_test_title))
+                passwordField.performScrollTo().assertIsDisplayed()
+                ui.onNode(hasText(text(R.string.manager_vnc_login_test_confirm)) and hasClickAction()).assertIsNotEnabled()
+                passwordField.performTextInput("one-pass")
+                assertEquals(0,logins)
+                ui.onNodeWithText("one-pass").assertDoesNotExist()
+                press(text(R.string.manager_vnc_login_test_confirm))
+                ui.onNodeWithText(text(R.string.manager_vnc_login_test_ok)).performScrollTo().assertIsDisplayed()
+                assertEquals(1,checks)
+                assertEquals(1,logins)
+                assertArrayEquals(ByteArray(8),borrowedPassword)
+                passwordField.assertDoesNotExist()
+                ui.onNodeWithText(text(R.string.vnc_private)).assertDoesNotExist()
+
+                press(text(R.string.manager_vnc_login_test_title))
+                passwordField.performScrollTo().performTextInput("one-pass")
+                Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(false)
+                settle()
+                passwordField.assertDoesNotExist()
+                assertEquals(1,logins)
+                Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true)
+                settle()
+                press(text(R.string.manager_vnc_login_test_title))
+                ui.onNode(hasText(text(R.string.manager_vnc_login_test_confirm)) and hasClickAction()).assertIsNotEnabled()
+                assertEquals(1,logins)
+                return
+            }
             ui.onNodeWithContentDescription(text(R.string.manager_refresh)).assertIsEnabled().performClick()
             val headline = text(if (rdp) R.string.manager_service_failed else R.string.manager_observed)
             ui.waitUntil(5_000) { ui.onAllNodesWithText(headline).fetchSemanticsNodes().isNotEmpty() }

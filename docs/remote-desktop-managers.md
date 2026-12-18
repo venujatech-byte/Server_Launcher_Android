@@ -7,6 +7,7 @@ Open **xrdp Service Manager** or **TigerVNC Service Manager** from Desktop, the 
 | Status → Refresh | Visible executables and XFCE components; for xrdp, the reported systemd service and session-manager state; sockets observed for the selected port | Package or socket ownership, successful tunnel, or a functioning desktop login |
 | Test connection (xrdp) | The requested security mode and the independently supplied TLS certificate fingerprint both match through the SSH tunnel | RDP credentials were accepted or a desktop opened |
 | Test connection (VNC) | The selected loopback port speaks RFB 3.8 and advertises VNC authentication | A password worked, TigerVNC owns the socket, or a desktop opened |
+| Test VNC password | A VNC Authentication response was accepted once through the selected verified SSH tunnel | A desktop was joined, the password was stored, or TigerVNC owns the listener |
 | Open viewer | The existing separately reviewed connection and login flow | An automatic start or repair of the remote service |
 
 An unavailable socket inventory is **Unknown**, not proof that the port is unused. A loopback observation is not evidence of the managing process. The Android xrdp viewer uses remote IPv4 loopback port 3389. TigerVNC can use a selected port in 5900–5999; automated Start uses displays :1–:99 and maps a display to 5900 + its number.
@@ -18,6 +19,10 @@ Start, Restart, and Stop are available for suitable existing packaged xrdp insta
 Start and Restart require the single xrdp global port setting `tcp://127.0.0.1:3389` and an applicable socket state. After execution the app checks what systemd reports and what listener is visible. Stop is available for an active supported unit without requiring that its current socket be local. Restart or Stop can disconnect users. Start/Restart do not change enablement at boot, installation, configuration, or firewall settings.
 
 This route requires existing permission to run the specific systemd operation with noninteractive sudo. The vault's optional sudo password is not yet consumed by these actions. Server Launcher does not edit sudoers, use the SSH password as a sudo password, or automatically rerun an uncertain operation. Refresh Status if output says the result could not be verified.
+
+## Test a VNC password without opening a viewer
+
+On TigerVNC **Status**, choose **Test VNC password**. Check the shown SSH account, saved SSH fingerprint and remote loopback port, then enter the VNC password and choose **Test password once**. The password is masked, not stored, and checked only for this explicit attempt. Losing focus or leaving clears the review. **Test connection** still checks the tunnel and protocol without a password. The password check does not request framebuffer access, clipboard or input control.
 
 ## Reviewed TigerVNC Start
 
