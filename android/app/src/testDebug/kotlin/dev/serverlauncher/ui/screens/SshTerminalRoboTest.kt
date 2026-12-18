@@ -312,10 +312,23 @@ class SshTerminalRoboTest {
             ui.waitForIdle()
             assertEquals("unsent composition",transport.terminal.sent)
             assertSame(transport,route?.session)
+            val latest = action(activity.getString(R.string.terminal_latest))
+            val output = ui.onNodeWithTag("ssh-terminal-output")
+            repeat(12) { line -> assertTrue(transport.terminal.reply.trySend("scrollback $line\n").isSuccess) }
+            ui.waitUntil(5_000) { ui.onNodeWithText("scrollback 11").isDisplayed() }
+            latest.assertDoesNotExist()
+            output.performScrollToNode(hasText("scrollback 2"))
+            ui.onNodeWithText("scrollback 2").assertIsDisplayed()
+            latest.assertIsDisplayed().assertIsEnabled()
+            val writes = transport.terminal.sentOrder.toList()
             assertTrue(transport.terminal.reply.trySend("subsequent output").isSuccess)
-            ui.waitUntil(5_000) {
-                ui.onAllNodesWithText("subsequent output").fetchSemanticsNodes().isNotEmpty()
-            }
+            ui.waitForIdle()
+            ui.onNodeWithText("scrollback 2").assertIsDisplayed()
+            assertFalse(ui.onNodeWithText("subsequent output").isDisplayed())
+            latest.performClick()
+            ui.waitUntil(5_000) { ui.onNodeWithText("subsequent output").isDisplayed() }
+            latest.assertDoesNotExist()
+            assertEquals(writes,transport.terminal.sentOrder)
             clear.assertIsEnabled()
             focus(false)
             ui.waitForIdle()

@@ -5,6 +5,7 @@
     <string name="terminal_open">Open terminal</string>
     <string name="terminal_opening">Opening terminal…</string>
     <string name="terminal_close">Close terminal</string>
+    <string name="terminal_latest">Jump to latest</string>
     <string name="terminal_clear_output">Clear visible output</string>
     <string name="terminal_ended">The shell closed.</string>
     <string name="terminal_failed">The protected terminal closed or could not open. No fallback was used.</string>

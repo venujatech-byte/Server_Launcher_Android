@@ -6,14 +6,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -28,6 +31,7 @@ import dev.serverlauncher.data.accountEndpoint
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.theme.*
+import kotlinx.coroutines.launch
 import uniffi.server_launcher_core.HostConfig
 import uniffi.server_launcher_core.Session
 
@@ -128,17 +132,36 @@ private fun SshTerminalDialog(config: HostConfig, pin: String, session: Session,
                     Text(pin.chunked(26).joinToString("\n"),color = Ink,style = Mono)
                     Text(s(R.string.terminal_review),color = Muted,style = Body)
                 } else {
-                    val rows by remember(run) { derivedStateOf { terminalRows(run.output) } }
-                    LazyColumn(Modifier.fillMaxSize().background(SurfaceColor),
-                        reverseLayout = true,contentPadding = PaddingValues(horizontal = 10.dp,vertical = 8.dp)) {
-                        if (run.notice != 0) item { Text(s(run.notice),color = Muted,style = Body) }
-                        else if (rows.isEmpty()) item { Text(s(R.string.terminal_waiting),color = Muted,style = Body) }
-                        items(rows.asReversed(),key = { it.key }) { row ->
-                            Text(remember(row) { row.display() },color = Ink,style = Mono)
-                        }
-                    }
+                    TerminalOutput(run,focused)
                 }
             }
         }
+    }
+}
+
+
+/** Local scrollback only; returning to the tail never types or sends a remote command. */
+@Composable
+private fun TerminalOutput(run: SshTerminalRun, focused: Boolean) {
+    val rows by remember(run) { derivedStateOf { terminalRows(run.output) } }
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val away by remember(list) {
+        derivedStateOf { list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0 }
+    }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize().background(SurfaceColor).testTag("ssh-terminal-output"),
+            state = list, reverseLayout = true,
+            contentPadding = PaddingValues(horizontal = 10.dp,vertical = 8.dp)) {
+            if (run.notice != 0) item { Text(s(run.notice),color = Muted,style = Body) }
+            else if (rows.isEmpty()) item { Text(s(R.string.terminal_waiting),color = Muted,style = Body) }
+            items(rows.asReversed(),key = { it.key }) { row ->
+                Text(remember(row) { row.display() },color = Ink,style = Mono)
+            }
+        }
+        if (focused && away && rows.isNotEmpty()) TextButton(
+            { scope.launch { list.scrollToItem(0) } },
+            Modifier.align(Alignment.BottomEnd).padding(8.dp).background(SurfaceColor),
+        ) { Text(s(R.string.terminal_latest)) }
     }
 }
