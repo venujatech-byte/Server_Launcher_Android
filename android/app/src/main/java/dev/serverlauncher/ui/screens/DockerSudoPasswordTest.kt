@@ -31,13 +31,12 @@ import uniffi.server_launcher_core.DockerSudoProbe
 import uniffi.server_launcher_core.HostConfig
 import uniffi.server_launcher_core.RemoteException
 import uniffi.server_launcher_core.Session
-import uniffi.server_launcher_core.sudoPasswordRemembered
+import uniffi.server_launcher_core.SavedDockerSudoTest
 
 /** Only offered below the normal passwordless review after the real Docker socket denial. */
 @Composable
 internal fun DockerSudoPasswordTest(
     a: Actions, session: Session, enabled: Boolean, eligible: () -> Boolean = { true },
-    savedPresent: (HostConfig,String) -> Boolean = ::sudoPasswordRemembered,
 ) {
     val owner = a.connection ?: return
     val config = owner.host.config?.copy() ?: return
@@ -70,19 +69,19 @@ internal fun DockerSudoPasswordTest(
                 if (config.unlock) unlock(open) else open()
             }
         },enabled = current) { Text(s(R.string.engine_sudo_password_review)) }
-        if (show && current) DockerPasswordDialog(config,pin,session,savedPresent,::resumed) { show = false }
+        if (show && current) DockerPasswordDialog(config,pin,session,::resumed) { show = false }
     }
 }
 
 @Composable
 private fun DockerPasswordDialog(
-    config: HostConfig, pin: String, session: Session, savedPresent: (HostConfig,String) -> Boolean,
+    config: HostConfig, pin: String, session: Session,
     current: () -> Boolean, dismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val latest by rememberUpdatedState(current)
     val secret = remember { TextFieldState() }
-    var hasSaved by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf<SavedDockerSudoTest?>(null) }
     var useSaved by remember { mutableStateOf(false) }
     var invalid by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -96,6 +95,8 @@ private fun DockerPasswordDialog(
         retired = true
         secret.forgetSecret()
         work?.cancel()
+        saved?.close()
+        saved = null
         pending?.fill(0)
         pending = null
     }
@@ -103,29 +104,36 @@ private fun DockerPasswordDialog(
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { close() }
     DisposableEffect(Unit) { onDispose { retire() } }
     LaunchedEffect(Unit) {
+        var prepared: SavedDockerSudoTest? = null
         try {
-            val saved = withContext(Dispatchers.IO) { savedPresent(config,pin) }
-            if (latest()) hasSaved = saved
+            withContext(Dispatchers.IO) { prepared = session.prepareSavedDockerSudoTest(config,pin) }
+            if (!retired && latest()) {
+                saved = prepared
+                prepared = null
+            }
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { /* Still permit a separately typed temporary password. */ }
+        finally { prepared?.close() }
     }
 
     fun test(focused: () -> Boolean) {
         fun active() = !retired && latest() && focused()
-        if (busy || result != 0 || !active() || useSaved && !hasSaved) return
-        val bytes = if (useSaved) null else passwordBytes(secret.text,SSH_PASSWORD_LIMIT,Char::isISOControl)
+        if (busy || result != 0 || !active()) return
+        val approval = if (useSaved) (saved ?: return) else null
+        val bytes = if (approval != null) null else passwordBytes(secret.text,SSH_PASSWORD_LIMIT,Char::isISOControl)
         secret.forgetSecret()
         if (!useSaved && bytes == null) {
             invalid = true
             return
         }
         invalid = false
+        if (approval != null) saved = null // The running test now owns the one-use handle.
         pending = bytes
         busy = true
         work = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 if (!active()) return@launch
-                val outcome = session.testDockerSudoPassword(bytes)
+                val outcome = if (approval != null) approval.run() else session.testDockerSudoPassword(checkNotNull(bytes))
                 ensureActive()
                 if (active()) result = when (outcome) {
                     DockerSudoProbe.DIRECT -> R.string.engine_sudo_password_direct
@@ -134,8 +142,13 @@ private fun DockerPasswordDialog(
                 }
             } catch (e: CancellationException) { throw e }
             catch (_: RemoteException.Locked) { if (active()) result = R.string.engine_sudo_password_locked }
+            catch (_: RemoteException.Trust) {
+                if (active()) result = if (approval != null) R.string.engine_sudo_password_review_expired
+                    else R.string.engine_sudo_password_failed
+            }
             catch (_: Exception) { if (active()) result = R.string.engine_sudo_password_failed }
             finally {
+                approval?.close()
                 bytes?.fill(0)
                 pending = null
                 busy = false
@@ -155,7 +168,7 @@ private fun DockerPasswordDialog(
                 if (result != 0) Text(s(result),style = Body,color = Ink)
                 else if (busy) Text(s(R.string.engine_sudo_working),style = Body,color = Muted)
                 else {
-                    if (hasSaved) SegmentedTabs(listOf(s(R.string.engine_sudo_password_temporary),
+                    if (saved != null) SegmentedTabs(listOf(s(R.string.engine_sudo_password_temporary),
                         s(R.string.engine_sudo_password_saved)),if (useSaved) 1 else 0) { choice ->
                         if (latest() && !retired && !busy && result == 0 && window.isWindowFocused &&
                             view.hasWindowFocus() && useSaved != (choice == 1)) {
@@ -184,7 +197,7 @@ private fun DockerPasswordDialog(
                 onDispose { if (tree.isAlive) tree.removeOnWindowFocusChangeListener(listener) }
             }
             if (result == 0 && !busy) TextButton({ test { window.isWindowFocused && view.hasWindowFocus() } },
-                enabled = window.isWindowFocused && (if (useSaved) hasSaved else secret.text.isNotEmpty())) {
+                enabled = window.isWindowFocused && (if (useSaved) saved != null else secret.text.isNotEmpty())) {
                 Text(s(R.string.engine_sudo_password_test))
             }
         },

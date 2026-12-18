@@ -4,14 +4,22 @@
 use super::{ENGINE, Engine, Session, owner_error, parse, query, socket_denied};
 use crate::{
     ssh::{RemoteError, scoped},
-    store::{sudo_credential, typed_ssh_password},
+    store::{HostConfig, sudo_credential, typed_ssh_password},
 };
 use russh::ChannelMsg;
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{
+        Arc, Weak,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+use tokio::sync::watch;
 use zeroize::Zeroizing;
 
 const STDOUT_LIMIT: usize = 4096;
 const PROBE_LIMIT: Duration = Duration::from_secs(12);
+const SAVED_REVIEW_LIMIT: Duration = Duration::from_secs(120);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum DockerSudoProbe {
@@ -68,22 +76,145 @@ impl Prompt {
     }
 }
 
+/// One read-only test, tied to the exact native session and saved slot
+/// displayed for this review. No password is stored in the object.
+#[derive(uniffi::Object)]
+pub struct SavedDockerSudoTest {
+    session: Weak<Session>,
+    review: sudo_credential::Review,
+    issued: Instant,
+    used: AtomicBool,
+}
+
+impl SavedDockerSudoTest {
+    fn new(session: &Arc<Session>, review: sudo_credential::Review) -> Arc<Self> {
+        Arc::new(Self {
+            session: Arc::downgrade(session),
+            review,
+            issued: Instant::now(),
+            used: AtomicBool::new(false),
+        })
+    }
+}
+
+#[uniffi::export]
+impl SavedDockerSudoTest {
+    pub async fn run(self: Arc<Self>) -> Result<DockerSudoProbe, RemoteError> {
+        if self.used.swap(true, Ordering::AcqRel) {
+            return Err(RemoteError::Trust);
+        }
+        let session = self.session.upgrade().ok_or(RemoteError::Offline)?;
+        session.docker_sudo_once(Password::Saved(self)).await
+    }
+}
+
+enum Password {
+    Temporary(Option<Zeroizing<Vec<u8>>>),
+    Saved(Arc<SavedDockerSudoTest>),
+}
+
+impl Password {
+    fn check(&self, session: &Session) -> Result<(), RemoteError> {
+        if !session.connected() {
+            return Err(RemoteError::Trust);
+        }
+        if let Self::Saved(approval) = self
+            && (approval.issued.elapsed() >= SAVED_REVIEW_LIMIT
+                || !approval.review.current(session))
+        {
+            return Err(RemoteError::Trust);
+        }
+        Ok(())
+    }
+
+    fn watch(&self) -> Option<watch::Receiver<()>> {
+        match self {
+            Self::Temporary(_) => None,
+            Self::Saved(approval) => Some(approval.review.watch()),
+        }
+    }
+
+    fn take(&mut self, session: &Session) -> Result<Zeroizing<Vec<u8>>, RemoteError> {
+        self.check(session)?;
+        match self {
+            Self::Temporary(password) => password.take().ok_or(RemoteError::Permission),
+            Self::Saved(approval) => approval.review.secret(session).map_err(owner_error),
+        }
+    }
+}
+
+async fn slot_changed(changes: Option<watch::Receiver<()>>) {
+    if let Some(mut changes) = changes {
+        let _ = changes.changed().await;
+    } else {
+        std::future::pending::<()>().await;
+    }
+}
+
 #[uniffi::export]
 impl Session {
-    /// An explicit foreground review is required. None means use only the
-    /// separately opted-in vault sudo password on this exact SSH route.
-    /// Some is a one-shot sudo password, never persisted or reused.
-    /// This tests access; it does not grant reusable elevated Docker access.
+    /// Inspect the saved slot through the open vault, without opening an SSH channel.
+    /// The review retains no credential. Only a matching prompt permits separate
+    /// Keystore unwrap or copying password bytes out of the vault for the test.
+    pub fn prepare_saved_docker_sudo_test(
+        self: Arc<Self>,
+        config: HostConfig,
+        fingerprint: String,
+    ) -> Result<Option<Arc<SavedDockerSudoTest>>, RemoteError> {
+        Ok(sudo_credential::Review::prepare(&self, config, fingerprint)
+            .map_err(owner_error)?
+            .map(|review| SavedDockerSudoTest::new(&self, review)))
+    }
+
+    /// Temporary password only. The former implicit saved selector is rejected.
     pub async fn test_docker_sudo_password(
         self: Arc<Self>,
         password: Option<Vec<u8>>,
     ) -> Result<DockerSudoProbe, RemoteError> {
-        let password = password.map(Zeroizing::new);
-        if let Some(bytes) = &password {
-            typed_ssh_password(bytes).map_err(owner_error)?;
-        }
+        let password = Zeroizing::new(password.ok_or(RemoteError::Permission)?);
+        typed_ssh_password(&password).map_err(owner_error)?;
+        self.docker_sudo_once(Password::Temporary(Some(password)))
+            .await
+    }
+}
+
+impl Session {
+    #[cfg(test)]
+    pub(crate) fn prepare_saved_docker_sudo_fixture(
+        self: &Arc<Self>,
+        fixture: &Arc<sudo_credential::Fixture>,
+    ) -> Option<Arc<SavedDockerSudoTest>> {
+        fixture
+            .prepare(self)
+            .map(|review| SavedDockerSudoTest::new(self, review))
+    }
+
+    async fn docker_sudo_once(
+        self: Arc<Self>,
+        password: Password,
+    ) -> Result<DockerSudoProbe, RemoteError> {
+        password.check(&self)?;
+        let changes = password.watch();
+        scoped(async move {
+            tokio::select! {
+                biased;
+                _ = self.until_retired() => Err(RemoteError::Offline),
+                _ = slot_changed(changes) => Err(RemoteError::Trust),
+                result = self.docker_sudo_checked(password) => result,
+            }
+        })
+        .await
+        .map_err(|_| RemoteError::Offline)?
+    }
+
+    async fn docker_sudo_checked(
+        self: &Arc<Self>,
+        password: Password,
+    ) -> Result<DockerSudoProbe, RemoteError> {
+        password.check(self)?;
         let engine = query(Engine, "")?.ok_or(RemoteError::Failed)?;
         let direct = self.clone().read_streams_status(engine).await?;
+        password.check(self)?;
         if !socket_denied(&direct) {
             let output = direct.checked()?;
             if parse(Engine, &output.stdout, &output.stderr)?.is_empty() {
@@ -91,25 +222,14 @@ impl Session {
             }
             return Ok(DockerSudoProbe::Direct);
         }
-
-        scoped(async move {
-            tokio::select! {
-                biased;
-                _ = self.until_retired() => Err(RemoteError::Offline),
-                result = tokio::time::timeout(PROBE_LIMIT,self.docker_password_probe(password)) => {
-                    result.unwrap_or(Err(RemoteError::Offline))
-                }
-            }
-        })
-        .await
-        .map_err(|_| RemoteError::Offline)?
+        tokio::time::timeout(PROBE_LIMIT, self.docker_password_probe(password))
+            .await
+            .unwrap_or(Err(RemoteError::Offline))
     }
-}
 
-impl Session {
     async fn docker_password_probe(
         &self,
-        mut password: Option<Zeroizing<Vec<u8>>>,
+        mut password: Password,
     ) -> Result<DockerSudoProbe, RemoteError> {
         let mut prompt = Prompt::new()?;
         let command = prompt.command()?;
@@ -118,9 +238,7 @@ impl Session {
             .channel_open_session()
             .await
             .map_err(|_| RemoteError::Offline)?;
-        if !self.connected() {
-            return Err(RemoteError::Trust);
-        }
+        password.check(self)?;
         channel
             .exec(true, command.as_bytes())
             .await
@@ -144,22 +262,12 @@ impl Session {
                     if !prompt.feed(&data)? {
                         continue;
                     }
-                    if !self.connected() {
-                        return Err(RemoteError::Trust);
-                    }
-                    let secret = match password.take() {
-                        Some(entered) => entered,
-                        None => sudo_credential::for_session(self)
-                            .map_err(owner_error)?
-                            .ok_or(RemoteError::Permission)?,
-                    };
-                    if !self.connected() {
-                        return Err(RemoteError::Trust);
-                    }
+                    let secret = password.take(self)?;
                     let mut line = Zeroizing::new(Vec::with_capacity(secret.len() + 1));
                     line.extend_from_slice(&secret);
                     line.push(b'\n');
                     drop(secret);
+                    password.check(self)?;
                     channel
                         .data(line.as_slice())
                         .await
@@ -181,7 +289,8 @@ impl Session {
                 _ => {}
             }
         }
-        if status != Some(0) || (!sent && prompt.matched != 0) || !self.connected() {
+        password.check(self)?;
+        if status != Some(0) || (!sent && prompt.matched != 0) {
             return Err(RemoteError::Permission);
         }
         let text = std::str::from_utf8(&stdout).map_err(|_| RemoteError::Failed)?;

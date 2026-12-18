@@ -42,8 +42,12 @@ import uniffi.server_launcher_core.*
 class DockerSudoPasswordRoboTest {
     @get:Rule val ui = createEmptyComposeRule()
 
-    private class Peer(private val remembered: Boolean) : Session(NoHandle) {
+    private class Peer(private val remembered: Boolean,private val protect: Boolean) : Session(NoHandle) {
         val engineReads = AtomicInteger()
+        val savedReviews = AtomicInteger()
+        val savedRuns = AtomicInteger()
+        lateinit var expectedConfig: HostConfig
+        lateinit var expectedPin: String
         var readFailure: RemoteException = RemoteException.Permission()
         var passwordless = 0
         val submitted = mutableListOf<ByteArray?>()
@@ -64,7 +68,19 @@ class DockerSudoPasswordRoboTest {
             engineReads.incrementAndGet()
             throw readFailure
         }
+        override fun prepareSavedDockerSudoTest(config: HostConfig, fingerprint: String): SavedDockerSudoTest? {
+            assertEquals(expectedConfig,config)
+            assertEquals(expectedPin,fingerprint)
+            savedReviews.incrementAndGet()
+            return if (protect) object : SavedDockerSudoTest(NoHandle) {
+                override suspend fun run(): DockerSudoProbe {
+                    assertEquals(1,savedRuns.incrementAndGet())
+                    return DockerSudoProbe.WITH_PASSWORD
+                }
+            } else null
+        }
         override suspend fun testDockerSudoPassword(password: ByteArray?): DockerSudoProbe {
+            checkNotNull(password)
             submitted += password
             beforeWipe += password?.toString(Charsets.UTF_8)
             val delayed = wait
@@ -206,8 +222,9 @@ class DockerSudoPasswordRoboTest {
             scene.press(R.string.engine_sudo_password_test,dialog = true)
             ui.onNodeWithText(scene.text(R.string.engine_sudo_password_confirmed)).assertIsDisplayed()
             assertEquals(1,scene.presence.get())
-            assertEquals(listOf<ByteArray?>(null),scene.peer.submitted)
-            assertEquals(listOf<String?>(null),scene.peer.beforeWipe)
+            assertEquals(1,scene.peer.savedRuns.get())
+            assertTrue(scene.peer.submitted.isEmpty())
+            assertTrue(scene.peer.beforeWipe.isEmpty())
             assertEquals(0,scene.peer.passwordless)
         }
 
@@ -235,7 +252,7 @@ class DockerSudoPasswordRoboTest {
         }
 
     private inner class Scene(val activity: FragmentActivity,val peer: Peer,val pin: String) {
-        val presence = AtomicInteger()
+        val presence get() = peer.savedReviews
         var approval: (() -> Unit)? = null
         val masked = SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)
         val password get() = ui.onNode(masked)
@@ -271,10 +288,12 @@ class DockerSudoPasswordRoboTest {
         val previous = System.getProperty(key)
         System.setProperty(key,library.absolutePath)
         val host = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
-        val peer = Peer(remembered)
+        val peer = Peer(remembered,protect)
         val pin = "SHA256:" + "A".repeat(43)
         val scene = Scene(host.get(),peer,pin)
         val config = HostConfig("one-docker","Docker fixture","docker.test.invalid",22u,"demo","",true,protect,30u,true)
+        peer.expectedConfig = config
+        peer.expectedPin = pin
         val info = Remote(config.address,22,config.user,"","","",true,"",pin)
         val connection = Connection(Host(config.id,config.name,"Linux","",false,info,config,Identity(null,null,true)))
         val actions = Actions(go = { error("Unexpected navigation") },back = {},panel = {},review = {},
@@ -291,14 +310,7 @@ class DockerSudoPasswordRoboTest {
             scene.activity.setContent {
                 LauncherTheme {
                     if (realDocker) Docker(actions,config.name)
-                    else Column {
-                        DockerSudoPasswordTest(actions,peer,true) { target,expected ->
-                            assertEquals(config,target)
-                            assertEquals(pin,expected)
-                            scene.presence.incrementAndGet()
-                            protect
-                        }
-                    }
+                    else Column { DockerSudoPasswordTest(actions,peer,true) }
                 }
             }
             scene.focus()
