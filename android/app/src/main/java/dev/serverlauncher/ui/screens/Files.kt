@@ -12,6 +12,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavController
 import dev.serverlauncher.R
 import dev.serverlauncher.data.hasVerifiedRoute
 import dev.serverlauncher.ui.kit.*
@@ -39,16 +40,27 @@ fun Files(
                 (navigation == null || entry != null && navigation.currentBackStackEntry === entry)
         }
     }
-    DisposableEffect(state, lifecycle) {
+    DisposableEffect(state,lifecycle,navigation,entry) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE -> state.clearFileClipboard()
+                Lifecycle.Event.ON_PAUSE -> {
+                    state.clearFileClipboard()
+                    state.clearPreview()
+                }
                 Lifecycle.Event.ON_STOP -> state.onStop()
                 else -> Unit
             }
         }
+        val destination = NavController.OnDestinationChangedListener { controller, _, _ ->
+            if (controller.currentBackStackEntry !== entry) state.clearPreview()
+        }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); state.dispose() }
+        if (entry != null) navigation?.addOnDestinationChangedListener(destination)
+        onDispose {
+            if (entry != null) navigation?.removeOnDestinationChangedListener(destination)
+            lifecycle.removeObserver(observer)
+            state.dispose()
+        }
     }
 
     val pick = rememberFilePicker(a,state)
@@ -59,7 +71,6 @@ fun Files(
         state.downloadReview?.let { ReviewDownload(state, state.endpoint ?: name, it, session) }
         state.review?.let { UploadReview(state, state.endpoint ?: name, it, session) }
     }
-    state.preview?.let { SftpTextPreview(state.endpoint ?: name,it) { state.preview = null } }
     val host = a.connection?.host
     val config = host?.config
     val subtitle = if (state.tab == 1) s(R.string.phone)

@@ -11,7 +11,11 @@ import kotlinx.coroutines.*
 import uniffi.server_launcher_core.*
 
 internal data class ReviewedFile(val folder: String, val entry: RemoteEntry)
-internal data class TextPreview(val file: ReviewedFile, val text: String)
+internal sealed interface TextPreview {
+    data object Loading : TextPreview
+    class Content(val text: String) : TextPreview
+    class Failure(val message: Int) : TextPreview
+}
 internal enum class TransferType(val label: Int, val progress: Int, val icon: Int) {
     Upload(R.string.file_upload,R.string.file_sending,R.drawable.ic_arrow_up_right),
     Download(R.string.file_download,R.string.file_receiving,R.drawable.ic_smartphone),
@@ -60,7 +64,11 @@ internal class FileWorkspace(
     var busy by mutableStateOf(false)
         private set
     var error by mutableIntStateOf(0)
-    var preview by mutableStateOf<TextPreview?>(null)
+    private class PreviewRequest(val owner: Session, val listing: RemoteDirectory, val file: ReviewedFile,
+                                 val ticket: Long, val focused: () -> Boolean) {
+        var output: TextPreview by mutableStateOf(TextPreview.Loading)
+    }
+    private var previewRequest by mutableStateOf<PreviewRequest?>(null)
     var notice by mutableIntStateOf(0)
         private set
     var transfer by mutableStateOf<TransferRow?>(null)
@@ -120,7 +128,7 @@ internal class FileWorkspace(
     fun onStop() {
         clearFileClipboard()
         cancel()
-        preview = null
+        clearPreview()
         review = null
         downloadReview = null
         if (connection?.host?.config?.unlock == true) {
@@ -231,10 +239,40 @@ internal class FileWorkspace(
         refreshAfterChange(session,parent)
     }
 
-    fun previewText(file: ReviewedFile) = runRemote { session ->
-        val text = session.previewRemoteText(file.folder,file.entry)
-        currentCoroutineContext().ensureActive()
-        preview = TextPreview(file,text)
+    private fun currentPreview(request: PreviewRequest): Boolean =
+        previewRequest === request && request.listing === directory && tab == 0 &&
+            VaultLease.current(request.ticket) && ownsListing(request.owner) && request.focused()
+
+    fun clearPreview(owner: Session? = null) {
+        val current = previewRequest ?: return
+        if (owner == null || current.owner === owner) previewRequest = null
+    }
+
+    fun preview(owner: Session, file: ReviewedFile): TextPreview? =
+        previewRequest?.takeIf { it.owner === owner && it.file == file && currentPreview(it) }?.output
+
+    fun previewText(owner: Session, file: ReviewedFile, focused: () -> Boolean) {
+        val listing = directory ?: return
+        val ticket = VaultLease.owners.state.value.id
+        if (previewRequest != null || !VaultLease.current(ticket) || !focused() || !canReview(owner,file)) return
+        // This exact immutable listing and one-use request are the read-only approval.
+        val request = PreviewRequest(owner,listing,ReviewedFile(file.folder,file.entry.copy()),ticket,focused)
+        previewRequest = request
+        runRemote { session ->
+            try {
+                if (session !== owner || !currentPreview(request)) return@runRemote
+                val text = session.previewRemoteText(request.file.folder,request.file.entry)
+                currentCoroutineContext().ensureActive()
+                if (currentPreview(request)) request.output = TextPreview.Content(text)
+            } catch (e: CancellationException) {
+                if (previewRequest === request) clearPreview(owner)
+                throw e
+            } catch (e: Exception) {
+                if (currentPreview(request)) request.output = TextPreview.Failure(failure(e))
+            } finally {
+                if (previewRequest === request && !currentPreview(request)) clearPreview(owner)
+            }
+        }
     }
 
     fun move(file: ReviewedFile, destination: String, name: String) = runRemote(log = true) { session ->

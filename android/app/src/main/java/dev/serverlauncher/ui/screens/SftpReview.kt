@@ -107,17 +107,3 @@ private fun PermissionBits(original: UInt, mode: UInt, update: (UInt) -> Unit) {
         }
     }
 }
-
-@Composable
-internal fun SftpTextPreview(endpoint: String, preview: TextPreview, close: () -> Unit) {
-    AlertDialog(onDismissRequest = close,properties = fileDialog,containerColor = SurfaceColor,
-        title = { Text(s(R.string.file_preview)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(s(R.string.file_workspace,endpoint),style = Label,color = Ink)
-                Text(childPath(preview.file.folder,preview.file.entry.name),style = Mono,color = Muted)
-                Text(preview.text.ifEmpty { s(R.string.file_empty_document) },style = Mono,color = Ink)
-            }
-        },
-        confirmButton = { TextButton(close) { Text(s(R.string.back)) } })
-}

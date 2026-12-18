@@ -11,6 +11,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import dev.serverlauncher.R
 import dev.serverlauncher.data.Connection
+import dev.serverlauncher.data.VaultLease
 import dev.serverlauncher.ui.nav.LauncherPreferences
 import dev.serverlauncher.ui.nav.Shell
 import java.io.File
@@ -279,7 +280,7 @@ class SftpFolderHistoryRoboTest {
         }
     }
 
-    @Test fun postVaultCutRequiresExactFolderReviewAndDispatchesOnlyAfterConfirm() {
+    @Test fun postVaultCutRequiresReviewAndPreviewDoesNotSurviveAFocusOrOwnerChange() {
         val property = "uniffi.component.server_launcher_core.libraryOverride"
         val path = System.getenv("LAUNCHER_HOST_CORE")
         assumeTrue("Host fixture library required for real Shell entry",!path.isNullOrBlank())
@@ -296,11 +297,22 @@ class SftpFolderHistoryRoboTest {
         val original = RemoteEntry("draft.txt",EntryKind.FILE,12uL,1u,384u,1000u,1000u)
         var current = original
         val moves = mutableListOf<String>()
-        val peer = object : HostPeer() {
+        val reads = mutableListOf<Session>()
+        var held: CompletableDeferred<String>? = null
+        val lateFocus = CompletableDeferred<String>()
+        val lateOwner = CompletableDeferred<String>()
+        fun previewPeer() = object : HostPeer() {
             override suspend fun listRemoteDirectory(path: String): RemoteDirectory {
                 check(path.isEmpty() || path == "/srv/demo")
                 return RemoteDirectory("/srv/demo",listOf(current),false)
             }
+            override suspend fun previewRemoteText(folder: String, entry: RemoteEntry): String {
+                assertEquals("/srv/demo",folder)
+                assertEquals(current,entry)
+                reads += this
+                return held?.let { withContext(NonCancellable) { it.await() } } ?: "fresh reviewed preview"
+            }
+
             override suspend fun moveRemoteFile(folder: String, entry: RemoteEntry, destination: String, name: String) {
                 assertEquals(original,entry)
                 assertEquals("/srv/demo",folder)
@@ -309,8 +321,12 @@ class SftpFolderHistoryRoboTest {
                 current = entry.copy(name = name)
             }
         }
+        val peer = previewPeer()
+        val replacement = previewPeer()
         var connection: Connection? = null
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val vault = VaultLease.owners
+        val ticket = vault.claim(vault.state.value)
         fun settle() {
             shadowOf(Looper.getMainLooper()).idle()
             ui.mainClock.advanceTimeBy(800)
@@ -318,7 +334,33 @@ class SftpFolderHistoryRoboTest {
         }
         fun action(text: String) = ui.onNode(hasText(text) and hasClickAction())
         fun click(node: SemanticsNodeInteraction) { node.assertIsEnabled().performClick(); settle() }
+        fun focus(root: Any, focused: Boolean) {
+            ui.runOnIdle { Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(focused) }
+            settle()
+        }
+        fun details(name: String) {
+            click(ui.onNode(hasContentDescription(activity.getString(R.string.explorer_entry_details,name)) and hasClickAction()))
+            focus(checkNotNull(ShadowDialog.getLatestDialog()?.window?.decorView?.parent),true)
+        }
+        fun readCurrent() {
+            details(current.name)
+            click(ui.onNode(hasText(activity.getString(R.string.file_preview)) and hasClickAction() and hasAnyAncestor(isDialog())))
+        }
+        fun connect(owner: Session) {
+            ui.runOnIdle {
+                scope.launch {
+                    checkNotNull(connection).load(unlocked = true) { host,pinned ->
+                        assertEquals(config,host)
+                        assertEquals(pin,pinned)
+                        owner
+                    }
+                }
+            }
+            ui.waitUntil(5_000) { connection?.session === owner }
+            settle()
+        }
         try {
+            assertNotEquals(0L,ticket)
             activity.enableEdgeToEdge()
             val preferences = LauncherPreferences(null)
             activity.setContent {
@@ -326,33 +368,15 @@ class SftpFolderHistoryRoboTest {
                     observeConnection = { connection = it })
             }
             settle()
-            ui.runOnIdle {
-                scope.launch {
-                    checkNotNull(connection).load(unlocked = true) { host,pinned ->
-                        assertEquals(config,host)
-                        assertEquals(pin,pinned)
-                        peer
-                    }
-                }
-            }
-            ui.waitUntil(5_000) { connection?.session === peer }
-            settle()
+            connect(peer)
             action(activity.getString(R.string.files)).performScrollTo().performClick()
             settle()
             val root = checkNotNull(activity.window.decorView.parent)
-            Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true)
-            settle()
+            focus(root,true)
             click(action(activity.getString(R.string.file_browse)))
-            click(ui.onNode(hasContentDescription(activity.getString(R.string.explorer_entry_details,"draft.txt")) and hasClickAction()))
-            ui.runOnIdle {
-                ShadowDialog.getLatestDialog()?.window?.decorView?.parent?.let {
-                    Shadow.extract<ShadowViewRootImpl>(it).callWindowFocusChanged(true)
-                }
-            }
-            settle()
+            details("draft.txt")
             click(ui.onNode(hasText(activity.getString(R.string.explorer_cut)) and hasClickAction() and hasAnyAncestor(isDialog())))
-            Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true)
-            settle()
+            focus(root,true)
             ui.runOnIdle { assertTrue(moves.isEmpty()) }
             val paste = ui.onNode(hasContentDescription(activity.getString(R.string.explorer_paste)) and hasClickAction())
             click(paste)
@@ -365,11 +389,49 @@ class SftpFolderHistoryRoboTest {
             ui.runOnIdle { assertEquals(listOf("moved.txt"),moves) }
             ui.onNodeWithText("moved.txt").assertIsDisplayed()
             paste.assertIsNotEnabled()
+            focus(root,true)
+
+            ui.runOnIdle { held = lateFocus }
+            readCurrent()
+            ui.waitUntil(5_000) { reads.size == 1 }
+            ui.onNode(hasText(activity.getString(R.string.file_busy)) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+            focus(checkNotNull(ShadowDialog.getLatestDialog()?.window?.decorView?.parent),false)
+            assertEquals(Lifecycle.State.RESUMED,activity.lifecycle.currentState)
+            focus(root,true)
+            ui.runOnIdle { held = null; lateFocus.complete("discarded after focus loss") }
+            settle()
+            ui.onNodeWithText("discarded after focus loss").assertDoesNotExist()
+            assertEquals(listOf(peer),reads)
+
+            ui.runOnIdle { held = lateOwner }
+            readCurrent()
+            ui.waitUntil(5_000) { reads.size == 2 }
+            ui.runOnIdle { checkNotNull(connection).close() }
+            settle()
+            connect(replacement)
+            focus(root,true)
+            ui.runOnIdle { held = null; lateOwner.complete("discarded after session replacement") }
+            settle()
+            ui.onNodeWithText("discarded after session replacement").assertDoesNotExist()
+            assertEquals(listOf(peer,peer),reads)
+
+            click(ui.onNode(hasContentDescription(activity.getString(R.string.refresh)) and hasClickAction()))
+            readCurrent()
+            ui.onNodeWithText("fresh reviewed preview").assertIsDisplayed()
+            assertEquals(listOf(peer,peer,replacement),reads)
+            click(ui.onNode(hasText(activity.getString(R.string.back)) and hasClickAction() and hasAnyAncestor(isDialog())))
+            ui.onNodeWithText("fresh reviewed preview").assertDoesNotExist()
+            ui.onNodeWithText(activity.getString(R.string.file_info)).assertIsDisplayed()
             assertNull(shadowOf(activity).nextStartedActivity)
         } finally {
+            lateFocus.complete("")
+            lateOwner.complete("")
             scope.cancel()
             try { controller.pause().stop().destroy() }
-            finally { previous?.let { System.setProperty(property,it) } ?: System.clearProperty(property) }
+            finally {
+                if (vault.beginClose(ticket)) vault.closed(ticket)
+                previous?.let { System.setProperty(property,it) } ?: System.clearProperty(property)
+            }
         }
     }
 

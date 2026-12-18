@@ -36,6 +36,8 @@ internal fun ColumnScope.RemoteFiles(
     val trail = remember(state,owner,view) { SftpFolderHistory() }
     var focused by remember(trail) { mutableStateOf(view.hasWindowFocus()) }
     var home by remember(trail) { mutableStateOf<String?>(null) }
+    val vault by VaultLease.owners.state.collectAsState()
+    LaunchedEffect(vault) { if (!VaultLease.current(vault.id)) state.clearPreview(owner) }
     fun ownsWindow() = focused && view.isAttachedToWindow && view.hasWindowFocus()
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { trail.clear(); home = null }
     DisposableEffect(trail,view) {
@@ -49,6 +51,7 @@ internal fun ColumnScope.RemoteFiles(
         onDispose {
             if (tree.isAlive) tree.removeOnWindowFocusChangeListener(listener)
             trail.retire()
+            state.clearPreview(owner)
         }
     }
     val folder = state.directory
@@ -84,7 +87,8 @@ internal fun ColumnScope.RemoteFiles(
     var paste by remember(owner,folder) { mutableStateOf<FilePasteReview?>(null) }
     var create by remember(owner,folder) { mutableStateOf(false) }
     val rows = remember(folder,query,sort,ascending,hidden) { explorerRows(folder.entries,query,hidden,sort,ascending) }
-    fun inFolder() = state.directory === folder && state.owns(owner) && !state.busy
+    fun liveFolder() = state.directory === folder && state.owns(owner)
+    fun inFolder() = liveFolder() && !state.busy
     fun canReview(file: ReviewedFile) = inFolder() && state.canReview(owner,file)
     fun can(tool: ExplorerAction, file: ReviewedFile?): Boolean {
         if (!inFolder() || !state.ownsListing(owner)) return false
@@ -96,14 +100,15 @@ internal fun ColumnScope.RemoteFiles(
             ExplorerAction.Delete -> false
             ExplorerAction.Copy -> regular
             ExplorerAction.Cut, ExplorerAction.Rename -> regular && entry?.permissions?.let { it <= 511u } == true
-            ExplorerAction.Preview -> regular && entry?.size?.let { it <= FILE_BLOCK_SIZE.toULong() } == true
+            ExplorerAction.Preview -> regular && VaultLease.current(vault.id) &&
+                entry?.size?.let { it <= FILE_BLOCK_SIZE.toULong() } == true
             ExplorerAction.Compress -> regular && entry != null && zipEntryNameAllowed(entry.name) &&
                 entry.size?.let { it <= FILE_ZIP_LIMIT } == true
             ExplorerAction.Permissions -> regular && entry?.permissions?.let { canRestrictMode(it,256u) } == true
         }
     }
-    fun activate(tool: ExplorerAction,file: ReviewedFile?,inModal: Boolean = false) {
-        if ((!inModal && !ownsWindow()) || !can(tool,file)) return
+    fun activate(tool: ExplorerAction,file: ReviewedFile?,modal: (() -> Boolean)? = null) {
+        if (!(modal?.invoke() ?: ownsWindow()) || !can(tool,file)) return
         when (tool) {
             ExplorerAction.Folder -> create = true
             ExplorerAction.Upload -> upload()
@@ -114,9 +119,8 @@ internal fun ColumnScope.RemoteFiles(
                 marked = null
                 selecting = false
             }
-            ExplorerAction.Preview -> if (file != null) {
-                detail = null
-                state.previewText(file)
+            ExplorerAction.Preview -> if (file != null && modal != null) {
+                state.previewText(owner,file,modal)
             }
             ExplorerAction.Rename, ExplorerAction.Compress, ExplorerAction.Permissions -> if (file != null) {
                 detail = file
@@ -148,10 +152,14 @@ internal fun ColumnScope.RemoteFiles(
             SftpFileReview(state,owner,endpoint,activeDetail,reviewedChange,{ change = null }) {
                 change = null; detail = null
             }
-        activeDetail != null -> FileDetailsSheet(activeDetail,
-            { detail === activeDetail && change == null && inFolder() },{ can(it,activeDetail) },
-            { if (detail === activeDetail && change == null) detail = null },
-            { activate(it,activeDetail,inModal = true) },
+        activeDetail != null -> FileDetailsSheet(endpoint,activeDetail,
+            { detail === activeDetail && change == null && liveFolder() },{ can(it,activeDetail) },
+            { if (detail === activeDetail && change == null) {
+                state.clearPreview(owner)
+                detail = null
+            } },
+            { state.preview(owner,activeDetail) },{ state.clearPreview(owner) },
+            { tool, foreground -> activate(tool,activeDetail,foreground) },
             activeDetail.entry.kind == EntryKind.FILE && canReview(activeDetail)) {
                 if (canReview(activeDetail)) {
                     detail = null
