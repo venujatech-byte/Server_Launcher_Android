@@ -46,6 +46,13 @@ internal fun CreateUserUnit(a: Actions, target: String, back: () -> Unit) {
         return
     }
     val text = file
+    val latest by rememberUpdatedState(a)
+    val owner = a.verifiedSession
+    val host = a.connection?.host
+    val account = if (owner == null) null else host?.takeIf { it.id == a.workspace }
+        ?.config?.takeIf { it.id == a.workspace }?.user
+    val install = account != null && account.isNotBlank() && account != "root"
+    val stages = listOf(s(R.string.unit_step_details),s(R.string.unit_step_review),s(R.string.unit_step_apply))
     val close = { if (text == null) back() else file = null }
     BackHandler { close() }
     fun update(value: UnitDraft) {
@@ -57,16 +64,19 @@ internal fun CreateUserUnit(a: Actions, target: String, back: () -> Unit) {
         val chunks = remember(text) { outputChunks(text) }
         ScreenScaffold(entry.filename, target, close, scroll = false, actions = {
             BottomActions(s(R.string.unit_review_install), {
-                val snapshot = entry
-                review = remoteRequest(a, ActivityKind.Service, R.string.unit_install_notice) { session ->
-                    session.prepareCreateUnit(snapshot.name, snapshot.directory, snapshot.program, snapshot.args, snapshot.restart)
+                if (install && owner != null && !latest.covered && latest.verifiedSession === owner && file === text && review == null) {
+                    val snapshot = entry
+                    review = remoteRequest(latest,ActivityKind.Service,R.string.unit_install_notice) { session ->
+                        session.prepareCreateUnit(snapshot.name,snapshot.directory,snapshot.program,snapshot.args,snapshot.restart)
+                    }
                 }
-            }, s(R.string.unit_save_file), { save(text) }, enabled = a.connection?.session != null)
+            },s(R.string.unit_save_file),{ save(text) },enabled = install)
         }) {
+            Stepper(stages,1)
             LazyColumn(Modifier.fillMaxSize()) {
                 item {
-                    WorkspaceNotice(s(R.string.unit_review_file), s(R.string.unit_install_notice))
-                    if (a.connection?.session == null) Text(s(R.string.connect_first), style = Body, color = Muted)
+                    WorkspaceNotice(s(R.string.unit_review_file),s(R.string.unit_install_notice))
+                    if (!install) Text(s(R.string.unit_verified_account),style = Body,color = Muted)
                 }
                 outputBlocks(chunks)
             }
@@ -79,9 +89,11 @@ internal fun CreateUserUnit(a: Actions, target: String, back: () -> Unit) {
             invalid = file == null
         }, s(R.string.cancel_run), close)
     }) {
+        Stepper(stages,0)
         if (invalid) WorkspaceNotice(s(R.string.project_check_input), s(R.string.unit_grammar), true)
         Rows {
             FieldRow(s(R.string.unit_name), entry.name, onValue = { if (it.length <= 88) update(entry.copy(name = it)) })
+            FieldRow(s(R.string.unit_run_as),account ?: s(R.string.unit_verified_account))
             FieldRow(s(R.string.unit_workdir), entry.directory, onValue = { if (it.length <= 512) update(entry.copy(directory = it)) })
             FieldRow(s(R.string.unit_program), entry.program, onValue = { if (it.length <= 512) update(entry.copy(program = it)) })
             FieldRow(s(R.string.unit_args), entry.arguments, last = true, onValue = { if (it.length <= 8224) update(entry.copy(arguments = it)) })
@@ -90,6 +102,9 @@ internal fun CreateUserUnit(a: Actions, target: String, back: () -> Unit) {
         Rows {
             ToggleRow(R.drawable.ic_refresh_cw, s(R.string.unit_restart), s(R.string.unit_retry), entry.restart) {
                 update(entry.copy(restart = it))
+            }
+            ListRow(R.drawable.ic_power,s(R.string.unit_boot_option),s(R.string.unit_boot_off)) {
+                StatusChip(s(R.string.off),Tone.Quiet)
             }
         }
         Spacer(Modifier.height(14.dp))

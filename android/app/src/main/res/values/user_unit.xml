@@ -1,5 +1,12 @@
 <resources>
-    <string name="unit_create">Create user service</string>
+    <string name="unit_create">Create service</string>
+    <string name="unit_step_details">Details</string>
+    <string name="unit_step_review">Review</string>
+    <string name="unit_step_apply">Apply</string>
+    <string name="unit_run_as">Run as</string>
+    <string name="unit_verified_account">Install requires a verified non-root SSH account.</string>
+    <string name="unit_boot_option">Enable on boot</string>
+    <string name="unit_boot_off">Installation does not enable startup.</string>
     <string name="unit_name">Unit name</string>
     <string name="unit_workdir">Working directory · absolute path</string>
     <string name="unit_program">Executable · absolute path</string>

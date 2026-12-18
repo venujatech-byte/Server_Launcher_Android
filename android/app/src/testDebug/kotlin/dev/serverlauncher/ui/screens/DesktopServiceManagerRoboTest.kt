@@ -303,8 +303,29 @@ class DesktopServiceManagerRoboTest {
                 press(text(R.string.service_failed))
                 ui.onNodeWithText("cancelled.service").assertIsDisplayed()
                 ui.onNodeWithText("worker-23.service").assertDoesNotExist()
-                ui.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
+                tab(R.string.service_user)
+                ui.onNodeWithContentDescription(text(R.string.unit_create)).assertIsEnabled().performClick()
                 settle()
+                ui.onNodeWithText(text(R.string.unit_run_as)).performScrollTo().assertIsDisplayed()
+                ui.onNodeWithText("demo").assertIsDisplayed().assertHasNoClickAction()
+                ui.onNodeWithText(text(R.string.unit_boot_option)).performScrollTo().assertIsDisplayed().assertHasNoClickAction()
+                fun draft(field: Int, value: String) {
+                    ui.onNode(hasContentDescription(text(field)) and hasSetTextAction())
+                        .performScrollTo().performTextReplacement(value)
+                }
+                draft(R.string.unit_name,"fixture-worker")
+                draft(R.string.unit_workdir,"/srv/fixture")
+                draft(R.string.unit_program,"/usr/bin/true")
+                press(text(R.string.unit_review_file))
+                ui.onNodeWithText("fixture-worker.service").assertIsDisplayed()
+                ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("ExecStart=/usr/bin/true",substring = true))
+                ui.onNodeWithText("ExecStart=/usr/bin/true",substring = true).assertIsDisplayed()
+                ui.onNodeWithText(text(R.string.unit_step_apply)).assertHasNoClickAction()
+                assertNull(shadowOf(activity).nextStartedActivity)
+                repeat(3) {
+                    ui.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
+                    settle()
+                }
             }
             press(text(R.string.desktop))
             if (chosenVncPort != null) {
