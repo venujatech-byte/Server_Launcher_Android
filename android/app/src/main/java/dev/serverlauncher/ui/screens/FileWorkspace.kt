@@ -73,8 +73,19 @@ internal class FileWorkspace(
         var output: TextPreview by mutableStateOf(TextPreview.Loading)
     }
     private var previewRequest by mutableStateOf<PreviewRequest?>(null)
-    var notice by mutableIntStateOf(0)
-        private set
+    private class MutationReceipt(val owner: Session, val ticket: Long) {
+        var acknowledged = false
+        var message by mutableIntStateOf(0)
+    }
+    private var mutationNotice by mutableStateOf<MutationReceipt?>(null)
+    private var transferNotice by mutableIntStateOf(0)
+    val notice get() = mutationNotice?.takeIf(::ownsMutation)?.message ?: transferNotice
+
+    private fun ownsMutation(receipt: MutationReceipt) = VaultLease.current(receipt.ticket) && owns(receipt.owner)
+    private fun clearNotices() {
+        mutationNotice = null
+        transferNotice = 0
+    }
     var transfer by mutableStateOf<TransferRow?>(null)
         private set
     var waiting by mutableStateOf<List<TransferRow>>(emptyList())
@@ -180,7 +191,7 @@ internal class FileWorkspace(
         pending = scope.launch {
             busy = true
             error = 0
-            notice = 0
+            clearNotices()
             try {
                 val target = resolver.describeDocument(uri)
                 ensureActive()
@@ -201,7 +212,7 @@ internal class FileWorkspace(
         pending = scope.launch {
             busy = true
             error = 0
-            notice = 0
+            clearNotices()
             try {
                 val requests = uris.map { uri ->
                     ensureActive()
@@ -240,9 +251,8 @@ internal class FileWorkspace(
         }
     }
 
-    fun newFolder(parent: String, name: String) = runRemote(log = true) { session ->
+    fun newFolder(parent: String, name: String) = mutate(parent) { session ->
         session.createRemoteFolder(parent, name)
-        refreshAfterChange(session,parent)
     }
 
     private fun currentPreview(request: PreviewRequest): Boolean =
@@ -281,31 +291,49 @@ internal class FileWorkspace(
         }
     }
 
-    fun move(file: ReviewedFile, destination: String, name: String) = runRemote(log = true) { session ->
+    fun move(file: ReviewedFile, destination: String, name: String) = mutate(destination) { session ->
         session.moveRemoteFile(file.folder,file.entry,destination,name)
-        refreshAfterChange(session,destination)
     }
 
-    fun restrict(file: ReviewedFile, mode: UInt) = runRemote(log = true) { session ->
+    fun restrict(file: ReviewedFile, mode: UInt) = mutate(file.folder) { session ->
         session.restrictRemotePermissions(file.folder,file.entry,mode)
-        refreshAfterChange(session,file.folder)
     }
 
-    private suspend fun refreshAfterChange(session: Session, path: String) {
+    private fun mutate(path: String, operation: suspend (Session) -> Unit) {
+        val owner = actions.verifiedSession ?: return
+        val receipt = MutationReceipt(owner,VaultLease.owners.state.value.id)
+        runRemote(log = true,mutation = receipt) { session ->
+            operation(session)
+            receipt.acknowledged = true
+            currentCoroutineContext().ensureActive()
+            refreshAfterChange(session,path,receipt)
+        }
+    }
+
+    private suspend fun refreshAfterChange(session: Session, path: String, mutation: MutationReceipt? = null) {
         // A failed directory refresh must never invite the user to repeat an acknowledged mutation.
-        notice = R.string.file_applied
+        fun currentMutation() = mutation == null || mutation.owner === session && ownsMutation(mutation)
+        fun publish(message: Int) {
+            if (mutation == null) transferNotice = message
+            else if (currentMutation()) {
+                mutation.message = message
+                mutationNotice = mutation
+            }
+        }
+        if (!currentMutation()) return
+        publish(R.string.file_applied)
         directory = null
         listingOwner = null
         try {
             val refreshed = session.listRemoteDirectory(path)
             currentCoroutineContext().ensureActive()
-            if (owns(session)) {
+            if (owns(session) && currentMutation()) {
                 listingOwner = session
                 directory = refreshed
             }
         }
         catch (e: CancellationException) { throw e }
-        catch (_: Exception) { notice = R.string.file_refresh_failed }
+        catch (_: Exception) { publish(R.string.file_refresh_failed) }
     }
 
     fun approvedUpload(requests: List<DocumentTransfer.Upload>, names: List<String>) {
@@ -368,18 +396,20 @@ internal class FileWorkspace(
 
     private fun runRemote(
         batch: List<DocumentTransfer> = emptyList(), log: Boolean = batch.isNotEmpty(),
-        transferCurrent: (() -> Boolean)? = null, operation: suspend (Session) -> Unit,
+        transferCurrent: (() -> Boolean)? = null, mutation: MutationReceipt? = null,
+        operation: suspend (Session) -> Unit,
     ) {
         // A reviewed file operation must not reconnect implicitly or migrate to a newer session.
         val session = actions.verifiedSession ?: return
-        fun current() = owns(session) && transferCurrent?.invoke() != false
+        fun current() = owns(session) && transferCurrent?.invoke() != false &&
+            (mutation == null || mutation.owner === session && VaultLease.current(mutation.ticket))
         fun unconfirmed() = transfer != null && transferCurrent?.invoke() == false
         if (busy || !current()) return
         pending = scope.launch {
             if (!current()) return@launch
             busy = true
             error = 0
-            notice = 0
+            clearNotices()
             var status = ActivityResultCode.Failed
             if (batch.isNotEmpty()) {
                 tab = 2
@@ -392,7 +422,7 @@ internal class FileWorkspace(
             } catch (e: CancellationException) {
                 // Directory refresh can be cancelled after the actual write was acknowledged.
                 status = when {
-                    notice != 0 -> ActivityResultCode.Success
+                    mutation?.acknowledged == true || transferNotice != 0 -> ActivityResultCode.Success
                     unconfirmed() -> ActivityResultCode.Warning
                     else -> ActivityResultCode.Cancelled
                 }

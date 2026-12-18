@@ -83,7 +83,8 @@ fun Files(
         FileExplorerTabs(state.tab,activeTransfers) { state.tab = it }
         Spacer(Modifier.height(14.dp))
         if (state.error != 0) Text(s(state.error),Modifier.padding(8.dp),style = Body,color = Red)
-        if (state.notice != 0) Text(s(state.notice),Modifier.padding(8.dp),style = Body,color = Muted)
+        val notice = state.notice
+        if (notice != 0) Text(s(notice),Modifier.padding(8.dp),style = Body,color = Muted)
         if (state.busy && (state.tab != 2 || state.transfer == null)) {
             SectionHeader(s(R.string.file_busy),s(R.string.cancel_run),state::cancel)
         }

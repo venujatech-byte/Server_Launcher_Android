@@ -491,6 +491,153 @@ class SftpFolderHistoryRoboTest {
         }
     }
 
+    @Test fun acknowledgedRenameCannotPublishAnOldSessionsRefreshNoticeOnItsReplacement() =
+        renameWithFailedRefresh(replace = true)
+
+    @Test fun acknowledgedRenameStillReportsSavedWhenItsOwnRefreshFails() =
+        renameWithFailedRefresh(replace = false)
+
+    private fun renameWithFailedRefresh(replace: Boolean) {
+        val property = "uniffi.component.server_launcher_core.libraryOverride"
+        val path = System.getenv("LAUNCHER_HOST_CORE")
+        assumeTrue("Host fixture library required for real Shell entry",!path.isNullOrBlank())
+        val library = File(requireNotNull(path))
+        require(library.isAbsolute && library.isFile && library.name == System.mapLibraryName("server_launcher_core"))
+        val previous = System.getProperty(property)
+        System.setProperty(property,library.absolutePath)
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val activity = controller.get()
+        val config = HostConfig("rename-owner","SFTP rename fixture","host.test.invalid",22u,"demo","",true,false,30u,true)
+        val pin = "SHA256:" + "A".repeat(43)
+        val workspaces = Workspaces(hosts = listOf(config),active = config.id,recent = emptyList(),
+            servers = emptyList(),identities = emptyMap(),pins = mapOf(config.id to pin))
+        val original = RemoteEntry("notes.txt",EntryKind.FILE,1uL,1u,384u,1000u,1000u)
+        val requests = mutableListOf<Pair<Session,String>>()
+        val refreshing = CompletableDeferred<Unit>()
+        val failRefresh = CompletableDeferred<Unit>()
+        val peer = object : HostPeer() {
+            override suspend fun listRemoteDirectory(path: String): RemoteDirectory {
+                if (path == "/srv/demo") {
+                    refreshing.complete(Unit)
+                    failRefresh.await()
+                    throw RemoteFileException.Unavailable()
+                }
+                assertEquals("",path)
+                val entry = if (requests.isEmpty()) original else original.copy(name = "renamed.txt")
+                return RemoteDirectory("/srv/demo",listOf(entry),false)
+            }
+
+            override suspend fun moveRemoteFile(folder: String, entry: RemoteEntry, destination: String, name: String) {
+                assertEquals("/srv/demo",folder)
+                assertEquals("/srv/demo",destination)
+                assertEquals(original,entry)
+                requests += this to name
+            }
+        }
+        val replacement = object : HostPeer() {
+            override suspend fun listRemoteDirectory(path: String): RemoteDirectory {
+                assertEquals("",path)
+                return RemoteDirectory("/srv/demo",listOf(original.copy(name = "replacement listing.txt")),false)
+            }
+
+            override suspend fun moveRemoteFile(folder: String, entry: RemoteEntry, destination: String, name: String) {
+                fail("The replaced owner must not replay Rename")
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val vault = VaultLease.owners
+        val ticket = vault.claim(vault.state.value)
+        var connection: Connection? = null
+        fun settle() {
+            shadowOf(Looper.getMainLooper()).idle()
+            ui.mainClock.advanceTimeBy(800)
+            ui.waitForIdle()
+        }
+        fun focus(root: Any) {
+            ui.runOnIdle { Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true) }
+            settle()
+        }
+        fun focusDialog() = focus(checkNotNull(ShadowDialog.getLatestDialog()?.window?.decorView?.parent))
+        fun action(id: Int) = ui.onNode(hasText(activity.getString(id)) and hasClickAction())
+        fun dialogAction(id: Int) = ui.onNode(hasText(activity.getString(id)) and hasClickAction() and hasAnyAncestor(isDialog()))
+        fun click(node: SemanticsNodeInteraction) { node.assertIsDisplayed().assertIsEnabled().performClick(); settle() }
+        fun signIn(owner: Session) {
+            ui.runOnIdle {
+                scope.launch {
+                    checkNotNull(connection).load(unlocked = true) { host,pinned ->
+                        assertEquals(config,host); assertEquals(pin,pinned); owner
+                    }
+                }
+            }
+            ui.waitUntil(5_000) { connection?.session === owner }
+            settle()
+        }
+        try {
+            assertNotEquals(0L,ticket)
+            activity.enableEdgeToEdge()
+            activity.setContent {
+                Shell(emptyList(),linked = false,initial = workspaces,preferences = LauncherPreferences(null),
+                    observeConnection = { connection = it })
+            }
+            settle()
+            signIn(peer)
+            val sameConnection = connection
+            click(action(R.string.files).performScrollTo())
+            val root = checkNotNull(activity.window.decorView.parent)
+            focus(root)
+            click(action(R.string.file_browse))
+            val details = activity.getString(R.string.explorer_entry_details,original.name)
+            ui.waitUntil(5_000) { ui.onAllNodesWithContentDescription(details).fetchSemanticsNodes().isNotEmpty() }
+            click(ui.onNode(hasContentDescription(details) and hasClickAction()))
+            focusDialog()
+            click(dialogAction(R.string.explorer_rename).performScrollTo())
+            focusDialog()
+            ui.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement("renamed.txt")
+            settle()
+            assertTrue(requests.isEmpty())
+            click(dialogAction(R.string.file_confirm))
+            ui.waitUntil(5_000) { refreshing.isCompleted }
+            val applied = activity.getString(R.string.file_applied)
+            val needsRefresh = activity.getString(R.string.file_refresh_failed)
+            ui.onNodeWithText(applied).assertIsDisplayed()
+            if (replace) {
+                ui.runOnIdle { checkNotNull(connection).close() }
+                settle()
+                ui.onNodeWithText(applied).assertDoesNotExist()
+                signIn(replacement)
+                assertSame(sameConnection,connection)
+                ui.onNodeWithText(applied).assertDoesNotExist()
+            }
+            failRefresh.complete(Unit)
+            focus(root)
+            if (replace) {
+                ui.waitUntil(5_000) {
+                    ui.onAllNodes(hasText(activity.getString(R.string.file_browse)) and isEnabled())
+                        .fetchSemanticsNodes().isNotEmpty()
+                }
+                ui.onNodeWithText(applied).assertDoesNotExist()
+                ui.onNodeWithText(needsRefresh).assertDoesNotExist()
+            } else {
+                ui.waitUntil(5_000) { ui.onAllNodesWithText(needsRefresh).fetchSemanticsNodes().isNotEmpty() }
+                ui.onNodeWithText(needsRefresh).assertIsDisplayed()
+            }
+            val expectedListing = if (replace) "replacement listing.txt" else "renamed.txt"
+            ui.onNodeWithText(expectedListing).assertDoesNotExist()
+            click(action(R.string.file_browse))
+            ui.waitUntil(5_000) { ui.onAllNodesWithText(expectedListing).fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithText(expectedListing).assertIsDisplayed()
+            assertEquals(listOf(peer to "renamed.txt"),requests)
+        } finally {
+            failRefresh.complete(Unit)
+            scope.cancel()
+            try { controller.pause().stop().destroy() }
+            finally {
+                if (vault.beginClose(ticket)) vault.closed(ticket)
+                previous?.let { System.setProperty(property,it) } ?: System.clearProperty(property)
+            }
+        }
+    }
+
     @Test fun compressionUsesSourceProgressUntilTheArchiveIsAcknowledged() = compressAndWaitForAck(1uL)
     @Test fun completedEmptySourceArchiveStillLabelsTheSourceByteCount() = compressAndWaitForAck(0uL)
 
