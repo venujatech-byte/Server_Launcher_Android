@@ -1,0 +1,145 @@
+package dev.serverlauncher.ui.screens
+
+import android.view.ViewTreeObserver
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.stringResource as s
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import dev.serverlauncher.R
+import dev.serverlauncher.data.VaultLease
+import dev.serverlauncher.data.VaultOwners
+import dev.serverlauncher.data.hasVerifiedRoute
+import dev.serverlauncher.data.readableOutput
+import dev.serverlauncher.ui.kit.*
+import dev.serverlauncher.ui.nav.Actions
+import dev.serverlauncher.ui.nav.Page
+import dev.serverlauncher.ui.theme.*
+import kotlinx.coroutines.*
+import uniffi.server_launcher_core.DesktopServiceKind
+import uniffi.server_launcher_core.DesktopServiceStatus
+
+private enum class ManagerTab(val label: Int) {
+    Status(R.string.manager_status), Host(R.string.manager_host), Setup(R.string.manager_setup),
+    Manual(R.string.manager_manual), History(R.string.manager_history),
+}
+
+/** No setup, administration, port probing or desktop login occurs on entering this page. */
+@Composable
+internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
+    val owner = a.connection ?: return
+    val config = owner.host.config?.copy() ?: return
+    val pin = owner.host.info?.fingerprint
+    val session = a.verifiedSession
+    val vault by VaultLease.owners.state.collectAsState()
+    val view = LocalView.current
+    val window = LocalWindowInfo.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val stage by lifecycle.currentStateAsState()
+    val current by rememberUpdatedState(a)
+    val ticket = vault.id
+    val kind = if (target.rdp) DesktopServiceKind.XRDP else DesktopServiceKind.TIGER_VNC
+    key(a.workspace,owner,config,pin,session,ticket,target,view,lifecycle) {
+        val scope = rememberCoroutineScope()
+        var tab by remember { mutableStateOf(ManagerTab.Status) }
+        var work by remember { mutableStateOf<Job?>(null) }
+        var report by remember { mutableStateOf<DesktopServiceStatus?>(null) }
+        var failed by remember { mutableStateOf(false) }
+        fun allowed() = !current.preview && !current.covered && !current.deviceWorkspace &&
+            current.workspace == config.id && current.connection === owner && owner.host.config == config &&
+            owner.host.info?.fingerprint == pin && hasVerifiedRoute(config.strict,config.address,pin) &&
+            session != null && current.verifiedSession === session && VaultLease.current(ticket)
+        fun foreground() = allowed() && view.hasWindowFocus() && lifecycle.currentState == Lifecycle.State.RESUMED
+        fun clear() {
+            val task = work
+            work = null
+            report = null
+            failed = false
+            task?.cancel()
+        }
+        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { clear() }
+        LaunchedEffect(a.covered) { if (a.covered) clear() }
+        DisposableEffect(view) {
+            val tree = view.viewTreeObserver
+            val listener = ViewTreeObserver.OnWindowFocusChangeListener { if (!it) clear() }
+            tree.addOnWindowFocusChangeListener(listener)
+            onDispose {
+                if (tree.isAlive) tree.removeOnWindowFocusChangeListener(listener)
+                clear()
+            }
+        }
+        fun read() {
+            val ssh = session ?: return
+            if (work != null || !foreground()) return
+            report = null
+            failed = false
+            val task = scope.launch(start = CoroutineStart.LAZY) {
+                val token = coroutineContext[Job]
+                try {
+                    val result = ssh.desktopServiceStatus(kind,target.port)
+                    if (isActive && work === token && foreground()) {
+                        if (result.port == target.port) report = result else failed = true
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { if (isActive && work === token && foreground()) failed = true }
+                finally { if (work === token) work = null }
+            }
+            work = task
+            task.start()
+        }
+        val connected = vault.phase == VaultOwners.Phase.Open && allowed()
+        val ready = connected && stage == Lifecycle.State.RESUMED && window.isWindowFocused
+        val visible = report.takeIf { connected && window.isWindowFocused && stage == Lifecycle.State.RESUMED }
+        val os = if (connected) owner.stats?.os?.let(::readableOutput) else null
+        val uptime = if (connected) owner.stats?.seconds?.toLong()?.takeIf { it >= 0 } else null
+        ScreenScaffold(s(target.title),s(R.string.manager_title),a.back,scroll = false,
+            trailing = {
+                IconButton(::read,enabled = ready && work == null) {
+                    Glyph(R.drawable.ic_refresh_cw,description = s(R.string.manager_refresh))
+                }
+            },
+            actions = {
+                BottomActions(s(R.string.manager_open_viewer,target.protocol.name),{
+                    if (foreground()) current.openDesktopTarget?.invoke(false,target.route(current.workspace))
+                },icon = R.drawable.ic_monitor,enabled = ready && a.openDesktopTarget != null)
+                Text(s(if (connected) R.string.manager_private else R.string.manager_no_session),
+                    style = Body,color = Muted,modifier = Modifier.padding(top = 4.dp))
+            }) {
+            SegmentedTabs(ManagerTab.entries.map { s(it.label) },tab.ordinal) { tab = ManagerTab.entries[it] }
+            key(tab) {
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(vertical = 14.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    when (tab) {
+                        ManagerTab.Status -> {
+                            DesktopManagerStatus(target,visible,os,connected,{ tab = ManagerTab.Setup },{ tab = ManagerTab.Manual })
+                            if (work != null) Text(s(R.string.manager_reading),style = Body,color = Muted)
+                            else if (failed) Text(s(R.string.manager_read_failed),style = Body,color = Red)
+                            else if (connected && visible == null) TextButton(::read,enabled = ready) {
+                                Text(s(R.string.manager_refresh))
+                            }
+                            if (!connected) TextButton({ a.go(Page.Overview) },enabled = !a.covered) {
+                                Text(s(if (hasVerifiedRoute(config.strict,config.address,pin)) R.string.connect_first
+                                    else R.string.verify_host))
+                            }
+                        }
+                        ManagerTab.Host -> DesktopManagerHost(config,pin,visible,os,uptime,connected)
+                        ManagerTab.Setup -> DesktopManagerSetup(target,visible,os) { tab = ManagerTab.Manual }
+                        ManagerTab.Manual -> DesktopManagerManual(target)
+                        ManagerTab.History -> DesktopManagerHistory()
+                    }
+                }
+            }
+        }
+    }
+}

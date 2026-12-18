@@ -23,17 +23,19 @@ import uniffi.server_launcher_core.readNotebook
 import uniffi.server_launcher_core.saveNotebook
 
 @Composable
-fun Desktop(a: Actions, name: String) = DesktopBody(a,name,rememberFramePicker(a))
+internal fun Desktop(a: Actions, name: String, request: DesktopServiceTarget? = null) =
+    DesktopBody(a,name,rememberFramePicker(a),request)
 
 @Composable
-private fun DesktopBody(a: Actions, name: String, png: FramePicker?) = key(a.workspace,a.connection) {
+private fun DesktopBody(a: Actions, name: String, png: FramePicker?,
+                        request: DesktopServiceTarget?) = key(a.workspace,a.connection,request) {
     val book = remember { DesktopBook(a.workspace,::readNotebook,::saveNotebook) }
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val protected = a.connection?.host?.config?.unlock == true
     var snapshot by remember { mutableStateOf<DesktopBook.Snapshot?>(null) }
     var selection by remember { mutableStateOf<DesktopProfile?>(null) }
-    var protocol by remember { mutableStateOf(ViewerProtocol.RDP) }
+    var protocol by remember { mutableStateOf(request?.protocol ?: ViewerProtocol.RDP) }
     var expanded by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
@@ -104,7 +106,8 @@ private fun DesktopBody(a: Actions, name: String, png: FramePicker?) = key(a.wor
         val binding = desktopBinding(a.connection?.host,a.workspace,endpoint)
         val settings = snapshot?.profiles?.settings(protocol,binding)
         DesktopForm(a, protocol, endpoint, selection,
-            if (snapshot == null) null else { item -> change(true,item) },png,settings)
+            if (snapshot == null) null else { item -> change(true,item) },png,settings,
+            request?.takeIf { it.protocol == protocol }?.port?.toInt())
         if (expanded) AlertDialog(onDismissRequest = { expanded = false },properties = viewerDialog,
             title = { Text(s(R.string.viewer_profiles)) },
             text = {
@@ -126,14 +129,14 @@ private fun DesktopBody(a: Actions, name: String, png: FramePicker?) = key(a.wor
 internal fun DesktopForm(
     a: Actions, protocol: ViewerProtocol, initialAddress: String, profile: DesktopProfile? = null,
     save: ((DesktopProfile?) -> Unit)? = null, png: FramePicker? = null,
-    hostSettings: HostViewerSettings? = null,
-) = key(a.workspace, protocol, initialAddress, profile) {
+    hostSettings: HostViewerSettings? = null, requestedPort: Int? = null,
+) = key(a.workspace, protocol, initialAddress, profile, requestedPort) {
     var nickname by remember { mutableStateOf(profile?.nickname.orEmpty()) }
     var address by remember { mutableStateOf(profile?.address ?: initialAddress) }
-    var port by remember { mutableStateOf((profile?.port ?: hostSettings?.port ?: protocol.defaultPort).toString()) }
+    var port by remember { mutableStateOf((profile?.port ?: requestedPort ?: hostSettings?.port ?: protocol.defaultPort).toString()) }
     var portEdited by remember { mutableStateOf(false) }
     LaunchedEffect(hostSettings) {
-        if (profile == null && !portEdited && hostSettings != null) port = hostSettings.port.toString()
+        if (profile == null && requestedPort == null && !portEdited && hostSettings != null) port = hostSettings.port.toString()
     }
     var copyOnly by remember { mutableStateOf(profile?.copyOnly == true) }
     var audio by remember { mutableIntStateOf(profile?.audio ?: 2) }
@@ -172,6 +175,7 @@ internal fun DesktopForm(
     Spacer(Modifier.height(10.dp))
     val privateSettings = hostSettings.takeIf { profile == null && address == initialAddress }
     PrivateViewer(a,protocol,address,port,png,copyOnly,privateSettings.initialReview(a.connection?.host?.config?.user))
+    DesktopServiceLink(a,protocol,address,port)
     DesktopServices(a,protocol,address,port)
     Spacer(Modifier.height(12.dp))
     SectionHeader(s(R.string.viewer_external))

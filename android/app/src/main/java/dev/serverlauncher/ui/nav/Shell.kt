@@ -50,7 +50,8 @@ class Actions(val go: (Page) -> Unit, val back: () -> Unit, val panel: () -> Uni
               val saveServer: (UShort, SavedServer?, () -> Unit) -> Unit,
               val openServer: (Int) -> Unit, val preferences: LauncherPreferences,
               val lock: () -> Unit, val canRestore: Boolean, val restored: () -> Unit,
-              internal val writeCredential: (suspend (() -> Unit) -> Boolean)? = null) {
+              internal val writeCredential: (suspend (() -> Unit) -> Boolean)? = null,
+              internal val openDesktopTarget: ((manager: Boolean, target: String) -> Unit)? = null) {
     val shortcuts: List<Shortcut> get() = preferences.shortcuts.mapNotNull { shortcutByName[it] }
     fun project(port: Int) = projectId(workspace,port)
 }
@@ -177,7 +178,8 @@ internal fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = nu
         data?.recent.orEmpty(), { id -> commit({ recordAction(id) }) {} }, integration, data?.servers.orEmpty(),
         { port, server, done -> commit({ saveServer(active,port,server) }, kind = ActivityKind.Project, done = done) },
         { port -> go(Page.Servers, projectId(active,port)) }, preferences, lock,
-        !busy && initial != null && active == "phone" && connection == null, restored, ::writeCredential)
+        !busy && initial != null && active == "phone" && connection == null, restored, ::writeCredential,
+        { manager, target -> go(if (manager) Page.DesktopServiceManager else Page.Desktop,target) })
     val host = actions.displayHost(saved)
     Scaffold(modifier = Modifier.imePadding(), containerColor = Background, contentWindowInsets = if (start == null) WindowInsets.safeDrawing else WindowInsets(top = 40.dp), bottomBar = {
         val labels = androidx.compose.ui.res.stringArrayResource(R.array.nav)

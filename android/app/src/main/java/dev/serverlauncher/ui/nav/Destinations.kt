@@ -21,7 +21,7 @@ import kotlinx.serialization.Serializable
 enum class Page { Home, Servers, Console, Docker, More, Quick, Phone, Android, Termux, Setup,
     Proot, Review, Overview, Add, General, Ssh, Trust, Power, Listeners,
     Files, PhoneFiles, Desktop, Scripts, Commands, Services, Logs, LogSettings, Apps, System, Http, Devices,
-    Settings, Appearance, Keyboard, Shortcuts, Startup, Security, Protection, Backups, About, Diagnostics, Placeholder, DeviceTermuxSetup, Ports }
+    Settings, Appearance, Keyboard, Shortcuts, Startup, Security, Protection, Backups, About, Diagnostics, Placeholder, DeviceTermuxSetup, Ports, DesktopServiceManager }
 
 @Serializable
 data class Route(val page: Page, val tab: Page, val project: String? = null)
@@ -107,7 +107,16 @@ private fun DestinationContent(route: Route, a: Actions, host: Host?, linked: Bo
         Page.Ports -> if (a.deviceWorkspace) PhonePorts(a, name) else Listeners(a, name, samples, startOnManaged = true)
         Page.Files -> Files(a, name)
         Page.PhoneFiles -> Files(a, name, startOnPhone = true)
-        Page.Desktop -> Desktop(a, name)
+        Page.Desktop -> {
+            val requested = DesktopServiceTarget.parse(project,a.workspace)
+            if (project != null && requested == null) MissingTarget(a,name)
+            else Desktop(a,name,requested)
+        }
+        Page.DesktopServiceManager -> {
+            val requested = DesktopServiceTarget.parse(project,a.workspace)
+            if (requested != null && host != null && !a.preview) DesktopServiceManager(a,requested)
+            else MissingTarget(a,name)
+        }
         Page.Services -> Services(a, name)
         Page.Logs -> ActivityLogs(a, name)
         Page.LogSettings -> ActivityLogSettings(a, name)

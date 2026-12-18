@@ -127,7 +127,10 @@ internal fun HostDesktopForm(a: Actions, protocol: ViewerProtocol, address: Stri
         }
         Spacer(Modifier.height(8.dp))
         Text(s(if (rdp) R.string.rdp_scope else R.string.vnc_scope),style = Body,color = Muted)
-        if (editable && endpointPort.isNotEmpty()) DesktopServices(a,protocol,address,endpointPort)
+        if (editable && endpointPort.isNotEmpty()) {
+            DesktopServiceLink(a,protocol,address,endpointPort)
+            DesktopServices(a,protocol,address,endpointPort)
+        }
         if (rdp) {
             SectionHeader(s(R.string.host_desktop_security))
             SegmentedTabs(listOf(s(R.string.rdp_nla_label),s(R.string.rdp_xrdp_label)),if (tls) 1 else 0,

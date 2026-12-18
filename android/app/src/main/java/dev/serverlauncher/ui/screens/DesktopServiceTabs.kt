@@ -1,0 +1,182 @@
+package dev.serverlauncher.ui.screens
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource as s
+import androidx.compose.ui.unit.dp
+import dev.serverlauncher.R
+import dev.serverlauncher.data.accountEndpoint
+import dev.serverlauncher.ui.kit.*
+import dev.serverlauncher.ui.theme.*
+import uniffi.server_launcher_core.DesktopListenerState
+import uniffi.server_launcher_core.DesktopServiceStatus
+import uniffi.server_launcher_core.DesktopUnitState
+import uniffi.server_launcher_core.HostConfig
+
+@Composable
+private fun ManagerCard(title: String, content: @Composable ColumnScope.() -> Unit) = Card(radius = 22) {
+    Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title,style = Section,color = Ink)
+        content()
+    }
+}
+
+@Composable
+private fun Fact(label: Int, value: String, tone: Tone = Tone.Quiet) {
+    Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(s(label),Modifier.weight(1f),style = Body,color = Muted)
+        Text(value,Modifier.weight(1f),style = Body,color = tone.fg)
+    }
+}
+
+private fun observed(value: Boolean?) = when (value) {
+    true -> R.string.manager_found
+    false -> R.string.manager_not_found
+    null -> R.string.not_checked
+}
+
+private fun unit(value: DesktopUnitState?) = when (value) {
+    DesktopUnitState.ACTIVE -> R.string.viewer_active
+    DesktopUnitState.INACTIVE -> R.string.viewer_inactive
+    DesktopUnitState.FAILED -> R.string.viewer_failed
+    DesktopUnitState.MISSING -> R.string.manager_unit_missing
+    DesktopUnitState.OTHER -> R.string.viewer_other
+    DesktopUnitState.UNKNOWN -> R.string.manager_unknown
+    null -> R.string.not_checked
+}
+
+private fun unitTone(value: DesktopUnitState?) = when (value) {
+    DesktopUnitState.ACTIVE -> Tone.Good
+    DesktopUnitState.FAILED -> Tone.Danger
+    else -> Tone.Quiet
+}
+
+private fun listener(value: DesktopListenerState?) = when (value) {
+    DesktopListenerState.LOOPBACK_OBSERVED -> R.string.manager_loopback
+    DesktopListenerState.NON_LOOPBACK_OBSERVED -> R.string.manager_non_loopback
+    DesktopListenerState.NOT_OBSERVED -> R.string.manager_no_listener
+    DesktopListenerState.UNKNOWN -> R.string.manager_unknown
+    null -> R.string.not_checked
+}
+
+@Composable
+internal fun DesktopManagerStatus(
+    target: DesktopServiceTarget, status: DesktopServiceStatus?, os: String?, connected: Boolean,
+    setup: () -> Unit, manual: () -> Unit,
+) {
+    val headline = if (status == null) R.string.not_checked
+        else if (!target.rdp) R.string.manager_observed
+        else when (status.service) {
+            DesktopUnitState.ACTIVE -> R.string.manager_service_active
+            DesktopUnitState.INACTIVE -> R.string.manager_service_inactive
+            DesktopUnitState.FAILED -> R.string.manager_service_failed
+            else -> R.string.manager_observed
+        }
+    ManagerCard(s(headline)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Badge(R.drawable.ic_monitor,Tone.Info,36)
+            Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(os ?: s(R.string.manager_os_unknown),style = Body,color = Muted)
+                StatusChip(s(if (connected) R.string.manager_ssh_verified else R.string.manager_no_session),
+                    if (connected) Tone.Good else Tone.Quiet)
+            }
+        }
+        Fact(R.string.manager_executable,s(observed(status?.serverExecutable)))
+        Fact(R.string.manager_service,s(if (!target.rdp && status != null) R.string.manager_vnc_state_unknown
+            else unit(status?.service)),unitTone(status?.service))
+        Fact(R.string.manager_handshake,s(R.string.manager_untested))
+    }
+    DesktopPrerequisites(target,status)
+    ManagerCard(s(R.string.manager_setup_method)) {
+        BottomActions(s(R.string.manager_setup),setup,s(R.string.manager_manual_steps),manual)
+    }
+    ManagerCard(s(R.string.manager_next)) {
+        Text(s(R.string.manager_readonly_hint),style = Body,color = Muted)
+    }
+}
+
+@Composable
+private fun DesktopPrerequisites(target: DesktopServiceTarget, status: DesktopServiceStatus?) =
+    ManagerCard(s(R.string.manager_prerequisites)) {
+        Fact(R.string.manager_xfce_entry,s(observed(status?.xfce?.entryVisible)))
+        Fact(R.string.manager_xfce_launcher,s(observed(status?.xfce?.launcherExecutable)))
+        Fact(if (target.rdp) R.string.manager_xrdp else R.string.manager_tigervnc,
+            s(observed(status?.serverExecutable)))
+        Fact(R.string.manager_session_tool,s(observed(status?.sessionToolExecutable)))
+        if (target.rdp) Fact(R.string.manager_xrdp_session_unit,s(unit(status?.sessionService)),
+            unitTone(status?.sessionService))
+        Fact(R.string.manager_listener,s(listener(status?.listener)),
+            if (status?.listener == DesktopListenerState.NON_LOOPBACK_OBSERVED) Tone.Warn else Tone.Quiet)
+    }
+
+@Composable
+internal fun DesktopManagerHost(
+    config: HostConfig, pin: String?, status: DesktopServiceStatus?, os: String?, uptime: Long?, connected: Boolean,
+) {
+    ManagerCard(s(R.string.manager_overview)) {
+        Text(os ?: s(R.string.manager_os_unknown),style = Label,color = Ink)
+        Text(accountEndpoint(config.address,config.port.toInt(),config.user),style = Mono,color = Ink)
+        if (!pin.isNullOrEmpty()) Text(pin,style = Mono,color = Muted)
+        Fact(R.string.uptime,uptime?.let { formatRemoteUptime(it) } ?: s(R.string.not_checked))
+    }
+    ManagerCard(s(R.string.manager_display_session)) {
+        Fact(R.string.manager_xfce_entry,s(observed(status?.xfce?.entryVisible)))
+        Fact(R.string.manager_xfce_launcher,s(observed(status?.xfce?.launcherExecutable)))
+        Fact(R.string.manager_listener,s(listener(status?.listener)))
+        Text(s(R.string.manager_host_limits),style = Body,color = Muted)
+    }
+    ManagerCard(s(R.string.manager_access)) {
+        Text(s(if (connected) R.string.manager_private else R.string.manager_no_session),style = Body,color = Muted)
+    }
+}
+
+@Composable
+internal fun DesktopManagerSetup(target: DesktopServiceTarget, status: DesktopServiceStatus?, os: String?, manual: () -> Unit) {
+    ManagerCard(os ?: s(R.string.manager_setup)) {
+        Text(s(R.string.manager_provisioning),style = Body,color = Muted)
+        TextButton(manual) { Text(s(R.string.manager_manual_steps)) }
+    }
+    DesktopPrerequisites(target,status)
+    ManagerCard(s(R.string.manager_port,target.port.toInt())) {
+        Text(s(R.string.manager_private_hint),style = Body,color = Muted)
+        Text(s(if (target.rdp) R.string.manager_setup_rdp_limit else R.string.manager_setup_vnc_limit),
+            style = Body,color = Muted)
+    }
+}
+
+@Composable
+internal fun DesktopManagerManual(target: DesktopServiceTarget) {
+    var open by remember { mutableIntStateOf(0) }
+    ManagerCard(s(R.string.manager_before)) {
+        Text(s(if (target.rdp) R.string.manager_manual_xrdp else R.string.manager_manual_vnc),style = Body,color = Muted)
+    }
+    ManagerCard(s(R.string.manager_manual_steps)) {
+        val steps = listOf(
+            R.string.manager_manual_install to if (target.rdp) R.string.manager_manual_install_rdp else R.string.manager_manual_install_vnc,
+            R.string.manager_manual_start to if (target.rdp) R.string.manager_manual_start_rdp else R.string.manager_manual_start_vnc,
+            R.string.manager_manual_verify to R.string.manager_manual_verify_hint,
+            R.string.manager_manual_remove to R.string.manager_manual_remove_hint,
+        )
+        for ((title,hint) in steps) {
+            TextButton({ open = if (open == title) 0 else title },modifier = Modifier.fillMaxWidth()) {
+                Text(s(title),Modifier.weight(1f))
+                Glyph(if (open == title) R.drawable.ic_chevron_down else R.drawable.ic_chevron_right)
+            }
+            if (open == title) Text(s(hint),style = Body,color = Muted)
+        }
+    }
+    ManagerCard(s(R.string.manager_before_removing)) {
+        Text(s(R.string.manager_remove_warning),style = Body,color = Orange)
+    }
+}
+
+@Composable
+internal fun DesktopManagerHistory() {
+    SectionHeader(s(R.string.manager_recent_changes))
+    ManagerCard(s(R.string.manager_no_changes)) {
+        Text(s(R.string.manager_no_changes_hint),style = Body,color = Muted)
+    }
+}
