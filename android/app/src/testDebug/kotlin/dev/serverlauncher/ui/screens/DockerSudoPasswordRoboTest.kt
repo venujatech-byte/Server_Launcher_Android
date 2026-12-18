@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
 import dev.serverlauncher.R
 import dev.serverlauncher.data.Connection
 import dev.serverlauncher.data.VaultLease
@@ -46,6 +47,9 @@ class DockerSudoPasswordRoboTest {
         val engineReads = AtomicInteger()
         val savedReviews = AtomicInteger()
         val savedRuns = AtomicInteger()
+        val planPreparations = AtomicInteger()
+        val planRuns = AtomicInteger()
+        var planReply: CompletableDeferred<TaskResult>? = null
         lateinit var expectedConfig: HostConfig
         lateinit var expectedPin: String
         var readFailure: RemoteException = RemoteException.Permission()
@@ -67,6 +71,23 @@ class DockerSudoPasswordRoboTest {
             assertEquals("",target)
             engineReads.incrementAndGet()
             throw readFailure
+        }
+        override fun prepareDockerPlan(
+            action: DockerPlan, target: String, value: String, options: ContainerOptions?,
+        ): ReviewedTask {
+            assertEquals(DockerPlan.CREATE_CONTAINER,action)
+            assertEquals("alpine:3.20",target)
+            assertEquals("focus-fixture",value)
+            assertEquals("",checkNotNull(options).ports)
+            planPreparations.incrementAndGet()
+            return object : ReviewedTask(NoHandle) {
+                override fun preview() = "Fixture container-create command"
+                override fun enableDockerProgress() = false
+                override suspend fun run(): TaskResult {
+                    planRuns.incrementAndGet()
+                    return checkNotNull(planReply).await()
+                }
+            }
         }
         override fun prepareSavedDockerSudoTest(config: HostConfig, fingerprint: String): SavedDockerSudoTest? {
             assertEquals(expectedConfig,config)
@@ -251,6 +272,70 @@ class DockerSudoPasswordRoboTest {
             } finally { late.complete(DockerSudoProbe.DIRECT) }
         }
 
+    @Test fun dockerCreateRequiresFreshConfirmationAfterWindowFocusLossWithoutPause() =
+        exercise(realDocker = true) { scene ->
+            val peer = scene.peer
+            val reply = CompletableDeferred<TaskResult>()
+            val success = TaskResult("Fixture container created","",0u,false)
+            ui.runOnIdle { peer.planReply = reply }
+            try {
+                ui.onNodeWithContentDescription(scene.text(R.string.engine_actions)).performClick()
+                scene.press(R.string.engine_create_container)
+                fun enter(label: Int, value: String) {
+                    val field = ui.onNode(hasContentDescription(scene.text(label)) and hasSetTextAction())
+                    field.performScrollTo().performTextInput(value)
+                }
+                enter(R.string.engine_image_name,"alpine:3.20")
+                enter(R.string.engine_name,"focus-fixture")
+                val run = ui.onNode(hasText(scene.text(R.string.once)) and hasClickAction())
+                fun review(): () -> Boolean {
+                    scene.press(R.string.engine_review)
+                    ui.waitUntil(5_000) {
+                        ui.onAllNodesWithText("Fixture container-create command").fetchSemanticsNodes().isNotEmpty()
+                    }
+                    return run.assertIsEnabled().fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+                }
+
+                val staleRun = review()
+                assertEquals(1,peer.planPreparations.get())
+                scene.focus(false)
+                ui.runOnIdle {
+                    assertEquals(Lifecycle.State.RESUMED,scene.activity.lifecycle.currentState)
+                    assertFalse(scene.activity.window.decorView.hasWindowFocus())
+                    staleRun()
+                }
+                run.assertIsNotEnabled()
+                ui.onNodeWithText(scene.text(R.string.execution_expired)).assertExists()
+                assertEquals(0,peer.planRuns.get())
+
+                scene.focus()
+                ui.runOnIdle {
+                    assertTrue(scene.activity.window.decorView.hasWindowFocus())
+                    staleRun()
+                }
+                run.assertIsNotEnabled()
+                assertEquals(0,peer.planRuns.get())
+
+                scene.press(R.string.cancel_run)
+                val confirmed = review()
+                assertEquals(2,peer.planPreparations.get())
+                ui.runOnIdle { confirmed() }
+                ui.waitUntil(5_000) { peer.planRuns.get() == 1 }
+                scene.focus(false)
+                ui.runOnIdle {
+                    assertEquals(Lifecycle.State.RESUMED,scene.activity.lifecycle.currentState)
+                    reply.complete(success)
+                }
+                scene.focus()
+                ui.waitUntil(5_000) {
+                    ui.onAllNodesWithText(scene.text(R.string.engine_command_ok)).fetchSemanticsNodes().isNotEmpty()
+                }
+                assertEquals(1,peer.planRuns.get())
+                assertTrue(peer.submitted.isEmpty())
+                assertEquals(0,peer.passwordless)
+            } finally { reply.complete(success) }
+        }
+
     private inner class Scene(val activity: FragmentActivity,val peer: Peer,val pin: String) {
         val presence get() = peer.savedReviews
         var approval: (() -> Unit)? = null
@@ -258,9 +343,9 @@ class DockerSudoPasswordRoboTest {
         val password get() = ui.onNode(masked)
         fun text(id: Int) = activity.getString(id)
         fun approve() { checkNotNull(approval).invoke(); approval = null }
-        fun focus() {
+        fun focus(focused: Boolean = true) {
             val root = checkNotNull(activity.window.decorView.parent)
-            Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true)
+            Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(focused)
             shadowOf(Looper.getMainLooper()).idle()
             ui.waitForIdle()
         }

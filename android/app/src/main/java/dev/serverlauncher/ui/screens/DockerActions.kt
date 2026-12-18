@@ -53,7 +53,7 @@ private fun DockerForm(
     var request by remember { mutableStateOf<WorkRequest?>(null) }
     val review = request
     if (review != null) {
-        WorkReview(a, name, review, action) { result ->
+        WorkReview(a,name,review,action,requireWindowFocus = true) { result ->
             request = null
             if (result != null) finished(action, result)
         }

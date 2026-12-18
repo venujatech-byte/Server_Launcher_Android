@@ -1,12 +1,15 @@
 package dev.serverlauncher.ui.screens
 
 import android.os.SystemClock
+import android.view.ViewTreeObserver
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -58,8 +61,10 @@ internal fun remoteRequest(a: Actions, kind: ActivityKind, notice: Int, prepare:
 
 /** Preparation and execution are separate. No coroutine effect, rotation or resume starts a task. */
 @Composable
-internal fun WorkReview(a: Actions, name: String, request: WorkRequest, docker: EngineChange? = null,
-                        done: (ExecutionOutput?) -> Unit) {
+internal fun WorkReview(
+    a: Actions, name: String, request: WorkRequest, docker: EngineChange? = null,
+    requireWindowFocus: Boolean = false, done: (ExecutionOutput?) -> Unit,
+) {
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val gate = remember(request) { ReviewGate(SystemClock.elapsedRealtime()) }
@@ -77,6 +82,10 @@ internal fun WorkReview(a: Actions, name: String, request: WorkRequest, docker: 
             if (error == 0) error = R.string.execution_expired
         }
     }
+    val confirmation = if (requireWindowFocus) reviewWindowFocus(request) { if (!running) retire() }
+        else null
+    fun focused() = confirmation?.invoke() != false
+
     DisposableEffect(request, lifecycle) {
         val watch = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_PAUSE) retire() }
         lifecycle.addObserver(watch)
@@ -123,7 +132,8 @@ internal fun WorkReview(a: Actions, name: String, request: WorkRequest, docker: 
     val run = {
         val work = ready
         if (!running && work != null) {
-            if (!gate.admit(SystemClock.elapsedRealtime(), valid() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))) {
+            val foreground = valid() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && focused()
+            if (!gate.admit(SystemClock.elapsedRealtime(), foreground)) {
                 retire()
             } else {
                 running = true
@@ -161,7 +171,7 @@ internal fun WorkReview(a: Actions, name: String, request: WorkRequest, docker: 
     ScreenScaffold(s(R.string.review_command), name, cancel, scroll = false, actions = {
         BottomActions(s(if (running) R.string.execution_waiting else R.string.once), run,
             s(if (running) R.string.execution_leave else R.string.cancel_run), cancel, icon = R.drawable.ic_play,
-            enabled = currentRoute && prepared != null && !running && error == 0)
+            enabled = currentRoute && focused() && prepared != null && !running && error == 0)
     }) {
         LazyColumn(Modifier.fillMaxSize()) {
             item {
@@ -175,5 +185,30 @@ internal fun WorkReview(a: Actions, name: String, request: WorkRequest, docker: 
             }
             outputBlocks(chunks)
         }
+    }
+}
+
+/** Bind to the confirmation's window, which can be a dialog rather than the Activity's decor. */
+@Composable
+private fun reviewWindowFocus(request: WorkRequest, lostFocus: () -> Unit): () -> Boolean {
+    val view = LocalView.current
+    val window = LocalWindowInfo.current
+    val owner = remember(request) { view to window }
+    val latestView by rememberUpdatedState(view)
+    val latestWindow by rememberUpdatedState(window)
+    val retire by rememberUpdatedState(lostFocus)
+    DisposableEffect(request,view) {
+        val tree = view.viewTreeObserver
+        var hadFocus = view.hasWindowFocus()
+        val listener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+            if (focused) hadFocus = true
+            else if (hadFocus) retire()
+        }
+        tree.addOnWindowFocusChangeListener(listener)
+        onDispose { if (tree.isAlive) tree.removeOnWindowFocusChangeListener(listener) }
+    }
+    return {
+        owner.first === latestView && owner.second === latestWindow &&
+            owner.first.isAttachedToWindow && owner.first.hasWindowFocus() && owner.second.isWindowFocused
     }
 }
