@@ -130,15 +130,15 @@ private class MonitorFilters {
     var alertsOnly by mutableStateOf(false)
 }
 
-private class Observation {
+private class Observation(firstRead: Boolean) {
     var snapshot by mutableStateOf<MonitorSnapshot?>(null)
     var chart by mutableStateOf(MonitorLine(""))
-    var busy by mutableStateOf(true)
+    var busy by mutableStateOf(firstRead)
     var updated by mutableStateOf("")
     var seconds by mutableIntStateOf(0)
     var error by mutableIntStateOf(0)
     var revision by mutableIntStateOf(0)
-    var requested by mutableStateOf(true)
+    var requested by mutableStateOf(firstRead)
 
     fun request(interval: Int = 0, run: Boolean = true) {
         seconds = interval
@@ -151,7 +151,9 @@ private class Observation {
 @Composable
 private fun observe(local: Boolean, session: Session?, page: MonitorPage, pid: String?,
                     active: Boolean, visit: Int, current: () -> Boolean): Observation {
-    val state = remember(visit) { Observation() }
+    val selectedVisit = remember { visit }
+    // After losing focus a numeric PID may refer to another process. Retain the pane, not permission to re-read it.
+    val state = remember(visit) { Observation(!page.processDetail || visit == selectedVisit) }
     val context = LocalContext.current.applicationContext
     val version = state.revision
     val owns by rememberUpdatedState(current)

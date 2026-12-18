@@ -14,7 +14,7 @@ import dev.serverlauncher.ui.nav.Shell
 import java.io.Closeable
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.*
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
@@ -127,7 +127,7 @@ class PostVaultSensorsRoboTest {
         val highlights = AtomicInteger()
         val processes = AtomicInteger()
         val reviewed = AtomicInteger()
-        val inspected = AtomicReference<String>()
+        val inspected = CopyOnWriteArrayList<String>()
         val peer = object : Peer() {
             override suspend fun panel(panel: RemotePanel, target: String): List<PanelRow> {
                 assertEquals(RemotePanel.PROCESSES,panel)
@@ -147,8 +147,9 @@ class PostVaultSensorsRoboTest {
                     sample("24.0%","39.0%")
                 }
                 MonitorSource.PROCESS_IO -> {
-                    check(inspected.compareAndSet(null,target))
-                    listOf(PanelRow("read_bytes","read_bytes","64 KiB","",""))
+                    inspected += target
+                    val amount = if (inspected.size == 1) "64 KiB" else "73 KiB"
+                    listOf(PanelRow("read_bytes","read_bytes",amount,"",""))
                 }
                 else -> error("Unexpected monitor source")
             }
@@ -188,12 +189,19 @@ class PostVaultSensorsRoboTest {
             ui.onNodeWithText("48.7%").assertDoesNotExist()
             assertEquals(1,processes.get())
             assertEquals(1,highlights.get())
-            assertEquals(null,inspected.get())
+            check(inspected.isEmpty())
 
             scene.click("memory fixture")
             scene.waitFor("64 KiB")
             ui.onNodeWithText(scene.text(R.string.monitor_io_rate_review)).assertIsDisplayed()
-            assertEquals("731",inspected.get())
+            assertEquals(listOf("731"),inspected.toList())
+            scene.focus(false)
+            scene.focus(true)
+            ui.onNodeWithText("64 KiB").assertDoesNotExist()
+            assertEquals(listOf("731"),inspected.toList())
+            ui.onNodeWithContentDescription(scene.text(R.string.refresh)).assertIsEnabled().performClick()
+            scene.waitFor("73 KiB")
+            assertEquals(listOf("731","731"),inspected.toList())
             assertEquals(0,reviewed.get())
             assertEquals(1,highlights.get())
         }
