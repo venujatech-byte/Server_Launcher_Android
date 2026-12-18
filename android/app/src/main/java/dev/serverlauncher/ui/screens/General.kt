@@ -119,8 +119,13 @@ fun General(a: Actions, host: Host?, startSsh: Boolean, check: Check = rememberC
         } }) {
         SegmentedTabs(listOf(s(R.string.general),s(R.string.ssh),s(R.string.rdp),s(R.string.vnc)),tab) { tab = it }
         if (tab >= 2) {
-            HostDesktopForm(a, if (tab == 2) ViewerProtocol.RDP else ViewerProtocol.VNC, address,
-                png = rememberFramePicker(a))
+            val owner = a.connection?.host
+            val savedTarget = !a.preview && !targetChanged && host?.let { saved ->
+                val original = saved.config
+                saved.id == a.workspace && owner != null && original != null && original == owner.config &&
+                    original.unlock == config.unlock && info?.fingerprint == owner.info?.fingerprint
+            } == true
+            HostDesktopForm(a, if (tab == 2) ViewerProtocol.RDP else ViewerProtocol.VNC, address, savedTarget)
             return@ScreenScaffold
         }
         Spacer(Modifier.height(18.dp))

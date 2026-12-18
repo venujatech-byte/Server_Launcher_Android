@@ -49,16 +49,18 @@ internal fun HostViewerSettings?.initialReview(account: String?) = ViewerEditorD
 )
 
 @Composable
-internal fun HostDesktopForm(a: Actions, protocol: ViewerProtocol, address: String, png: FramePicker?) =
-    key(a.workspace, a.connection, protocol, address, desktopBinding(a.connection?.host,a.workspace,address)) {
-        val owner = a.connection?.host?.config
-        val binding = desktopBinding(a.connection?.host,a.workspace,address)
+internal fun HostDesktopForm(a: Actions, protocol: ViewerProtocol, address: String, savedTarget: Boolean) {
+    val stillSaved by rememberUpdatedState(savedTarget)
+    val latest by rememberUpdatedState(a)
+    val binding = if (savedTarget) desktopBinding(a.connection?.host,a.workspace,address) else null
+    key(a.workspace, a.connection, protocol, address, savedTarget, binding) {
+        val owner = a.connection?.host?.config?.takeIf { savedTarget }
+        val editable = savedTarget || a.preview
         val protected = owner?.unlock == true
         val book = remember(a.workspace) { DesktopBook(a.workspace,::readNotebook,::saveNotebook) }
         val scope = rememberCoroutineScope()
         val lifecycle = LocalLifecycleOwner.current.lifecycle
         val stage by lifecycle.currentStateFlow.collectAsState()
-        val latest by rememberUpdatedState(a)
         var snapshot by remember { mutableStateOf<DesktopBook.Snapshot?>(null) }
         var job by remember { mutableStateOf<Job?>(null) }
         var problem by remember { mutableStateOf(false) }
@@ -74,7 +76,7 @@ internal fun HostDesktopForm(a: Actions, protocol: ViewerProtocol, address: Stri
                 HostViewerSettings(protocol,it,n,tls,size,useSsh && sameAccount != null)
             }
         }
-        fun current(): Boolean = !latest.preview && !latest.covered && binding != null &&
+        fun current(): Boolean = stillSaved && !latest.preview && !latest.covered && binding != null &&
             lifecycle.currentState == Lifecycle.State.RESUMED &&
             desktopBinding(latest.connection?.host,latest.workspace,address) == binding
         fun change(write: HostViewerSettings? = null) {
@@ -113,8 +115,9 @@ internal fun HostDesktopForm(a: Actions, protocol: ViewerProtocol, address: Stri
 
         Spacer(Modifier.height(18.dp))
         SectionHeader(s(if (rdp) R.string.host_rdp_section else R.string.host_vnc_section))
+        if (!editable) Text(s(R.string.host_desktop_save_host_first),style = Body,color = Muted)
         Rows {
-            if (rdp) FieldRow(s(R.string.port),port)
+            if (rdp || !editable) FieldRow(s(if (rdp) R.string.port else R.string.host_vnc_port),port)
             else FieldRow(s(R.string.host_vnc_port),port,onValue = { value ->
                 if (value.length <= 4 && value.all { it in '0'..'9' }) port = value
             })
@@ -124,10 +127,11 @@ internal fun HostDesktopForm(a: Actions, protocol: ViewerProtocol, address: Stri
         }
         Spacer(Modifier.height(8.dp))
         Text(s(if (rdp) R.string.rdp_scope else R.string.vnc_scope),style = Body,color = Muted)
-        if (endpointPort.isNotEmpty()) DesktopServices(a,protocol,address,endpointPort)
+        if (editable && endpointPort.isNotEmpty()) DesktopServices(a,protocol,address,endpointPort)
         if (rdp) {
             SectionHeader(s(R.string.host_desktop_security))
-            SegmentedTabs(listOf(s(R.string.rdp_nla_label),s(R.string.rdp_xrdp_label)),if (tls) 1 else 0) { tls = it == 1 }
+            SegmentedTabs(listOf(s(R.string.rdp_nla_label),s(R.string.rdp_xrdp_label)),if (tls) 1 else 0,
+                if (editable) { choice -> tls = choice == 1 } else null)
             Spacer(Modifier.height(8.dp))
             Text(s(if (tls) R.string.rdp_xrdp else R.string.rdp_nla),style = Body,color = if (tls) Orange else Muted)
         }
@@ -143,7 +147,7 @@ internal fun HostDesktopForm(a: Actions, protocol: ViewerProtocol, address: Stri
         }
         if (rdp) {
             SectionHeader(s(R.string.rdp_size))
-            SegmentedTabs(labels,size.ordinal) { size = RdpSize.entries[it] }
+            SegmentedTabs(labels,size.ordinal,if (editable) { choice -> size = RdpSize.entries[choice] } else null)
         }
         SectionHeader(s(R.string.host_desktop_sharing))
         Rows {
@@ -169,12 +173,15 @@ internal fun HostDesktopForm(a: Actions, protocol: ViewerProtocol, address: Stri
             },icon = R.drawable.ic_check,
                 enabled = ready && snapshot?.profiles?.settings(protocol,binding) != proposed)
         }
-        val defaults = ViewerEditorDefaults(
-            if (tls) RdpSecurity.XRDP_TLS else RdpSecurity.NLA, size, sameAccount.takeIf { useSsh },
-        )
-        PrivateViewer(a,protocol,address,endpointPort,png,copyOnly = false,defaults = defaults)
-        TextButton({ a.go(Page.Desktop) }) { Text(s(R.string.viewer_profiles)) }
+        if (editable) {
+            val defaults = ViewerEditorDefaults(
+                if (tls) RdpSecurity.XRDP_TLS else RdpSecurity.NLA, size, sameAccount.takeIf { useSsh },
+            )
+            PrivateViewer(a,protocol,address,endpointPort,rememberFramePicker(a),copyOnly = false,defaults = defaults)
+            TextButton({ a.go(Page.Desktop) }) { Text(s(R.string.viewer_profiles)) }
+        }
         SectionHeader(s(R.string.host_desktop_linux))
         Text(s(if (rdp) R.string.host_desktop_rdp_limits else R.string.host_desktop_vnc_limits),
             style = Body,color = Muted)
     }
+}

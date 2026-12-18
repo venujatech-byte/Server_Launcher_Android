@@ -146,6 +146,81 @@ class PostVaultShellRoboTest {
         heading(R.string.app_name)
     }
 
+    @Test fun addAtTheSameAddressCannotUseTheActiveHostsDesktopControls() {
+        val host = desktopEditorHost()
+        show(host)
+        ui.onNodeWithContentDescription(text(R.string.workspaces)).assertIsDisplayed().performClick()
+        settle()
+        press(R.string.add_host)
+        heading(R.string.add_host)
+        editField(R.string.hostname,host.address)
+        editField(R.string.user,"another-user")
+
+        selectEditorTab(R.string.rdp)
+        expectUnboundDesktopEditor(R.string.host_rdp_section)
+        selectEditorTab(R.string.vnc)
+        expectUnboundDesktopEditor(R.string.host_vnc_section)
+        assertNull(shadowOf(activity).nextStartedActivity)
+    }
+
+    @Test fun desktopControlsFollowOnlyTheUnchangedSavedHostEndpoint() {
+        val host = desktopEditorHost()
+        show(host)
+        ui.onNode(hasText(text(R.string.edit_remote)) and hasClickAction())
+            .performScrollTo().assertIsDisplayed().performClick()
+        settle()
+        heading(R.string.edit_remote)
+
+        selectEditorTab(R.string.rdp)
+        ui.onNode(hasText(text(R.string.viewer_host_review)) and hasClickAction())
+            .performScrollTo().assertIsDisplayed().assertIsEnabled()
+        ui.onNode(hasText(text(R.string.host_desktop_load)) and hasClickAction())
+            .performScrollTo().assertIsDisplayed().assertIsEnabled()
+
+        selectEditorTab(R.string.general)
+        editField(R.string.user,"another-user")
+        selectEditorTab(R.string.rdp)
+        expectUnboundDesktopEditor(R.string.host_rdp_section)
+
+        selectEditorTab(R.string.general)
+        editField(R.string.user,host.user)
+        editField(R.string.port,"2222")
+        selectEditorTab(R.string.vnc)
+        expectUnboundDesktopEditor(R.string.host_vnc_section)
+
+        selectEditorTab(R.string.general)
+        editField(R.string.port,host.port.toString())
+        selectEditorTab(R.string.vnc)
+        ui.onNode(hasText(text(R.string.host_desktop_load)) and hasClickAction())
+            .performScrollTo().assertIsDisplayed().assertIsEnabled()
+        ui.onNodeWithText(text(R.string.host_desktop_save_host_first)).assertDoesNotExist()
+        assertNull(shadowOf(activity).nextStartedActivity)
+    }
+
+    private fun desktopEditorHost() = HostConfig("desktop-fixture","Saved desktop host","desktop.test.invalid",
+        22u,"demo","",true,false,30u,false)
+
+    private fun editField(id: Int, value: String) {
+        ui.onNode(hasContentDescription(text(id)) and hasSetTextAction())
+            .performScrollTo().assertIsDisplayed().performTextReplacement(value)
+        settle()
+    }
+
+    private fun selectEditorTab(id: Int) {
+        tab(text(id)).performScrollTo().assertIsDisplayed().performClick()
+        settle()
+        tab(text(id)).assertIsSelected()
+    }
+
+    private fun expectUnboundDesktopEditor(section: Int) {
+        ui.onNodeWithText(text(section)).performScrollTo().assertIsDisplayed()
+        for (id in listOf(R.string.host_desktop_load,R.string.viewer_host_review,R.string.host_desktop_same_user,
+            R.string.viewer_profiles,R.string.png_prepare)) {
+            ui.onNodeWithText(text(id)).assertDoesNotExist()
+        }
+        ui.onNodeWithText(text(R.string.host_desktop_save_host_first)).performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun switchingOwnerOnRootHomeReturnsToTheNonHomeStart() {
         val preferences = LauncherPreferences(null).apply {
             startup(Page.Apps, connect = false, check = false)
