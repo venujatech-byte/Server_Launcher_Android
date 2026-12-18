@@ -70,7 +70,11 @@ internal fun HostDesktopForm(a: Actions, protocol: ViewerProtocol, address: Stri
         var tls by remember { mutableStateOf(false) }
         var size by remember { mutableStateOf(RdpSize.Standard) }
         var useSsh by remember { mutableStateOf(false) }
-        val endpointPort = if (rdp) port else vncEditorPort(port)?.toString().orEmpty()
+        val entered = port
+        val parsedVnc = if (rdp) null else vncEditorPort(entered)
+        val displayPort = parsedVnc?.takeIf { entered.length <= 2 }
+        // A display number is a draft, not a port approved for saving or connecting.
+        val endpointPort = if (rdp) entered else parsedVnc?.takeIf { entered.length == 4 }?.toString().orEmpty()
         val proposed = binding?.let {
             endpointPort.toIntOrNull()?.let { n ->
                 HostViewerSettings(protocol,it,n,tls,size,useSsh && sameAccount != null)
@@ -127,6 +131,16 @@ internal fun HostDesktopForm(a: Actions, protocol: ViewerProtocol, address: Stri
         }
         Spacer(Modifier.height(8.dp))
         Text(s(if (rdp) R.string.rdp_scope else R.string.vnc_scope),style = Body,color = Muted)
+        if (editable && !rdp && endpointPort.isEmpty()) {
+            if (displayPort != null && (binding != null || a.preview)) {
+                TextButton({
+                    if (port == entered && (latest.preview || current())) port = displayPort.toString()
+                },enabled = a.preview || stage == Lifecycle.State.RESUMED && current()) {
+                    Text(s(R.string.viewer_use_vnc_display,displayPort,entered))
+                }
+            } else Text(s(if (displayPort == null) R.string.host_vnc_port_hint else R.string.host_desktop_save_host_first),
+                style = Body,color = if (entered.isEmpty()) Muted else Orange)
+        }
         if (editable && endpointPort.isNotEmpty()) {
             DesktopServiceLink(a,protocol,address,endpointPort)
             DesktopServices(a,protocol,address,endpointPort)
@@ -181,7 +195,8 @@ internal fun HostDesktopForm(a: Actions, protocol: ViewerProtocol, address: Stri
             val defaults = ViewerEditorDefaults(
                 if (tls) RdpSecurity.XRDP_TLS else RdpSecurity.NLA, size, sameAccount.takeIf { useSsh },
             )
-            PrivateViewer(a,protocol,address,endpointPort,rememberFramePicker(a),copyOnly = false,defaults = defaults)
+            if (endpointPort.isNotEmpty())
+                PrivateViewer(a,protocol,address,endpointPort,rememberFramePicker(a),copyOnly = false,defaults = defaults)
             TextButton({ a.go(Page.Desktop) }) { Text(s(R.string.viewer_profiles)) }
         }
         SectionHeader(s(R.string.host_desktop_linux))

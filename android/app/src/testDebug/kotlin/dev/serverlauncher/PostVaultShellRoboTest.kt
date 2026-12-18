@@ -271,6 +271,38 @@ class PostVaultShellRoboTest {
         ui.onNode(hasText(text(R.string.host_desktop_load)) and hasClickAction())
             .performScrollTo().assertIsDisplayed().assertIsEnabled()
         ui.onNodeWithText(text(R.string.host_desktop_save_host_first)).assertDoesNotExist()
+
+        val port = ui.onNode(hasContentDescription(text(R.string.host_vnc_port)) and hasSetTextAction())
+        val usePort = ui.onNode(hasText(activity.getString(R.string.viewer_use_vnc_display,5901,"1")) and hasClickAction())
+        fun vncAction(id: Int) = ui.onNode(hasText(text(id)) and hasClickAction())
+        fun checkNoVncTarget() {
+            vncAction(R.string.manager_open_tigervnc).assertDoesNotExist()
+            vncAction(R.string.viewer_host_review).assertDoesNotExist()
+            vncAction(R.string.vnc_need_ssh).assertDoesNotExist()
+        }
+        editField(R.string.host_vnc_port,"100")
+        ui.onNodeWithText(text(R.string.host_vnc_port_hint)).performScrollTo().assertIsDisplayed()
+        usePort.assertDoesNotExist()
+        checkNoVncTarget()
+
+        editField(R.string.host_vnc_port,"1")
+        usePort.performScrollTo().assertIsDisplayed().assertIsEnabled()
+        port.performScrollTo().assertIsDisplayed().assertTextEquals("1")
+        checkNoVncTarget()
+        assertNull(shadowOf(activity).nextStartedActivity)
+
+        usePort.performScrollTo().assertIsDisplayed().performClick()
+        settle()
+        port.performScrollTo().assertIsDisplayed().assertTextEquals("5901")
+        usePort.assertDoesNotExist()
+        ui.onNodeWithText(text(R.string.host_desktop_vnc_limits)).performScrollTo().assertIsDisplayed()
+        vncAction(R.string.vnc_need_ssh).performScrollTo().assertIsDisplayed()
+
+        vncAction(R.string.manager_open_tigervnc).performScrollTo().assertIsDisplayed().performClick()
+        settle()
+        heading(R.string.manager_tigervnc)
+        selectEditorTab(R.string.manager_setup)
+        ui.onNodeWithText(activity.getString(R.string.manager_port,5901)).performScrollTo().assertIsDisplayed()
         assertNull(shadowOf(activity).nextStartedActivity)
     }
 

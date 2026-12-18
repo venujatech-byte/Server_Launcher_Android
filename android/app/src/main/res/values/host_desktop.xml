@@ -2,6 +2,7 @@
     <string name="host_rdp_section">RDP connection</string>
     <string name="host_vnc_section">TigerVNC connection</string>
     <string name="host_vnc_port">Port or display</string>
+    <string name="host_vnc_port_hint">Enter a port from 5900 to 5999, or enter a display from 0 to 99 and tap Use port.</string>
     <string name="host_desktop_transport">Connection route</string>
     <string name="host_desktop_tunnel">Tunnel via verified SSH</string>
     <string name="host_desktop_security">Security</string>
@@ -18,7 +19,7 @@
     <string name="host_desktop_no_save">Only non-secret defaults can be saved. The certificate, password, input, and sharing still need a separate review for every connection.</string>
     <string name="host_desktop_linux">Linux options not available here</string>
     <string name="host_desktop_rdp_limits">RD Gateway, direct connections, auto-reconnect, saved viewer passwords, codec and texture tuning, dual monitors, keyboard layout, X11 clipboard, microphone, mouse options, folder write access, experience effects and administrative sessions are not configurable in this Android viewer.</string>
-    <string name="host_desktop_vnc_limits">Direct VeNCrypt logins, saved viewer passwords, audio over SSH, X11 clipboard, quality and color controls, cursor and session controls, reconnect, encoding order and TCP timeouts are not configurable in this Android viewer.</string>
+    <string name="host_desktop_vnc_limits">The Android viewer uses classic VNC password authentication through verified SSH. VeNCrypt is not supported, including over SSH. Saved viewer passwords, audio over SSH, X11 clipboard, quality and color controls, cursor and session controls, reconnect, encoding order, and TCP timeouts are not configurable here.</string>
     <string name="host_desktop_save_host_first">Save and verify this SSH host before configuring remote desktop.</string>
     <string name="host_desktop_load">Load saved viewer settings</string>
     <string name="host_desktop_save">Save viewer settings</string>
