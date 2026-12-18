@@ -269,6 +269,20 @@ async fn both_acknowledgements_and_manual_input_on_a_single_channel() {
         lab.sees(Seen::Input("Café".as_bytes().to_vec())).await;
         terminal.clone().press(TerminalKey::Enter).await.unwrap();
         lab.sees(Seen::Input(vec![b'\r'])).await;
+        terminal
+            .clone()
+            .press_modified_letter(b'c', true, true)
+            .await
+            .unwrap();
+        lab.sees(Seen::Input(vec![0x1b, 0x03])).await;
+        assert!(matches!(
+            terminal
+                .clone()
+                .press_modified_letter(0x1b, true, true)
+                .await,
+            Err(Failed)
+        ));
+
         terminal.disconnect();
         lab.sees(Seen::Close).await;
         assert!(matches!(terminal.clone().next_output().await, Err(Offline)));

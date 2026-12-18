@@ -112,6 +112,23 @@ fn ordinary(data: &[u8]) -> bool {
         && std::str::from_utf8(data).is_ok_and(|text| !text.contains(hidden))
 }
 
+fn modified_letter(letter: u8, ctrl: bool, alt: bool) -> Option<Zeroizing<Vec<u8>>> {
+    if !letter.is_ascii_alphabetic() || (!ctrl && !alt) {
+        return None;
+    }
+    let byte = if ctrl {
+        letter.to_ascii_uppercase() & 0x1f
+    } else {
+        letter
+    };
+    let mut output = Zeroizing::new(Vec::with_capacity(if alt { 2 } else { 1 }));
+    if alt {
+        output.push(0x1b);
+    }
+    output.push(byte);
+    Some(output)
+}
+
 #[uniffi::export]
 impl Session {
     pub async fn open_terminal(self: Arc<Self>) -> Result<Arc<SshTerminal>> {
@@ -174,6 +191,18 @@ impl SshTerminal {
 
     pub async fn press(self: Arc<Self>, key: TerminalKey) -> Result<()> {
         self.send(Zeroizing::new(key.bytes().to_vec())).await
+    }
+
+    /// Named modifier gesture for one keyboard letter, never an arbitrary
+    /// control sequence, pasted escape, or automatic terminal reply.
+    pub async fn press_modified_letter(
+        self: Arc<Self>,
+        letter: u8,
+        ctrl: bool,
+        alt: bool,
+    ) -> Result<()> {
+        self.send(modified_letter(letter, ctrl, alt).ok_or(Failed)?)
+            .await
     }
 
     pub fn disconnect(&self) {
@@ -340,4 +369,23 @@ async fn read_output(mut reader: ChannelReadHalf, output: &Output) -> End {
         }
     }
     End::Normal
+}
+
+#[test]
+fn modified_letters_have_only_the_requested_control_and_escape_bytes() {
+    for (letter, ctrl, alt, expected) in [
+        (b'a', true, false, b"\x01".as_slice()),
+        (b'Z', true, false, b"\x1a".as_slice()),
+        (b'Z', false, true, b"\x1bZ".as_slice()),
+        (b'c', true, true, b"\x1b\x03".as_slice()),
+    ] {
+        assert_eq!(
+            modified_letter(letter, ctrl, alt).unwrap().as_slice(),
+            expected
+        );
+    }
+    for letter in [0, 27, b'0', b' ', 0x80, 0xff] {
+        assert!(modified_letter(letter, true, true).is_none());
+    }
+    assert!(modified_letter(b'a', false, false).is_none());
 }
