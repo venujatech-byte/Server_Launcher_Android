@@ -1,0 +1,5 @@
+<resources>
+    <string name="monitor_processor_usage">Processor usage</string>
+    <string name="monitor_memory_usage">Memory use</string>
+    <string name="monitor_usage_samples">%1$d recent samples · 0–100%% scale</string>
+</resources>

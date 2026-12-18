@@ -279,7 +279,9 @@ private fun MonitorPanel(
             }
             val readings = state.snapshot?.highlights.orEmpty()
             if (dashboard && !local) item { MonitorOverviewValues(readings) }
-            else if (!top && readings.isNotEmpty()) item { MonitorHighlights(readings,state.chart) }
+            else if (page == MonitorPage.Cpu || page == MonitorPage.Ram) {
+                item { MonitorUsageCard(page == MonitorPage.Cpu,readings,state.chart) }
+            } else if (!top && readings.isNotEmpty()) item { MonitorHighlights(readings,state.chart) }
             if (dashboard) {
                 item {
                     SectionHeader(s(R.string.monitor_highlights,if (local) target else name))

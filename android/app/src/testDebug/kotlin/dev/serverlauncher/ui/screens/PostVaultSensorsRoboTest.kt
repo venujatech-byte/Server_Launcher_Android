@@ -347,4 +347,64 @@ class PostVaultSensorsRoboTest {
             }
         } finally { pending.complete(Unit) }
     }
+
+    @Test fun cpuAndMemoryChartsUseOnlyTheExistingDedicatedSamples() {
+        val cpuReads = AtomicInteger()
+        val ramReads = AtomicInteger()
+        val highlights = AtomicInteger()
+        val peer = object : Peer() {
+            override suspend fun panel(panel: RemotePanel, target: String): List<PanelRow> {
+                assertEquals("",target)
+                return when (panel) {
+                    RemotePanel.CPU -> {
+                        cpuReads.incrementAndGet()
+                        listOf(PanelRow("Architecture","Architecture","x86_64","",""))
+                    }
+                    RemotePanel.MEMORY -> {
+                        val value = if (ramReads.incrementAndGet() == 1) "31.0%" else "35.0%"
+                        listOf(PanelRow("ram","Memory",value,"",""),
+                            PanelRow("MemAvailable","Available RAM","3.0 GiB","",""))
+                    }
+                    else -> error("Unexpected chart panel")
+                }
+            }
+            override suspend fun monitor(source: MonitorSource, target: String): List<PanelRow> {
+                assertEquals(MonitorSource.HIGHLIGHTS,source)
+                assertEquals("",target)
+                val cpu = when (highlights.incrementAndGet()) {
+                    2 -> "18.0%"
+                    3 -> "47.0%"
+                    else -> "24.0%"
+                }
+                return sample(cpu,"39.0%")
+            }
+        }
+        Scene(peer).use { scene ->
+            val twoSamples = scene.activity.getString(R.string.monitor_usage_samples,2)
+            fun refresh() {
+                ui.onNodeWithContentDescription(scene.text(R.string.refresh)).assertIsEnabled().performClick()
+            }
+            scene.waitFor("24.0%")
+            scene.click(scene.text(R.string.monitor_cpu))
+            scene.waitFor("18.0%")
+            ui.onNodeWithText(twoSamples).assertDoesNotExist()
+            refresh()
+            scene.waitFor("47.0%")
+            scene.waitFor(twoSamples)
+            assertEquals(2,cpuReads.get())
+            assertEquals(3,highlights.get())
+
+            ui.runOnIdle { scene.activity.onBackPressedDispatcher.onBackPressed() }
+            scene.settle()
+            scene.waitFor("24.0%")
+            scene.click(scene.text(R.string.memory))
+            scene.waitFor("31.0%")
+            ui.onNodeWithText(twoSamples).assertDoesNotExist()
+            refresh()
+            scene.waitFor("35.0%")
+            scene.waitFor(twoSamples)
+            assertEquals(2,ramReads.get())
+            assertEquals(4,highlights.get())
+        }
+    }
 }

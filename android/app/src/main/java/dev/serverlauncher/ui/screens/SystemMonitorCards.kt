@@ -91,6 +91,29 @@ internal fun MonitorHighlights(readings: List<PanelRow>, chart: MonitorLine) {
     }
 }
 
+/** A sample sequence, not a time window. Only real bounded CPU or RAM percentages can draw it. */
+@Composable
+internal fun MonitorUsageCard(cpu: Boolean,readings: List<PanelRow>,chart: MonitorLine) {
+    val id = if (cpu) "cpu" else "ram"
+    val sample = readings.firstOrNull { it.id == id }
+    val use = sample?.usagePercent()
+    val current = sample.takeIf { use != null }
+    val points = chart.points.takeIf { chart.key == id && use != null && it.lastOrNull() == use }.orEmpty()
+    val tint = if (cpu) Blue else Green
+    Card {
+        Column(Modifier.padding(15.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(s(if (cpu) R.string.monitor_processor_usage else R.string.monitor_memory_usage),style = Label,color = Ink)
+            Text(current?.subtitle ?: s(R.string.monitor_metric_unavailable),
+                style = if (current != null) Title else Body,color = if (current != null) tint else Muted)
+            current?.detail?.takeIf { it.isNotBlank() }?.let { Text(it,style = Body,color = Muted) }
+            if (points.size >= 2) {
+                Sparkline(points,tint,ceiling = 100f)
+                Text(s(R.string.monitor_usage_samples,points.size),style = Body,color = Muted)
+            }
+        }
+    }
+}
+
 @Composable
 private fun <T> Grid(values: List<T>, minimum: Int, tile: @Composable (T, Modifier) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {

@@ -77,9 +77,13 @@ internal fun monitorPercent(taken: Long, total: Long): Int? =
 
 internal fun monitorCharge(level: Int, scale: Int): Int? = monitorPercent(level.toLong(), scale.toLong())
 
+internal fun PanelRow.usagePercent(): Float? =
+    subtitle.takeIf { it.endsWith('%') }?.dropLast(1)?.toFloatOrNull()?.takeIf { it in 0f..100f }
+
 internal data class MonitorLine(val key: String, val points: List<Float> = emptyList()) {
     fun append(reading: PanelRow): MonitorLine {
-        val value = reading.subtitle.removeSuffix("%").removeSuffix(" °C").toFloatOrNull()
+        val value = if (reading.id == "cpu" || reading.id == "ram") reading.usagePercent()
+            else reading.subtitle.removeSuffix("%").removeSuffix(" °C").toFloatOrNull()
         if (value == null || !value.isFinite()) return MonitorLine(reading.id)
         val history = if (key == reading.id) points.takeLast(MAX_MONITOR_SAMPLES - 1) else emptyList()
         return MonitorLine(reading.id, history + value)

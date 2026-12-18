@@ -134,6 +134,19 @@ class MonitorModelTest {
         assertEquals(listOf(-2.3f), line.append(reading("temp", "-2.3 °C")).points)
     }
 
+    @Test fun cpuAndRamTrendsOnlyContainInRangePercentageSamples() {
+        fun reading(id: String,value: String) = PanelRow(id,id,value,"","")
+        val cpu = MonitorLine("").append(reading("cpu","0.0%")).append(reading("cpu","100.0%"))
+        assertEquals(listOf(0f,100f),cpu.points)
+        for (invalid in listOf("NaN%","Infinity%","-1%","100.1%","39","")) {
+            assertNull(reading("cpu",invalid).usagePercent())
+            assertTrue(cpu.append(reading("cpu",invalid)).points.isEmpty())
+        }
+        val ram = cpu.append(reading("ram","39.1%"))
+        assertEquals("ram",ram.key)
+        assertEquals(listOf(39.1f),ram.points)
+    }
+
     @Test fun refreshIsOptInSerialFiniteAndFailsClosed() = runBlocking {
         val snapshot = MonitorSnapshot(processes)
         var reads = 0

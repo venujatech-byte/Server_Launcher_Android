@@ -87,10 +87,10 @@ fun MonoBlock(header: String, lines: List<String>, copy: () -> Unit) = Card(colo
 }
 
 @Composable
-fun Sparkline(values: List<Float>, color: Color, filled: Boolean = true) {
+fun Sparkline(values: List<Float>, color: Color, filled: Boolean = true, ceiling: Float? = null) {
     Spacer(Modifier.fillMaxWidth().height(44.dp).drawWithCache {
         val stroke = Path()
-        val range = (values.maxOrNull() ?: 1f).coerceAtLeast(1f)
+        val range = (ceiling ?: values.maxOrNull() ?: 1f).coerceAtLeast(1f)
         values.forEachIndexed { i, v ->
             val x = size.width * i / values.lastIndex.coerceAtLeast(1)
             val y = size.height * (1 - v.coerceIn(0f, range) / range)
