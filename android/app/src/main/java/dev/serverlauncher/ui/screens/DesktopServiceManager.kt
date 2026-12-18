@@ -53,6 +53,8 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
     key(a.workspace,owner,config,pin,session,ticket,target,view,lifecycle) {
         val scope = rememberCoroutineScope()
         var tab by remember { mutableStateOf(ManagerTab.Status) }
+        var startVnc by remember { mutableStateOf(false) }
+        var lastStart by remember { mutableStateOf<VncStartReceipt?>(null) }
         var work by remember { mutableStateOf<Job?>(null) }
         var report by remember { mutableStateOf<DesktopServiceStatus?>(null) }
         var failed by remember { mutableStateOf(false) }
@@ -103,6 +105,10 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
         val visible = report.takeIf { connected && window.isWindowFocused && stage == Lifecycle.State.RESUMED }
         val os = if (connected) owner.stats?.os?.let(::readableOutput) else null
         val uptime = if (connected) owner.stats?.seconds?.toLong()?.takeIf { it >= 0 } else null
+        if (startVnc && !target.rdp) {
+            DesktopVncStart(a,target.port,ticket,{ startVnc = false }) { lastStart = it }
+            return@key
+        }
         ScreenScaffold(s(target.title),s(R.string.manager_title),a.back,scroll = false,
             trailing = {
                 IconButton(::read,enabled = ready && work == null) {
@@ -112,7 +118,13 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
             actions = {
                 BottomActions(s(R.string.manager_open_viewer,target.protocol.name),{
                     if (foreground()) current.openDesktopTarget?.invoke(false,target.route(current.workspace))
-                },icon = R.drawable.ic_monitor,enabled = ready && a.openDesktopTarget != null)
+                },secondary = if (target.rdp) null else s(R.string.manager_start_vnc),cancel = {
+                    if (!target.rdp && foreground() && work == null) {
+                        clear()
+                        startVnc = true
+                    }
+                },icon = R.drawable.ic_monitor,enabled = ready && a.openDesktopTarget != null,
+                    secondaryEnabled = ready && work == null)
                 Text(s(if (connected) R.string.manager_private else R.string.manager_no_session),
                     style = Body,color = Muted,modifier = Modifier.padding(top = 4.dp))
             }) {
@@ -136,7 +148,7 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
                         ManagerTab.Host -> DesktopManagerHost(config,pin,visible,os,uptime,connected)
                         ManagerTab.Setup -> DesktopManagerSetup(target,visible,os) { tab = ManagerTab.Manual }
                         ManagerTab.Manual -> DesktopManagerManual(target)
-                        ManagerTab.History -> DesktopManagerHistory()
+                        ManagerTab.History -> DesktopManagerHistory(lastStart)
                     }
                 }
             }

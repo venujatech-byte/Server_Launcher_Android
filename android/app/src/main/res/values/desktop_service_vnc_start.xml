@@ -1,0 +1,19 @@
+<resources>
+    <string name="manager_start_vnc">Start VNC</string>
+    <string name="manager_vnc_start_title">Start a VNC session</string>
+    <string name="manager_vnc_start_requirements">Existing TigerVNC setup required</string>
+    <string name="manager_vnc_start_limits">Only a preconfigured Debian 12 or 13 host with the packaged TigerVNC wrapper and a non-root SSH account can use this reviewed action. The account must already have its own private VNC password file. Otherwise use the manual steps.</string>
+    <string name="manager_vnc_display">New display (1–99)</string>
+    <string name="manager_vnc_start_endpoint">Requested remote loopback: 127.0.0.1:%1$d</string>
+    <string name="manager_vnc_resolution">Resolution (pixels)</string>
+    <string name="manager_vnc_depth">Color depth</string>
+    <string name="manager_vnc_depth_value">%1$d-bit</string>
+    <string name="manager_vnc_start_bounds">Choose display 1–99 and a size from 320×240 to 4096×4096, with no more than 2,359,296 pixels.</string>
+    <string name="manager_vnc_localhost">Localhost only</string>
+    <string name="manager_vnc_review_start">Review start</string>
+    <string name="manager_vnc_start_review">Review the exact account, display, port and startup checks. The action refuses an existing display or port, does not use sudo, and does not change packages or passwords.</string>
+    <string name="manager_vnc_provisioning">Provisioning is not verified. For a preconfigured Debian host, Start VNC opens a separate review. For installation or removal, use the manual guide.</string>
+    <string name="manager_vnc_start_confirmed">Owned loopback listener observed. Desktop login was not tested.</string>
+    <string name="manager_vnc_start_unconfirmed">Start was not confirmed. Check the host before attempting another action.</string>
+    <string name="manager_vnc_start_this_visit">Latest start outcome for this manager visit.</string>
+</resources>

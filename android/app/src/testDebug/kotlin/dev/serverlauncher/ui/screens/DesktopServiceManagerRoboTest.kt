@@ -14,6 +14,7 @@ import dev.serverlauncher.ui.nav.LauncherPreferences
 import dev.serverlauncher.ui.nav.Page
 import dev.serverlauncher.ui.nav.Shell
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -38,8 +39,9 @@ class DesktopServiceManagerRoboTest {
 
     @Test fun desktopOpensReadOnlyXrdpManagerAndReturnsToViewerDraft() = exercise(rdp = true)
     @Test fun servicesOpensTigerVncManagerWithClearlySelectedDefault() = exercise(rdp = false)
+    @Test fun vncStartRequiresAValidDraftAndOneSeparateReview() = exercise(rdp = false,start = true)
 
-    private fun exercise(rdp: Boolean) {
+    private fun exercise(rdp: Boolean, start: Boolean = false) {
         val libraryOverride = "uniffi.component.server_launcher_core.libraryOverride"
         val path = System.getenv("LAUNCHER_HOST_CORE")
         assumeTrue("Optional host library for the Shell's activity journal", !path.isNullOrBlank())
@@ -59,11 +61,29 @@ class DesktopServiceManagerRoboTest {
         val expectedPort: UShort = if (rdp) 3389u else 5901u
         val expectedProtocol = if (rdp) DesktopServiceKind.XRDP else DesktopServiceKind.TIGER_VNC
         var reads = 0
+        val preparations = AtomicInteger()
+        var starts = 0
+        val observed = "Owned loopback TigerVNC listener observed. Desktop login was not tested."
         val ssh = object : Session(NoHandle) {
             override fun connected() = true
             override fun retire() = Unit
             override suspend fun summary() = Summary("Fixture Linux",65uL,null,null,1uL)
             override suspend fun units(user: Boolean): List<ServiceRow> = emptyList()
+            override fun prepareVncStart(display: UByte, width: UShort, height: UShort, depth: UByte): ReviewedTask? {
+                check(start && !rdp)
+                assertEquals(2,display.toInt())
+                assertEquals(1280,width.toInt())
+                assertEquals(720,height.toInt())
+                assertEquals(24,depth.toInt())
+                preparations.incrementAndGet()
+                return object : ReviewedTask(NoHandle) {
+                    override fun preview() = "TigerVNC start fixture :2 · port 5902"
+                    override suspend fun run(): TaskResult {
+                        starts++
+                        return TaskResult(observed,"",0u,false)
+                    }
+                }
+            }
             override suspend fun desktopServiceStatus(protocol: DesktopServiceKind, port: UShort): DesktopServiceStatus {
                 assertEquals(expectedProtocol,protocol)
                 assertEquals(expectedPort,port)
@@ -115,6 +135,37 @@ class DesktopServiceManagerRoboTest {
             if (!rdp) ui.onNodeWithText(text(R.string.manager_vnc_default)).performScrollTo().assertIsDisplayed()
             press(text(if (rdp) R.string.manager_open_xrdp else R.string.manager_open_tigervnc))
             assertEquals(0,reads)
+            if (rdp) ui.onNodeWithText(text(R.string.manager_start_vnc)).assertDoesNotExist()
+            if (start) {
+                press(text(R.string.manager_start_vnc))
+                val display = ui.onNode(hasContentDescription(text(R.string.manager_vnc_display)) and hasSetTextAction())
+                display.performScrollTo().performTextReplacement("0")
+                ui.onNodeWithText(text(R.string.manager_vnc_review_start)).assertIsNotEnabled()
+                assertEquals(0,preparations.get())
+                assertEquals(0,starts)
+                display.performTextReplacement("2")
+                val prepared = "TigerVNC start fixture :2 · port 5902"
+                press(text(R.string.manager_vnc_review_start))
+                ui.waitUntil(5_000) { ui.onAllNodesWithText(prepared).fetchSemanticsNodes().isNotEmpty() }
+                assertEquals(1,preparations.get())
+                assertEquals(0,starts)
+                press(text(R.string.cancel_run))
+                assertEquals(0,starts)
+                press(text(R.string.manager_vnc_review_start))
+                ui.waitUntil(5_000) { ui.onAllNodesWithText(prepared).fetchSemanticsNodes().isNotEmpty() }
+                assertEquals(2,preparations.get())
+                press(text(R.string.once))
+                ui.waitUntil(5_000) { ui.onAllNodesWithText(observed).fetchSemanticsNodes().isNotEmpty() }
+                assertEquals(1,starts)
+                ui.onNodeWithContentDescription(text(R.string.back)).assertIsDisplayed().performClick()
+                settle()
+                tab(R.string.manager_history)
+                ui.onNodeWithText(text(R.string.manager_vnc_start_confirmed)).assertIsDisplayed()
+                ui.onNodeWithText(activity.getString(R.string.manager_port,5902)).assertIsDisplayed()
+                assertEquals(0,reads)
+                assertNull(shadowOf(activity).nextStartedActivity)
+                return
+            }
             ui.onNodeWithContentDescription(text(R.string.manager_refresh)).assertIsEnabled().performClick()
             val headline = text(if (rdp) R.string.manager_service_failed else R.string.manager_observed)
             ui.waitUntil(5_000) { ui.onAllNodesWithText(headline).fetchSemanticsNodes().isNotEmpty() }
@@ -125,7 +176,8 @@ class DesktopServiceManagerRoboTest {
             tab(R.string.manager_host)
             ui.onNodeWithText("manager.test.invalid:22 · demo").assertIsDisplayed()
             tab(R.string.manager_setup)
-            ui.onNodeWithText(text(R.string.manager_provisioning)).assertIsDisplayed()
+            ui.onNodeWithText(text(if (rdp) R.string.manager_provisioning else R.string.manager_vnc_provisioning))
+                .assertIsDisplayed()
             tab(R.string.manager_manual)
             press(text(R.string.manager_manual_verify))
             ui.onNodeWithText(text(R.string.manager_manual_verify_hint)).performScrollTo().assertIsDisplayed()

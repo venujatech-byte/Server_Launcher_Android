@@ -136,7 +136,8 @@ internal fun DesktopManagerHost(
 @Composable
 internal fun DesktopManagerSetup(target: DesktopServiceTarget, status: DesktopServiceStatus?, os: String?, manual: () -> Unit) {
     ManagerCard(os ?: s(R.string.manager_setup)) {
-        Text(s(R.string.manager_provisioning),style = Body,color = Muted)
+        Text(s(if (target.rdp) R.string.manager_provisioning else R.string.manager_vnc_provisioning),
+            style = Body,color = Muted)
         TextButton(manual) { Text(s(R.string.manager_manual_steps)) }
     }
     DesktopPrerequisites(target,status)
@@ -174,9 +175,14 @@ internal fun DesktopManagerManual(target: DesktopServiceTarget) {
 }
 
 @Composable
-internal fun DesktopManagerHistory() {
+internal fun DesktopManagerHistory(start: VncStartReceipt?) {
     SectionHeader(s(R.string.manager_recent_changes))
-    ManagerCard(s(R.string.manager_no_changes)) {
+    if (start == null) ManagerCard(s(R.string.manager_no_changes)) {
         Text(s(R.string.manager_no_changes_hint),style = Body,color = Muted)
+    } else ManagerCard(s(R.string.manager_start_vnc)) {
+        Text(s(R.string.manager_port,start.port),style = Body,color = Muted)
+        Text(s(if (start.listenerVerified) R.string.manager_vnc_start_confirmed else R.string.manager_vnc_start_unconfirmed),
+            style = Body,color = if (start.listenerVerified) Green else Orange)
+        Text(s(R.string.manager_vnc_start_this_visit),style = Body,color = Muted)
     }
 }
