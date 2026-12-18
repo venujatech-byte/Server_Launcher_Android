@@ -48,7 +48,10 @@ class ServiceLinksRoboTest {
             name == "app.service" && view == UnitView.DEPENDENCIES ->
                 "Id=app.service\nLoadState=loaded\nRequires=backend.service network.target worker@.service\n"
             name == "app.service" && view == UnitView.STATUS ->
-                "Id=app.service\nLoadState=loaded\nActiveState=active\nSubState=running\n"
+                "Id=app.service\nLoadState=loaded\nActiveState=active\nSubState=running\n" +
+                    "CPUUsageNSec=300000000\nMemoryCurrent=18874368\nMainPID=1742\nUnitFileState=disabled\n"
+            name == "app.service" && view == UnitView.FILES ->
+                "FragmentPath=/fixture/app.service\nSourcePath=\nDropInPaths=/fixture/override.conf\n"
             name == "backend.service" && view == UnitView.STATUS -> {
                 status += user
                 // Return a deliberately non-cooperative reply after cancellation.
@@ -139,6 +142,21 @@ class ServiceLinksRoboTest {
             if (owner.current(ticket)) check(owner.beginClose(ticket))
             check(owner.closed(ticket))
         }
+    }
+
+    @Test fun reportsRealCumulativeMetricsAndOnlyReadOnlyUnitPaths() = Scene().use { scene ->
+        scene.press("app.service")
+        ui.onNodeWithText("300 ms").assertIsDisplayed()
+        ui.onNodeWithText("18 MiB").assertIsDisplayed()
+        ui.onNodeWithText("1742").assertIsDisplayed()
+        ui.onNodeWithText("Restart service").assertIsDisplayed()
+        scene.press("Files")
+        ui.onNodeWithText("Unit files and drop-ins").assertIsDisplayed()
+        ui.onNodeWithText("/fixture/app.service").assertIsDisplayed()
+        ui.onNodeWithText("/fixture/override.conf").assertIsDisplayed()
+        ui.onNodeWithText("Open file location").assertDoesNotExist()
+        ui.onNodeWithText("Restart service").assertDoesNotExist()
+        assertTrue(scene.first.status.isEmpty())
     }
 
     @Test fun canonicalDirectServiceIsReadOnlyOnceInEachScope() = Scene().use { scene ->

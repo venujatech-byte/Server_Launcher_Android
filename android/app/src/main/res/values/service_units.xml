@@ -30,6 +30,10 @@
     <string name="service_links">Links</string>
     <string name="service_journal">Journal</string>
     <string name="service_paths">Unit files and drop-ins</string>
+    <string name="service_fragment_path">Main unit file</string>
+    <string name="service_source_path">Source file</string>
+    <string name="service_drop_ins">Drop-ins</string>
+    <string name="service_path_preview">Read-only paths</string>
     <string name="service_path_hint">Paths only. Unit contents can contain secrets.</string>
     <string name="service_no_paths">No unit files were reported.</string>
     <string name="service_links_hint">Stopping a dependency may affect related units.</string>
@@ -46,8 +50,8 @@
     <string name="service_result">Result</string>
     <string name="service_unavailable">Actions unavailable</string>
     <string name="service_mismatch">The requested service is not loaded under that exact name. Refresh the service list before continuing.</string>
-    <string name="service_disable">Disable on startup</string>
-    <string name="service_enable">Enable on startup</string>
+    <string name="service_boot">Start on boot</string>
+    <string name="service_user_startup">Start with the user manager</string>
     <string name="service_startup_hint">Review this change. It does not start or stop the service now.</string>
     <string name="service_restart">Restart service</string>
     <string name="service_stop">Stop service</string>

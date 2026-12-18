@@ -25,7 +25,7 @@ import uniffi.server_launcher_core.UnitView
 /** See direct relationships; one separately tapped service can show its read-only status. */
 @Composable
 internal fun UnitLinks(a: Actions, user: Boolean, unit: String, refresh: Int,
-                       showing: () -> Boolean, header: @Composable () -> Unit) {
+                       showing: () -> Boolean) {
     val vault by VaultLease.owners.state.collectAsState()
     val connection = a.connection
     val session = a.verifiedSession
@@ -99,7 +99,6 @@ internal fun UnitLinks(a: Actions, user: Boolean, unit: String, refresh: Int,
 
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             item {
-                header()
                 RemoteReadStatus(a, source)
                 WorkspaceNotice(s(R.string.service_links), s(R.string.service_link_read_hint))
                 if (source.value != null) {
