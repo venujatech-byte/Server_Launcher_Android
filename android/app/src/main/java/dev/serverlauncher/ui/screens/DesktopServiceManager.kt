@@ -118,10 +118,6 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
         val reportedOs = if (connected) owner.stats?.os else null
         val os = reportedOs?.let(::readableOutput)
         val uptime = if (connected) owner.stats?.seconds?.toLong()?.takeIf { it >= 0 } else null
-        if (startVnc && !target.rdp) {
-            DesktopVncStart(a,target.port,ticket,{ startVnc = false }) { lastStart = it }
-            return@key
-        }
         fun reviewXrdp(action: XrdpControl) {
             val proof = report ?: return
             val hostOs = owner.stats?.os
@@ -135,72 +131,80 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
         }
         val outcome = xrdpOutput
         val review = xrdpReview
-        if (outcome != null || review != null) {
-            val account = accountEndpoint(config.address,config.port.toInt(),config.user)
-            if (outcome != null) ExecutionResult(account,outcome) { xrdpOutput = null }
-            else if (review != null) WorkReview(a,account,review) { returned ->
-                xrdpReview = null
-                if (returned != null) {
-                    // A fresh observation is necessary after every attempted action, even on unknown result.
-                    clear()
-                    if (foreground() && window.isWindowFocused) xrdpOutput = returned
+        // Use exclusive branches instead of a labeled return from Compose key.
+        when {
+            startVnc && !target.rdp -> DesktopVncStart(a,target.port,ticket,{ startVnc = false }) { lastStart = it }
+            outcome != null -> {
+                val account = accountEndpoint(config.address,config.port.toInt(),config.user)
+                ExecutionResult(account,outcome) { xrdpOutput = null }
+            }
+            review != null -> {
+                val account = accountEndpoint(config.address,config.port.toInt(),config.user)
+                WorkReview(a,account,review) { returned ->
+                    xrdpReview = null
+                    if (returned != null) {
+                        // A fresh observation is necessary after every attempted action, even on unknown result.
+                        clear()
+                        if (foreground() && window.isWindowFocused) xrdpOutput = returned
+                    }
                 }
             }
-            return@key
-        }
-        ScreenScaffold(s(target.title),s(R.string.manager_title),a.back,scroll = false,
-            trailing = {
-                IconButton(::read,enabled = ready && work == null) {
-                    Glyph(R.drawable.ic_refresh_cw,description = s(R.string.manager_refresh))
-                }
-            },
-            actions = {
-                BottomActions(s(R.string.manager_open_viewer,target.protocol.name),{
-                    if (foreground()) current.openDesktopTarget?.invoke(false,target.route(current.workspace))
-                },secondary = if (target.rdp) null else s(R.string.manager_start_vnc),cancel = {
-                    if (!target.rdp && foreground() && work == null) {
-                        clear()
-                        startVnc = true
-                    }
-                },icon = R.drawable.ic_monitor,enabled = ready && a.openDesktopTarget != null,
-                    secondaryEnabled = ready && work == null)
-                Text(s(if (connected) R.string.manager_private else R.string.manager_no_session),
-                    style = Body,color = Muted,modifier = Modifier.padding(top = 4.dp))
-            }) {
-            SegmentedTabs(ManagerTab.entries.map { s(it.label) },tab.ordinal) { tab = ManagerTab.entries[it] }
-            key(tab) {
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(vertical = 14.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    when (tab) {
-                        ManagerTab.Status -> {
-                            DesktopManagerStatus(target,visible,os,connected,{ tab = ManagerTab.Setup },{ tab = ManagerTab.Manual })
-                            if (target.rdp) DesktopXrdpControls(reportedOs,visible,ready && work == null,::reviewXrdp)
-                            DesktopTransportCheck(target,session,ready && work == null) { foreground() && work == null }
-                            if (work != null) Text(s(R.string.manager_reading),style = Body,color = Muted)
-                            else if (failed) Text(s(R.string.manager_read_failed),style = Body,color = Red)
-                            else if (connected && visible == null) TextButton(::read,enabled = ready) {
-                                Text(s(R.string.manager_refresh))
-                            }
-                            if (!connected) TextButton({ a.go(Page.Overview) },enabled = !a.covered) {
-                                Text(s(if (hasVerifiedRoute(config.strict,config.address,pin)) R.string.connect_first
-                                    else R.string.verify_host))
-                            }
+            else -> {
+                ScreenScaffold(s(target.title),s(R.string.manager_title),a.back,scroll = false,
+                    trailing = {
+                        IconButton(::read,enabled = ready && work == null) {
+                            Glyph(R.drawable.ic_refresh_cw,description = s(R.string.manager_refresh))
                         }
-                        ManagerTab.Host -> DesktopManagerHost(config,pin,visible,os,uptime,connected)
-                        ManagerTab.Setup -> DesktopManagerSetup(target,visible,os) { tab = ManagerTab.Manual }
-                        ManagerTab.Manual -> DesktopManagerManual(target)
-                        ManagerTab.History -> {
-                            val receipt = lastStart
-                            DesktopManagerHistory(receipt,ready,if (receipt == null || exportStart == null) null else {
-                                {
-                                    if (foreground() && window.isWindowFocused && lastStart === receipt) {
-                                        exportStart(receipt) {
-                                            sameScope() && lastStart === receipt && tab == ManagerTab.History && !startVnc &&
-                                                (owner.session == null || current.verifiedSession === session)
-                                        }
+                    },
+                    actions = {
+                        BottomActions(s(R.string.manager_open_viewer,target.protocol.name),{
+                            if (foreground()) current.openDesktopTarget?.invoke(false,target.route(current.workspace))
+                        },secondary = if (target.rdp) null else s(R.string.manager_start_vnc),cancel = {
+                            if (!target.rdp && foreground() && work == null) {
+                                clear()
+                                startVnc = true
+                            }
+                        },icon = R.drawable.ic_monitor,enabled = ready && a.openDesktopTarget != null,
+                            secondaryEnabled = ready && work == null)
+                        Text(s(if (connected) R.string.manager_private else R.string.manager_no_session),
+                            style = Body,color = Muted,modifier = Modifier.padding(top = 4.dp))
+                    }) {
+                    SegmentedTabs(ManagerTab.entries.map { s(it.label) },tab.ordinal) { tab = ManagerTab.entries[it] }
+                    key(tab) {
+                        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                            .padding(vertical = 14.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            when (tab) {
+                                ManagerTab.Status -> {
+                                    DesktopManagerStatus(target,visible,os,connected,{ tab = ManagerTab.Setup },{ tab = ManagerTab.Manual })
+                                    if (target.rdp) DesktopXrdpControls(reportedOs,visible,ready && work == null,::reviewXrdp)
+                                    DesktopTransportCheck(target,session,ready && work == null) { foreground() && work == null }
+                                    if (work != null) Text(s(R.string.manager_reading),style = Body,color = Muted)
+                                    else if (failed) Text(s(R.string.manager_read_failed),style = Body,color = Red)
+                                    else if (connected && visible == null) TextButton(::read,enabled = ready) {
+                                        Text(s(R.string.manager_refresh))
+                                    }
+                                    if (!connected) TextButton({ a.go(Page.Overview) },enabled = !a.covered) {
+                                        Text(s(if (hasVerifiedRoute(config.strict,config.address,pin)) R.string.connect_first
+                                            else R.string.verify_host))
                                     }
                                 }
-                            })
+                                ManagerTab.Host -> DesktopManagerHost(config,pin,visible,os,uptime,connected)
+                                ManagerTab.Setup -> DesktopManagerSetup(target,visible,os) { tab = ManagerTab.Manual }
+                                ManagerTab.Manual -> DesktopManagerManual(target)
+                                ManagerTab.History -> {
+                                    val receipt = lastStart
+                                    DesktopManagerHistory(receipt,ready,if (receipt == null || exportStart == null) null else {
+                                        {
+                                            if (foreground() && window.isWindowFocused && lastStart === receipt) {
+                                                exportStart(receipt) {
+                                                    sameScope() && lastStart === receipt && tab == ManagerTab.History && !startVnc &&
+                                                        (owner.session == null || current.verifiedSession === session)
+                                                }
+                                            }
+                                        }
+                                    })
+                                }
+                            }
                         }
                     }
                 }

@@ -83,70 +83,70 @@ internal fun DesktopVncStart(a: Actions, port: UShort, ticket: Long, back: () ->
         val account = accountEndpoint(config.address,config.port.toInt(),config.user)
         LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { if (output != null) { output = null; back() } }
         val result = output
-        if (result != null) {
-            ExecutionResult(account,result,back)
-            return@key
-        }
         val review = request
-        if (review != null) {
-            WorkReview(a,account,review.request) { returned ->
-                request = null
-                if (returned != null && owns(current)) {
-                    output = returned
-                    val verified = returned.outcome == ActivityResultCode.Success &&
-                        returned.stdout.lineSequence().any { it == observed }
-                    completed(VncStartReceipt(review.spec.port,verified))
+        when {
+            result != null -> ExecutionResult(account,result,back)
+            review != null -> {
+                WorkReview(a,account,review.request) { returned ->
+                    request = null
+                    if (returned != null && owns(current)) {
+                        output = returned
+                        val verified = returned.outcome == ActivityResultCode.Success &&
+                            returned.stdout.lineSequence().any { it == observed }
+                        completed(VncStartReceipt(review.spec.port,verified))
+                    }
                 }
             }
-            return@key
-        }
-        BackHandler(onBack = back)
-        val spec = VncStartSpec.parse(display,width,height,depths[depth])
-        val ready = spec != null && config.user != "root" && stage == Lifecycle.State.RESUMED && foreground(a)
-        fun prepare() {
-            val selected = VncStartSpec.parse(display,width,height,depths[depth]) ?: return
-            if (request != null || config.user == "root" || !foreground(current)) return
-            val next = remoteRequest(current,ActivityKind.Service,R.string.manager_vnc_start_review) {
-                it.prepareVncStart(selected.display,selected.width,selected.height,selected.depth)
-            }
-            request = ReviewedVncStart(selected,WorkRequest(next.workspace,next.kind,next.notice,
-                { latest -> foreground(latest) && next.matches(latest) },next.prepare))
-        }
-        ScreenScaffold(s(R.string.manager_vnc_start_title),account,back,actions = {
-            BottomActions(s(R.string.manager_vnc_review_start),::prepare,s(R.string.cancel_run),back,
-                icon = R.drawable.ic_check,enabled = ready)
-        }) {
-            if (pin != null) Text(pin,style = Mono,color = Muted)
-            Spacer(Modifier.height(10.dp))
-            WorkspaceNotice(s(R.string.manager_vnc_start_requirements),s(R.string.manager_vnc_start_limits))
-            Spacer(Modifier.height(10.dp))
-            Rows {
-                FieldRow(s(R.string.manager_vnc_display),display,last = true,onValue = { value ->
-                    if (value.length <= 2 && value.all { it in '0'..'9' }) display = value
-                })
-            }
-            if (spec != null) Text(s(R.string.manager_vnc_start_endpoint,spec.port),style = Body,color = Blue)
-            SectionHeader(s(R.string.manager_vnc_resolution))
-            SegmentedTabs(presets.map { it.first + "×" + it.second } + s(R.string.rdp_custom_size),preset) { next ->
-                preset = next
-                if (next < presets.size) {
-                    width = presets[next].first
-                    height = presets[next].second
+            else -> {
+                BackHandler(onBack = back)
+                val spec = VncStartSpec.parse(display,width,height,depths[depth])
+                val ready = spec != null && config.user != "root" && stage == Lifecycle.State.RESUMED && foreground(a)
+                fun prepare() {
+                    val selected = VncStartSpec.parse(display,width,height,depths[depth]) ?: return
+                    if (request != null || config.user == "root" || !foreground(current)) return
+                    val next = remoteRequest(current,ActivityKind.Service,R.string.manager_vnc_start_review) {
+                        it.prepareVncStart(selected.display,selected.width,selected.height,selected.depth)
+                    }
+                    request = ReviewedVncStart(selected,WorkRequest(next.workspace,next.kind,next.notice,
+                        { latest -> foreground(latest) && next.matches(latest) },next.prepare))
+                }
+                ScreenScaffold(s(R.string.manager_vnc_start_title),account,back,actions = {
+                    BottomActions(s(R.string.manager_vnc_review_start),::prepare,s(R.string.cancel_run),back,
+                        icon = R.drawable.ic_check,enabled = ready)
+                }) {
+                    if (pin != null) Text(pin,style = Mono,color = Muted)
+                    Spacer(Modifier.height(10.dp))
+                    WorkspaceNotice(s(R.string.manager_vnc_start_requirements),s(R.string.manager_vnc_start_limits))
+                    Spacer(Modifier.height(10.dp))
+                    Rows {
+                        FieldRow(s(R.string.manager_vnc_display),display,last = true,onValue = { value ->
+                            if (value.length <= 2 && value.all { it in '0'..'9' }) display = value
+                        })
+                    }
+                    if (spec != null) Text(s(R.string.manager_vnc_start_endpoint,spec.port),style = Body,color = Blue)
+                    SectionHeader(s(R.string.manager_vnc_resolution))
+                    SegmentedTabs(presets.map { it.first + "×" + it.second } + s(R.string.rdp_custom_size),preset) { next ->
+                        preset = next
+                        if (next < presets.size) {
+                            width = presets[next].first
+                            height = presets[next].second
+                        }
+                    }
+                    if (preset == presets.size) Rows {
+                        FieldRow(s(R.string.rdp_custom_width),width,onValue = { value ->
+                            if (value.length <= 4 && value.all { it in '0'..'9' }) width = value
+                        })
+                        FieldRow(s(R.string.rdp_custom_height),height,last = true,onValue = { value ->
+                            if (value.length <= 4 && value.all { it in '0'..'9' }) height = value
+                        })
+                    }
+                    SectionHeader(s(R.string.manager_vnc_depth))
+                    SegmentedTabs(depths.map { s(R.string.manager_vnc_depth_value,it) },depth) { depth = it }
+                    if (spec == null) Text(s(R.string.manager_vnc_start_bounds),style = Body,color = Orange)
+                    Spacer(Modifier.height(10.dp))
+                    InfoBanner(Tone.Good,s(R.string.manager_vnc_localhost),s(R.string.manager_private_hint))
                 }
             }
-            if (preset == presets.size) Rows {
-                FieldRow(s(R.string.rdp_custom_width),width,onValue = { value ->
-                    if (value.length <= 4 && value.all { it in '0'..'9' }) width = value
-                })
-                FieldRow(s(R.string.rdp_custom_height),height,last = true,onValue = { value ->
-                    if (value.length <= 4 && value.all { it in '0'..'9' }) height = value
-                })
-            }
-            SectionHeader(s(R.string.manager_vnc_depth))
-            SegmentedTabs(depths.map { s(R.string.manager_vnc_depth_value,it) },depth) { depth = it }
-            if (spec == null) Text(s(R.string.manager_vnc_start_bounds),style = Body,color = Orange)
-            Spacer(Modifier.height(10.dp))
-            InfoBanner(Tone.Good,s(R.string.manager_vnc_localhost),s(R.string.manager_private_hint))
         }
     }
 }
