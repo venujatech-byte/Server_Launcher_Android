@@ -66,10 +66,15 @@ internal fun PhoneFileReview(
             }
             val mime = runInterruptible(Dispatchers.IO) { context.contentResolver.getType(uri) }
             if (!allowed()) return@LaunchedEffect
-            chooser = phoneDocumentChooser(uri,mime)
-            if (chooser == null) issue = R.string.file_phone_view_type
+            // Android can report a provider denial as an unknown type.
+            if (!context.readableGrant(uri)) issue = R.string.file_phone_grant_lost
+            else {
+                chooser = phoneDocumentChooser(uri,mime)
+                if (chooser == null) issue = R.string.file_phone_view_type
+            }
         } catch (e: CancellationException) { throw e }
-        catch (_: Exception) { if (allowed()) issue = R.string.file_provider_error }
+        catch (_: SecurityException) { if (allowed()) issue = R.string.file_phone_grant_lost }
+        catch (_: Exception) { if (allowed()) issue = R.string.file_phone_view_type }
     }
     AlertDialog(onDismissRequest = dismiss, containerColor = SurfaceColor,
         properties = DialogProperties(securePolicy = protectedDialogPolicy),

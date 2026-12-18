@@ -25,6 +25,7 @@ import androidx.fragment.app.FragmentActivity
 import dev.serverlauncher.data.Connection
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.LauncherTheme
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.*
 import org.junit.Rule
@@ -48,6 +49,7 @@ class PhoneFileEntryRoboTest {
 
     class TreeProvider : ContentProvider() {
         @Volatile var denyListing = false
+        @Volatile var reportType: () -> String? = { "text/plain" }
         val queries = AtomicInteger()
         override fun onCreate() = true
         override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
@@ -60,9 +62,9 @@ class PhoneFileEntryRoboTest {
                 Document.COLUMN_FLAGS,Document.COLUMN_SIZE,
             )).apply { addRow(arrayOf<Any>("file","notes.txt","text/plain",0,24L)) }
         }
-        override fun getType(uri: Uri): String {
+        override fun getType(uri: Uri): String? {
             assertEquals(document,uri)
-            return "text/plain"
+            return reportType()
         }
         override fun insert(uri: Uri, values: ContentValues?): Uri = error("unexpected insert")
         override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = error("unexpected delete")
@@ -73,6 +75,7 @@ class PhoneFileEntryRoboTest {
     @Test fun realFolderEntryOpensAnExplicitLocalReviewEvenWithASelectedRemoteWorkspace() = entry()
     @Test fun revokedGrantAndMissingViewerHaveVisibleLocalFailures() = entry(failViewer = true)
     @Test fun refusedFolderShowsHowToReselectAndDoesNotRetryOnResume() = entry(denyFolder = true)
+    @Test fun selectedFileShowsGrantLossDuringTypeLookupWithoutOpeningAViewer() = entry(checkType = true)
 
     @Test fun chooserRefusesUnknownMimeDirectoriesPackagesAndNonContent() {
         assertNull(phoneDocumentChooser(document,null))
@@ -94,20 +97,20 @@ class PhoneFileEntryRoboTest {
         Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true)
     }
 
-    private fun entry(failViewer: Boolean = false, denyFolder: Boolean = false) {
+    private fun entry(failViewer: Boolean = false, denyFolder: Boolean = false, checkType: Boolean = false) {
         val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val activity = controller.get()
         val provider = Robolectric.setupContentProvider(TreeProvider::class.java,authority)
         provider.denyListing = denyFolder
         var page by mutableStateOf(Page.Devices)
-        var readsAllowed = true
+        val readsAllowed = AtomicBoolean(true)
         var noViewer = false
         val opened = mutableListOf<Intent>()
         val context = object : ContextWrapper(activity) {
             override fun checkUriPermission(uri: Uri?, pid: Int, uid: Int, modeFlags: Int): Int {
                 assertEquals(document,uri)
                 assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION,modeFlags)
-                return if (readsAllowed) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED
+                return if (readsAllowed.get()) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED
             }
 
             override fun startActivity(intent: Intent) {
@@ -179,6 +182,34 @@ class PhoneFileEntryRoboTest {
                 return
             }
 
+            if (checkType) {
+                val opaque = "fixture-only-file-provider-details"
+                fun inspect(message: String, type: () -> String?) {
+                    val attempts = AtomicInteger()
+                    ui.runOnIdle {
+                        readsAllowed.set(true)
+                        provider.reportType = { attempts.incrementAndGet(); type() }
+                    }
+                    action("notes.txt").performClick()
+                    ui.waitUntil(10_000) { ui.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty() }
+                    ui.onNodeWithText(message).assertIsDisplayed()
+                    ui.onNodeWithText(opaque,substring = true).assertDoesNotExist()
+                    ui.onNodeWithText("Choose an app").assertIsNotEnabled()
+                    action("Cancel").performClick()
+                    ui.onNodeWithText("Open this phone file?").assertDoesNotExist()
+                    assertEquals(1,attempts.get())
+                    assertEquals(1,launches)
+                    assertTrue(opened.isEmpty())
+                }
+                val lost = "Android no longer grants access to this file. Choose the folder again."
+                inspect(lost) { readsAllowed.set(false); throw SecurityException(opaque) }
+                inspect(lost) { readsAllowed.set(false); null }
+                val unknown = "No supported file type was reported for this item."
+                inspect(unknown) { null }
+                inspect(unknown) { error(opaque) }
+                return
+            }
+
             action("notes.txt").performClick()
             ui.onNodeWithText("Open this phone file?").assertIsDisplayed()
             action("Review SFTP upload").assertDoesNotExist()
@@ -190,12 +221,12 @@ class PhoneFileEntryRoboTest {
             waitForOpen()
             focusDialog()
             if (failViewer) {
-                ui.runOnIdle { readsAllowed = false }
+                ui.runOnIdle { readsAllowed.set(false) }
                 action("Choose an app").performClick()
                 ui.onNodeWithText("Android no longer grants access",substring = true).assertIsDisplayed()
                 assertTrue(opened.isEmpty())
                 action("Cancel").performClick()
-                ui.runOnIdle { readsAllowed = true; noViewer = true }
+                ui.runOnIdle { readsAllowed.set(true); noViewer = true }
                 action("notes.txt").performClick()
                 waitForOpen()
                 focusDialog()
