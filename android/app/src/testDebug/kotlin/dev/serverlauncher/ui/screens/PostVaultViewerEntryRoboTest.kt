@@ -141,6 +141,7 @@ class PostVaultViewerEntryRoboTest {
         val expectedVncPort = 5900 + (displayNumber ?: 0)
         val transport = Owner(input,expectedVncPort,savedCustomRdp ?: customRdp ?: (1024 to 768))
         val stored = AtomicReference<String?>(null)
+        val reads = AtomicInteger()
         val writes = AtomicInteger()
         val holdNextRead = AtomicReference<(() -> Unit)?>(null)
         val fixtureBook: (String) -> DesktopBook = { workspace ->
@@ -148,7 +149,7 @@ class PostVaultViewerEntryRoboTest {
             DesktopBook(workspace,{ ws,key ->
                 check(ws == workspace && key == "desktop")
                 holdNextRead.getAndSet(null)?.invoke()
-                stored.get()
+                stored.get().also { reads.incrementAndGet() }
             },{ ws,key,expected,next ->
                 check(ws == workspace && key == "desktop")
                 synchronized(stored) {
@@ -239,7 +240,10 @@ class PostVaultViewerEntryRoboTest {
                 sizeField(R.string.rdp_custom_height).performScrollTo().performTextReplacement(savedCustomRdp.second.toString())
                 settle()
                 save.performScrollTo().assertIsEnabled().performClick()
-                ui.waitUntil(5_000) { stored.get()?.contains("\"fixedRdp\"") == true }
+                // Wait for the initial read and the save's read-back before holding a new load.
+                ui.waitUntil(5_000) {
+                    reads.get() == 2 && stored.get()?.contains("\"fixedRdp\"") == true
+                }
                 settle()
                 val saved = stored.get()
                 closeEditor()
