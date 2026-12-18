@@ -13,6 +13,7 @@ mod service;
 mod tests;
 mod vnc_start;
 mod xfce;
+mod xrdp_control;
 
 use crate::{
     RUNTIME,
