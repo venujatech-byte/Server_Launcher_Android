@@ -1,6 +1,5 @@
 package dev.serverlauncher.ui.screens
 
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -15,7 +14,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -104,8 +102,6 @@ internal fun SnippetEditor(
     fixedFolder: Boolean = false
 ) {
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val latest by rememberUpdatedState(a)
     val exists = book.entries.any { it.id == item.id }
     var busy by remember { mutableStateOf(false) }
     var issue by remember { mutableIntStateOf(0) }
@@ -158,14 +154,10 @@ internal fun SnippetEditor(
             }
             Spacer(Modifier.height(14.dp))
         }
-        val copy: ((String) -> Unit)? = if (script) null else { draft ->
-            if (!busy && !latest.covered && scope.isActive) {
-                val copied = context.copySensitive(context.getString(R.string.console_copy_command),draft)
-                Toast.makeText(context,if (copied) R.string.console_command_copied
-                    else R.string.console_command_copy_failed,Toast.LENGTH_SHORT).show()
-            }
+        val copy = if (script) null else commandCopy(a,key,item.id) { !busy && scope.isActive }
+        SourceField(item.source,script,copy?.write,copyEnabled = copy?.enabled == true) {
+            change(item.copy(source = it))
         }
-        SourceField(item.source,script,copy,copyEnabled = !busy && !a.covered) { change(item.copy(source = it)) }
         Spacer(Modifier.height(14.dp))
         Rows {
             ToggleRow(R.drawable.ic_arrow_up_right, s(R.string.console_favorite), s(R.string.console_favorite_hint), item.favorite) {

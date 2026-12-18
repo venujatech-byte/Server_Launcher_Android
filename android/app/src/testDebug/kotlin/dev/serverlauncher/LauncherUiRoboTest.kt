@@ -14,13 +14,16 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
 import dev.serverlauncher.data.ActivityKind
+import dev.serverlauncher.data.Connection
 import dev.serverlauncher.data.ExecutionOutput
 import dev.serverlauncher.data.ProjectBook
 import dev.serverlauncher.data.ProjectLink
 import dev.serverlauncher.data.Snippet
 import dev.serverlauncher.data.QuickHit
 import dev.serverlauncher.data.SnippetBook
+import dev.serverlauncher.data.VaultLease
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.screens.*
 import dev.serverlauncher.ui.theme.LauncherTheme
@@ -28,6 +31,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Before
@@ -40,8 +44,15 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import uniffi.server_launcher_core.SavedServer
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowViewRootImpl
+import uniffi.server_launcher_core.HostConfig
 import uniffi.server_launcher_core.InstalledUnit
+import uniffi.server_launcher_core.NoHandle
+import uniffi.server_launcher_core.Remote
+import uniffi.server_launcher_core.SavedServer
+import uniffi.server_launcher_core.Session
+import uniffi.server_launcher_core.Summary
 
 /** Debug fixtures only. No real launch, native calls, permissions, network or Termux process. */
 @RunWith(RobolectricTestRunner::class)
@@ -252,12 +263,13 @@ class LauncherUiRoboTest {
 
     private fun reviewActions(
         workspace: String = "fixture", preview: Boolean = false, servers: List<SavedServer> = emptyList(),
-        review: (Int) -> Unit = {}, open: (Int) -> Unit = {}, record: (String) -> Unit = {}
+        review: (Int) -> Unit = {}, open: (Int) -> Unit = {}, record: (String) -> Unit = {},
+        peer: Connection? = null,
     ) = Actions(
         go = {}, back = {}, panel = {}, review = review, workspace = workspace,
         save = { error("Unexpected save") }, delete = { error("Unexpected delete") },
         unlock = {}, trust = { _, _, _ -> error("Unexpected trust") }, preview = preview,
-        identity = {}, connection = null, covered = false, recent = emptyList(),
+        identity = {}, connection = peer, covered = false, recent = emptyList(),
         record = record, integration = null, servers = servers,
         saveServer = { _, _, _ -> error("Unexpected save") }, openServer = open,
         preferences = LauncherPreferences(null), lock = {}, canRestore = false, restored = {}
@@ -306,34 +318,120 @@ class LauncherUiRoboTest {
     }
 
     @Test @Config(qualifiers = "en-rUS-w320dp-h570dp-port-mdpi")
-    fun savedCommandEditorCopiesTheWholeCurrentDraftWithoutSavingOrRunning() {
-        val actions = reviewActions()
-        val book = SnippetBook(null,emptyList())
-        var draft by mutableStateOf(Snippet("edit","Build",source = ""))
-        val clipboard = requireNotNull(host.getSystemService(ClipboardManager::class.java))
-        ui.runOnUiThread { clipboard.setPrimaryClip(ClipData.newPlainText("fixture","untouched")) }
-        host.setContent {
-            LauncherTheme {
-                SnippetEditor(actions,"Test",book,"commands",false,draft,0,true,
-                    { draft = it },{ error("Copy must not save or close the editor") },
-                    { error("Copy must not review or run the command") })
+    fun savedCommandEditorCopiesTheWholeCurrentDraftWithoutSavingOrRunning() = checkCommandCopy(false)
+
+    @Test @Config(qualifiers = "en-rUS-w320dp-h570dp-port-mdpi")
+    fun heldCommandCopyCannotOutliveFocusVaultOrTheExactSshSession() = checkCommandCopy(true)
+
+    private fun checkCommandCopy(retire: Boolean) {
+        val config = HostConfig("fixture","Test","ssh.invalid",22u,"tester","",true,false,30u,true)
+        val pin = "SHA256:" + "A".repeat(43)
+        val info = Remote(config.address,22,config.user,"","","",true,"",pin)
+        val route = Connection(Host(config.id,config.name,"Linux","",false,info,config))
+        fun peer() = object : Session(NoHandle) {
+            private var live = true
+            override fun connected() = live
+            override fun retire() { live = false }
+            override suspend fun summary() = Summary("Test",null,null,null,1uL)
+        }
+        fun adopt(replacement: Session) = runBlocking {
+            route.load { reviewed,key ->
+                check(reviewed == config && key == pin)
+                replacement
             }
         }
-        val copy = ui.onNodeWithContentDescription("Copy command")
-        copy.performScrollTo().assertIsNotEnabled()
-        val editor = ui.onNode(hasContentDescription("Command to send") and hasSetTextAction())
-        val full = "  printf %s " + "0123456789".repeat(120) + " tail  "
-        editor.performScrollTo().performTextReplacement(full)
-        check(clipboard.primaryClip?.getItemAt(0)?.text.toString() == "untouched")
-        copy.performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
-        check(clipboard.primaryClip?.getItemAt(0)?.text.toString() == full)
-        check(clipboard.primaryClipDescription?.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true)
-        val next = "  changed current value  "
-        editor.performTextReplacement(next)
-        copy.performScrollTo().performClick()
-        check(clipboard.primaryClip?.getItemAt(0)?.text.toString() == next)
-        editor.assertTextEquals(next)
-        check(draft.source == next && shadowOf(host).nextStartedActivity == null)
+        val actions = if (retire) reviewActions(peer = route) else reviewActions()
+        val book = SnippetBook(null,emptyList())
+        var draft by mutableStateOf(Snippet("edit","Build",source = ""))
+        val vault = VaultLease.owners
+        var ticket = vault.claim(vault.state.value).also { check(it != 0L) }
+        val clipboard = requireNotNull(host.getSystemService(ClipboardManager::class.java))
+        fun focus(value: Boolean) {
+            ui.runOnIdle {
+                val root = checkNotNull(host.window.decorView.parent)
+                Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(value)
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+            ui.waitForIdle()
+        }
+        fun clip() = clipboard.primaryClip?.getItemAt(0)?.text.toString()
+        fun sentinel() = clipboard.setPrimaryClip(ClipData.newPlainText("fixture","untouched"))
+        try {
+            if (retire) adopt(peer())
+            ui.runOnUiThread { sentinel() }
+            host.setContent {
+                LauncherTheme {
+                    SnippetEditor(actions,"Test",book,"commands",false,draft,0,true,
+                        { draft = it },{ error("Copy must not save or close the editor") },
+                        { error("Copy must not review or run the command") })
+                }
+            }
+            ui.waitForIdle()
+            focus(true)
+            val copy = ui.onNodeWithContentDescription("Copy command")
+            fun held() = checkNotNull(copy.assertIsEnabled().fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+            copy.performScrollTo().assertIsNotEnabled()
+            val editor = ui.onNode(hasContentDescription("Command to send") and hasSetTextAction())
+            val full = "  printf %s " + "0123456789".repeat(120) + " tail  "
+            editor.performScrollTo().performTextReplacement(full)
+            check(clip() == "untouched")
+            copy.performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+            check(clip() == full)
+            check(clipboard.primaryClipDescription?.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true)
+            val next = "  changed current value  "
+            editor.performTextReplacement(next)
+            copy.performScrollTo()
+            if (retire) {
+                val blurred = held()
+                ui.runOnIdle { sentinel() }
+                focus(false)
+                ui.runOnIdle {
+                    check(host.lifecycle.currentState == Lifecycle.State.RESUMED)
+                    check(!host.window.decorView.hasWindowFocus())
+                    blurred()
+                }
+                focus(true)
+                ui.runOnIdle { blurred() }
+                check(clip() == "untouched")
+
+                val paused = held()
+                owner.pause()
+                check(host.lifecycle.currentState == Lifecycle.State.STARTED)
+                ui.runOnIdle { paused() }
+                owner.resume().visible()
+                focus(true)
+                ui.runOnIdle { paused() }
+                check(clip() == "untouched")
+
+                val oldPeer = held()
+                ui.runOnIdle {
+                    val previous = checkNotNull(route.session)
+                    val replacement = peer()
+                    route.close()
+                    adopt(replacement)
+                    check(route.session === replacement && route.session !== previous)
+                    oldPeer()
+                }
+                ui.waitForIdle()
+                check(clip() == "untouched")
+
+                val oldVault = held()
+                ui.runOnIdle {
+                    check(vault.beginClose(ticket) && vault.closed(ticket))
+                    ticket = vault.claim(vault.state.value).also { check(it != 0L) }
+                    oldVault()
+                }
+                ui.waitForIdle()
+                check(clip() == "untouched")
+            }
+            copy.assertIsEnabled().performClick()
+            check(clip() == next)
+            editor.assertTextEquals(next)
+            check(draft.source == next && shadowOf(host).nextStartedActivity == null)
+        } finally {
+            route.close()
+            if (vault.beginClose(ticket)) vault.closed(ticket)
+        }
     }
 
     @Test fun folderEditorLocksTheWorkingDirectoryAndOnlyRequestsReview() {
