@@ -121,6 +121,10 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
             KeyEvent.KEYCODE_DPAD_DOWN -> TerminalKey.DOWN
             KeyEvent.KEYCODE_DPAD_LEFT -> TerminalKey.LEFT
             KeyEvent.KEYCODE_DPAD_RIGHT -> TerminalKey.RIGHT
+            KeyEvent.KEYCODE_MOVE_HOME -> TerminalKey.HOME
+            KeyEvent.KEYCODE_MOVE_END -> TerminalKey.END
+            KeyEvent.KEYCODE_PAGE_UP -> TerminalKey.PAGE_UP
+            KeyEvent.KEYCODE_PAGE_DOWN -> TerminalKey.PAGE_DOWN
             else -> null
         }
         if (key != null) {

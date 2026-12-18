@@ -205,8 +205,15 @@ class SshTerminalRoboTest {
             assertEquals("An old input connection cannot submit through the toolbar",expected,peer.terminal.sentOrder)
             action("Tab").assertIsDisplayed().performClick()
             ui.onNodeWithContentDescription("Up arrow").assertIsDisplayed().performClick()
+            action("Home").assertIsDisplayed().performClick()
+            action("End").assertIsDisplayed().performClick()
+            ui.onNodeWithContentDescription("Page Up").assertIsDisplayed().performClick()
+            ui.onNodeWithContentDescription("Page Down").assertIsDisplayed().performClick()
+            action("/").assertIsDisplayed().performClick()
+            action("-").assertIsDisplayed().performClick()
+            val accessoryInput = listOf("TAB","UP","HOME","END","PAGE_UP","PAGE_DOWN","text:/","text:-")
             ui.waitForIdle()
-            assertEquals(expected + listOf("TAB","UP"),peer.terminal.sentOrder)
+            assertEquals(expected + accessoryInput,peer.terminal.sentOrder)
             assertTrue(peer.terminal.reply.trySend("previous line\nsample ").isSuccess)
             ui.waitUntil(5_000) {
                 ui.onAllNodesWithText("sample ").fetchSemanticsNodes().isNotEmpty()
@@ -227,7 +234,7 @@ class SshTerminalRoboTest {
                 assertFalse(ime.commitText("Retired input",1))
                 assertFalse(ime.performEditorAction(EditorInfo.IME_ACTION_NONE))
             }
-            assertEquals(expected + listOf("TAB","UP"),peer.terminal.sentOrder)
+            assertEquals(expected + accessoryInput,peer.terminal.sentOrder)
             ui.onNodeWithText("sample output").assertDoesNotExist()
             assertEquals(1,peer.opens)
         } finally {

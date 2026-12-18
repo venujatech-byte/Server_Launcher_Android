@@ -41,6 +41,10 @@ pub enum TerminalKey {
     Down,
     Left,
     Right,
+    Home,
+    End,
+    PageUp,
+    PageDown,
 }
 
 impl TerminalKey {
@@ -57,6 +61,10 @@ impl TerminalKey {
             Self::Down => b"\x1b[B",
             Self::Left => b"\x1b[D",
             Self::Right => b"\x1b[C",
+            Self::Home => b"\x1b[H",
+            Self::End => b"\x1b[F",
+            Self::PageUp => b"\x1b[5~",
+            Self::PageDown => b"\x1b[6~",
         }
     }
 }

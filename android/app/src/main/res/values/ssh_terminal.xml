@@ -15,6 +15,12 @@
     <string name="terminal_keyboard">Tap to type</string>
     <string name="terminal_escape">Esc</string>
     <string name="terminal_tab">Tab</string>
+    <string name="terminal_home">Home</string>
+    <string name="terminal_end">End</string>
+    <string name="terminal_pgup">PgUp</string>
+    <string name="terminal_pgdn">PgDn</string>
+    <string name="terminal_page_up">Page Up</string>
+    <string name="terminal_page_down">Page Down</string>
     <string name="terminal_left">Left arrow</string>
     <string name="terminal_down">Down arrow</string>
     <string name="terminal_up">Up arrow</string>

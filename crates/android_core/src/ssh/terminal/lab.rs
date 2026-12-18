@@ -285,7 +285,7 @@ async fn only_named_pty_keys_send_exact_ordered_control_bytes() {
             ));
         }
 
-        let keys: [(TerminalKey, &[u8]); 10] = [
+        let keys: [(TerminalKey, &[u8]); 14] = [
             (TerminalKey::Enter, b"\r"),
             (TerminalKey::Erase, b"\x7f"),
             (TerminalKey::Interrupt, b"\x03"),
@@ -296,6 +296,10 @@ async fn only_named_pty_keys_send_exact_ordered_control_bytes() {
             (TerminalKey::Left, b"\x1b[D"),
             (TerminalKey::Left, b"\x1b[D"),
             (TerminalKey::Right, b"\x1b[C"),
+            (TerminalKey::Home, b"\x1b[H"),
+            (TerminalKey::End, b"\x1b[F"),
+            (TerminalKey::PageUp, b"\x1b[5~"),
+            (TerminalKey::PageDown, b"\x1b[6~"),
         ];
         for (key, expected) in keys {
             terminal.clone().press(key).await.unwrap();
