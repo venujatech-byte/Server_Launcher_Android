@@ -63,6 +63,7 @@ class DesktopServiceManagerRoboTest {
         var reads = 0
         val preparations = AtomicInteger()
         var starts = 0
+        var checks = 0
         val observed = "Owned loopback TigerVNC listener observed. Desktop login was not tested."
         val ssh = object : Session(NoHandle) {
             override fun connected() = true
@@ -83,6 +84,17 @@ class DesktopServiceManagerRoboTest {
                         return TaskResult(observed,"",0u,false)
                     }
                 }
+            }
+            override suspend fun testRdpTransport(expectedSha256: ByteArray, security: RdpSecurity) {
+                check(rdp)
+                assertArrayEquals(ByteArray(32) { 0xA1.toByte() },expectedSha256)
+                assertEquals(RdpSecurity.NLA,security)
+                checks++
+            }
+            override suspend fun testVncTransport(port: UShort) {
+                check(!rdp)
+                assertEquals(expectedPort,port)
+                checks++
             }
             override suspend fun desktopServiceStatus(protocol: DesktopServiceKind, port: UShort): DesktopServiceStatus {
                 assertEquals(expectedProtocol,protocol)
@@ -166,6 +178,19 @@ class DesktopServiceManagerRoboTest {
                 assertNull(shadowOf(activity).nextStartedActivity)
                 return
             }
+            assertEquals(0,checks)
+            press(text(R.string.manager_transport_title))
+            if (rdp) {
+                assertEquals(0,checks)
+                val fingerprint = ui.onNode(hasContentDescription(text(R.string.rdp_sha256)) and hasSetTextAction())
+                fingerprint.performScrollTo().performTextReplacement("A1".repeat(32))
+                press(text(R.string.manager_transport_confirm_pin))
+            }
+            val transport = text(if (rdp) R.string.manager_transport_rdp_ok else R.string.manager_transport_vnc_ok)
+            ui.waitUntil(5_000) { ui.onAllNodesWithText(transport).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(1,checks)
+            ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)).assertDoesNotExist()
+
             ui.onNodeWithContentDescription(text(R.string.manager_refresh)).assertIsEnabled().performClick()
             val headline = text(if (rdp) R.string.manager_service_failed else R.string.manager_observed)
             ui.waitUntil(5_000) { ui.onAllNodesWithText(headline).fetchSemanticsNodes().isNotEmpty() }

@@ -1,0 +1,11 @@
+<resources>
+    <string name="manager_transport_title">Test connection</string>
+    <string name="manager_transport_scope">Check the selected desktop through this SSH tunnel. This does not attempt a desktop login.</string>
+    <string name="manager_transport_confirm_pin">Test with this verified fingerprint</string>
+    <string name="manager_transport_working">Checking the tunnel and protocol…</string>
+    <string name="manager_transport_rdp_ok">The selected RDP security mode and TLS certificate matched. Desktop login was not tested.</string>
+    <string name="manager_transport_rdp_trust">The server’s RDP certificate could not be verified against this fingerprint.</string>
+    <string name="manager_transport_vnc_ok">RFB 3.8 answered and offered VNC authentication. Desktop login was not tested.</string>
+    <string name="manager_transport_vnc_trust">This listener did not offer the supported VNC authentication method.</string>
+    <string name="manager_transport_failed">The tunnel or protocol check did not finish. Check the selected service and try again.</string>
+</resources>

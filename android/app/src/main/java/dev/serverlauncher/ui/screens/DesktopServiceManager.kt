@@ -135,6 +135,7 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
                     when (tab) {
                         ManagerTab.Status -> {
                             DesktopManagerStatus(target,visible,os,connected,{ tab = ManagerTab.Setup },{ tab = ManagerTab.Manual })
+                            DesktopTransportCheck(target,session,ready && work == null) { foreground() && work == null }
                             if (work != null) Text(s(R.string.manager_reading),style = Body,color = Muted)
                             else if (failed) Text(s(R.string.manager_read_failed),style = Body,color = Red)
                             else if (connected && visible == null) TextButton(::read,enabled = ready) {

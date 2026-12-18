@@ -28,7 +28,7 @@ data class Route(val page: Page, val tab: Page, val project: String? = null)
 
 private val remoteWorkspacePages = setOf(
     Page.Servers, Page.Console, Page.Commands, Page.Scripts, Page.Docker, Page.Apps, Page.System,
-    Page.Files, Page.Desktop, Page.Services, Page.Listeners, Page.Ports, Page.Http, Page.Devices, Page.Power,
+    Page.Files, Page.Desktop, Page.DesktopServiceManager, Page.Services, Page.Listeners, Page.Ports, Page.Http, Page.Devices, Page.Power,
 )
 
 @Composable
