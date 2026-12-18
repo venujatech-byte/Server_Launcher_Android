@@ -56,6 +56,8 @@ class DesktopServiceManagerRoboTest {
     @Test fun servicesOpensTigerVncManagerWithClearlySelectedDefault() = exercise(rdp = false)
     @Test fun xrdpReadsTheSystemManagerOnlyOnTapAndOnlyForItsCurrentStatusVisit() =
         exercise(rdp = true,readiness = true)
+    @Test fun xrdpSetupChecksOnlyTheRequestedUnitInItsFocusedVisit() =
+        exercise(rdp = true,setupOverrides = true)
     @Test fun vncPasswordTestNeedsAnExplicitMaskedReviewAndClearsItOnFocusLoss() =
         exercise(rdp = false, login = true)
     @Test fun vncStartRequiresAValidDraftAndOneSeparateReview() = exercise(rdp = false,start = true)
@@ -98,7 +100,7 @@ class DesktopServiceManagerRoboTest {
 
     private fun exercise(
         rdp: Boolean, start: Boolean = false, export: ExportCase? = null, control: Boolean = false, login: Boolean = false,
-        vncEvidence: VncEvidence = VncEvidence.Confirmed, readiness: Boolean = false,
+        vncEvidence: VncEvidence = VncEvidence.Confirmed, readiness: Boolean = false, setupOverrides: Boolean = false,
     ) {
         val libraryOverride = "uniffi.component.server_launcher_core.libraryOverride"
         val path = System.getenv("LAUNCHER_HOST_CORE")
@@ -123,6 +125,11 @@ class DesktopServiceManagerRoboTest {
         var managerReads = 0
         var managerState = ManagerReadiness.UNAVAILABLE
         var heldManagerState: CompletableDeferred<ManagerReadiness>? = null
+        val stockUnit = "FragmentPath=/usr/lib/systemd/system/xrdp.service\nSourcePath=\nDropInPaths=\n"
+        val customUnit = stockUnit.replace("DropInPaths=\n","DropInPaths=/fixture/private/override.conf\n")
+        var unitFiles = stockUnit
+        var heldUnitFiles: CompletableDeferred<String>? = null
+        var unitFileReads = 0
         val preparations = AtomicInteger()
         var starts = 0
         var checks = 0
@@ -153,6 +160,15 @@ class DesktopServiceManagerRoboTest {
                 check(readiness && rdp)
                 assertFalse(user)
                 val held = heldManagerState ?: return managerState
+                return withContext(NonCancellable) { held.await() }
+            }
+            override suspend fun unitDetails(user: Boolean, name: String, view: UnitView): String {
+                check(setupOverrides && rdp)
+                assertFalse(user)
+                assertEquals("xrdp.service",name)
+                assertEquals(UnitView.FILES,view)
+                unitFileReads++
+                val held = heldUnitFiles ?: return unitFiles
                 return withContext(NonCancellable) { held.await() }
             }
             override fun prepareVncStart(display: UByte, width: UShort, height: UShort, depth: UByte): ReviewedTask? {
@@ -264,6 +280,92 @@ class DesktopServiceManagerRoboTest {
             assertEquals(0,managerReads)
             if (rdp) ui.onNodeWithText(text(R.string.manager_start_vnc)).assertDoesNotExist()
             else ui.onNodeWithText(text(R.string.service_manager_check)).assertDoesNotExist()
+            if (setupOverrides) {
+                val checkOverrides = text(R.string.manager_xrdp_override_check)
+                val none = text(R.string.manager_xrdp_override_none_reported)
+                val reported = text(R.string.manager_xrdp_override_reported)
+                val unknown = text(R.string.manager_xrdp_override_unknown)
+                fun waitFor(label: String) {
+                    ui.waitUntil(5_000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+                    ui.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+                }
+                fun noResult() = listOf(none,reported,unknown).forEach { ui.onNodeWithText(it).assertDoesNotExist() }
+
+                ui.onNodeWithText(checkOverrides).assertDoesNotExist()
+                tab(R.string.manager_setup)
+                noResult()
+                assertEquals(0,unitFileReads)
+                ui.onNodeWithContentDescription(text(R.string.manager_refresh)).assertIsEnabled().performClick()
+                ui.waitUntil(5_000) { reads == 1 }
+                settle()
+                assertEquals(0,unitFileReads)
+                press(checkOverrides)
+                waitFor(none)
+                assertEquals(1,unitFileReads)
+
+                ui.runOnIdle { unitFiles = customUnit }
+                press(checkOverrides)
+                waitFor(reported)
+                ui.onNodeWithText("/fixture/private/",substring = true).assertDoesNotExist()
+                ui.onNodeWithText(none).assertDoesNotExist()
+                assertEquals(2,unitFileReads)
+                ui.runOnIdle { unitFiles = "DropInPaths=" }
+                press(checkOverrides)
+                waitFor(unknown)
+                assertEquals(3,unitFileReads)
+
+                val oldVisit = CompletableDeferred<String>()
+                ui.runOnIdle { heldUnitFiles = oldVisit }
+                press(checkOverrides)
+                ui.waitUntil(5_000) { unitFileReads == 4 }
+                tab(R.string.manager_host)
+                tab(R.string.manager_setup)
+                ui.runOnIdle { oldVisit.complete(customUnit); heldUnitFiles = null; unitFiles = stockUnit }
+                settle()
+                noResult()
+
+                val button = ui.onNode(hasText(checkOverrides) and hasClickAction()).performScrollTo().assertIsEnabled()
+                val queued = button.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+                val window = Shadow.extract<ShadowViewRootImpl>(root)
+                window.callWindowFocusChanged(false)
+                settle()
+                assertFalse(activity.window.decorView.hasWindowFocus())
+                window.callWindowFocusChanged(true)
+                settle()
+                assertTrue(activity.window.decorView.hasWindowFocus())
+                ui.runOnIdle { queued() }
+                settle()
+                assertEquals(4,unitFileReads)
+                noResult()
+                press(checkOverrides)
+                waitFor(none)
+                assertEquals(5,unitFileReads)
+
+                val oldSession = CompletableDeferred<String>()
+                ui.runOnIdle { heldUnitFiles = oldSession }
+                press(checkOverrides)
+                ui.waitUntil(5_000) { unitFileReads == 6 }
+                val replacement = object : Session(NoHandle) {
+                    override fun connected() = true
+                    override fun retire() = Unit
+                    override suspend fun summary() = Summary("Replacement fixture",1uL,null,null,1uL)
+                }
+                ui.runOnIdle {
+                    val connection = checkNotNull(route)
+                    connection.close()
+                    auth.launch { connection.load(unlocked = true) { _,_ -> replacement } }
+                }
+                ui.waitUntil(5_000) { route?.session === replacement }
+                ui.runOnIdle { oldSession.complete(customUnit) }
+                settle()
+                tab(R.string.manager_setup)
+                noResult()
+                assertEquals(6,unitFileReads)
+                assertEquals(0,managerReads)
+                assertEquals(0,checks)
+                assertTrue(xrdpPrepared.isEmpty())
+                return
+            }
             if (readiness) {
                 val checkManager = text(R.string.service_manager_check)
                 fun waitForLabel(label: Int) {
@@ -706,6 +808,7 @@ class DesktopServiceManagerRoboTest {
             tab(R.string.manager_setup)
             ui.onNodeWithText(text(if (rdp) R.string.manager_provisioning else R.string.manager_vnc_provisioning))
                 .assertIsDisplayed()
+            if (!rdp) ui.onNodeWithText(text(R.string.manager_xrdp_override_check)).assertDoesNotExist()
             tab(R.string.manager_manual)
             press(text(R.string.manager_manual_verify))
             ui.onNodeWithText(text(R.string.manager_manual_verify_hint)).performScrollTo().assertIsDisplayed()
@@ -731,6 +834,7 @@ class DesktopServiceManagerRoboTest {
             assertNull(shadowOf(activity).nextStartedActivity)
         } finally {
             heldManagerState?.complete(ManagerReadiness.OTHER_STATE)
+            heldUnitFiles?.complete("")
             heldXrdp?.complete(TaskResult("","",1u,false))
             blockedLogin?.complete(Unit)
             auth.cancel()

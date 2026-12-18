@@ -55,6 +55,27 @@ class XrdpControlSpecTest {
         }
     }
 
+    @Test fun unitOverrideClueRequiresCompleteBoundedMetadata() {
+        val expectedPath = "/usr/lib/systemd/system/xrdp.service"
+        val stock = "FragmentPath=$expectedPath\nSourcePath=\nDropInPaths=\n"
+        assertEquals(XrdpUnitOverrides.NoneReported,xrdpUnitOverrides(stock))
+        assertEquals(XrdpUnitOverrides.NoneReported,
+            xrdpUnitOverrides("DropInPaths=\nFragmentPath=/lib/systemd/system/xrdp.service\nSourcePath=\n"))
+        for (raw in listOf(
+            stock.replace(expectedPath,"/etc/systemd/system/xrdp.service"),
+            stock.replace("DropInPaths=\n","DropInPaths=/etc/systemd/system/xrdp.service.d/extra.conf\n"),
+            stock.replace("SourcePath=\n","SourcePath=/etc/init.d/xrdp\n"),
+        )) assertEquals(XrdpUnitOverrides.Reported,xrdpUnitOverrides(raw))
+        for (raw in listOf(
+            "",stock.trimEnd(),stock + "\n",stock.replace("SourcePath=\n",""),
+            stock.replace("DropInPaths=\n",""),stock.replace("SourcePath=","SourcePath"),
+            stock.replace(expectedPath,""),stock.replace(expectedPath,"relative"),
+            stock.replace("DropInPaths=\n","DropInPaths= \n"),stock + "SourcePath=\n",
+            stock + "Unrequested=/different/path\n",stock.replace("=\n","=\r\n"),
+            stock.replace("SourcePath=\n","SourcePath=/example/" + "x".repeat(4096) + "\n"),
+        )) assertEquals(XrdpUnitOverrides.Unknown,xrdpUnitOverrides(raw))
+    }
+
     private fun observed(state: DesktopUnitState, listener: DesktopListenerState) =
         DesktopServiceStatus(3389u,false,false,state,DesktopUnitState.ACTIVE,XfceSessionVisibility(false,false),listener)
 }

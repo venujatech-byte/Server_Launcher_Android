@@ -15,4 +15,8 @@
     <string name="manager_xrdp_history_inactive">The xrdp unit was observed inactive. Desktop login was not tested.</string>
     <string name="manager_xrdp_history_unconfirmed">Outcome not confirmed.</string>
     <string name="manager_xrdp_history_this_visit">Latest reviewed xrdp outcome for this manager visit.</string>
+    <string name="manager_xrdp_override_check">Check xrdp unit overrides</string>
+    <string name="manager_xrdp_override_reported">Systemd reported a nonstandard unit path or an override for xrdp.service. Review the service configuration on the host.</string>
+    <string name="manager_xrdp_override_none_reported">Systemd reported the expected unit path and no overrides for xrdp.service. Package integrity and service options were not checked.</string>
+    <string name="manager_xrdp_override_unknown">Could not confirm the override information for xrdp.service.</string>
 </resources>

@@ -65,8 +65,10 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
         val scope = rememberCoroutineScope()
         var tab by remember { mutableStateOf(ManagerTab.Status) }
         var statusVisit by remember { mutableStateOf(Any()) }
+        var setupVisit by remember { mutableStateOf(Any()) }
         fun selectTab(next: ManagerTab) {
             if (tab == ManagerTab.Status && next != tab) statusVisit = Any()
+            if (tab == ManagerTab.Setup && next != tab) setupVisit = Any()
             tab = next
         }
         var startVnc by remember { mutableStateOf(false) }
@@ -92,6 +94,7 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
             task?.cancel()
         }
         fun clearScope() {
+            setupVisit = Any()
             lastXrdp = null
             clear()
         }
@@ -231,7 +234,18 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
                                     }
                                 }
                                 ManagerTab.Host -> DesktopManagerHost(config,pin,visible,os,uptime,connected)
-                                ManagerTab.Setup -> DesktopManagerSetup(target,visible,os) { selectTab(ManagerTab.Manual) }
+                                ManagerTab.Setup -> {
+                                    DesktopManagerSetup(target,visible,os) { selectTab(ManagerTab.Manual) }
+                                    if (target.rdp && ready && work == null) {
+                                        val visit = setupVisit
+                                        key(visit) {
+                                            XrdpUnitOverrideCheck(a) {
+                                                setupVisit === visit && tab == ManagerTab.Setup && work == null &&
+                                                    foreground() && view.isAttachedToWindow && window.isWindowFocused
+                                            }
+                                        }
+                                    }
+                                }
                                 ManagerTab.Manual -> DesktopManagerManual(target)
                                 ManagerTab.History -> if (target.rdp) {
                                     DesktopXrdpHistory(lastXrdp.takeIf { ready &&
