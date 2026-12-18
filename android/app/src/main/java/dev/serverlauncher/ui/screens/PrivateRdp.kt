@@ -83,10 +83,9 @@ private fun RdpLogin(
 ) {
     val user = remember { TextFieldState(run.defaults.account.orEmpty()) }
     val secret = remember { TextFieldState() }
-    var size by remember { mutableStateOf(run.defaults.size) }
-    var custom by remember { mutableStateOf(false) }
-    var width by remember { mutableStateOf("") }
-    var height by remember { mutableStateOf("") }
+    val size = remember(run) {
+        RdpSizeDraft(run.defaults.size,run.defaults.customSize.takeIf { run.allowsCustomSize })
+    }
     var control by remember { mutableStateOf(false) }
     var images by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
@@ -99,7 +98,6 @@ private fun RdpLogin(
     val view = LocalView.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val valid = validRdpAccount(planned?.user ?: user.text)
-    val labels = remember { RdpSize.entries.map { it.width.toString() + "×" + it.height } }
     Text(groupedFingerprint(pin),style = Mono,color = Muted)
     TextButton(change) { Text(s(if (planned == null) R.string.rdp_change_pin else R.string.rdp_offer_change_pin)) }
     Text(s(R.string.rdp_single_use),style = Body,color = Muted)
@@ -121,41 +119,17 @@ private fun RdpLogin(
     }
     Text(s(R.string.rdp_account_hint),style = Body,color = if (!valid && user.text.isNotEmpty()) Orange else Muted)
     if (invalid) Text(s(R.string.rdp_secret_invalid),style = Body,color = Red)
-    SectionHeader(s(R.string.rdp_size))
-    val options = if (run.allowsCustomSize) labels + s(R.string.rdp_custom_size) else labels
-    SegmentedTabs(options,if (custom) labels.size else size.ordinal) { choice ->
-        if (choice < labels.size) {
-            size = RdpSize.entries[choice]
-            custom = false
-        } else if (run.allowsCustomSize && !custom) {
-            width = size.width.toString()
-            height = size.height.toString()
-            custom = true
-        }
-    }
-    fun requestedSize() = if (custom && run.allowsCustomSize) RdpCustomSize.parse(width,height) else null
-    val sizeValid = !custom || requestedSize() != null
-    if (custom) {
-        Rows {
-            FieldRow(s(R.string.rdp_custom_width),width,onValue = { value ->
-                if (value.length <= 4 && value.all { it in '0'..'9' }) width = value
-            })
-            FieldRow(s(R.string.rdp_custom_height),height,last = true,onValue = { value ->
-                if (value.length <= 4 && value.all { it in '0'..'9' }) height = value
-            })
-        }
-        Text(s(R.string.rdp_custom_size_hint),style = Body,color = if (sizeValid) Muted else Orange)
-    }
+    RdpSizeFields(size,allowCustom = run.allowsCustomSize)
     val button = when {
         run.document != null -> R.string.rdp_review_file
         control -> R.string.vnc_start_control
         else -> R.string.vnc_start_view
     }
     BottomActions(s(button),{
-        val fixedSize = requestedSize()
+        val fixedSize = size.requested.takeIf { run.allowsCustomSize }
         if (stillApproved() && validRdpAccount(planned?.user ?: user.text) && !run.started &&
-            (!custom || fixedSize != null) &&
-            (planned == null && !custom || view.hasWindowFocus() && lifecycle.currentState == Lifecycle.State.RESUMED)) {
+            (!size.custom || fixedSize != null) &&
+            (planned == null && !size.custom || view.hasWindowFocus() && lifecycle.currentState == Lifecycle.State.RESUMED)) {
             val principal = planned?.user ?: user.text.toString()
             val bytes = rdpPasswordBytes(secret.text)
             secret.forgetSecret()
@@ -167,9 +141,9 @@ private fun RdpLogin(
                     images -> RdpImageMode.PREVIEW
                     else -> RdpImageMode.OFF
                 }
-                run.startRdp(pin,principal,bytes,size,control,security,sharing,audio,imageMode,customSize = fixedSize)
+                run.startRdp(pin,principal,bytes,size.preset,control,security,sharing,audio,imageMode,customSize = fixedSize)
                 if (run.started) record(ActivityResultCode.Started)
             }
         }
-    },enabled = valid && secret.text.isNotEmpty() && sizeValid)
+    },enabled = valid && secret.text.isNotEmpty() && size.valid)
 }

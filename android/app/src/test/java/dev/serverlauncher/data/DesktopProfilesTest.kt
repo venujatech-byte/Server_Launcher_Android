@@ -66,6 +66,43 @@ class DesktopProfilesTest {
         assertThrows(IllegalArgumentException::class.java) { rdp.copy(port = 22) }
     }
 
+    @Test fun optionalFixedSizeDecodesAndFallsBackWithoutRewritingTheNotebook() {
+        val pin = "SHA256:" + "A".repeat(43)
+        val binding = checkNotNull(viewerHostBinding("active","host.test",22,"demo",pin,true))
+        val other = checkNotNull(viewerHostBinding("active","host.test",2222,"demo",pin,true))
+        val preset = HostViewerSettings(ViewerProtocol.RDP,binding,3389,rdpSize = RdpSize.Wide)
+        val fixed = checkNotNull(RdpCustomSize.parse("1200","800"))
+        val original = """{"schema":1,"items":[],"viewerSettings":[{"protocol":"RDP","binding":"$binding","port":3389,"rdpSize":"Wide"}]}"""
+        var stored: String? = original
+        var writes = 0
+        val book = DesktopBook("active",{ _,_ -> stored },{ _,_,expected,next ->
+            check(stored == expected)
+            writes++
+            stored = next
+        })
+        val legacy = book.load()
+        assertEquals(preset,legacy.profiles.settings(ViewerProtocol.RDP,binding))
+        assertNull(legacy.profiles.settings(ViewerProtocol.RDP,binding)?.customRdpSize)
+        for (value in listOf("[1200,800]","[1201,800]","[1200,1201]","[1200.0,800]",
+            "[\"1200\",800]","[1200,null]","[1200]","[1200,800,1]","[]","{}","true","null")) {
+            val raw = original.replace("\"rdpSize\":\"Wide\"","\"rdpSize\":\"Wide\",\"fixedRdp\":$value")
+            stored = raw
+            val loaded = book.load()
+            assertEquals(raw,loaded.source)
+            assertEquals(raw,stored)
+            assertEquals(0,writes)
+            assertNull(loaded.profiles.settings(ViewerProtocol.RDP,other))
+            val settings = checkNotNull(loaded.profiles.settings(ViewerProtocol.RDP,binding))
+            assertEquals(RdpSize.Wide,settings.rdpSize)
+            assertEquals(if (value == "[1200,800]") fixed else null,settings.customRdpSize)
+            assertEquals(if (value == "[1200,800]") preset.withCustomRdpSize(fixed) else preset,settings)
+        }
+        val saved = book.saveSettings(book.load(),preset.withCustomRdpSize(fixed))
+        assertEquals(fixed,saved.profiles.settings(ViewerProtocol.RDP,binding)?.customRdpSize)
+        assertTrue(checkNotNull(stored).contains("\"fixedRdp\":[1200,800]"))
+        assertEquals(1,writes)
+    }
+
     @Test fun invalidNamesEndpointsAndCrossProtocolSettingsAreRejected() {
         listOf(""," foo","a/b","line\nbreak","x".repeat(49)).forEach { nickname ->
             assertThrows(IllegalArgumentException::class.java) { desktop.copy(nickname = nickname) }

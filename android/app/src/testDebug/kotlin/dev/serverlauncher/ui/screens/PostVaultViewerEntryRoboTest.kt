@@ -5,7 +5,9 @@ import android.net.Uri
 import android.os.Looper
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -13,9 +15,11 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.fragment.app.FragmentActivity
 import dev.serverlauncher.R
 import dev.serverlauncher.data.Connection
+import dev.serverlauncher.data.DesktopBook
 import dev.serverlauncher.ui.nav.LauncherPreferences
 import dev.serverlauncher.ui.nav.Shell
 import java.io.File
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -107,6 +111,8 @@ class PostVaultViewerEntryRoboTest {
     @Test fun overviewOpensBuiltInRdpWithoutExternalViewer() = exercise(rdp = true)
     @Test fun overviewRdpCustomSizeRequiresValidDimensionsAndExplicitConnect() =
         exercise(rdp = true,customRdp = 1200 to 800)
+    @Test fun savedHostCustomRdpSizePrefillsTheReopenedExplicitReview() =
+        exercise(rdp = true,savedCustomRdp = 1200 to 800)
     @Test fun overviewOpensBuiltInVncWithoutExternalViewer() = exercise(rdp = false)
     @Test fun overviewVncDisplayChangesTheDraftPortOnlyOnRequest() = exercise(rdp = false, displayNumber = 1)
 
@@ -114,7 +120,7 @@ class PostVaultViewerEntryRoboTest {
     @Test fun ordinaryBuiltInVncScrollIsDeliberateAndBounded() = exercise(rdp = false, input = true)
 
     private fun exercise(rdp: Boolean, input: Boolean = false, displayNumber: Int? = null,
-                         customRdp: Pair<Int,Int>? = null) {
+                         customRdp: Pair<Int,Int>? = null, savedCustomRdp: Pair<Int,Int>? = null) {
         val key = "uniffi.component.server_launcher_core.libraryOverride"
         val path = System.getenv("LAUNCHER_HOST_CORE")
         assumeTrue("Optional host library for the Shell's activity journal", !path.isNullOrBlank())
@@ -130,7 +136,21 @@ class PostVaultViewerEntryRoboTest {
             servers = emptyList(),identities = emptyMap(),pins = mapOf(cfg.id to pin))
         var route: Connection? = null
         val expectedVncPort = 5900 + (displayNumber ?: 0)
-        val transport = Owner(input,expectedVncPort,customRdp ?: (1024 to 768))
+        val transport = Owner(input,expectedVncPort,savedCustomRdp ?: customRdp ?: (1024 to 768))
+        val stored = AtomicReference<String?>(null)
+        val fixtureBook: (String) -> DesktopBook = { workspace ->
+            check(workspace == cfg.id)
+            DesktopBook(workspace,{ ws,key ->
+                check(ws == workspace && key == "desktop")
+                stored.get()
+            },{ ws,key,expected,next ->
+                check(ws == workspace && key == "desktop")
+                synchronized(stored) {
+                    check(stored.get() == expected)
+                    stored.set(next)
+                }
+            })
+        }
         val auth = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         fun settle() {
             shadowOf(Looper.getMainLooper()).idle()
@@ -150,8 +170,13 @@ class PostVaultViewerEntryRoboTest {
             assertNull(external.resolveActivity(activity.packageManager))
             val preferences = LauncherPreferences(null)
             activity.setContent {
-                Shell(emptyList(),linked = false,initial = workspaces,preferences = preferences,
-                    observeConnection = { route = it })
+                if (savedCustomRdp == null)
+                    Shell(emptyList(),linked = false,initial = workspaces,preferences = preferences,
+                        observeConnection = { route = it })
+                else CompositionLocalProvider(LocalHostDesktopBook provides fixtureBook) {
+                    Shell(emptyList(),linked = false,initial = workspaces,preferences = preferences,
+                        observeConnection = { route = it })
+                }
             }
             settle()
             Shadow.extract<ShadowViewRootImpl>(checkNotNull(activity.window.decorView.parent)).callWindowFocusChanged(true)
@@ -168,8 +193,52 @@ class PostVaultViewerEntryRoboTest {
                 }
             }
             ui.waitUntil(5_000) { route?.session === transport }
-            press(R.string.desktop)
-            if (!rdp) press(R.string.vnc)
+            fun sizeField(id: Int, dialog: Boolean = false): SemanticsNodeInteraction {
+                val field = hasContentDescription(activity.getString(id)) and hasSetTextAction()
+                return ui.onNode(field and if (dialog) hasAnyAncestor(isDialog()) else !hasAnyAncestor(isDialog()))
+            }
+            if (savedCustomRdp == null) {
+                press(R.string.desktop)
+                if (!rdp) press(R.string.vnc)
+            } else {
+                fun openEditor() {
+                    press(R.string.edit_remote)
+                    ui.onNode(hasText(activity.getString(R.string.rdp)) and
+                        SemanticsMatcher.expectValue(SemanticsProperties.Role,Role.Tab))
+                        .performScrollTo().assertIsDisplayed().performClick()
+                    settle()
+                    press(R.string.host_desktop_load)
+                    ui.waitUntil(5_000) {
+                        shadowOf(Looper.getMainLooper()).idle()
+                        ui.onAllNodesWithText(activity.getString(R.string.host_desktop_save))
+                            .fetchSemanticsNodes().isNotEmpty()
+                    }
+                }
+                openEditor()
+                press(R.string.rdp_custom_size)
+                val save = action(activity.getString(R.string.host_desktop_save))
+                sizeField(R.string.rdp_custom_width).performScrollTo().performTextReplacement("1201")
+                settle()
+                save.performScrollTo().assertIsNotEnabled()
+                assertNull(stored.get())
+                sizeField(R.string.rdp_custom_width).performScrollTo().performTextReplacement(savedCustomRdp.first.toString())
+                sizeField(R.string.rdp_custom_height).performScrollTo().performTextReplacement(savedCustomRdp.second.toString())
+                settle()
+                save.performScrollTo().assertIsEnabled().performClick()
+                ui.waitUntil(5_000) { stored.get()?.contains("\"fixedRdp\"") == true }
+                settle()
+                ui.onNode(hasContentDescription(activity.getString(R.string.back)) and hasClickAction()).performClick()
+                settle()
+                openEditor()
+                ui.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    ui.onAllNodesWithContentDescription(activity.getString(R.string.rdp_custom_width))
+                        .fetchSemanticsNodes().isNotEmpty()
+                }
+                sizeField(R.string.rdp_custom_width).performScrollTo().assertTextEquals(savedCustomRdp.first.toString())
+                sizeField(R.string.rdp_custom_height).performScrollTo().assertTextEquals(savedCustomRdp.second.toString())
+                assertEquals(0,transport.calls)
+            }
             val builtin = activity.getString(R.string.viewer_builtin_open,
                 activity.getString(if (rdp) R.string.rdp else R.string.vnc))
             if (displayNumber != null) {
@@ -216,6 +285,11 @@ class PostVaultViewerEntryRoboTest {
                 ui.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement("12".repeat(32))
                 press(R.string.rdp_confirm_pin)
                 credentials[0].performTextInput("demo")
+                if (savedCustomRdp != null) {
+                    sizeField(R.string.rdp_custom_width,true).performScrollTo().assertTextEquals(savedCustomRdp.first.toString())
+                    sizeField(R.string.rdp_custom_height,true).performScrollTo().assertTextEquals(savedCustomRdp.second.toString())
+                    assertEquals(0,transport.calls)
+                }
             }
             credentials[if (rdp) 1 else 0].performTextInput("test")
             if (input) press(R.string.vnc_control)

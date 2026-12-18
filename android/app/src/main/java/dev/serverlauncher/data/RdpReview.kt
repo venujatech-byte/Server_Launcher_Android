@@ -4,8 +4,9 @@ internal enum class RdpSize(val width: UShort, val height: UShort) {
     Small(800u,600u), Standard(1024u,768u), Wide(1280u,720u)
 }
 
-/** A one-session size; matches the bounds of native RDP Login::new. */
-internal class RdpCustomSize private constructor(val width: UShort, val height: UShort) {
+/** A requested fixed size; matches the bounds of native RDP Login::new. */
+@ConsistentCopyVisibility
+internal data class RdpCustomSize private constructor(val width: UShort, val height: UShort) {
     companion object {
         fun parse(width: String, height: String): RdpCustomSize? {
             fun pixels(value: String) = value.takeIf { it.length in 1..4 && it.all { c -> c in '0'..'9' } }?.toInt()
