@@ -10,7 +10,16 @@ use crate::{
 use std::sync::Arc;
 
 fn socket_denied(result: &TaskResult) -> bool {
-    result.exit_code != 0 && !result.truncated && result.stderr.lines().any(|line| {
+    if result.exit_code == 0 || result.truncated {
+        return false;
+    }
+    // Docker CLI v29.1.2 omits the nested dial error for os.ErrPermission.
+    const API_DENIED: &str =
+        "permission denied while trying to connect to the docker API at unix:///var/run/docker.sock\n";
+    if result.exit_code == 1 && result.stderr == API_DENIED {
+        return true;
+    }
+    result.stderr.lines().any(|line| {
         let line = line.to_ascii_lowercase();
         line.ends_with("dial unix /var/run/docker.sock: connect: permission denied")
             || line
@@ -156,6 +165,44 @@ fn requires_the_fixed_socket_permission_error_before_a_sudo_probe() {
     );
     assert!(elevated("docker version").is_none());
     assert!(!derived.contains("sudo -S"));
+}
+
+#[test]
+fn recognizes_only_the_exact_modern_api_socket_denial() {
+    const DENIED: &str =
+        "permission denied while trying to connect to the docker API at unix:///var/run/docker.sock\n";
+    let mut result = TaskResult {
+        // Docker version may print the first part of its format before returning the API error.
+        stdout: "{\"Server.Version\":\n".into(),
+        stderr: DENIED.into(),
+        exit_code: 1,
+        truncated: false,
+    };
+    assert!(socket_denied(&result));
+    for exit_code in [0, 2, 137] {
+        result.exit_code = exit_code;
+        assert!(!socket_denied(&result));
+    }
+    result.exit_code = 1;
+    result.truncated = true;
+    assert!(!socket_denied(&result));
+    result.truncated = false;
+    for stderr in [
+        DENIED.trim_end().to_owned(),
+        DENIED.replace('\n', "\r\n"),
+        format!(" {DENIED}"),
+        format!("{DENIED}another error\n"),
+        DENIED.replace("docker.sock", "docker.sock.other"),
+        DENIED.replace("/var/run/", "/run/user/1000/"),
+        DENIED.replace("unix:///var/run/docker.sock", "tcp://127.0.0.1:2375"),
+        DENIED.replace("permission denied", "connection refused"),
+    ] {
+        result.stderr = stderr;
+        assert!(!socket_denied(&result), "{:?}", result.stderr);
+    }
+    result.stderr.clear();
+    result.stdout = DENIED.into();
+    assert!(!socket_denied(&result));
 }
 
 #[test]
