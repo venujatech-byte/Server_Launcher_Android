@@ -379,12 +379,50 @@ class SftpFolderHistoryRoboTest {
             focus(root,true)
             ui.runOnIdle { assertTrue(moves.isEmpty()) }
             val paste = ui.onNode(hasContentDescription(activity.getString(R.string.explorer_paste)) and hasClickAction())
-            click(paste)
             val confirm = ui.onNode(hasText(activity.getString(R.string.file_confirm)) and hasClickAction() and hasAnyAncestor(isDialog()))
-            confirm.assertIsNotEnabled()
-            ui.runOnIdle { assertTrue(moves.isEmpty()) }
-            ui.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement("moved.txt")
-            settle()
+            val back = ui.onNode(hasText(activity.getString(R.string.back)) and hasClickAction() and hasAnyAncestor(isDialog()))
+            fun beginPaste(name: String): Any {
+                click(paste)
+                val dialogRoot = checkNotNull(ShadowDialog.getLatestDialog()?.window?.decorView?.parent)
+                focus(dialogRoot,true)
+                confirm.assertIsNotEnabled()
+                ui.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement(name)
+                settle()
+                confirm.assertIsEnabled()
+                ui.runOnIdle { assertTrue(moves.isEmpty()) }
+                return dialogRoot
+            }
+            beginPaste("canceled.txt")
+            val canceledConfirm = confirm.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+            val canceledBack = back.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+            click(back)
+            focus(root,true)
+            ui.runOnIdle {
+                canceledConfirm()
+                assertTrue(moves.isEmpty())
+            }
+            confirm.assertDoesNotExist()
+            paste.assertIsEnabled()
+
+            val blurredRoot = beginPaste("blurred.txt")
+            ui.runOnIdle {
+                canceledBack()
+                canceledConfirm()
+                assertTrue(moves.isEmpty())
+            }
+            confirm.assertIsEnabled()
+            val blurredConfirm = confirm.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+            focus(blurredRoot,false)
+            assertEquals(Lifecycle.State.RESUMED,activity.lifecycle.currentState)
+            focus(root,true)
+            ui.runOnIdle {
+                blurredConfirm()
+                assertTrue(moves.isEmpty())
+            }
+            confirm.assertDoesNotExist()
+            paste.assertIsEnabled()
+
+            beginPaste("moved.txt")
             click(confirm)
             ui.runOnIdle { assertEquals(listOf("moved.txt"),moves) }
             ui.onNodeWithText("moved.txt").assertIsDisplayed()

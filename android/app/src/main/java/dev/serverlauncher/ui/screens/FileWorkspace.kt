@@ -39,6 +39,7 @@ private fun DocumentTransfer.row() = TransferRow(name,when (this) {
 internal class FilePasteReview(
     val file: ReviewedFile, val folder: String, val cut: Boolean,
     internal val owner: Session, internal val source: Any, internal val directory: RemoteDirectory,
+    internal val ticket: Long,
 ) {
     override fun toString() = "FilePasteReview"
 }
@@ -105,12 +106,14 @@ internal class FileWorkspace(
     fun preparePaste(owner: Session): FilePasteReview? {
         val clip = fileClipboard ?: return null
         val target = directory ?: return null
-        if (!ownsListing(owner) || clip.owner !== owner || tab != 0 || busy) return null
-        return FilePasteReview(clip.file,target.path,clip.cut,owner,clip,target)
+        val ticket = VaultLease.owners.state.value.id
+        if (!VaultLease.current(ticket) || !ownsListing(owner) || clip.owner !== owner || tab != 0 || busy) return null
+        return FilePasteReview(clip.file,target.path,clip.cut,owner,clip,target,ticket)
     }
 
     fun canApprovePaste(owner: Session, review: FilePasteReview, name: String): Boolean =
-        !busy && tab == 0 && ownsListing(owner) && review.owner === owner && fileClipboard === review.source &&
+        !busy && tab == 0 && VaultLease.current(review.ticket) &&
+            ownsListing(owner) && review.owner === owner && fileClipboard === review.source &&
             directory === review.directory && validDestination(review.folder,name) &&
             (review.folder != review.file.folder || name != review.file.entry.name) && name !in existing(review.folder)
 

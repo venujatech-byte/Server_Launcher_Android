@@ -147,7 +147,11 @@ internal fun ColumnScope.RemoteFiles(
             create = false
             if (inFolder() && state.ownsListing(owner)) state.newFolder(folder.path,name)
         }
-        stagedPaste != null -> SftpPasteReview(state,owner,endpoint,stagedPaste) { paste = null }
+        stagedPaste != null -> key(stagedPaste) {
+            SftpPasteReview(state,owner,endpoint,stagedPaste,{ paste === stagedPaste }) {
+                if (paste === stagedPaste) paste = null
+            }
+        }
         activeDetail != null && reviewedChange != null ->
             SftpFileReview(state,owner,endpoint,activeDetail,reviewedChange,{ change = null }) {
                 change = null; detail = null
