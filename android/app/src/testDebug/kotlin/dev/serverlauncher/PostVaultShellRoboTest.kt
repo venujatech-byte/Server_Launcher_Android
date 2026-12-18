@@ -328,7 +328,7 @@ class PostVaultShellRoboTest {
             servers = emptyList(),identities = emptyMap(),pins = emptyMap())
         val preferences = LauncherPreferences(null).apply { startup(Page.Home,connect = false,check = false) }
         render {
-            SecureWindow() // Same default capture policy as the real post-vault launcher.
+            SecureWindow() // Explicit screenshot blocking does not prevent a safe report.
             Shell(emptyList(),linked = false,initial = fixture,preferences = preferences)
         }
         fun mainSecure() = activity.window.attributes.flags and FLAG_SECURE != 0
@@ -511,6 +511,7 @@ class PostVaultShellRoboTest {
         val host = HostConfig("fixture", "Saved host fixture", "host.test.invalid", 22u,
             "demo", "", true, false, 30u, true)
         show(host)
+        assertEquals(0, activity.window.attributes.flags and FLAG_SECURE)
         ui.onNode(hasText(host.name) and heading).assertIsDisplayed()
         ui.onNodeWithText(text(R.string.verify_host)).assertDoesNotExist()
         press(R.string.ssh_enter_password)
@@ -525,5 +526,7 @@ class PostVaultShellRoboTest {
         press(R.string.cancel_run)
         assertNull(shadowOf(activity).nextStartedActivity)
         ui.onNode(hasText(host.name) and heading).assertIsDisplayed()
+        openSettings()
+        assertEquals(0, activity.window.attributes.flags and FLAG_SECURE)
     }
 }

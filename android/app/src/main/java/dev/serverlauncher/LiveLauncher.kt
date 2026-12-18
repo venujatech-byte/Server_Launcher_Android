@@ -60,8 +60,9 @@ fun LiveLauncher() {
     }
 
     val access = key(lease.id) { rememberDeviceAccess { if (prefs.requiresLock) retire() } }
-    if (prefs.requiresLock || factorPrompt || prefs.hidePreviews || lease.phase == VaultOwners.Phase.Unavailable)
-        SecureWindow()
+    if (prefs.blockScreenshots || factorPrompt ||
+        (prefs.requiresLock && (initial == null || !VaultLease.current(ticket))) ||
+        lease.phase == VaultOwners.Phase.Unavailable) SecureWindow()
 
     DisposableEffect(activity, prefs) {
         val observer = LifecycleEventObserver { _, event ->

@@ -78,17 +78,17 @@ class LauncherPreferences internal constructor(private val prefs: SharedPreferen
 
     var appLock by mutableStateOf(prefs?.getBoolean("protection", false) == true)
         private set
-    var hidePreviews by mutableStateOf(prefs?.getBoolean("private", true) != false)
+    var blockScreenshots by mutableStateOf(prefs?.getBoolean("private", false) == true)
         private set
     var idleMinutes by mutableIntStateOf(prefs?.getInt("idle", 5)?.takeIf { it in listOf(1, 5, 15) } ?: 5)
         private set
 
-    internal fun protection(enabled: Boolean, hidden: Boolean, minutes: Int): Boolean {
+    internal fun protection(enabled: Boolean, blockCapture: Boolean, minutes: Int): Boolean {
         require(minutes in listOf(1, 5, 15))
-        if (prefs == null || !prefs.edit().putBoolean("protection", enabled).putBoolean("private", hidden)
+        if (prefs == null || !prefs.edit().putBoolean("protection", enabled).putBoolean("private", blockCapture)
                 .putInt("idle", minutes).commit()) return false
         appLock = enabled
-        hidePreviews = hidden
+        blockScreenshots = blockCapture
         idleMinutes = minutes
         return true
     }

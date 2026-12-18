@@ -19,6 +19,15 @@ internal val protectedDialogPolicy =
 
 // Effects run on the UI thread. Navigation can briefly compose two screens in the same window.
 private val owners = WeakHashMap<Window, Int>()
+private val recoveryWindows = WeakHashMap<Window, Boolean>()
+
+// A departing recovery screen may still be the last rendered frame.
+internal fun Window.latchRecoveryCapture() {
+    addFlags(FLAG_SECURE)
+    recoveryWindows[this] = true
+}
+
+internal val Window.recoveryCaptureLatched get() = recoveryWindows[this] == true
 
 @Composable
 internal fun SecureWindow() {
@@ -36,7 +45,7 @@ internal fun SecureWindow() {
                 val remaining = checkNotNull(owners[window]) - 1
                 if (remaining == 0) {
                     owners.remove(window)
-                    window.clearFlags(FLAG_SECURE)
+                    if (!window.recoveryCaptureLatched) window.clearFlags(FLAG_SECURE)
                 } else owners[window] = remaining
             }
         }

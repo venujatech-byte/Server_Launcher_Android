@@ -1,8 +1,8 @@
 <resources>
     <string name="guard_app_lock">App lock</string>
     <string name="guard_app_detail">Check your device credential when opening or returning to the app. This protects the interface, not a separate vault password.</string>
-    <string name="guard_hide">Hide sensitive previews</string>
-    <string name="guard_hide_detail">Block screen captures and recent-app previews. Always on with app lock.</string>
+    <string name="guard_hide">Block ordinary screenshots</string>
+    <string name="guard_hide_detail">Also block screenshots on ordinary screens. Sensitive screens stay protected.</string>
     <string name="guard_idle">Lock when inactive</string>
     <string name="guard_minutes">%1$d min</string>
     <string name="guard_lock">Lock now</string>

@@ -82,7 +82,7 @@ fun VaultSecurity(onBack: () -> Unit, onRelock: () -> Unit, canChange: Boolean) 
         val version = revision
         if (action == VaultStep.Save) {
             if (display == null) {
-                val secure = window != null && window.attributes.flags and FLAG_SECURE != 0
+                val secure = window != null && window.recoveryCaptureLatched && window.attributes.flags and FLAG_SECURE != 0
                 if (secure) {
                     try {
                         display = checkNotNull(review).reveal()
@@ -120,7 +120,7 @@ fun VaultSecurity(onBack: () -> Unit, onRelock: () -> Unit, canChange: Boolean) 
                             }
                             if (allowed && version == revision && step == action) {
                                 // Keep this review window secure until it closes; its last frame may contain the key.
-                                if (reviewCaptureEnabled) checkNotNull(window).addFlags(FLAG_SECURE)
+                                checkNotNull(window).latchRecoveryCapture()
                                 review = checkNotNull(proposal)
                                 proposal = null
                                 step = VaultStep.Save
@@ -188,7 +188,7 @@ fun VaultSecurity(onBack: () -> Unit, onRelock: () -> Unit, canChange: Boolean) 
         }
     }) {
         VaultNotice(form.notice)
-        if (reviewCaptureEnabled && window != null && window.attributes.flags and FLAG_SECURE != 0) {
+        if (window?.recoveryCaptureLatched == true) {
             InfoBanner(Tone.Info, s(R.string.ui_review_recovery_title), s(R.string.ui_review_reopen_screenshots))
             Spacer(Modifier.height(14.dp))
         }

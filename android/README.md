@@ -41,15 +41,17 @@ The [capability matrix](docs/CAPABILITIES.md) maps the 177 design references to 
 | Activity logs | Filter and export bounded per-workspace event metadata. Command output stays in its own tool, not in the activity history. Opt in to encrypted retention if needed. |
 | Security and backups | Start on **This phone** with no work in flight. Read [backup scope and recovery](../docs/android-vault.md) before enabling a passphrase, replacing data or resetting the device. An Android portable document is not a desktop backup. |
 
-## Screenshot-safe diagnostics
+## Screenshots and safe diagnostics
+
+The normal app allows Android screenshots on ordinary screens by default, including Home and Settings after unlocking. Sensitive views such as passwords, the recovery key, remote desktop content and terminal output stay protected. **Settings → Security → Block ordinary screenshots** opts out for ordinary screens too. An existing enabled capture preference is kept. After a recovery-key review, close and reopen the app to take screenshots again.
 
 Open **Home → Settings → Diagnostics → Open screenshot-safe report**. The separate window shows the same app version and Android release/SDK rows as Diagnostics, without workspace or connection status, commands, paths or logs. You can take a normal Android screenshot there. Opening the report does not change capture protection elsewhere. Close it with **Close report** or Back; leaving the app closes the report. If App Lock is on, returning can require unlocking as usual.
 
 If the launcher catches a required-component failure, its blocked startup screen can open the same report with a fixed error category. Workspace access stays blocked for the current app process. No vault reset, export, or alternative unlock is performed.
 
-**Keyboard shortcuts** and the **Appearance** presets also have **Open screenshot view** when App Lock and the vault password are off. The separate screen reuses the actual layouts read-only. It excludes the custom color editor, search text, startup choices and all workspace details, and closes if its window loses focus or you leave it. It does not enable screenshots for other live screens.
+**Keyboard shortcuts** and the **Appearance** presets also have **Open screenshot view** when App Lock and the vault password are off. The separate screen reuses the actual layouts read-only. It excludes the custom color editor, search text, startup choices and all workspace details, and closes if its window loses focus or you leave it. These read-only views do not override your capture preference on the live screens.
 
-Android 13 and later suppress task-switcher snapshots for both windows. On older Android versions these separate windows may appear in recents with only the limited content above. Main-window protection is unchanged. No in-app screenshot view can help with a crash that prevents the app from opening.
+Android 13 and later suppress task-switcher snapshots independently of normal screenshots. On older Android versions, ordinary or screenshot-safe screens may appear in the task switcher. Sensitive screens still use Android’s secure window flag. No in-app screenshot view can help with a crash that prevents the app from opening.
 
 ## Offline verification
 
