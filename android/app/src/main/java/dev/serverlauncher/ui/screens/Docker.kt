@@ -3,18 +3,22 @@ package dev.serverlauncher.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource as s
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
@@ -140,6 +144,9 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
                 else listOf(s(R.string.engine_all_containers), s(R.string.engine_active))
                 SegmentedTabs(labels, if (filtered) 1 else 0) { filtered = it == 1 }
             }
+            if (page == EnginePage.Logs) ContainerLogControls(follow,{ follow = it },visible.isNotEmpty()) {
+                save(visible.joinToString("\n") { "${it.subtitle} [${it.state}] ${readableOutput(it.title)}" })
+            }
             LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(vertical = 8.dp)) {
                 item {
@@ -183,10 +190,9 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
                         Rows { ListRow(R.drawable.ic_network,s(R.string.engine_view_attachments),
                             s(R.string.engine_attachments_scope),onClick = { visit(target) }) }
                     }
-                    if (page == EnginePage.Statistics || page == EnginePage.Logs) {
+                    if (page == EnginePage.Statistics) {
                         Rows { ToggleRow(R.drawable.ic_refresh_cw,
-                            s(if (stats == null) R.string.service_follow else R.string.engine_follow_stats),
-                            s(if (stats == null) R.string.service_follow_hint else R.string.engine_follow_stats_hint),follow) {
+                            s(R.string.engine_follow_stats),s(R.string.engine_follow_stats_hint),follow) {
                             if (!it) stats?.trend?.clear()
                             follow = it
                         } }
@@ -194,9 +200,7 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
                     }
                     if (page == EnginePage.Logs) {
                         Text(s(R.string.engine_log_scope), Modifier.padding(vertical = 8.dp), style = Body, color = Dim)
-                        if (visible.isNotEmpty()) SectionHeader(s(R.string.logs), s(R.string.engine_log_export)) {
-                            save(visible.joinToString("\n") { "${it.subtitle} [${it.state}] ${readableOutput(it.title)}" })
-                        }
+                        if (visible.isNotEmpty()) SectionHeader(s(R.string.logs))
                     }
                     if (page == EnginePage.Disk) WorkspaceNotice(s(page.title), s(R.string.engine_disk_note))
                     if (page == EnginePage.NetworkAttachments) {
@@ -249,6 +253,21 @@ internal fun EngineRow(page: EnginePage, row: PanelRow, select: (() -> Unit)?) {
             }
             if (page == EnginePage.Disk) Text(s(R.string.engine_own, row.state), color = Orange, style = Small)
             else if (row.state.isNotBlank()) StatusChip(readableOutput(row.state), tone)
+        }
+    }
+}
+
+@Composable
+private fun ContainerLogControls(follow: Boolean, change: (Boolean) -> Unit, canSave: Boolean, save: () -> Unit) {
+    Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).heightIn(min = 48.dp).toggleable(follow,role = Role.Switch,onValueChange = change),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),verticalAlignment = Alignment.CenterVertically) {
+            Text(s(R.string.engine_log_auto_refresh),Modifier.weight(1f,fill = false),style = Small,color = Ink)
+            SwitchIndicator(follow)
+        }
+        TextButton(save,Modifier.weight(1f,fill = false),enabled = canSave) {
+            Text(s(R.string.engine_log_export),style = Small,color = if (canSave) Blue else Dim,textAlign = TextAlign.Center)
         }
     }
 }
