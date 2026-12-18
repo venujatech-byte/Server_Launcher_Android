@@ -6,7 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -20,26 +20,38 @@ import dev.serverlauncher.R
 import dev.serverlauncher.ui.theme.*
 import uniffi.server_launcher_core.TerminalKey
 
+private class TerminalEditorHandle { var view: TerminalKeyboard? = null }
+
 @Composable
 internal fun TerminalInput(run: SshTerminalRun, focused: Boolean) {
+    val editor = remember(run) { TerminalEditorHandle() }
+    var submitRefused by remember(run) { mutableStateOf(false) }
     val keyboard = s(R.string.terminal_keyboard)
     val ink = Ink.toArgb()
     val dim = Dim.toArgb()
     val padding = with(LocalDensity.current) { 12.dp.roundToPx() }
     Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-        AndroidView(
-            factory = { TerminalKeyboard(it).apply { typeface = Typeface.MONOSPACE; gravity = Gravity.CENTER_VERTICAL } },
-            update = { view ->
-                view.text = keyboard
-                view.contentDescription = keyboard
-                view.setPadding(padding,0,padding,0)
-                view.setTextColor(if (focused) ink else dim)
-                view.ready = { focused && run.acceptsInput() }
-                view.textIn = run::text
-                view.keyIn = run::key
-            },
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp).background(SurfaceColor)
-        )
+        key(run) {
+            AndroidView(
+                factory = { context ->
+                    TerminalKeyboard(context).apply {
+                        typeface = Typeface.MONOSPACE
+                        gravity = Gravity.CENTER_VERTICAL
+                        editor.view = this
+                    }
+                },
+                update = { view ->
+                    view.text = keyboard
+                    view.contentDescription = keyboard
+                    view.setPadding(padding,0,padding,0)
+                    view.setTextColor(if (focused) ink else dim)
+                    view.ready = { focused && run.acceptsInput() }
+                    view.textIn = { value -> run.text(value).also { if (it) submitRefused = false } }
+                    view.keyIn = run::key
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).background(SurfaceColor)
+            )
+        }
         TerminalButton(run,TerminalKey.ESCAPE,s(R.string.terminal_escape),focused)
         TerminalButton(run,TerminalKey.TAB,s(R.string.terminal_tab),focused)
     }
@@ -49,16 +61,19 @@ internal fun TerminalInput(run: SshTerminalRun, focused: Boolean) {
         TerminalButton(run,TerminalKey.UP,"↑",focused,Modifier.weight(1f),s(R.string.terminal_up))
         TerminalButton(run,TerminalKey.RIGHT,"→",focused,Modifier.weight(1f),s(R.string.terminal_right))
         TerminalButton(run,TerminalKey.INTERRUPT,"^C",focused,Modifier.weight(1f),s(R.string.terminal_interrupt))
-        TerminalButton(run,TerminalKey.ENTER,"↵",focused,Modifier.weight(1f),s(R.string.terminal_enter))
+        TerminalButton(run,TerminalKey.ENTER,"↵",focused,Modifier.weight(1f),s(R.string.terminal_enter)) {
+            submitRefused = editor.view?.accessoryEnter() != true
+        }
     }
+    if (submitRefused) Text(s(R.string.terminal_input_unfinished),color = Orange,style = Small)
 }
 
 @Composable
 private fun TerminalButton(
     run: SshTerminalRun, value: TerminalKey, label: String, enabled: Boolean,
-    modifier: Modifier = Modifier, description: String? = null,
+    modifier: Modifier = Modifier, description: String? = null, tap: () -> Unit = { run.key(value) },
 ) {
-    TextButton({ run.key(value) },modifier.heightIn(min = 48.dp)
+    TextButton(tap,modifier.heightIn(min = 48.dp)
         .then(if (description == null) Modifier else Modifier.semantics { contentDescription = description }),
         enabled = enabled,contentPadding = PaddingValues(horizontal = 4.dp)) {
         Text(label,style = Mono)

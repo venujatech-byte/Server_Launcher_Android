@@ -18,5 +18,6 @@
     <string name="terminal_down">Down arrow</string>
     <string name="terminal_up">Up arrow</string>
     <string name="terminal_right">Right arrow</string>
+    <string name="terminal_input_unfinished">Enter was not sent. Re-enter any unfinished text first.</string>
     <string name="terminal_input_overflow">Input could not keep up. The shell was closed instead of skipping keystrokes. The host may have received earlier input.</string>
 </resources>

@@ -19,6 +19,7 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
     var keyIn: (TerminalKey) -> Boolean = { false }
     private var connection: Editor? = null
     private var accent = 0
+    private var interrupted = false
 
     init {
         isFocusable = true
@@ -33,7 +34,22 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
         }
     }
 
-    private fun canType() = ready() && isAttachedToWindow && isShown && hasFocus() && hasWindowFocus()
+    private fun canUseKeys() = ready() && isAttachedToWindow && isShown && hasWindowFocus()
+    private fun canType() = canUseKeys() && hasFocus()
+
+    fun accessoryEnter(): Boolean {
+        if (!canUseKeys() || interrupted) return false
+        val editor = connection
+        return when {
+            editor == null -> keyIn(TerminalKey.ENTER)
+            hasFocus() -> editor.submit()
+            editor.draft.unresolved -> false
+            else -> keyIn(TerminalKey.ENTER)
+        }
+    }
+
+    private fun submit(draft: TerminalImeText?): Boolean =
+        canType() && !interrupted && (draft == null || draft.finish()) && keyIn(TerminalKey.ENTER)
 
     override fun onCheckIsTextEditor() = true
 
@@ -42,7 +58,7 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
         if (!canType()) return null
         attributes.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
             InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        attributes.imeOptions = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or
+        attributes.imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or
             EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
         attributes.initialSelStart = 0
         attributes.initialSelEnd = 0
@@ -72,6 +88,7 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
     private fun retireEditor() {
         val old = connection
         connection = null
+        if (old?.draft?.unresolved == true) interrupted = true
         old?.draft?.clear()
         accent = 0
     }
@@ -111,8 +128,14 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
                 accent = 0
                 when {
                     key == TerminalKey.ERASE && draft?.eraseComposition() == true -> Unit
-                    key == TerminalKey.ENTER && draft?.finish() == false -> Unit
-                    else -> { draft?.clear(); keyIn(key) }
+                    key == TerminalKey.ENTER -> submit(draft)
+                    else -> {
+                        // Even a queued Escape or interrupt is not proof that the host
+                        // discarded the already sent prefix. Keep the local submit fence.
+                        if (draft?.unresolved == true) interrupted = true
+                        draft?.clear()
+                        keyIn(key)
+                    }
                 }
             }
             return true
@@ -126,12 +149,10 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
                 draft?.clear()
                 val previous = accent
                 accent = 0
-                if (previous == 0) textIn(String(Character.toChars(char)))
-                else {
-                    val composed = KeyCharacterMap.getDeadChar(previous,char)
-                    if (composed != 0) textIn(String(Character.toChars(composed)))
-                    else textIn(String(Character.toChars(previous)) + String(Character.toChars(char)))
-                }
+                val composed = if (previous == 0) char else KeyCharacterMap.getDeadChar(previous,char)
+                val value = if (composed != 0) String(Character.toChars(composed))
+                    else String(Character.toChars(previous)) + String(Character.toChars(char))
+                interrupted = !textIn(value)
             }
         }
         return true
@@ -145,9 +166,15 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
         override fun getTextAfterCursor(n: Int, flags: Int): CharSequence = ""
         override fun getSelectedText(flags: Int): CharSequence? = null
         override fun performContextMenuAction(id: Int) = false
-        override fun setComposingText(text: CharSequence, newCursorPosition: Int) = draft.compose(text)
+        override fun setComposingText(text: CharSequence, newCursorPosition: Int) =
+            draft.compose(text).also { if (it && text.isNotEmpty()) interrupted = false }
+
         override fun finishComposingText() = draft.finish()
-        override fun commitText(text: CharSequence, newCursorPosition: Int) = draft.commit(text)
+
+        override fun commitText(text: CharSequence, newCursorPosition: Int) =
+            draft.commit(text).also { if (it && text.isNotEmpty()) interrupted = false }
+
+        fun submit() = active() && this@TerminalKeyboard.submit(draft)
         override fun sendKeyEvent(event: KeyEvent) = active() && receiveKey(event,draft)
 
         override fun deleteSurroundingText(beforeLength: Int, afterLength: Int) =
@@ -161,7 +188,7 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
             if (!active()) return false
             return when (editorAction) {
                 EditorInfo.IME_ACTION_NONE, EditorInfo.IME_ACTION_DONE, EditorInfo.IME_ACTION_UNSPECIFIED ->
-                    draft.finish() && keyIn(TerminalKey.ENTER)
+                    submit()
                 else -> false
             }
         }

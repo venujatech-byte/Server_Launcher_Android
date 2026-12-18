@@ -55,4 +55,29 @@ class TerminalInputQueueTest {
         assertFalse(ime.commit("late"))
         assertEquals(listOf("東京","final"),sent)
     }
+
+    @Test fun newlineCannotAcceptOrEraseCompositionAndRefusalsBlockFinish() {
+        val sent = mutableListOf<String>()
+        var canSend = true
+        val ime = TerminalImeText({ true }) { text -> canSend && sent.add(text) }
+        assertTrue(ime.compose("status"))
+        assertFalse(ime.commit("\n"))
+        assertTrue(ime.unresolved)
+        assertTrue(sent.isEmpty())
+        assertTrue(ime.finish())
+        assertTrue(ime.finish())
+        assertEquals(listOf("status"),sent)
+        assertFalse(ime.commit("blocked\ninput"))
+        assertFalse(ime.finish())
+        assertTrue(ime.unresolved)
+        assertTrue(ime.compose("retry"))
+        canSend = false
+        assertFalse(ime.finish())
+        assertFalse(ime.finish())
+        canSend = true
+        assertTrue(ime.commit("fresh"))
+        assertTrue(ime.finish())
+        assertFalse(ime.unresolved)
+        assertEquals(listOf("status","fresh"),sent)
+    }
 }

@@ -117,6 +117,10 @@ class SshTerminalRoboTest {
             action("Open terminal").assertIsEnabled().performClick()
             ui.waitForIdle()
             assertEquals(1,peer.opens)
+            val enter = ui.onNodeWithContentDescription("Enter")
+            enter.assertIsDisplayed().performClick()
+            ui.waitForIdle()
+            assertEquals("Manual Enter works before opening a keyboard editor",listOf("ENTER"),peer.terminal.sentOrder)
             lateinit var ime: InputConnection
             ui.runOnIdle {
                 checkNotNull(controller.get().getSystemService(ClipboardManager::class.java))
@@ -147,7 +151,7 @@ class SshTerminalRoboTest {
                 assertTrue(ime.setComposingText("initial",1))
                 assertNull(peer.terminal.sent)
                 assertTrue(ime.commitText("print status λ",1))
-                assertTrue(ime.performEditorAction(EditorInfo.IME_ACTION_NONE))
+                assertTrue(ime.performEditorAction(EditorInfo.IME_ACTION_DONE))
                 for (action in listOf(KeyEvent.ACTION_DOWN,KeyEvent.ACTION_UP)) {
                     assertTrue(editor.dispatchKeyEvent(KeyEvent(now,now,action,KeyEvent.KEYCODE_ESCAPE,0)))
                     assertTrue(editor.dispatchKeyEvent(KeyEvent(now,now,action,KeyEvent.KEYCODE_C,0,KeyEvent.META_CTRL_RIGHT_ON)))
@@ -156,11 +160,53 @@ class SshTerminalRoboTest {
             ui.waitForIdle()
             assertEquals("print status λ",peer.terminal.sent)
             assertTrue(checkNotNull(peer.terminal.bytes).all { it == 0.toByte() })
-            assertEquals(listOf("text:print status λ","ENTER","ESCAPE","INTERRUPT"),peer.terminal.sentOrder)
+            val expected = mutableListOf("ENTER","text:print status λ","ENTER","ESCAPE","INTERRUPT")
+            assertEquals(expected,peer.terminal.sentOrder)
+
+            ui.runOnIdle {
+                assertTrue(ime.commitText("show ",1))
+                assertTrue(ime.setComposingText("status λ",1))
+                assertFalse(ime.commitText("\n",1))
+            }
+            expected += "text:show "
+            ui.waitForIdle()
+            assertEquals("Plain newline text cannot submit or discard the pending word",expected,peer.terminal.sentOrder)
+            enter.assertIsDisplayed().performClick()
+            ui.waitForIdle()
+            expected += listOf("text:status λ","ENTER")
+            assertEquals("Accessory Enter flushes this editor before submitting",expected,peer.terminal.sentOrder)
+            ui.runOnIdle { assertTrue(ime.finishComposingText()) }
+            ui.waitForIdle()
+            assertEquals("Composition completion after Enter cannot repeat text or Enter",expected,peer.terminal.sentOrder)
+
+            ui.runOnIdle {
+                assertFalse(ime.commitText("blocked\ninput",1))
+                assertFalse(ime.performEditorAction(EditorInfo.IME_ACTION_DONE))
+                val editor = window.editor()
+                val now = SystemClock.uptimeMillis()
+                for (press in listOf(KeyEvent.ACTION_DOWN,KeyEvent.ACTION_UP)) {
+                    assertTrue(editor.dispatchKeyEvent(KeyEvent(now,now,press,KeyEvent.KEYCODE_ESCAPE,0)))
+                    assertTrue(editor.dispatchKeyEvent(KeyEvent(now,now,press,KeyEvent.KEYCODE_C,0,KeyEvent.META_CTRL_LEFT_ON)))
+                }
+            }
+            expected += listOf("ESCAPE","INTERRUPT")
+            enter.performClick()
+            ui.waitForIdle()
+            ui.onNodeWithText("Enter was not sent. Re-enter any unfinished text first.").assertIsDisplayed()
+            assertEquals("Escape and interrupt cannot authorize an unfinished line",expected,peer.terminal.sentOrder)
+
+            ui.runOnIdle {
+                assertTrue(ime.setComposingText("interrupted draft",1))
+                ime.closeConnection()
+                assertFalse(ime.performEditorAction(EditorInfo.IME_ACTION_DONE))
+            }
+            enter.performClick()
+            ui.waitForIdle()
+            assertEquals("An old input connection cannot submit through the toolbar",expected,peer.terminal.sentOrder)
             action("Tab").assertIsDisplayed().performClick()
             ui.onNodeWithContentDescription("Up arrow").assertIsDisplayed().performClick()
             ui.waitForIdle()
-            assertEquals(listOf(TerminalKey.ENTER,TerminalKey.ESCAPE,TerminalKey.INTERRUPT,TerminalKey.TAB,TerminalKey.UP),peer.terminal.keys)
+            assertEquals(expected + listOf("TAB","UP"),peer.terminal.sentOrder)
             assertTrue(peer.terminal.reply.trySend("previous line\nsample ").isSuccess)
             ui.waitUntil(5_000) {
                 ui.onAllNodesWithText("sample ").fetchSemanticsNodes().isNotEmpty()
@@ -181,7 +227,7 @@ class SshTerminalRoboTest {
                 assertFalse(ime.commitText("Retired input",1))
                 assertFalse(ime.performEditorAction(EditorInfo.IME_ACTION_NONE))
             }
-            assertEquals(listOf("text:print status λ","ENTER","ESCAPE","INTERRUPT","TAB","UP"),peer.terminal.sentOrder)
+            assertEquals(expected + listOf("TAB","UP"),peer.terminal.sentOrder)
             ui.onNodeWithText("sample output").assertDoesNotExist()
             assertEquals(1,peer.opens)
         } finally {
@@ -398,6 +444,7 @@ class SshTerminalRoboTest {
         assertTrue(requestFocus())
         val info = EditorInfo()
         val result = checkNotNull(onCreateInputConnection(info))
+        assertEquals(EditorInfo.IME_ACTION_DONE,info.imeOptions and EditorInfo.IME_MASK_ACTION)
         assertTrue(info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0)
         assertTrue(info.imeOptions and EditorInfo.IME_FLAG_NO_EXTRACT_UI != 0)
         assertEquals("",result.getTextBeforeCursor(64,0))

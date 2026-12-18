@@ -45,27 +45,42 @@ internal class TerminalImeText(
     private val active: () -> Boolean, private val send: (String) -> Boolean,
 ) {
     private var composition: CharArray? = null
+    private var rejected = false
+    val unresolved get() = composition != null || rejected
 
     fun compose(value: CharSequence): Boolean {
-        clear()
-        if (!active()) return false
+        if (!active()) { clear(); return false }
+        discardComposition()
         if (value.isEmpty()) return true
-        val text = safe(value) ?: return false
+        val text = safe(value) ?: return reject()
+        rejected = false
         composition = text.toCharArray()
         return true
     }
 
     fun commit(value: CharSequence): Boolean {
-        clear()
-        if (!active()) return false
+        if (!active()) { clear(); return false }
+        // An IME may offer a newline as text. It is never permission to submit;
+        // leave the existing composition intact for a separate explicit Enter.
+        if (value.length == 1 && value[0] == '\n') return false
+        discardComposition()
         if (value.isEmpty()) return true
-        return safe(value)?.let(send) == true
+        val text = safe(value) ?: return reject()
+        rejected = !send(text)
+        return !rejected
     }
 
     fun finish(): Boolean {
-        val pending = composition ?: return active()
+        if (!active()) { clear(); return false }
+        if (rejected) return false
+        val pending = composition ?: return true
         composition = null
-        return try { active() && send(String(pending)) } finally { pending.fill('\u0000') }
+        return try { send(String(pending)) || reject() } finally { pending.fill('\u0000') }
+    }
+
+    private fun reject(): Boolean {
+        rejected = true
+        return false
     }
 
     fun eraseComposition(): Boolean {
@@ -79,6 +94,11 @@ internal class TerminalImeText(
     }
 
     fun clear() {
+        discardComposition()
+        rejected = false
+    }
+
+    private fun discardComposition() {
         composition?.fill('\u0000')
         composition = null
     }
