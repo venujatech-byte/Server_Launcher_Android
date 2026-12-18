@@ -329,18 +329,42 @@ async fn transport_probe_stops_before_selecting_security_or_sending_login() {
 async fn vnc_login_check_sends_the_challenge_response_without_joining_a_desktop() {
     for accepted in [false, true] {
         let (mut probe, mut peer) = io::duplex(128);
-        let mut greeting = welcome();
-        greeting[32] = u8::from(!accepted);
-        peer.write_all(&greeting[..33]).await.unwrap();
-        let outcome = protocol::verify_login(&mut probe, password()).await;
+        let client = async move {
+            let outcome = protocol::verify_login(&mut probe, password()).await;
+            drop(probe);
+            outcome
+        };
+        let server = async move {
+            peer.write_all(b"RFB 003.008\n\x02\x01\x02").await.unwrap();
+            peer.write_all(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
+                .await
+                .unwrap();
+            let mut received = [0; 29];
+            peer.read_exact(&mut received).await.unwrap();
+            assert_eq!(&received[..13], b"RFB 003.008\n\x02");
+            // Independent DES response for password "test" and challenge 00..0f.
+            assert_eq!(
+                &received[13..],
+                &[
+                    81, 168, 159, 160, 1, 61, 114, 198, 85, 1, 149, 19, 175, 82, 194, 12
+                ]
+            );
+            peer.write_u32(if accepted { 0 } else { 1 }).await.unwrap();
+            let mut extra = [0];
+            assert_eq!(
+                peer.read(&mut extra).await.unwrap(),
+                0,
+                "password probe must close without sending ClientInit or framebuffer requests"
+            );
+        };
+        let (outcome, ()) = timeout(Duration::from_secs(2), async {
+            tokio::join!(client, server)
+        })
+        .await
+        .expect("VNC login fixture did not finish");
         assert!(matches!(
             (accepted, outcome),
             (true, Ok(())) | (false, Err(Permission))
         ));
-        drop(probe);
-        let mut received = Vec::new();
-        peer.read_to_end(&mut received).await.unwrap();
-        assert_eq!(&received[..13], b"RFB 003.008\n\x02");
-        assert_eq!(received.len(), 29); // No ClientInit or framebuffer request.
     }
 }
