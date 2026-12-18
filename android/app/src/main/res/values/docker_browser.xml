@@ -70,7 +70,7 @@
     <string name="engine_try_sudo">Try read-only sudo</string>
     <string name="engine_remembered_sudo">Read-only Docker sudo approved for this host</string>
     <string name="engine_forget_sudo">Forget Docker sudo</string>
-    <string name="engine_sudo_unavailable">Could not confirm read-only Docker sudo. A separate sudo password prompt is not supported here.</string>
+    <string name="engine_sudo_unavailable">Could not confirm passwordless Docker reads with sudo. A separate password test does not enable ongoing access.</string>
     <string name="engine_sudo_forget_failed">Could not forget Docker sudo for this host.</string>
     <string name="engine_sudo_working">Checking read-only Docker access…</string>
 </resources>

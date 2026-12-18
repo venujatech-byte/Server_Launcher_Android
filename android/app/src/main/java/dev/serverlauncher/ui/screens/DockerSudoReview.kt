@@ -37,6 +37,7 @@ internal fun DockerSudoReview(a: Actions, session: Session?, readError: Int, ref
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
     var remembered by remember(session) { mutableStateOf(false) }
+    var checked by remember(session) { mutableStateOf(false) }
     var show by remember(session) { mutableStateOf(false) }
     var active by remember(session) { mutableStateOf<Job?>(null) }
     var failure by remember(session) { mutableIntStateOf(0) }
@@ -52,7 +53,10 @@ internal fun DockerSudoReview(a: Actions, session: Session?, readError: Int, ref
     LaunchedEffect(session) {
         try {
             val enabled = withContext(Dispatchers.IO) { session.dockerReadSudoRemembered() }
-            if (owned()) remembered = enabled
+            if (owned()) {
+                remembered = enabled
+                checked = true
+            }
         } catch (_: RemoteException) { /* Keep the unapproved baseline. */ }
     }
     fun apply(enable: Boolean, focused: Boolean) {
@@ -98,5 +102,6 @@ internal fun DockerSudoReview(a: Actions, session: Session?, readError: Int, ref
         TextButton({ apply(false,window.isWindowFocused) },enabled = active == null) { Text(s(R.string.engine_forget_sudo)) }
     } else if (readError == R.string.engine_docker_socket_denied) {
         TextButton({ if (foreground()) show = true },enabled = active == null) { Text(s(R.string.engine_review_sudo)) }
+        if (checked) DockerSudoPasswordTest(a,session,enabled = active == null && !show)
     }
 }
