@@ -10,6 +10,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.navigation.NavBackStackEntry
 import dev.serverlauncher.R
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
@@ -39,19 +43,54 @@ internal fun snippetRequest(a: Actions, item: Snippet, kind: ActivityKind, profi
     }
 }
 
+private class ConsoleReview(val work: WorkRequest, val ownsResult: () -> Boolean)
+private class ConsoleResult(val output: ExecutionOutput, val ownsResult: () -> Boolean)
+
 @Composable
 fun Console(a: Actions, name: String, initialTab: Int = 0) {
     var tab by rememberSaveable(a.workspace, initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     var source by remember { mutableStateOf("") }
     val folders = remember(a.workspace) { mutableStateMapOf<String, String>() }
     var profile by remember(a.workspace) { mutableStateOf<String?>(null) }
-    var review by remember { mutableStateOf<WorkRequest?>(null) }
-    var output by remember { mutableStateOf<ExecutionOutput?>(null) }
+    var review by remember { mutableStateOf<ConsoleReview?>(null) }
+    var output by remember { mutableStateOf<ConsoleResult?>(null) }
     var edit by remember { mutableStateOf<Snippet?>(null) }
     var query by remember { mutableStateOf("") }
     var request by remember { mutableIntStateOf(0) }
     var error by remember { mutableIntStateOf(0) }
     val remote = !a.deviceWorkspace
+    val owner = LocalLifecycleOwner.current
+    val entry = owner as? NavBackStackEntry
+    val navigation = LocalPickerNavigation.current
+    val current by rememberUpdatedState(a)
+    val vault by VaultLease.owners.state.collectAsState()
+    var visit by remember(owner) { mutableStateOf(Any()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        visit = Any()
+        output = null
+    }
+    // A bounded one-shot result has no detach/resume handle. Retire only its presentation,
+    // not the admitted operation, on a genuine pause or owner change.
+    fun resultOwner(): () -> Boolean {
+        val reviewedVisit = visit
+        val ticket = vault.id
+        val workspace = a.workspace
+        val connection = a.connection
+        val session = a.verifiedSession
+        val route = FileScope.current(a)
+        val app = a.integration
+        val installation = app?.serviceState
+        val guest = profile
+        return {
+            visit === reviewedVisit && owner.lifecycle.currentState == Lifecycle.State.RESUMED &&
+                (navigation == null || entry != null && navigation.currentBackStackEntry === entry) &&
+                vault.id == ticket && VaultLease.current(ticket) && current.workspace == workspace &&
+                !current.covered && !current.preview && current.connection === connection &&
+                if (remote) session != null && current.verifiedSession === session && FileScope.current(current) == route
+                else app != null && current.integration === app && app.linked && app.serviceState == installation &&
+                    profile == guest && (guest == null || guest in app.profiles)
+        }
+    }
     val termuxDenial = if (remote) null else rememberTermuxDenialNotice(a)
     val cwd = consoleDirectory(!remote, profile, a.integration?.directory, folders)
     val label = when {
@@ -77,19 +116,25 @@ fun Console(a: Actions, name: String, initialTab: Int = 0) {
                 1 -> ActivityKind.Command
                 else -> ActivityKind.Script
             }
-            review = snippetRequest(a, item, kind, profile, termuxDenial?.capture())
+            review = ConsoleReview(snippetRequest(a, item, kind, profile, termuxDenial?.capture()),resultOwner())
         }
     }
-    output?.let { result ->
-        ExecutionResult(label, result) { output = null }
+    val captured = output
+    val visible = captured?.takeIf { it.ownsResult() }
+    LaunchedEffect(captured,visible) { if (visible == null && output === captured) output = null }
+    if (visible != null) {
+        ExecutionResult(label, visible.output) { if (output === visible) output = null }
         return
     }
     review?.let { pending ->
-        WorkReview(a, label, pending, requireWindowFocus = !remote) { result ->
-            termuxDenial?.finishReview()
-            // The verified callback already unlinked this route. Keep only the fixed help.
-            output = if (termuxDenial?.shown == true) null else result
-            review = null
+        WorkReview(a, label, pending.work, requireWindowFocus = !remote) { result ->
+            if (review === pending) {
+                termuxDenial?.finishReview()
+                // The verified callback already unlinked this route. Keep only the fixed help.
+                output = result?.takeIf { pending.ownsResult() && termuxDenial?.shown != true }
+                    ?.let { ConsoleResult(it,pending.ownsResult) }
+                review = null
+            }
         }
         return
     }
