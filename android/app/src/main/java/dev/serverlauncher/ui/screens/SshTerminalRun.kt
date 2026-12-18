@@ -15,7 +15,8 @@ internal data class TerminalChunk(val index: Long, val text: String)
 
 /** One approved session and one output reader; UI calls and publications stay on main. */
 internal class SshTerminalRun(
-    private val scope: CoroutineScope, private val owner: Session, private val eligible: () -> Boolean
+    private val scope: CoroutineScope, private val owner: Session,
+    private val selected: () -> Boolean = { true }, private val eligible: () -> Boolean,
 ) {
     private var peer: SshTerminal? = null
     private var stream: Job? = null
@@ -24,14 +25,15 @@ internal class SshTerminalRun(
     private val chunks = mutableStateListOf<TerminalChunk>()
     private var index = 0L
     val output: List<TerminalChunk> get() = chunks
-    fun acceptsInput() = peer?.let(::owns) == true
+    fun acceptsInput() = selected() && peer?.let(::owns) == true
+    fun inputPending() = write != null || pending.isNotEmpty
     var phase by mutableStateOf(TerminalPhase.Review)
         private set
     var notice by mutableIntStateOf(0)
         private set
 
     fun open() {
-        if (phase != TerminalPhase.Review || !eligible()) return
+        if (phase != TerminalPhase.Review || !selected() || !eligible()) return
         phase = TerminalPhase.Opening
         val task = scope.launch(start = CoroutineStart.LAZY) {
             try {
@@ -81,13 +83,13 @@ internal class SshTerminalRun(
 
     /** Only the local display; queued native output and unsent input are unaffected. */
     fun clearOutput() {
-        if (chunks.isNotEmpty() && (phase == TerminalPhase.Open || phase == TerminalPhase.Ended) && eligible())
+        if (selected() && chunks.isNotEmpty() && (phase == TerminalPhase.Open || phase == TerminalPhase.Ended) && eligible())
             chunks.clear()
     }
 
     private fun dispatch(value: TerminalWrite): Boolean {
         val target = peer
-        if (target == null || !owns(target)) { value.discard(); return false }
+        if (target == null || !selected() || !owns(target)) { value.discard(); return false }
         if (!pending.offer(value)) {
             // Never skip a keystroke then send the remainder (possibly ending with Enter).
             finish(R.string.terminal_input_overflow)
@@ -146,15 +148,18 @@ internal class SshTerminalRun(
         peer = null
         pending.clear()
         write?.cancel()
-        target?.release()
         write = null
         stream?.cancel()
         stream = null
+        target?.release()
     }
 }
 
 private fun SshTerminal.release() {
     try { if (!uniffiIsDestroyed) disconnect() }
     catch (_: IllegalStateException) { /* Another owner already retired the native handle. */ }
-    finally { close() }
+    finally {
+        try { close() }
+        catch (_: IllegalStateException) { /* The native handle was already closed. */ }
+    }
 }

@@ -20,6 +20,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.fragment.app.FragmentActivity
 import dev.serverlauncher.R
 import dev.serverlauncher.data.Connection
+import dev.serverlauncher.data.VaultLease
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.LauncherTheme
 import java.io.File
@@ -28,7 +29,9 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import org.junit.After
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,6 +52,17 @@ import uniffi.server_launcher_core.*
 @OptIn(ExperimentalTestApi::class)
 class SshTerminalRoboTest {
     @get:Rule val ui = createEmptyComposeRule()
+    private var ticket = 0L
+
+    @Before fun openFixtureLease() {
+        val vault = VaultLease.owners
+        ticket = vault.claim(vault.state.value).also { check(it != 0L) }
+    }
+
+    @After fun closeFixtureLease() {
+        VaultLease.owners.beginClose(ticket)
+        VaultLease.owners.closed(ticket)
+    }
 
     private class Peer : SshTerminal(NoHandle) {
         val reply = Channel<String>(32)
@@ -206,10 +220,10 @@ class SshTerminalRoboTest {
             action("Tab").assertIsDisplayed().performClick()
             ui.onNodeWithContentDescription("Up arrow").assertIsDisplayed().performClick()
             action("Home").assertIsDisplayed().performClick()
-            action("End").assertIsDisplayed().performClick()
-            ui.onNodeWithContentDescription("Page Up").assertIsDisplayed().performClick()
+            action("End").performScrollTo().assertIsDisplayed().performClick()
+            ui.onNodeWithContentDescription("Page Up").performScrollTo().assertIsDisplayed().performClick()
             ui.onNodeWithContentDescription("Page Down").assertIsDisplayed().performClick()
-            action("/").assertIsDisplayed().performClick()
+            action("/").performScrollTo().assertIsDisplayed().performClick()
             action("-").assertIsDisplayed().performClick()
             val accessoryInput = listOf("TAB","UP","HOME","END","PAGE_UP","PAGE_DOWN","text:/","text:-")
             ui.waitForIdle()

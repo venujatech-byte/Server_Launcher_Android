@@ -3,6 +3,8 @@ package dev.serverlauncher.ui.screens
 import android.graphics.Typeface
 import android.view.Gravity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -20,11 +22,10 @@ import dev.serverlauncher.R
 import dev.serverlauncher.ui.theme.*
 import uniffi.server_launcher_core.TerminalKey
 
-private class TerminalEditorHandle { var view: TerminalKeyboard? = null }
+internal class TerminalEditorHandle { var view: TerminalKeyboard? = null }
 
 @Composable
-internal fun TerminalInput(run: SshTerminalRun, focused: Boolean) {
-    val editor = remember(run) { TerminalEditorHandle() }
+internal fun TerminalInput(run: SshTerminalRun, focused: Boolean, editor: TerminalEditorHandle) {
     var submitRefused by remember(run) { mutableStateOf(false) }
     val keyboard = s(R.string.terminal_keyboard)
     val ink = Ink.toArgb()
@@ -56,25 +57,31 @@ internal fun TerminalInput(run: SshTerminalRun, focused: Boolean) {
             submitRefused = editor.view?.accessoryEnter() != true
         }
     }
-    // Termux-style fixed accessory rows, with named control keys only. No clipboard or modifier auto-fallback.
-    Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-        TerminalButton(run,TerminalKey.ESCAPE,s(R.string.terminal_escape),focused,Modifier.weight(1f))
-        TerminalLiteralKey(run,"/",focused,Modifier.weight(1f))
-        TerminalLiteralKey(run,"-",focused,Modifier.weight(1f))
-        TerminalButton(run,TerminalKey.HOME,s(R.string.terminal_home),focused,Modifier.weight(1f))
-        TerminalButton(run,TerminalKey.UP,"↑",focused,Modifier.weight(1f),s(R.string.terminal_up))
-        TerminalButton(run,TerminalKey.END,s(R.string.terminal_end),focused,Modifier.weight(1f))
-        TerminalButton(run,TerminalKey.PAGE_UP,s(R.string.terminal_pgup),focused,Modifier.weight(1f),
-            s(R.string.terminal_page_up))
-    }
-    Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-        TerminalButton(run,TerminalKey.TAB,s(R.string.terminal_tab),focused,Modifier.weight(1f))
-        TerminalButton(run,TerminalKey.INTERRUPT,"^C",focused,Modifier.weight(1f),s(R.string.terminal_interrupt))
-        TerminalButton(run,TerminalKey.LEFT,"←",focused,Modifier.weight(1f),s(R.string.terminal_left))
-        TerminalButton(run,TerminalKey.DOWN,"↓",focused,Modifier.weight(1f),s(R.string.terminal_down))
-        TerminalButton(run,TerminalKey.RIGHT,"→",focused,Modifier.weight(1f),s(R.string.terminal_right))
-        TerminalButton(run,TerminalKey.PAGE_DOWN,s(R.string.terminal_pgdn),focused,Modifier.weight(1f),
-            s(R.string.terminal_page_down))
+    // Keep 48dp touch targets on narrow phones and let both rows scroll together.
+    BoxWithConstraints(Modifier.fillMaxWidth().background(SurfaceColor)) {
+        val key = Modifier.width(maxOf(48.dp,maxWidth / 7f))
+        Column(Modifier.horizontalScroll(rememberScrollState())) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TerminalButton(run,TerminalKey.ESCAPE,s(R.string.terminal_escape),focused,key)
+                TerminalLiteralKey(run,"/",focused,key)
+                TerminalLiteralKey(run,"-",focused,key)
+                TerminalButton(run,TerminalKey.HOME,s(R.string.terminal_home),focused,key)
+                TerminalButton(run,TerminalKey.UP,"↑",focused,key,s(R.string.terminal_up))
+                TerminalButton(run,TerminalKey.END,s(R.string.terminal_end),focused,key)
+                TerminalButton(run,TerminalKey.PAGE_UP,s(R.string.terminal_pgup),focused,key,s(R.string.terminal_page_up))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TerminalButton(run,TerminalKey.TAB,s(R.string.terminal_tab),focused,key)
+                TerminalButton(run,TerminalKey.INTERRUPT,"^C",focused,key,s(R.string.terminal_interrupt))
+                TerminalButton(run,TerminalKey.ERASE,"⌫",focused,key,s(R.string.terminal_erase)) {
+                    editor.view?.accessoryErase()
+                }
+                TerminalButton(run,TerminalKey.LEFT,"←",focused,key,s(R.string.terminal_left))
+                TerminalButton(run,TerminalKey.DOWN,"↓",focused,key,s(R.string.terminal_down))
+                TerminalButton(run,TerminalKey.RIGHT,"→",focused,key,s(R.string.terminal_right))
+                TerminalButton(run,TerminalKey.PAGE_DOWN,s(R.string.terminal_pgdn),focused,key,s(R.string.terminal_page_down))
+            }
+        }
     }
     if (submitRefused) Text(s(R.string.terminal_input_unfinished),color = Orange,style = Small)
 }

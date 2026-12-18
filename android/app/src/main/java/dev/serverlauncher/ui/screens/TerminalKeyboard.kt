@@ -48,6 +48,15 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
         }
     }
 
+    /** Switching must not discard one half of a not-yet-submitted remote line. */
+    fun canSwitchTab() = !interrupted && accent == 0 && connection?.draft?.unresolved != true
+
+    fun accessoryErase(): Boolean {
+        if (!canUseKeys()) return false
+        if (hasFocus() && connection?.draft?.eraseComposition() == true) return true
+        return keyIn(TerminalKey.ERASE)
+    }
+
     private fun submit(draft: TerminalImeText?): Boolean =
         canType() && !interrupted && (draft == null || draft.finish()) && keyIn(TerminalKey.ENTER)
 

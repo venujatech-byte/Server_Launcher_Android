@@ -1,7 +1,7 @@
 <resources>
     <string name="terminal_interactive">Interactive SSH terminal</string>
     <string name="terminal_interactive_hint">Open a reviewed shell on this verified SSH host</string>
-    <string name="terminal_review">Open a shell on the shown SSH host, not on this phone. Keystrokes and committed keyboard text go straight to that host; Enter submits there. Full-screen applications are not supported. The app does not read or sync the clipboard. The server or keyboard may retain what you type. Do not enter secrets. Losing focus or five minutes without input ends the session. Closing may not stop jobs on the host.</string>
+    <string name="terminal_review">Open a shell on the shown SSH host, not on this phone. Keystrokes and committed keyboard text go straight to that host; Enter submits there. Full-screen applications are not supported. The app does not read or sync the clipboard. The server or keyboard may retain what you type. Do not enter secrets. Losing focus closes all tabs. A shell closes after five minutes without input. Closing may not stop jobs on the host.</string>
     <string name="terminal_open">Open terminal</string>
     <string name="terminal_opening">Opening terminal…</string>
     <string name="terminal_close">Close terminal</string>
@@ -27,4 +27,10 @@
     <string name="terminal_right">Right arrow</string>
     <string name="terminal_input_unfinished">Enter was not sent. Re-enter any unfinished text first.</string>
     <string name="terminal_input_overflow">Input could not keep up. The shell was closed instead of skipping keystrokes. The host may have received earlier input.</string>
+    <string name="terminal_remote_title">Remote SSH</string>
+    <string name="terminal_add_tab">Add terminal tab</string>
+    <string name="terminal_tab_number">SSH %1$d</string>
+    <string name="terminal_close_tab">Close terminal tab %1$d</string>
+    <string name="terminal_tab_pending">Finish typing or wait for current input before switching tabs.</string>
+    <string name="terminal_erase">Backspace</string>
 </resources>

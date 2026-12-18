@@ -1,0 +1,199 @@
+package dev.serverlauncher.ui.screens
+
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import androidx.activity.compose.setContent
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
+import dev.serverlauncher.R
+import dev.serverlauncher.data.Connection
+import dev.serverlauncher.data.VaultLease
+import dev.serverlauncher.ui.nav.LauncherPreferences
+import dev.serverlauncher.ui.nav.Page
+import dev.serverlauncher.ui.nav.Shell
+import java.io.File
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowDialog
+import org.robolectric.shadows.ShadowViewRootImpl
+import uniffi.server_launcher_core.*
+
+/** Real post-vault Shell → Console → dialog, using three synthetic handles and no SSH server. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36],qualifiers = "en-rUS-w320dp-h480dp-port-mdpi",fontScale = 1.5f)
+@OptIn(ExperimentalTestApi::class)
+class SshTerminalTabsRoboTest {
+    @get:Rule val ui = createEmptyComposeRule()
+
+    private class Peer : SshTerminal(NoHandle) {
+        val output = Channel<String>(8)
+        val keys = mutableListOf<TerminalKey>()
+        val text = mutableListOf<String>()
+        var retired = 0
+        override suspend fun nextOutput(): String? = output.receiveCatching().getOrNull()
+        override suspend fun sendText(text: ByteArray) { this.text += text.decodeToString() }
+        override suspend fun press(key: TerminalKey) { keys += key }
+        override fun disconnect() { retired++; output.close() }
+    }
+
+    @Test fun onlyExplicitlyOpenedTabsRunAndOnlySelectedTabAcceptsInput() {
+        val key = "uniffi.component.server_launcher_core.libraryOverride"
+        val path = System.getenv("LAUNCHER_HOST_CORE")
+        assumeTrue("Use the exact host fixture library",!path.isNullOrBlank())
+        val library = File(requireNotNull(path))
+        require(library.isAbsolute && library.isFile && library.name == System.mapLibraryName("server_launcher_core"))
+        val previous = System.getProperty(key)
+        System.setProperty(key,library.absolutePath)
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val activity = controller.get()
+        val config = HostConfig("terminal-tabs","Fixture SSH host","tabs.test.invalid",22u,"demo","",true,false,30u,true)
+        val pin = "SHA256:" + "A".repeat(43)
+        val data = Workspaces(hosts = listOf(config),active = config.id,recent = emptyList(),
+            servers = emptyList(),identities = emptyMap(),pins = mapOf(config.id to pin))
+        val peers = List(3) { Peer() }
+        var opens = 0
+        val session = object : Session(NoHandle) {
+            override fun connected() = true
+            override fun retire() = Unit
+            override suspend fun summary() = Summary("Fixture",0uL,null,null,1uL)
+            override fun metrics(listener: MetricListener): MetricsStream {
+                listener.ended()
+                return MetricsStream(NoHandle)
+            }
+            override suspend fun openTerminal(): SshTerminal = peers[opens++]
+        }
+        val vault = VaultLease.owners
+        val ticket = vault.claim(vault.state.value).also { check(it != 0L) }
+        val auth = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        var owner: Connection? = null
+        fun text(id: Int) = activity.getString(id)
+        fun settle() {
+            shadowOf(Looper.getMainLooper()).idle()
+            ui.mainClock.advanceTimeBy(800)
+            ui.waitForIdle()
+        }
+        fun press(id: Int) {
+            val button = ui.onNode(hasText(text(id)) and hasClickAction())
+            if (!button.isDisplayed()) button.performScrollTo()
+            button.assertIsDisplayed().assertIsEnabled().performClick()
+            settle()
+        }
+        fun tab(number: Int) = ui.onNode(hasText(activity.getString(R.string.terminal_tab_number,number)) and
+            SemanticsMatcher.expectValue(SemanticsProperties.Role,Role.Tab))
+        fun choose(number: Int) {
+            val target = tab(number)
+            if (!target.isDisplayed()) target.performScrollTo()
+            target.assertIsEnabled().performClick()
+            settle()
+            tab(number).assertIsSelected()
+        }
+        fun waitText(value: String) = ui.waitUntil(5_000) {
+            ui.onAllNodesWithText(value).fetchSemanticsNodes().isNotEmpty()
+        }
+        try {
+            val preferences = LauncherPreferences(null).apply { startup(Page.Home,connect = false,check = false) }
+            activity.setContent { Shell(emptyList(),linked = false,initial = data,preferences = preferences,
+                observeConnection = { owner = it }) }
+            settle()
+            Shadow.extract<ShadowViewRootImpl>(checkNotNull(activity.window.decorView.parent)).callWindowFocusChanged(true)
+            ui.runOnIdle { auth.launch { checkNotNull(owner).load(unlocked = true) { _,_ -> session } } }
+            ui.waitUntil(5_000) { owner?.session === session }
+            ui.onNode(hasText(activity.resources.getStringArray(R.array.nav)[2]) and
+                SemanticsMatcher.expectValue(SemanticsProperties.Role,Role.Tab)).performClick()
+            settle()
+            press(R.string.terminal_interactive)
+            viewerWindowFocus(true)
+            val add = ui.onNodeWithContentDescription(text(R.string.terminal_add_tab))
+            assertEquals(0,opens)
+            tab(1).assertIsSelected()
+            press(R.string.terminal_open)
+            assertEquals(1,opens)
+            assertTrue(peers[0].output.trySend("fixture prompt\n").isSuccess)
+            waitText("fixture prompt")
+            val viewport = ui.onNodeWithTag("ssh-terminal-output").getUnclippedBoundsInRoot()
+            val prompt = ui.onNodeWithText("fixture prompt").getUnclippedBoundsInRoot()
+            assertTrue("A short transcript starts at the top of the output",prompt.top < viewport.top + 28.dp)
+
+            var obsolete: InputConnection? = null
+            ui.runOnIdle {
+                val editor = checkNotNull(checkNotNull(ShadowDialog.getLatestDialog()?.window).decorView.input())
+                assertTrue(editor.requestFocus())
+                obsolete = checkNotNull(editor.onCreateInputConnection(EditorInfo()))
+                assertTrue(checkNotNull(obsolete).setComposingText("unfinished fixture",1))
+            }
+            add.assertIsEnabled().performClick()
+            settle()
+            tab(2).assertDoesNotExist()
+            ui.onNodeWithText(text(R.string.terminal_tab_pending)).assertIsDisplayed()
+            ui.runOnIdle { assertTrue(checkNotNull(obsolete).commitText("finished fixture",1)) }
+            ui.waitUntil(5_000) { peers[0].text == listOf("finished fixture") }
+            add.performClick()
+            settle()
+            tab(2).assertIsSelected()
+            assertEquals(1,opens)
+            press(R.string.terminal_open)
+            assertEquals(2,opens)
+            assertTrue(peers[0].output.trySend("first while inactive").isSuccess)
+            ui.onNodeWithText("first while inactive").assertDoesNotExist()
+            ui.runOnIdle { assertFalse(checkNotNull(obsolete).commitText("wrong target",1)) }
+            ui.onNodeWithContentDescription(text(R.string.terminal_enter)).assertIsDisplayed().performClick()
+            ui.waitUntil(5_000) { peers[1].keys == listOf(TerminalKey.ENTER) }
+            assertTrue(peers[0].keys.isEmpty())
+
+            choose(1)
+            waitText("first while inactive")
+            add.performClick()
+            settle()
+            tab(3).assertIsSelected()
+            add.assertIsNotEnabled()
+            assertEquals(2,opens)
+            press(R.string.terminal_open)
+            assertEquals(3,opens)
+            val closeFirst = ui.onNodeWithContentDescription(activity.getString(R.string.terminal_close_tab,1))
+            if (!closeFirst.isDisplayed()) closeFirst.performScrollTo()
+            closeFirst.assertIsEnabled().performClick()
+            settle()
+            assertEquals(listOf(1,0,0),peers.map { it.retired })
+            tab(1).assertDoesNotExist()
+            tab(3).assertIsSelected()
+
+            ui.runOnIdle { assertTrue(vault.beginClose(ticket)) }
+            ui.waitUntil(5_000) { peers.all { it.retired == 1 } }
+            ui.onNode(isDialog()).assertDoesNotExist()
+            assertEquals(3,opens)
+        } finally {
+            auth.cancel()
+            try { controller.pause().stop().destroy() }
+            finally {
+                vault.beginClose(ticket)
+                vault.closed(ticket)
+                previous?.let { System.setProperty(key,it) } ?: System.clearProperty(key)
+            }
+        }
+    }
+
+    private fun View.input(): TerminalKeyboard? {
+        if (this is TerminalKeyboard) return this
+        if (this is ViewGroup) for (i in 0 until childCount) getChildAt(i).input()?.let { return it }
+        return null
+    }
+}

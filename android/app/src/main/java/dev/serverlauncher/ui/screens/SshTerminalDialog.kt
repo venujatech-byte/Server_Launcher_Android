@@ -6,10 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -27,6 +26,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import dev.serverlauncher.R
+import dev.serverlauncher.data.VaultLease
+import dev.serverlauncher.data.VaultOwners
 import dev.serverlauncher.data.accountEndpoint
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.Actions
@@ -43,11 +44,14 @@ internal fun SshTerminalRow(a: Actions) {
     val config = host.config?.copy() ?: return
     val pin = host.info?.fingerprint ?: return
     val session = a.verifiedSession ?: return
+    val vault by VaultLease.owners.state.collectAsState()
+    if (vault.phase != VaultOwners.Phase.Open) return
+    val ticket = vault.id
     val current by rememberUpdatedState(a)
-    var show by remember(route,session,config,pin) { mutableStateOf(false) }
-    fun sameOwner() = !current.preview && !current.covered && current.workspace == host.id &&
-        current.connection === route && host.config == config && host.info?.fingerprint == pin &&
-        route.liveSession === session
+    var show by remember(route,session,config,pin,ticket) { mutableStateOf(false) }
+    fun sameOwner() = VaultLease.current(ticket) && !current.preview && !current.covered &&
+        current.workspace == host.id && current.connection === route && host.config == config &&
+        host.info?.fingerprint == pin && route.liveSession === session
     Rows {
         ListRow(R.drawable.ic_terminal,s(R.string.terminal_interactive),s(R.string.terminal_interactive_hint),
             Tone.Aqua,{ if (sameOwner()) show = true })
@@ -65,17 +69,16 @@ private fun SshTerminalDialog(config: HostConfig, pin: String, session: Session,
     val current by rememberUpdatedState(sameOwner)
     val scope = rememberCoroutineScope()
     var dialogView by remember { mutableStateOf<View?>(null) }
-    val run = remember(scope,session,entry,navigation) { SshTerminalRun(scope,session) {
+    val deck = remember(scope,session,entry,navigation) { SshTerminalDeck(scope,session) {
         val view = dialogView
         current() && view != null && view.isAttachedToWindow && view.hasWindowFocus() &&
             lifecycle.currentState == Lifecycle.State.RESUMED &&
             (navigation == null || entry != null && navigation.currentBackStackEntry === entry)
     } }
-    val leave = { run.retire(); dismiss() }
+    val leave = { deck.retire(); dismiss() }
     val close by rememberUpdatedState(leave)
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { close() }
-    LaunchedEffect(run.phase) { if (run.phase == TerminalPhase.Retired) close() }
-    if (navigation != null && entry != null) DisposableEffect(navigation,entry,run) {
+    if (navigation != null && entry != null) DisposableEffect(navigation,entry,deck) {
         val listen = NavController.OnDestinationChangedListener { controller, _, _ ->
             if (controller.currentBackStackEntry !== entry) close()
         }
@@ -88,70 +91,78 @@ private fun SshTerminalDialog(config: HostConfig, pin: String, session: Session,
     )) {
         val view = LocalView.current
         var focused by remember(view) { mutableStateOf(view.hasWindowFocus()) }
-        DisposableEffect(view,run) {
+        DisposableEffect(view,deck) {
             dialogView = view
             var sawFocus = view.hasWindowFocus()
             focused = sawFocus
             val tree = view.viewTreeObserver
             val listen = ViewTreeObserver.OnWindowFocusChangeListener { focus ->
                 focused = focus
-                if (focus) sawFocus = true else if (sawFocus || run.phase != TerminalPhase.Review) close()
+                if (focus) sawFocus = true else if (sawFocus) close()
             }
             tree.addOnWindowFocusChangeListener(listen)
             onDispose {
                 if (tree.isAlive) tree.removeOnWindowFocusChangeListener(listen)
                 dialogView = null
-                run.retire()
+                deck.retire()
             }
         }
+        val tab = deck.active ?: return@Dialog
+        val run = tab.run
+        val editor = remember(tab) { TerminalEditorHandle() }
+        var switchBlocked by remember(tab) { mutableStateOf(false) }
+        LaunchedEffect(run.phase) { if (run.phase == TerminalPhase.Retired) close() }
         val reviewing = run.phase == TerminalPhase.Review || run.phase == TerminalPhase.Opening
         val account = accountEndpoint(config.address,config.port.toInt(),config.user)
-        Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-            ScreenScaffold(s(R.string.terminal_interactive),account,leave,
-                trailing = {
-                    if (reviewing) TextButton(leave) { Text(s(R.string.terminal_close)) }
-                    else Row {
-                        val canClear = focused && run.output.isNotEmpty()
-                        IconButton(run::clearOutput,enabled = canClear) {
-                            Glyph(R.drawable.ic_eraser,if (canClear) Ink else Dim,
-                                description = s(R.string.terminal_clear_output))
-                        }
-                        IconButton(leave) { Glyph(R.drawable.ic_x,Ink,description = s(R.string.terminal_close)) }
+        fun switch(change: () -> Unit) {
+            if (!focused || !current()) return
+            switchBlocked = run.phase == TerminalPhase.Open && (run.inputPending() || editor.view?.canSwitchTab() == false)
+            if (!switchBlocked) change()
+        }
+        Box(Modifier.fillMaxSize().background(Background).safeDrawingPadding().imePadding(),
+            contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.widthIn(max = 840.dp).fillMaxSize().padding(horizontal = 12.dp)) {
+                SshTerminalToolbar(config.name,focused,deck.hasRoom,!reviewing,run.output.isNotEmpty(),
+                    { switch(deck::add) },run::clearOutput,leave)
+                SshTerminalTabStrip(deck,focused,{ next ->
+                    if (next !== tab) switch { deck.select(next) }
+                },{ closed ->
+                    deck.remove(closed)
+                    if (deck.active == null) leave()
+                })
+                if (switchBlocked) Text(s(R.string.terminal_tab_pending),style = Small,color = Orange)
+                Box(Modifier.fillMaxWidth().weight(1f).padding(top = 4.dp)) {
+                    if (reviewing) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SectionHeader(s(R.string.fingerprint))
+                        Text(account,color = Ink,style = Mono)
+                        Text(pin.chunked(26).joinToString("\n"),color = Ink,style = Mono)
+                        Text(s(R.string.terminal_review),color = Muted,style = Body)
+                    } else key(tab) {
+                        TerminalOutput(run,tab.scroll,focused)
                     }
-                },scroll = false,actions = {
-                    if (reviewing) BottomActions(
-                        s(if (run.phase == TerminalPhase.Opening) R.string.terminal_opening else R.string.terminal_open),
-                        { if (current()) run.open() else close() },
-                        icon = R.drawable.ic_terminal,enabled = focused && run.phase == TerminalPhase.Review
-                    ) else if (run.phase == TerminalPhase.Open) TerminalInput(run,focused)
-                }) {
-                if (reviewing) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SectionHeader(s(R.string.fingerprint))
-                    Text(account,color = Ink,style = Mono)
-                    Text(pin.chunked(26).joinToString("\n"),color = Ink,style = Mono)
-                    Text(s(R.string.terminal_review),color = Muted,style = Body)
-                } else {
-                    TerminalOutput(run,focused)
                 }
+                if (reviewing) BottomActions(
+                    s(if (run.phase == TerminalPhase.Opening) R.string.terminal_opening else R.string.terminal_open),
+                    { if (current()) run.open() else close() },
+                    icon = R.drawable.ic_terminal,enabled = focused && run.phase == TerminalPhase.Review
+                ) else if (run.phase == TerminalPhase.Open) key(tab) { TerminalInput(run,focused,editor) }
             }
         }
     }
 }
 
-
 /** Local scrollback only; returning to the tail never types or sends a remote command. */
 @Composable
-private fun TerminalOutput(run: SshTerminalRun, focused: Boolean) {
+private fun TerminalOutput(run: SshTerminalRun, list: LazyListState, focused: Boolean) {
     val rows by remember(run) { derivedStateOf { terminalRows(run.output) } }
-    val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val away by remember(list) {
         derivedStateOf { list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0 }
     }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize().background(SurfaceColor).testTag("ssh-terminal-output"),
-            state = list, reverseLayout = true,
+        LazyColumn(Modifier.fillMaxSize().background(Inset).testTag("ssh-terminal-output"),
+            state = list, reverseLayout = true, verticalArrangement = Arrangement.Top,
             contentPadding = PaddingValues(horizontal = 10.dp,vertical = 8.dp)) {
             if (run.notice != 0) item { Text(s(run.notice),color = Muted,style = Body) }
             else if (rows.isEmpty()) item { Text(s(R.string.terminal_waiting),color = Muted,style = Body) }
@@ -161,7 +172,7 @@ private fun TerminalOutput(run: SshTerminalRun, focused: Boolean) {
         }
         if (focused && away && rows.isNotEmpty()) TextButton(
             { scope.launch { list.scrollToItem(0) } },
-            Modifier.align(Alignment.BottomEnd).padding(8.dp).background(SurfaceColor),
+            Modifier.align(Alignment.BottomEnd).padding(8.dp).background(Inset),
         ) { Text(s(R.string.terminal_latest)) }
     }
 }
