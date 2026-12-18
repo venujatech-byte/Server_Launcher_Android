@@ -169,6 +169,8 @@ pub enum RemoteError {
     DriveUnavailable,
     #[error("RDP stopped before the certificate check")]
     RdpNegotiation,
+    #[error("Non-interactive Docker sudo requires a password")]
+    DockerSudoPasswordRequired,
 }
 use RemoteError::*;
 mod login;

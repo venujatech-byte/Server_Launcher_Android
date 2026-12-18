@@ -3,6 +3,7 @@ package dev.serverlauncher.ui.screens
 import android.os.Looper
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -41,9 +42,9 @@ import uniffi.server_launcher_core.*
 class DockerSudoPasswordRoboTest {
     @get:Rule val ui = createEmptyComposeRule()
 
-    private class Peer : Session(NoHandle) {
+    private class Peer(private val remembered: Boolean) : Session(NoHandle) {
         val engineReads = AtomicInteger()
-        var denied = false
+        var readFailure: RemoteException = RemoteException.Permission()
         var passwordless = 0
         val submitted = mutableListOf<ByteArray?>()
         val beforeWipe = mutableListOf<String?>()
@@ -51,7 +52,7 @@ class DockerSudoPasswordRoboTest {
         override fun connected() = true
         override fun retire() = Unit
         override suspend fun summary() = Summary("Fixture",0uL,null,null,1uL)
-        override fun dockerReadSudoRemembered() = false
+        override fun dockerReadSudoRemembered() = remembered
         override suspend fun approveDockerReadSudo(): Boolean {
             passwordless++
             throw RemoteException.Permission()
@@ -61,8 +62,7 @@ class DockerSudoPasswordRoboTest {
             assertEquals(RemotePanel.ENGINE,panel)
             assertEquals("",target)
             engineReads.incrementAndGet()
-            if (denied) throw RemoteException.DockerSocketDenied()
-            throw RemoteException.Permission()
+            throw readFailure
         }
         override suspend fun testDockerSudoPassword(password: ByteArray?): DockerSudoProbe {
             submitted += password
@@ -79,7 +79,7 @@ class DockerSudoPasswordRoboTest {
             ui.waitUntil(5_000) { peer.engineReads.get() == 1 }
             ui.onNodeWithText(scene.text(R.string.engine_review_sudo)).assertDoesNotExist()
             ui.onNodeWithText(scene.text(R.string.engine_sudo_password_review)).assertDoesNotExist()
-            ui.runOnIdle { peer.denied = true }
+            ui.runOnIdle { peer.readFailure = RemoteException.DockerSocketDenied() }
             ui.onNodeWithContentDescription(scene.text(R.string.engine_refresh)).assertIsDisplayed().performClick()
             ui.waitUntil(5_000) {
                 ui.onAllNodesWithText(scene.text(R.string.engine_sudo_password_review)).fetchSemanticsNodes().isNotEmpty()
@@ -104,6 +104,90 @@ class DockerSudoPasswordRoboTest {
             assertTrue(checkNotNull(peer.submitted.single()).all { it == 0.toByte() })
             assertEquals(reads,peer.engineReads.get())
             assertEquals(1,peer.passwordless)
+        }
+
+    @Test fun rememberedSudoOnlyOffersPasswordTestForTheExactTypedPasswordRequirement() =
+        exercise(realDocker = true,remembered = true) { scene ->
+            val peer = scene.peer
+            fun passwordTest() = ui.onNodeWithText(scene.text(R.string.engine_sudo_password_review))
+            val refresh = ui.onNodeWithContentDescription(scene.text(R.string.engine_refresh))
+            ui.waitUntil(5_000) { peer.engineReads.get() == 1 }
+            ui.waitUntil(5_000) {
+                ui.onAllNodesWithText(scene.text(R.string.engine_forget_sudo)).fetchSemanticsNodes().isNotEmpty()
+            }
+            passwordTest().assertDoesNotExist()
+
+            ui.runOnIdle { peer.readFailure = RemoteException.Failed() }
+            refresh.performClick()
+            ui.waitUntil(5_000) { peer.engineReads.get() == 2 }
+            passwordTest().assertDoesNotExist()
+
+            ui.runOnIdle { peer.readFailure = RemoteException.DockerSudoPasswordRequired() }
+            refresh.performClick()
+            ui.waitUntil(5_000) {
+                ui.onAllNodesWithText(scene.text(R.string.engine_sudo_password_review)).fetchSemanticsNodes().isNotEmpty()
+            }
+            ui.onNodeWithText(scene.text(R.string.engine_docker_sudo_password_required)).assertExists()
+            ui.onNodeWithText(scene.text(R.string.engine_forget_sudo)).assertExists()
+            ui.onNodeWithText(scene.text(R.string.engine_review_sudo)).assertDoesNotExist()
+            assertTrue(peer.submitted.isEmpty())
+            assertEquals(0,peer.passwordless)
+            assertEquals(3,peer.engineReads.get())
+
+            scene.open()
+            scene.password.performTextInput("one-test-only")
+            scene.press(R.string.engine_sudo_password_test,dialog = true)
+            ui.onNodeWithText(scene.text(R.string.engine_sudo_password_confirmed)).assertIsDisplayed()
+            assertEquals(listOf("one-test-only"),peer.beforeWipe)
+            assertTrue(checkNotNull(peer.submitted.single()).all { it == 0.toByte() })
+            assertEquals(0,peer.passwordless)
+            assertEquals(3,peer.engineReads.get())
+        }
+
+    @Test fun passwordlessDisclosureCannotBeReplayedAfterDismissalOrARefreshBeforeComposition() =
+        exercise(realDocker = true) { scene ->
+            val peer = scene.peer
+            val refresh = ui.onNodeWithContentDescription(scene.text(R.string.engine_refresh))
+            ui.waitUntil(5_000) { peer.engineReads.get() == 1 }
+            ui.runOnIdle { peer.readFailure = RemoteException.DockerSocketDenied() }
+            refresh.performClick()
+            ui.waitUntil(5_000) {
+                ui.onAllNodesWithText(scene.text(R.string.engine_review_sudo)).fetchSemanticsNodes().isNotEmpty()
+            }
+
+            fun dialogAction(id: Int) = ui.onNode(hasClickAction() and hasText(scene.text(id)) and
+                hasAnyAncestor(isDialog())).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+            fun review() {
+                scene.focus()
+                scene.press(R.string.engine_review_sudo)
+                viewerWindowFocus(true)
+            }
+
+            review()
+            val old = dialogAction(R.string.engine_try_sudo)
+            val dismiss = dialogAction(R.string.cancel_run)
+            ui.runOnIdle { dismiss(); old() }
+            ui.waitForIdle()
+            ui.onNode(isDialog()).assertDoesNotExist()
+            assertEquals(0,peer.passwordless)
+
+            val startNewRead = refresh.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+            review()
+            val stale = dialogAction(R.string.engine_try_sudo)
+            ui.runOnIdle { startNewRead(); stale() }
+            ui.waitUntil(5_000) { peer.engineReads.get() == 3 }
+            ui.onNode(isDialog()).assertDoesNotExist()
+            assertEquals(0,peer.passwordless)
+            assertTrue(peer.submitted.isEmpty())
+
+            review()
+            scene.press(R.string.engine_try_sudo,dialog = true)
+            ui.waitUntil(5_000) {
+                ui.onAllNodesWithText(scene.text(R.string.engine_sudo_unavailable)).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(1,peer.passwordless)
+            assertEquals(3,peer.engineReads.get())
+            assertTrue(peer.submitted.isEmpty())
         }
 
     @Test fun protectedSavedModeNeedsDeviceApprovalAndNeverUsesTemporaryDraft() =
@@ -178,7 +262,7 @@ class DockerSudoPasswordRoboTest {
         }
     }
 
-    private fun exercise(realDocker: Boolean,protect: Boolean = false,run: (Scene) -> Unit) {
+    private fun exercise(realDocker: Boolean,protect: Boolean = false,remembered: Boolean = false,run: (Scene) -> Unit) {
         val key = "uniffi.component.server_launcher_core.libraryOverride"
         val path = System.getenv("LAUNCHER_HOST_CORE")
         assumeTrue("Use the exact host fixture library",!path.isNullOrBlank())
@@ -187,7 +271,7 @@ class DockerSudoPasswordRoboTest {
         val previous = System.getProperty(key)
         System.setProperty(key,library.absolutePath)
         val host = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
-        val peer = Peer()
+        val peer = Peer(remembered)
         val pin = "SHA256:" + "A".repeat(43)
         val scene = Scene(host.get(),peer,pin)
         val config = HostConfig("one-docker","Docker fixture","docker.test.invalid",22u,"demo","",true,protect,30u,true)

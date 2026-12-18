@@ -70,8 +70,12 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
     val path = remember { mutableStateListOf(EngineLocation()) }
     val current = path.last()
     val page = current.page
-    fun back() { if (path.size > 1) path.removeAt(path.lastIndex) else a.back() }
-    fun visit(next: EngineLocation) { path.add(next) }
+    var pageVisit by remember { mutableIntStateOf(0) }
+    fun back() {
+        pageVisit++
+        if (path.size > 1) path.removeAt(path.lastIndex) else a.back()
+    }
+    fun visit(next: EngineLocation) { pageVisit++; path.add(next) }
     BackHandler(path.size > 1, ::back)
     if (page == EnginePage.ComposeProjectContainers) return DockerComposeContainers(a,current,::back)
     var recipe by remember { mutableStateOf(false) }
@@ -100,6 +104,8 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
         var filtered by remember { mutableStateOf(false) }
         val stats = if (page == EnginePage.Statistics) containerStats(a,current,session,refresh,follow) else null
         val status = stats?.status ?: remoteRead(a,current,refresh,follow) { current.read(it) }
+        val readRevision = refresh
+        val activeVisit = pageVisit
         val rows = status.value.orEmpty()
         val visible = remember(rows, query, filtered) {
             val matching = matchingRows(rows, query, page == EnginePage.Logs && filtered)
@@ -138,7 +144,10 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
                 contentPadding = PaddingValues(vertical = 8.dp)) {
                 item {
                     if (top) {
-                        DockerSudoReview(a, session, status.error) { refresh++ }
+                        DockerSudoReview(a,session,status.error,ownsRead = {
+                            refresh == readRevision && pageVisit == activeVisit && path.lastOrNull() === current &&
+                                !recipe && !actions && !history && showing == null
+                        }) { refresh++ }
                         Rows {
                             openRecipe()
                             ListRow(R.drawable.ic_list_tree, s(R.string.engine_jobs), s(R.string.engine_job_scope),
@@ -196,7 +205,8 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
                         else WorkspaceNotice(s(R.string.engine_attachments_unavailable),s(status.error),true)
                     } else {
                         RemoteReadStatus(a,status)
-                        if (status.error != 0) Text(s(R.string.engine_client),style = Body,color = Dim)
+                        if (status.error != 0 && status.error != R.string.engine_docker_sudo_password_required)
+                            Text(s(R.string.engine_client),style = Body,color = Dim)
                     }
                     if (status.value != null) {
                         SectionHeader(if (page == EnginePage.Containers && query.isEmpty() && !filtered)

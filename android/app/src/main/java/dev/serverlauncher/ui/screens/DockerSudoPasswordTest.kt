@@ -36,7 +36,7 @@ import uniffi.server_launcher_core.sudoPasswordRemembered
 /** Only offered below the normal passwordless review after the real Docker socket denial. */
 @Composable
 internal fun DockerSudoPasswordTest(
-    a: Actions, session: Session, enabled: Boolean,
+    a: Actions, session: Session, enabled: Boolean, eligible: () -> Boolean = { true },
     savedPresent: (HostConfig,String) -> Boolean = ::sudoPasswordRemembered,
 ) {
     val owner = a.connection ?: return
@@ -51,10 +51,11 @@ internal fun DockerSudoPasswordTest(
     key(owner,config,pin,session,ticket,lifecycle) {
         val latest by rememberUpdatedState(a)
         val available by rememberUpdatedState(enabled)
+        val latestEligible by rememberUpdatedState(eligible)
         val unlock = rememberHostUnlock(a)
         val scope = rememberCoroutineScope()
         var show by remember { mutableStateOf(false) }
-        fun owns() = scope.isActive && available && VaultLease.current(ticket) &&
+        fun owns() = scope.isActive && available && latestEligible() && VaultLease.current(ticket) &&
             !latest.preview && !latest.covered && !latest.deviceWorkspace &&
             latest.workspace == config.id && latest.connection === owner && latest.verifiedSession === session &&
             owner.host.config == config && owner.host.info?.fingerprint == pin

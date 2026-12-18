@@ -12,10 +12,10 @@ use std::sync::Arc;
 fn socket_denied(result: &TaskResult) -> bool {
     result.exit_code != 0 && !result.truncated && result.stderr.lines().any(|line| {
         let line = line.to_ascii_lowercase();
-        let socket = line.contains("unix:///var/run/docker.sock")
-            || line.contains("dial unix /var/run/docker.sock:");
-        socket && (line.contains("connect: permission denied")
-            || line.starts_with("permission denied while trying to connect to the docker daemon socket at unix:///var/run/docker.sock"))
+        line.ends_with("dial unix /var/run/docker.sock: connect: permission denied")
+            || line
+                .strip_prefix("permission denied while trying to connect to the docker daemon socket at unix:///var/run/docker.sock")
+                .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with(": "))
     })
 }
 
@@ -25,9 +25,29 @@ fn elevated(command: &str) -> Option<String> {
     }
     Some(command.replacen(
         "exec docker --host unix:///var/run/docker.sock",
-        "exec sudo -n -- docker --host unix:///var/run/docker.sock",
+        "LC_ALL=C exec sudo -n -- docker --host unix:///var/run/docker.sock",
         1,
     ))
+}
+
+fn check_noninteractive(output: TaskResult) -> Result<TaskResult, RemoteError> {
+    if output.exit_code == 1
+        && !output.truncated
+        && output.stdout.is_empty()
+        && output.stderr == "sudo: a password is required\n"
+    {
+        return Err(RemoteError::DockerSudoPasswordRequired);
+    }
+    output.checked()
+}
+
+async fn read_noninteractive(
+    session: Arc<Session>,
+    command: &str,
+) -> Result<TaskResult, RemoteError> {
+    // Only called after the direct read has proved the exact socket denial.
+    let sudo = elevated(command).ok_or(RemoteError::Failed)?;
+    check_noninteractive(session.read_streams_status(sudo).await?)
 }
 
 fn owner_error(error: VaultError) -> RemoteError {
@@ -53,8 +73,7 @@ pub(in crate::panels) async fn read(
     if !docker_access::remembered(&session).map_err(owner_error)? {
         return Err(RemoteError::DockerSocketDenied);
     }
-    let sudo = elevated(&command).ok_or(RemoteError::Failed)?;
-    session.read_streams(sudo).await
+    read_noninteractive(session, &command).await
 }
 
 #[uniffi::export]
@@ -76,10 +95,7 @@ impl Session {
             direct.checked()?;
             return Ok(false);
         }
-        let output = self
-            .clone()
-            .read_streams(elevated(&engine).ok_or(RemoteError::Failed)?)
-            .await?;
+        let output = read_noninteractive(self.clone(), &engine).await?;
         if parse(Engine, &output.stdout, &output.stderr)?.is_empty() {
             return Err(RemoteError::Failed);
         }
@@ -105,6 +121,10 @@ fn requires_the_fixed_socket_permission_error_before_a_sudo_probe() {
         ),
         ("sh: docker: not found", false),
         ("permission denied: registry.example", false),
+        (
+            "permission denied while trying to connect to the docker daemon socket at unix:///var/run/docker.sock.other: connect: permission denied",
+            false,
+        ),
         ("sudo: a password is required", false),
         (
             "dial unix /run/user/1000/docker.sock: connect: permission denied",
@@ -132,8 +152,62 @@ fn requires_the_fixed_socket_permission_error_before_a_sudo_probe() {
     let derived = elevated(&command).unwrap();
     assert_eq!(
         derived,
-        command.replacen("exec docker", "exec sudo -n -- docker", 1)
+        command.replacen("exec docker", "LC_ALL=C exec sudo -n -- docker", 1)
     );
     assert!(elevated("docker version").is_none());
     assert!(!derived.contains("sudo -S"));
+}
+
+#[test]
+fn only_exact_noninteractive_password_diagnostic_is_actionable() {
+    const NEEDS: &str = "sudo: a password is required\n";
+    for (exit_code, stdout, stderr, truncated, actionable) in [
+        (1, "", NEEDS, false, true),
+        (0, "", NEEDS, false, false),
+        (2, "", NEEDS, false, false),
+        (1, "partial output", NEEDS, false, false),
+        (1, "", NEEDS, true, false),
+        (1, "", "sudo: a password is required", false, false),
+        (
+            1,
+            "",
+            "sudo: a password is required\nadditional output\n",
+            false,
+            false,
+        ),
+        (1, NEEDS, "", false, false),
+        (
+            1,
+            "",
+            "sudo: a terminal is required to read the password\n",
+            false,
+            false,
+        ),
+        (
+            1,
+            "",
+            "This account is not allowed to run sudo.\n",
+            false,
+            false,
+        ),
+        (1, "", "sh: sudo: not found\n", false, false),
+        (
+            1,
+            "",
+            "Cannot connect to the Docker daemon at unix:///var/run/docker.sock.\n",
+            false,
+            false,
+        ),
+    ] {
+        let result = check_noninteractive(TaskResult {
+            stdout: stdout.into(),
+            stderr: stderr.into(),
+            exit_code,
+            truncated,
+        });
+        assert_eq!(
+            matches!(result, Err(RemoteError::DockerSudoPasswordRequired)),
+            actionable
+        );
+    }
 }
