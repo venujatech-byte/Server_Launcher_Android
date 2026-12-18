@@ -122,7 +122,10 @@ class DesktopServiceManagerRoboTest {
         var xrdpListener = DesktopListenerState.LOOPBACK_OBSERVED
         val xrdpPrepared = CopyOnWriteArrayList<XrdpControl>()
         val xrdpRun = CopyOnWriteArrayList<XrdpControl>()
+        val xrdpPreflight = "Reviewed xrdp preflight passed; requesting one service action."
         val xrdpAccepted = "Active xrdp unit and IPv4 loopback listener observed. Desktop login was not tested."
+        val xrdpReport = "$xrdpPreflight\n$xrdpAccepted\n"
+        var xrdpOverride: TaskResult? = null
         val observed = "Owned loopback TigerVNC listener observed. Desktop login was not tested."
         val ssh = object : Session(NoHandle) {
             override fun connected() = true
@@ -152,8 +155,9 @@ class DesktopServiceManagerRoboTest {
                     override fun preview() = "Fixture reviews ${action.name}"
                     override suspend fun run(): TaskResult {
                         xrdpRun.add(action)
+                        xrdpOverride?.let { return it }
                         if (action == XrdpControl.STOP) throw IllegalStateException("synthetic lost result")
-                        return TaskResult(xrdpAccepted,"",0u,false)
+                        return TaskResult(xrdpReport,"",0u,false)
                     }
                 }
             }
@@ -266,7 +270,8 @@ class DesktopServiceManagerRoboTest {
                 assertTrue(xrdpRun.isEmpty())
                 review(XrdpControl.START,startLabel)
                 press(text(R.string.once))
-                ui.waitUntil(5_000) { ui.onAllNodesWithText(xrdpAccepted).fetchSemanticsNodes().isNotEmpty() }
+                ui.waitUntil(5_000) { ui.onAllNodesWithText(xrdpAccepted,substring = true).fetchSemanticsNodes().isNotEmpty() }
+                ui.onNodeWithText(text(R.string.manager_xrdp_unconfirmed)).assertDoesNotExist()
                 assertEquals(listOf(XrdpControl.START),xrdpRun.toList())
                 backFromOutput()
                 absent(startLabel,restartLabel,stopLabel)
@@ -289,9 +294,32 @@ class DesktopServiceManagerRoboTest {
                 review(XrdpControl.STOP,stopLabel)
                 ui.onNodeWithText(text(R.string.manager_xrdp_review_stop)).assertExists()
                 press(text(R.string.once))
-                ui.waitUntil(5_000) { ui.onAllNodesWithText(text(R.string.execution_unknown)).fetchSemanticsNodes().isNotEmpty() }
+                ui.waitUntil(5_000) {
+                    ui.onAllNodesWithText(text(R.string.execution_unknown_detail)).fetchSemanticsNodes().isNotEmpty()
+                }
+                ui.onNodeWithText(text(R.string.manager_xrdp_unconfirmed)).assertDoesNotExist()
                 assertEquals(listOf(XrdpControl.START,XrdpControl.STOP),xrdpRun.toList())
-                assertEquals(4,reads)
+                backFromOutput()
+
+                fun unconfirmed(action: XrdpControl, label: Int, listener: DesktopListenerState, stdout: String) {
+                    val privateFixture = "unexpected fixture stream"
+                    ui.runOnIdle { xrdpOverride = TaskResult(stdout,privateFixture,0u,false) }
+                    refresh(DesktopUnitState.ACTIVE,listener,R.string.manager_service_active)
+                    review(action,label)
+                    press(text(R.string.once))
+                    val issue = text(R.string.manager_xrdp_unconfirmed)
+                    ui.waitUntil(5_000) { ui.onAllNodesWithText(issue).fetchSemanticsNodes().isNotEmpty() }
+                    ui.onNodeWithText(activity.getString(R.string.execution_exit,0)).assertIsDisplayed()
+                    ui.onNodeWithText(text(R.string.execution_unknown_detail)).assertDoesNotExist()
+                    ui.onNodeWithText(xrdpAccepted,substring = true).assertDoesNotExist()
+                    ui.onNodeWithText(privateFixture,substring = true).assertDoesNotExist()
+                    backFromOutput()
+                    absent(startLabel,restartLabel,stopLabel)
+                }
+                unconfirmed(XrdpControl.RESTART,restartLabel,DesktopListenerState.LOOPBACK_OBSERVED,"")
+                unconfirmed(XrdpControl.STOP,stopLabel,DesktopListenerState.NON_LOOPBACK_OBSERVED,xrdpReport)
+                assertEquals(listOf(XrdpControl.START,XrdpControl.STOP,XrdpControl.RESTART,XrdpControl.STOP),xrdpRun.toList())
+                assertEquals(6,reads)
                 assertEquals(0,checks)
                 assertEquals(0,picker.launches)
                 assertNull(shadowOf(activity).nextStartedActivity)

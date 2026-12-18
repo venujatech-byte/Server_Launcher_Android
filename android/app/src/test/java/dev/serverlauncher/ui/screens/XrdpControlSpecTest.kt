@@ -1,5 +1,7 @@
 package dev.serverlauncher.ui.screens
 
+import dev.serverlauncher.data.ActivityResultCode
+import dev.serverlauncher.data.ExecutionOutput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,6 +29,30 @@ class XrdpControlSpecTest {
             assertEquals(listOf(XrdpControl.STOP),xrdpControls(bookworm,active.copy(listener = listener)))
         for (state in DesktopUnitState.entries.filter { it != DesktopUnitState.ACTIVE && it != DesktopUnitState.INACTIVE })
             assertTrue(xrdpControls(trixie,active.copy(service = state)).isEmpty())
+    }
+
+    @Test fun zeroExitNeedsTheExactObservationForTheReviewedControl() {
+        val preflight = "Reviewed xrdp preflight passed; requesting one service action.\n"
+        val active = preflight + "Active xrdp unit and IPv4 loopback listener observed. Desktop login was not tested.\n"
+        val inactive = preflight + "xrdp unit confirmed inactive. No package, startup or data settings were changed.\n"
+        val issue = "Unconfirmed fixture result"
+        for (action in XrdpControl.entries) {
+            val stop = action == XrdpControl.STOP
+            val expected = if (stop) inactive else active
+            val other = if (stop) active else inactive
+            val confirmed = ExecutionOutput(stdout = expected,exitCode = 0L)
+            assertEquals(ActivityResultCode.Success,action.checkObservation(confirmed,issue).outcome)
+            for (stdout in listOf("",preflight,other,expected.trimEnd(),expected + expected,
+                "unrelated\n$expected",expected + "unrelated\n")) {
+                assertEquals(ExecutionOutput(exitCode = 0L,issue = issue),
+                    action.checkObservation(confirmed.copy(stdout = stdout,stderr = "Unverified fixture error"),issue))
+            }
+            assertEquals(ExecutionOutput(exitCode = 0L,truncated = true,issue = issue),
+                action.checkObservation(confirmed.copy(truncated = true),issue))
+            val failed = confirmed.copy(exitCode = 1L,stderr = "Expected fixture failure")
+            assertEquals(failed,action.checkObservation(failed,issue))
+            assertEquals(ExecutionOutput(),action.checkObservation(ExecutionOutput(),issue))
+        }
     }
 
     private fun observed(state: DesktopUnitState, listener: DesktopListenerState) =

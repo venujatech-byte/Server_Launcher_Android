@@ -124,6 +124,7 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
         val reportedOs = if (connected) owner.stats?.os else null
         val os = reportedOs?.let(::readableOutput)
         val uptime = if (connected) owner.stats?.seconds?.toLong()?.takeIf { it >= 0 } else null
+        val xrdpUnconfirmed = s(R.string.manager_xrdp_unconfirmed)
         fun reviewXrdp(action: XrdpControl) {
             val proof = report ?: return
             val hostOs = owner.stats?.os
@@ -133,7 +134,13 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
             xrdpReview = WorkRequest(next.workspace,next.kind,next.notice,{ latest ->
                 foreground() && window.isWindowFocused && report === proof &&
                     owner.stats?.os == hostOs && next.matches(latest)
-            },next.prepare)
+            }) {
+                next.prepare()?.let { prepared ->
+                    PreparedWork(prepared.preview,prepared.release,prepared.progress) {
+                        action.checkObservation(prepared.execute(),xrdpUnconfirmed)
+                    }
+                }
+            }
         }
         val outcome = xrdpOutput
         val review = xrdpReview

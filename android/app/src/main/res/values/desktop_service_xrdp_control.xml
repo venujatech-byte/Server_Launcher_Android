@@ -10,4 +10,5 @@
     <string name="manager_xrdp_review_start">Start xrdp only if it is still inactive, port 3389 is unused and xrdp is configured for 127.0.0.1:3389. Requires the original packaged units, default options and existing noninteractive sudo. No password is sent.</string>
     <string name="manager_xrdp_review_restart">Restarting xrdp may disconnect desktop sessions. The action rechecks packaged units, default options and the 127.0.0.1:3389 configuration and listener. It requires existing noninteractive sudo and sends no password.</string>
     <string name="manager_xrdp_review_stop">Stopping xrdp may disconnect desktop sessions. The action rechecks that the packaged unit is active and requires existing noninteractive sudo. It sends no password and changes no packages, boot settings or data.</string>
+    <string name="manager_xrdp_unconfirmed">No matching xrdp service state was confirmed. Refresh Status before retrying.</string>
 </resources>

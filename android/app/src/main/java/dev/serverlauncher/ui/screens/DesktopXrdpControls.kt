@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
+import dev.serverlauncher.data.ExecutionOutput
 import dev.serverlauncher.ui.kit.Card
 import dev.serverlauncher.ui.theme.*
 import uniffi.server_launcher_core.DesktopListenerState
@@ -31,6 +32,19 @@ internal fun xrdpControls(os: String?, report: DesktopServiceStatus?): List<Xrdp
             listOf(XrdpControl.RESTART,XrdpControl.STOP) else listOf(XrdpControl.STOP)
         else -> emptyList()
     }
+}
+
+/** Exit zero alone does not confirm this state; the verified SSH peer must return the fixed postcheck. */
+internal fun XrdpControl.checkObservation(output: ExecutionOutput, unconfirmed: String): ExecutionOutput {
+    if (output.exitCode != 0L || output.issue != null) return output
+    val observed = when (this) {
+        XrdpControl.START, XrdpControl.RESTART ->
+            "Active xrdp unit and IPv4 loopback listener observed. Desktop login was not tested."
+        XrdpControl.STOP -> "xrdp unit confirmed inactive. No package, startup or data settings were changed."
+    }
+    val expected = "Reviewed xrdp preflight passed; requesting one service action.\n$observed\n"
+    if (!output.truncated && output.stdout == expected) return output
+    return ExecutionOutput(exitCode = output.exitCode, truncated = output.truncated, issue = unconfirmed)
 }
 
 private val XrdpControl.label: Int get() = when (this) {
