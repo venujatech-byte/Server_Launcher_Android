@@ -1,5 +1,6 @@
 //! Only fixed local-socket read-only Docker commands may use remembered sudo.
 //! Scope is the live, pinned SSH session and its encrypted vault entry.
+mod sudo_prompt;
 use super::{ENGINE, Engine, parse, query};
 use crate::{
     ssh::{RemoteError, Session},

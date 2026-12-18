@@ -54,6 +54,51 @@ fn set(
     Ok(())
 }
 
+/// Native-only retrieval. Callers must prove an explicit privileged operation
+/// and its password prompt before requesting these bytes.
+pub(crate) fn for_session(
+    session: &crate::ssh::Session,
+) -> Result<Option<Zeroizing<Vec<u8>>>, VaultError> {
+    let guard = VAULT.lock().map_err(|_| Locked)?;
+    let data = guard.as_ref().ok_or(Locked)?.read()?;
+    if !session.connected() || session.workspace != data.active {
+        return Err(Invalid);
+    }
+    let entry = data
+        .hosts
+        .iter()
+        .find(|entry| entry.config.id == session.workspace)
+        .ok_or(Invalid)?;
+    let config = &entry.config;
+    let pin = entry.fingerprint.as_deref().ok_or(Invalid)?;
+    if !config.strict
+        || pin.is_empty()
+        || session.route
+            != format!(
+                "{}@[{}]:{}\n{pin}",
+                config.user, config.address, config.port
+            )
+    {
+        return Err(Invalid);
+    }
+    let Some(credential) = entry.sudo_credential.as_ref() else {
+        return Ok(None);
+    };
+    let result = match credential {
+        SavedSudo::Vault { value } if !config.unlock => Zeroizing::new(value.as_bytes().to_vec()),
+        SavedSudo::Device { iv, ciphertext } if config.unlock && iv.len() == 12 => {
+            let aad = format!("server-launcher-sudo:{}", config.id);
+            crate::gate::crypt(&aad, iv, ciphertext)?.1
+        }
+        _ => return Err(Invalid),
+    };
+    typed_ssh_password(&result)?;
+    if !session.connected() {
+        return Err(Invalid);
+    }
+    Ok(Some(result))
+}
+
 #[uniffi::export]
 pub fn sudo_password_remembered(
     config: HostConfig,

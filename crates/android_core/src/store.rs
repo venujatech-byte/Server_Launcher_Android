@@ -24,7 +24,7 @@ mod notebooks;
 mod open;
 mod projects;
 mod protection;
-mod sudo_credential;
+pub(crate) mod sudo_credential;
 
 #[cfg(test)]
 mod tests;
