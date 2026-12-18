@@ -30,7 +30,7 @@ mod tests;
 pub(crate) use host_auto::Automatic;
 pub use host_auto::HostAutoMode;
 use hosts::save;
-pub(crate) use hosts::{login, saved_key, trust};
+pub(crate) use hosts::{RouteAuth, login, saved_key, trust};
 use identity::{decode, generate, read_descriptor, read_password_descriptor};
 pub(crate) use projects::saved_project;
 use projects::set_server;

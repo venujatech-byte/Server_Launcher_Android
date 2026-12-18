@@ -157,7 +157,7 @@ class Connection(val host: Host,
                     val next = when {
                         once != null -> once(config, pin)
                         autoForeground != null -> openAutomatic(config,pin,host.autoMode)
-                        else -> connectSaved(host.id)
+                        else -> connectSaved(config, pin)
                     }
                     if (generation != epoch || !currentCoroutineContext().isActive || autoForeground?.invoke() == false) {
                         next.retireAndClose()

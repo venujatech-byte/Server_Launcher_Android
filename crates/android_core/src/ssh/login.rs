@@ -9,15 +9,18 @@ use zeroize::Zeroizing;
 mod lab;
 
 enum Login {
-    Saved(String),
+    Saved(HostConfig, String),
     AutomaticSaved(HostConfig, String, Option<store::HostAutoMode>),
     Password(HostConfig, String, Zeroizing<String>),
     Tailscale(HostConfig, String, Box<dyn TailscaleCheck>, bool),
 }
 
 #[uniffi::export]
-pub async fn connect_saved(id: String) -> Result<Arc<Session>, RemoteError> {
-    connect(Login::Saved(id)).await
+pub async fn connect_saved(
+    config: HostConfig,
+    fingerprint: String,
+) -> Result<Arc<Session>, RemoteError> {
+    connect(Login::Saved(config, fingerprint)).await
 }
 
 #[uniffi::export]
@@ -76,17 +79,21 @@ async fn connect(request: Login) -> Result<Arc<Session>, RemoteError> {
     let epoch = store::vault_epoch();
     scoped(async move {
         let (h, active) = match &request {
-            Login::Saved(id) => store::login(id, None, None),
+            Login::Saved(cfg, pin) => store::login(cfg, pin, store::RouteAuth::Saved),
             Login::AutomaticSaved(cfg, pin, mode) => store::login(
-                &cfg.id,
-                Some((cfg, pin)),
-                Some(store::Automatic::Saved(*mode)),
+                cfg,
+                pin,
+                store::RouteAuth::Automatic(store::Automatic::Saved(*mode)),
             ),
-            Login::Password(cfg, pin, _) => store::login(&cfg.id, Some((cfg, pin)), None),
+            Login::Password(cfg, pin, _) => store::login(cfg, pin, store::RouteAuth::OneOff),
             Login::Tailscale(cfg, pin, _, automatic) => store::login(
-                &cfg.id,
-                Some((cfg, pin)),
-                automatic.then_some(store::Automatic::Tailscale),
+                cfg,
+                pin,
+                if *automatic {
+                    store::RouteAuth::Automatic(store::Automatic::Tailscale)
+                } else {
+                    store::RouteAuth::OneOff
+                },
             ),
         }
         .map_err(|error| match error {
@@ -167,10 +174,10 @@ async fn establish(
                 .await;
             }
             Login::Password(_, _, secret) => Some(secret),
-            Login::Saved(_) | Login::AutomaticSaved(..) if cfg.password_auth => {
+            Login::Saved(..) | Login::AutomaticSaved(..) if cfg.password_auth => {
                 Some(h.password.ok_or(Missing)?)
             }
-            Login::Saved(_) | Login::AutomaticSaved(..) => None,
+            Login::Saved(..) | Login::AutomaticSaved(..) => None,
         };
         if let Some(mut value) = value {
             handle

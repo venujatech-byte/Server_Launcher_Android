@@ -1,63 +1,60 @@
 //! Saved SSH profiles, pin reviews and session admission.
 use super::*;
 
+#[derive(Clone, Copy)]
+pub(crate) enum RouteAuth {
+    Saved,
+    OneOff,
+    Automatic(Automatic),
+}
+
 pub(crate) fn login(
-    id: &str,
-    reviewed: Option<(&HostConfig, &str)>,
-    automatic: Option<Automatic>,
+    config: &HostConfig,
+    pin: &str,
+    auth: RouteAuth,
 ) -> Result<(Entry, RouteLease), VaultError> {
     let guard = VAULT.lock().map_err(|_| Locked)?;
     let data = guard.as_ref().ok_or(Locked)?.read()?;
-    if let Some(mode) = automatic {
-        let (config, pin) = reviewed.ok_or(Invalid)?;
+    if let RouteAuth::Automatic(mode) = auth {
         host_auto::authorize(&data, config, pin, mode)?;
     }
-    // Authorization has already checked the exact route for automatic saved login.
-    // Keep its saved credential; explicit password and Tailscale never reveal it.
-    let reviewed = if matches!(automatic, Some(Automatic::Saved(_))) {
-        None
-    } else {
-        reviewed
-    };
-    let entry = login_entry(data, id, reviewed)?;
-    if ROUTES.borrow().as_deref() != Some(id) {
-        ROUTES.send_replace(Some(id.to_owned()));
+    let stored = matches!(
+        auth,
+        RouteAuth::Saved | RouteAuth::Automatic(Automatic::Saved(_))
+    );
+    let entry = login_entry(data, config, pin, stored)?;
+    if ROUTES.borrow().as_deref() != Some(config.id.as_str()) {
+        ROUTES.send_replace(Some(config.id.clone()));
     }
     Ok((entry, ROUTES.subscribe()))
 }
 
 fn login_entry(
     data: Data,
-    id: &str,
-    reviewed: Option<(&HostConfig, &str)>,
+    config: &HostConfig,
+    pin: &str,
+    stored: bool,
 ) -> Result<Entry, VaultError> {
-    if data.active != id {
+    if data.active != config.id || !config.strict || pin.is_empty() {
         return Err(Invalid);
     }
     let mut entry = data
         .hosts
         .into_iter()
-        .find(|h| h.config.id == id)
+        .find(|h| h.config == *config && h.fingerprint.as_deref() == Some(pin))
         .ok_or(Invalid)?;
     entry.config.validate()?;
     if entry.config.unlock && entry.protected.is_none() {
         return Err(Locked);
     }
-    if let Some((config, pin)) = reviewed {
-        if !config.strict
-            || pin.is_empty()
-            || entry.config != *config
-            || entry.fingerprint.as_deref() != Some(pin)
-        {
-            return Err(Invalid);
-        }
+    if stored {
+        entry.reveal()?;
+    } else {
         // A one-off method still needs the real Keystore gate, but does
         // not deserialize protected credentials or retrieve a fallback.
         drop(entry.open_identity()?);
         entry.password = None;
         entry.key = None;
-    } else {
-        entry.reveal()?;
     }
     Ok(entry)
 }
@@ -246,21 +243,10 @@ fn reviewed_route_cannot_use_or_mutate_saved_credentials() {
         serde_json::from_str(r#"{"format_version":2,"active":"a","hosts":[{"id":"a","name":"Demo","address":"host.example","port":22,"user":"demo","directory":"","strict":true,"unlock":false,"keepalive":30,"password_auth":true,"fingerprint":"approved","password":"fixture"}]}"#).unwrap()
     }
     let config = fixture().hosts.remove(0).config;
-    let check = |d: Data| login_entry(d, "a", Some((&config, "approved")));
-    let manual = check(fixture()).unwrap();
+    let check = |d: Data, stored| login_entry(d, &config, "approved", stored);
+    let manual = check(fixture(), false).unwrap();
     assert!(manual.password.is_none() && manual.key.is_none());
-    assert!(
-        login_entry(fixture(), "a", None)
-            .unwrap()
-            .password
-            .is_some()
-    );
-    let mut other = fixture();
-    other.active = "b".into();
-    assert!(check(other).is_err());
-    let mut replaced = fixture();
-    replaced.hosts[0].fingerprint = Some("replacement".into());
-    assert!(check(replaced).is_err());
+    assert!(check(fixture(), true).unwrap().password.is_some());
     let edits: [fn(&mut HostConfig); 8] = [
         |h: &mut HostConfig| h.user.push('x'),
         |h| h.address.push('z'),
@@ -271,11 +257,77 @@ fn reviewed_route_cannot_use_or_mutate_saved_credentials() {
         |h| h.keepalive = 0,
         |h| h.unlock = true,
     ];
-    for update in edits {
-        let mut stale = fixture();
-        update(&mut stale.hosts[0].config);
-        assert!(check(stale).is_err());
+    for stored in [false, true] {
+        let mut other = fixture();
+        other.active = "b".into();
+        assert!(check(other, stored).is_err());
+        let mut replaced = fixture();
+        replaced.hosts[0].fingerprint = Some("replacement".into());
+        assert!(check(replaced, stored).is_err());
+        for update in edits {
+            let mut stale = fixture();
+            update(&mut stale.hosts[0].config);
+            assert!(check(stale, stored).is_err());
+        }
     }
+}
+
+#[test]
+fn saved_password_remains_scoped_after_an_encrypted_vault_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("vault");
+    let open = || Vault {
+        path: path.clone(),
+        header: [7; HEADER],
+        key: Zeroizing::new([29; 32]),
+    };
+    let mut data: Data = serde_json::from_str(r#"{"format_version":2,"active":"a","hosts":[{"id":"a","name":"Sample","address":"host.invalid","port":22,"user":"demo","directory":"","strict":true,"unlock":false,"keepalive":30,"password_auth":true,"fingerprint":"fixture-pin"}]}"#).unwrap();
+    let config = data.hosts[0].config.clone();
+    let pin = "fixture-pin";
+    let secret = "synthetic vault fixture only";
+    set_password(
+        &mut data,
+        &config,
+        Some(pin),
+        Some(Zeroizing::new(secret.into())),
+    )
+    .unwrap();
+    open().write(&data).unwrap();
+    drop(data);
+
+    let bytes = fs::read(&path).unwrap();
+    assert!(
+        !bytes
+            .windows(secret.len())
+            .any(|part| part == secret.as_bytes())
+    );
+    let vault = open();
+    let reopened = vault.read().unwrap();
+    let mut stale = config.clone();
+    stale.user.push('x');
+    assert!(login_entry(vault.read().unwrap(), &stale, pin, true).is_err());
+    assert!(login_entry(vault.read().unwrap(), &config, "wrong-pin", true).is_err());
+    assert!(
+        login_entry(vault.read().unwrap(), &config, pin, false)
+            .unwrap()
+            .password
+            .is_none()
+    );
+    let used = login_entry(reopened, &config, pin, true).unwrap();
+    assert!(
+        used.password
+            .as_ref()
+            .is_some_and(|value| value.as_str() == secret)
+    );
+    let mut data = vault.read().unwrap();
+    set_password(&mut data, &config, Some(pin), None).unwrap();
+    vault.write(&data).unwrap();
+    assert!(
+        login_entry(open().read().unwrap(), &config, pin, true)
+            .unwrap()
+            .password
+            .is_none()
+    );
 }
 
 #[test]
