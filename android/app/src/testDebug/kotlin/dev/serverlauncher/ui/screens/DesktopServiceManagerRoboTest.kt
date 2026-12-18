@@ -26,6 +26,7 @@ import dev.serverlauncher.ui.nav.Page
 import dev.serverlauncher.ui.nav.Shell
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import org.junit.Assert.*
@@ -53,6 +54,7 @@ class DesktopServiceManagerRoboTest {
     @Test fun desktopOpensReadOnlyXrdpManagerAndReturnsToViewerDraft() = exercise(rdp = true)
     @Test fun servicesOpensTigerVncManagerWithClearlySelectedDefault() = exercise(rdp = false)
     @Test fun vncStartRequiresAValidDraftAndOneSeparateReview() = exercise(rdp = false,start = true)
+    @Test fun xrdpActionsNeedCurrentServiceObservationAndExplicitReviewedRun() = exercise(rdp = true,control = true)
 
     @Test fun latestVncReportSurvivesExpectedPickerStopAndExportsOnlyItsObservation() =
         exercise(rdp = false,start = true,export = ExportCase.Return)
@@ -84,7 +86,7 @@ class DesktopServiceManagerRoboTest {
         }
     }
 
-    private fun exercise(rdp: Boolean, start: Boolean = false, export: ExportCase? = null) {
+    private fun exercise(rdp: Boolean, start: Boolean = false, export: ExportCase? = null, control: Boolean = false) {
         val libraryOverride = "uniffi.component.server_launcher_core.libraryOverride"
         val path = System.getenv("LAUNCHER_HOST_CORE")
         assumeTrue("Optional host library for the Shell's activity journal", !path.isNullOrBlank())
@@ -108,11 +110,17 @@ class DesktopServiceManagerRoboTest {
         val preparations = AtomicInteger()
         var starts = 0
         var checks = 0
+        var xrdpState = DesktopUnitState.FAILED
+        var xrdpListener = DesktopListenerState.LOOPBACK_OBSERVED
+        val xrdpPrepared = CopyOnWriteArrayList<XrdpControl>()
+        val xrdpRun = CopyOnWriteArrayList<XrdpControl>()
+        val xrdpAccepted = "Active xrdp unit and IPv4 loopback listener observed. Desktop login was not tested."
         val observed = "Owned loopback TigerVNC listener observed. Desktop login was not tested."
         val ssh = object : Session(NoHandle) {
             override fun connected() = true
             override fun retire() = Unit
-            override suspend fun summary() = Summary("Fixture Linux",65uL,null,null,1uL)
+            override suspend fun summary() = Summary(if (control) "Debian GNU/Linux 12 (bookworm)" else "Fixture Linux",
+                65uL,null,null,1uL)
             override suspend fun units(user: Boolean): List<ServiceRow> = emptyList()
             override fun prepareVncStart(display: UByte, width: UShort, height: UShort, depth: UByte): ReviewedTask? {
                 check(start && !rdp)
@@ -126,6 +134,18 @@ class DesktopServiceManagerRoboTest {
                     override suspend fun run(): TaskResult {
                         starts++
                         return TaskResult(observed,"Private fixture path and account details",0u,false)
+                    }
+                }
+            }
+            override fun prepareXrdpControl(action: XrdpControl): ReviewedTask? {
+                check(control && rdp)
+                xrdpPrepared.add(action)
+                return object : ReviewedTask(NoHandle) {
+                    override fun preview() = "Fixture reviews ${action.name}"
+                    override suspend fun run(): TaskResult {
+                        xrdpRun.add(action)
+                        if (action == XrdpControl.STOP) throw IllegalStateException("synthetic lost result")
+                        return TaskResult(xrdpAccepted,"",0u,false)
                     }
                 }
             }
@@ -145,8 +165,8 @@ class DesktopServiceManagerRoboTest {
                 assertEquals(expectedPort,port)
                 reads++
                 return DesktopServiceStatus(port,true,true,
-                    if (rdp) DesktopUnitState.FAILED else DesktopUnitState.UNKNOWN,DesktopUnitState.UNKNOWN,
-                    XfceSessionVisibility(true,false),DesktopListenerState.LOOPBACK_OBSERVED)
+                    if (rdp) xrdpState else DesktopUnitState.UNKNOWN,DesktopUnitState.UNKNOWN,
+                    XfceSessionVisibility(true,false),xrdpListener)
             }
         }
         var route: Connection? = null
@@ -194,6 +214,73 @@ class DesktopServiceManagerRoboTest {
             press(text(if (rdp) R.string.manager_open_xrdp else R.string.manager_open_tigervnc))
             assertEquals(0,reads)
             if (rdp) ui.onNodeWithText(text(R.string.manager_start_vnc)).assertDoesNotExist()
+            if (control) {
+                fun refresh(state: DesktopUnitState, listener: DesktopListenerState, headline: Int) {
+                    ui.runOnIdle {
+                        xrdpState = state
+                        xrdpListener = listener
+                    }
+                    ui.onNodeWithContentDescription(text(R.string.manager_refresh)).assertIsEnabled().performClick()
+                    ui.waitUntil(5_000) { ui.onAllNodesWithText(text(headline)).fetchSemanticsNodes().isNotEmpty() }
+                }
+                fun backFromOutput() {
+                    ui.onNodeWithContentDescription(text(R.string.back)).assertIsDisplayed().performClick()
+                    settle()
+                }
+                fun review(action: XrdpControl, label: Int) {
+                    press(text(label))
+                    ui.waitUntil(5_000) {
+                        ui.onAllNodesWithText("Fixture reviews ${action.name}").fetchSemanticsNodes().isNotEmpty()
+                    }
+                }
+                val startLabel = R.string.manager_xrdp_start
+                val restartLabel = R.string.manager_xrdp_restart
+                val stopLabel = R.string.manager_xrdp_stop
+                fun absent(vararg labels: Int) = labels.forEach { ui.onNodeWithText(text(it)).assertDoesNotExist() }
+
+                absent(startLabel,restartLabel,stopLabel)
+                refresh(DesktopUnitState.FAILED,DesktopListenerState.LOOPBACK_OBSERVED,R.string.manager_service_failed)
+                absent(startLabel,restartLabel,stopLabel)
+                refresh(DesktopUnitState.INACTIVE,DesktopListenerState.NOT_OBSERVED,R.string.manager_service_inactive)
+                absent(restartLabel,stopLabel)
+                review(XrdpControl.START,startLabel)
+                assertEquals(listOf(XrdpControl.START),xrdpPrepared.toList())
+                assertTrue(xrdpRun.isEmpty())
+                press(text(R.string.cancel_run))
+                assertTrue(xrdpRun.isEmpty())
+                review(XrdpControl.START,startLabel)
+                press(text(R.string.once))
+                ui.waitUntil(5_000) { ui.onAllNodesWithText(xrdpAccepted).fetchSemanticsNodes().isNotEmpty() }
+                assertEquals(listOf(XrdpControl.START),xrdpRun.toList())
+                backFromOutput()
+                absent(startLabel,restartLabel,stopLabel)
+
+                refresh(DesktopUnitState.ACTIVE,DesktopListenerState.LOOPBACK_OBSERVED,R.string.manager_service_active)
+                absent(startLabel)
+                review(XrdpControl.RESTART,restartLabel)
+                val window = Shadow.extract<ShadowViewRootImpl>(root)
+                window.callWindowFocusChanged(false)
+                settle()
+                ui.onNodeWithText(text(R.string.once)).assertIsNotEnabled()
+                window.callWindowFocusChanged(true)
+                settle()
+                press(text(R.string.cancel_run))
+                assertEquals(listOf(XrdpControl.START),xrdpRun.toList())
+                absent(startLabel,restartLabel,stopLabel)
+
+                refresh(DesktopUnitState.ACTIVE,DesktopListenerState.NON_LOOPBACK_OBSERVED,R.string.manager_service_active)
+                absent(startLabel,restartLabel)
+                review(XrdpControl.STOP,stopLabel)
+                ui.onNodeWithText(text(R.string.manager_xrdp_review_stop)).assertExists()
+                press(text(R.string.once))
+                ui.waitUntil(5_000) { ui.onAllNodesWithText(text(R.string.execution_unknown)).fetchSemanticsNodes().isNotEmpty() }
+                assertEquals(listOf(XrdpControl.START,XrdpControl.STOP),xrdpRun.toList())
+                assertEquals(4,reads)
+                assertEquals(0,checks)
+                assertEquals(0,picker.launches)
+                assertNull(shadowOf(activity).nextStartedActivity)
+                return
+            }
             if (start) {
                 press(text(R.string.manager_start_vnc))
                 val display = ui.onNode(hasContentDescription(text(R.string.manager_vnc_display)) and hasSetTextAction())

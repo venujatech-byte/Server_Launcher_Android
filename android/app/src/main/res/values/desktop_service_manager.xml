@@ -27,7 +27,7 @@
     <string name="manager_handshake">Desktop handshake</string>
     <string name="manager_unit_missing">Unit not found</string>
     <string name="manager_vnc_state_unknown">User session not verified</string>
-    <string name="manager_loopback">IPv4 loopback listener observed</string>
+    <string name="manager_loopback">Loopback listener observed</string>
     <string name="manager_non_loopback">Non-loopback or other listener observed</string>
     <string name="manager_no_listener">No TCP listener observed on this port</string>
     <string name="manager_os_unknown">Host OS not checked</string>
@@ -49,7 +49,7 @@
     <string name="manager_display_session">Display &amp; session</string>
     <string name="manager_host_limits">These are host observations, not a test of a running desktop, sound server, administrator access or firewall policy.</string>
     <string name="manager_access">Access</string>
-    <string name="manager_provisioning">Provisioning not verified. This screen checks existing prerequisites and provides manual guidance; it does not install, start, restart or remove software.</string>
+    <string name="manager_provisioning">This tab checks prerequisites. For reviewed service controls, get a fresh observation in Status. Installation and removal remain manual.</string>
     <string name="manager_port">Selected port: %1$d</string>
     <string name="manager_private_hint">The built-in viewer uses the remote IPv4 loopback through verified SSH. Do not expose the desktop port to use this tunnel.</string>
     <string name="manager_setup_rdp_limit">The viewer still checks the xrdp certificate independently. TLS configuration, startup files and audio are not checked here.</string>

@@ -18,8 +18,11 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import dev.serverlauncher.R
+import dev.serverlauncher.data.ActivityKind
+import dev.serverlauncher.data.ExecutionOutput
 import dev.serverlauncher.data.VaultLease
 import dev.serverlauncher.data.VaultOwners
+import dev.serverlauncher.data.accountEndpoint
 import dev.serverlauncher.data.hasVerifiedRoute
 import dev.serverlauncher.data.readableOutput
 import dev.serverlauncher.ui.kit.*
@@ -29,6 +32,7 @@ import dev.serverlauncher.ui.theme.*
 import kotlinx.coroutines.*
 import uniffi.server_launcher_core.DesktopServiceKind
 import uniffi.server_launcher_core.DesktopServiceStatus
+import uniffi.server_launcher_core.XrdpControl
 
 private enum class ManagerTab(val label: Int) {
     Status(R.string.manager_status), Host(R.string.manager_host), Setup(R.string.manager_setup),
@@ -59,6 +63,8 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
         var tab by remember { mutableStateOf(ManagerTab.Status) }
         var startVnc by remember { mutableStateOf(false) }
         var lastStart by remember { mutableStateOf<VncStartReceipt?>(null) }
+        var xrdpReview by remember { mutableStateOf<WorkRequest?>(null) }
+        var xrdpOutput by remember { mutableStateOf<ExecutionOutput?>(null) }
         var work by remember { mutableStateOf<Job?>(null) }
         var report by remember { mutableStateOf<DesktopServiceStatus?>(null) }
         var failed by remember { mutableStateOf(false) }
@@ -73,6 +79,7 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
             work = null
             report = null
             failed = false
+            xrdpOutput = null
             task?.cancel()
         }
         LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { clear() }
@@ -108,10 +115,37 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
         val connected = vault.phase == VaultOwners.Phase.Open && allowed()
         val ready = connected && stage == Lifecycle.State.RESUMED && window.isWindowFocused
         val visible = report.takeIf { connected && window.isWindowFocused && stage == Lifecycle.State.RESUMED }
-        val os = if (connected) owner.stats?.os?.let(::readableOutput) else null
+        val reportedOs = if (connected) owner.stats?.os else null
+        val os = reportedOs?.let(::readableOutput)
         val uptime = if (connected) owner.stats?.seconds?.toLong()?.takeIf { it >= 0 } else null
         if (startVnc && !target.rdp) {
             DesktopVncStart(a,target.port,ticket,{ startVnc = false }) { lastStart = it }
+            return@key
+        }
+        fun reviewXrdp(action: XrdpControl) {
+            val proof = report ?: return
+            val hostOs = owner.stats?.os
+            if (!target.rdp || work != null || xrdpReview != null || !foreground() || !window.isWindowFocused ||
+                action !in xrdpControls(hostOs,proof)) return
+            val next = remoteRequest(current,ActivityKind.Service,action.notice) { it.prepareXrdpControl(action) }
+            xrdpReview = WorkRequest(next.workspace,next.kind,next.notice,{ latest ->
+                foreground() && window.isWindowFocused && report === proof &&
+                    owner.stats?.os == hostOs && next.matches(latest)
+            },next.prepare)
+        }
+        val outcome = xrdpOutput
+        val review = xrdpReview
+        if (outcome != null || review != null) {
+            val account = accountEndpoint(config.address,config.port.toInt(),config.user)
+            if (outcome != null) ExecutionResult(account,outcome) { xrdpOutput = null }
+            else if (review != null) WorkReview(a,account,review) { returned ->
+                xrdpReview = null
+                if (returned != null) {
+                    // A fresh observation is necessary after every attempted action, even on unknown result.
+                    clear()
+                    if (foreground() && window.isWindowFocused) xrdpOutput = returned
+                }
+            }
             return@key
         }
         ScreenScaffold(s(target.title),s(R.string.manager_title),a.back,scroll = false,
@@ -140,6 +174,7 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
                     when (tab) {
                         ManagerTab.Status -> {
                             DesktopManagerStatus(target,visible,os,connected,{ tab = ManagerTab.Setup },{ tab = ManagerTab.Manual })
+                            if (target.rdp) DesktopXrdpControls(reportedOs,visible,ready && work == null,::reviewXrdp)
                             DesktopTransportCheck(target,session,ready && work == null) { foreground() && work == null }
                             if (work != null) Text(s(R.string.manager_reading),style = Body,color = Muted)
                             else if (failed) Text(s(R.string.manager_read_failed),style = Body,color = Red)

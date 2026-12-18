@@ -1,0 +1,13 @@
+<resources>
+    <string name="manager_xrdp_controls">xrdp service controls</string>
+    <string name="manager_xrdp_start">Start xrdp</string>
+    <string name="manager_xrdp_restart">Restart xrdp</string>
+    <string name="manager_xrdp_stop">Stop xrdp</string>
+    <string name="manager_xrdp_check_first">Refresh status before reviewing an action. Controls are limited to supported Debian 12 and 13 installations.</string>
+    <string name="manager_xrdp_manual_only">No supported Debian 12 or 13 host was reported. Use the Manual tab.</string>
+    <string name="manager_xrdp_no_action">The observed unit or listener state does not match a reviewed action. Check the host manually or refresh status.</string>
+    <string name="manager_xrdp_preflight">Each action rechecks the xrdp package, its original systemd units and default service options. It needs existing noninteractive sudo permission. No password is sent and nothing is installed or enabled at boot.</string>
+    <string name="manager_xrdp_review_start">Start xrdp only if it is still inactive, port 3389 is unused and xrdp is configured for 127.0.0.1:3389. Requires the original packaged units, default options and existing noninteractive sudo. No password is sent.</string>
+    <string name="manager_xrdp_review_restart">Restarting xrdp may disconnect desktop sessions. The action rechecks packaged units, default options and the 127.0.0.1:3389 configuration and listener. It requires existing noninteractive sudo and sends no password.</string>
+    <string name="manager_xrdp_review_stop">Stopping xrdp may disconnect desktop sessions. The action rechecks that the packaged unit is active and requires existing noninteractive sudo. It sends no password and changes no packages, boot settings or data.</string>
+</resources>
