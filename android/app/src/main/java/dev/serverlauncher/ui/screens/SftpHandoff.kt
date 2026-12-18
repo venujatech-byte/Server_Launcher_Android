@@ -6,6 +6,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.nav.Actions
 import java.lang.ref.WeakReference
+import uniffi.server_launcher_core.Session
 
 internal enum class SftpPick { Documents, Destination, Folder, Identity, FramePng, RdpOfferPng }
 internal enum class IdentityFile { Key, Password, EncryptedKey, Passphrase }
@@ -73,6 +74,7 @@ internal class SftpHandoff : PickerHandoff<FileScope,SftpPick,FileChoice>() {
     private var stopped = false
     private var parked = false
     private var connection: WeakReference<Connection>? = null
+    private var launchSession: WeakReference<Session>? = null
     private var owner: WeakReference<Lifecycle>? = null
     private var observer: LifecycleEventObserver? = null
     var cancelled: String? = null
@@ -93,12 +95,24 @@ internal class SftpHandoff : PickerHandoff<FileScope,SftpPick,FileChoice>() {
     }
 
     /** A relaunch or stale callback must not trigger a second picker for the same approval. */
-    fun start(id: String, scope: FileScope): Boolean {
+    fun start(id: String, scope: FileScope, session: Session? = null): Boolean {
         val pending = current?.takeIf { it.id == id } ?: return false
         if (!pending.valid() || pending.workspace != scope) { clear(id); return false }
         if (launched || pending.result != null) return false
         launched = true
+        if (pending.source is FileChoice.Upload || pending.source is FileChoice.Download)
+            launchSession = session?.let(::WeakReference)
         return true
+    }
+
+    /** A split-screen picker may leave its original SSH lease live; never close a recovered lease. */
+    fun retireLaunchingTransfer(id: String, scope: FileScope, candidate: Connection?) {
+        val route = candidate ?: return
+        val pending = current?.takeIf { it.id == id && it.workspace == scope && it.valid() } ?: return
+        if (pending.result == null || !sameOwner(route)) return
+        val original = launchSession?.get() ?: return
+        launchSession = null
+        if (route.session === original) route.close()
     }
 
     fun sameOwner(candidate: Connection?) = candidate != null && connection?.get() === candidate
@@ -151,5 +165,6 @@ internal class SftpHandoff : PickerHandoff<FileScope,SftpPick,FileChoice>() {
         stopped = false
         parked = false
         connection = null
+        launchSession = null
     }
 }

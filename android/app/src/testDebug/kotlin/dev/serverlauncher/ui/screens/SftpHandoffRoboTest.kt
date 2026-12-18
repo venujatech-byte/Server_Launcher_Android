@@ -5,13 +5,22 @@ import android.os.Looper
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import dev.serverlauncher.data.Connection
+import dev.serverlauncher.data.SshReauth
+import dev.serverlauncher.ui.nav.Host
 import java.time.Duration
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import uniffi.server_launcher_core.HostConfig
+import uniffi.server_launcher_core.Identity
+import uniffi.server_launcher_core.NoHandle
+import uniffi.server_launcher_core.Session
+import uniffi.server_launcher_core.Summary
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -55,6 +64,71 @@ class SftpHandoffRoboTest {
         assertEquals(listOf(picked),approved.result)
         assertNull(gate.consume(id,route))
         assertNull(SftpHandoff().consume(id,route))
+    }
+
+    @Test fun transferPickerRetiresOnlyTheOriginalLiveLeaseWithoutStoppingRecovery() = runBlocking {
+        val saved = route.copy(unlock = false,passwordAuth = true,accountFingerprint = null,hasPassword = true)
+        val config = HostConfig("demo","Demo","host.test",22u,"operator","",true,false,30u,true)
+        val pin = checkNotNull(saved.pin)
+        val remote = Remote(config.address,22,config.user,"","","",true,"",pin)
+        val profile = Host(config.id,config.name,"Linux","",false,remote,config,Identity(null,null,true))
+        fun peer() = object : Session(NoHandle) {
+            private var live = true
+            override fun connected() = live
+            override fun retire() { live = false }
+            override suspend fun summary() = Summary("Linux",null,null,null,1uL)
+        }
+        for ((stops,recovered) in listOf(false to false,true to false,true to true)) {
+            val initial = peer()
+            val fresh = peer()
+            var next: Session = initial
+            val connection = Connection(profile,openSaved = { host,fingerprint ->
+                assertEquals(config,host)
+                assertEquals(pin,fingerprint)
+                next
+            })
+            val lifecycle = object : LifecycleOwner { override val lifecycle = LifecycleRegistry(this) }.lifecycle
+            lifecycle.currentState = Lifecycle.State.RESUMED
+            val gate = SftpHandoff()
+            try {
+                assertTrue(connection.claimAutomatic())
+                connection.load()
+                val id = gate.begin(saved,upload)
+                gate.observe(lifecycle,null,connection)
+                assertTrue(gate.start(id,saved,initial))
+                if (stops) {
+                    connection.background()
+                    gate.stop()
+                    assertTrue(connection.needsAutomaticRecovery(SshReauth.Saved))
+                }
+                gate.retireLaunchingTransfer(id,saved,connection) // No callback yet.
+                assertSame(if (stops) null else initial,connection.session)
+                gate.receive(id,SftpPick.Documents,listOf(picked))
+                gate.retireLaunchingTransfer(id,saved.copy(user = "different"),connection)
+                assertSame(if (stops) null else initial,connection.session)
+
+                if (recovered) {
+                    next = fresh
+                    connection.load()
+                }
+                gate.retireLaunchingTransfer(id,saved,connection)
+                assertFalse(initial.connected())
+                assertSame(if (recovered) fresh else null,connection.session)
+                if (stops && !recovered) {
+                    assertTrue(connection.needsAutomaticRecovery(SshReauth.Saved))
+                    next = fresh
+                    connection.load()
+                }
+                // A duplicate old return may not retire the successor.
+                gate.retireLaunchingTransfer(id,saved,connection)
+                assertSame(if (stops) fresh else null,connection.session)
+                assertEquals(listOf(picked),gate.consume(id,saved)?.result)
+                assertNull(gate.consume(id,saved))
+            } finally {
+                gate.current?.let { gate.clear(it.id) }
+                connection.close()
+            }
+        }
     }
 
     @Test fun neverUseAChangedRouteOrAnOldPickerForANewSelection() {

@@ -180,15 +180,14 @@ internal class FileWorkspace(
     }
 
     fun returned(reviewChoice: () -> Unit) {
-        val conn = connection ?: return
-        if (retired || busy || !scope.isActive || actions.preview || FileScope.current(actions) != route) return
+        if (connection == null || retired || busy || !scope.isActive || actions.preview ||
+            FileScope.current(actions) != route) return
         if (route.login != SshReauth.Saved || route.unlock == true) {
             // A manual sign-in or protected host unlock already preceded ticket consumption.
             if (actions.verifiedSession?.let(::owns) == true) reviewChoice()
             return
         }
-        // Even a split-screen picker which never stopped this activity cannot reuse old authority.
-        conn.close()
+        // The picker has already retired only its original lease, if that lease was still live.
         tab = 0
         reviewChoice()
     }

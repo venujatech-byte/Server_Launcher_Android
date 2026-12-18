@@ -139,8 +139,8 @@ internal fun rememberScopedPicker(
         }
         val launch = rememberDocumentLaunch(gate,id,pending?.source)
         val manual = pending != null && scope.needsLogin(pending.source)
-        val reconnect = manual || scope.unlock == true &&
-            (pending?.source is FileChoice.Upload || pending?.source is FileChoice.Download)
+        val transfer = pending?.source is FileChoice.Upload || pending?.source is FileChoice.Download
+        val reconnect = manual || scope.unlock == true && transfer
         val session = if (reconnect) a.verifiedSession else null
         var recheck by remember { mutableStateOf(false) }
         if (manual) DisposableEffect(a.connection) {
@@ -167,7 +167,7 @@ internal fun rememberScopedPicker(
             }
             if (pending.result == null) {
                 gate.observe(activity.lifecycle,access?.challenge,a.connection)
-                if (!gate.start(id,scope)) return@LaunchedEffect
+                if (!gate.start(id,scope,if (transfer) a.verifiedSession else null)) return@LaunchedEffect
                 try {
                     launch()
                     return@LaunchedEffect
@@ -181,16 +181,14 @@ internal fun rememberScopedPicker(
                 token = null
                 return@LaunchedEffect
             }
-            if (reconnect) {
-                // Split-screen can return a document without ever stopping the old SSH session.
-                if (!recheck) {
-                    a.connection?.close()
-                    recheck = true
-                    return@LaunchedEffect
-                }
-                if (session == null || a.verifiedSession !== session || FileScope.current(a) != scope)
-                    return@LaunchedEffect
+            if (!recheck && (transfer || reconnect)) {
+                if (transfer) gate.retireLaunchingTransfer(id,scope,a.connection)
+                else a.connection?.close()
+                recheck = true
+                return@LaunchedEffect
             }
+            if (reconnect && (session == null || a.verifiedSession !== session || FileScope.current(a) != scope))
+                return@LaunchedEffect
             val result = gate.consume(id,scope)
             token = null
             val uris = result?.result
