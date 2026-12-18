@@ -30,6 +30,8 @@ data class Route(val page: Page, val tab: Page, val project: String? = null)
 
 /** A verified foreground attempt already owns this destination's connection UI. */
 internal val LocalManagedSshPending = staticCompositionLocalOf { false }
+/** This route has a live, explicit retry, even if the prior attempt left no error. */
+internal val LocalManagedSshRetry = staticCompositionLocalOf { false }
 
 private val remoteWorkspacePages = setOf(
     Page.Servers, Page.Console, Page.Commands, Page.Scripts, Page.Docker, Page.Apps, Page.System,
@@ -43,23 +45,26 @@ internal fun Destination(route: Route, a: Actions, host: Host?, linked: Boolean,
         val exact = host.id == saved?.id && host.config == saved?.config &&
             host.info?.fingerprint == saved?.info?.fingerprint
         val auto = HostAutoConnect(a,a.connection,exact,::connectTailscaleAutomatically)
+        val disconnected = a.verifiedSession == null
+        val busy = a.connection?.busy == true
+        val pending = auto.managed && disconnected && auto.blocked == 0 && (auto.reconnecting || busy)
+        val retry = auto.retry.takeIf { auto.managed && disconnected && !pending }
         Column(Modifier.fillMaxSize()) {
-            if (auto.managed && a.verifiedSession == null) {
+            if (auto.managed && disconnected) {
                 val status = when {
                     auto.reconnecting -> R.string.ssh_reconnecting
-                    a.connection?.busy == true -> R.string.connecting
+                    busy -> R.string.connecting
                     auto.blocked != 0 -> auto.blocked
-                    else -> a.connection?.error?.takeIf { it != 0 } ?: 0
+                    else -> a.connection?.error ?: 0
                 }
-                if (status != 0) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                if (status != 0 || retry != null) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(s(status),Modifier.weight(1f),color = Muted,style = Body)
-                    auto.retry?.let { TextButton(it) { Text(s(R.string.host_auto_retry)) } }
+                    Text(s(if (status == 0) R.string.ssh_retry_ready else status),
+                        Modifier.weight(1f),color = Muted,style = Body)
+                    retry?.let { TextButton(it) { Text(s(R.string.host_auto_retry)) } }
                 }
             }
-            CompositionLocalProvider(LocalManagedSshPending provides
-                (auto.managed && auto.blocked == 0 && a.verifiedSession == null &&
-                    (auto.reconnecting || a.connection?.busy == true))) {
+            CompositionLocalProvider(LocalManagedSshPending provides pending,LocalManagedSshRetry provides (retry != null)) {
                 Box(Modifier.weight(1f)) { DestinationContent(route,a,host,linked,count,samples) }
             }
         }

@@ -108,8 +108,9 @@ internal fun HostAutoConnect(
             }
         } finally { reconnecting = false }
     }
-    val retry: (() -> Unit)? = if (owner.automaticStarted && a.verifiedSession == null && !owner.busy && ready) ({
-        if (foreground() && !owner.busy) {
+    fun idleForRetry() = !owner.busy && !reconnecting && owner.error != R.string.trust_needed
+    val retry: (() -> Unit)? = if (owner.automaticStarted && a.verifiedSession == null && ready && idleForRetry()) ({
+        if (foreground() && current.verifiedSession == null && idleForRetry()) {
             if (mode == HostAutoMode.TAILSCALE) retries++
             else scope.launch(start = CoroutineStart.UNDISPATCHED) { owner.load(refresh = true,autoForeground = ::foreground) }
         }

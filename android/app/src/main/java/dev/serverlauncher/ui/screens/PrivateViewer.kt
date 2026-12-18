@@ -9,6 +9,8 @@ import dev.serverlauncher.R
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.Actions
+import dev.serverlauncher.ui.nav.LocalManagedSshPending
+import dev.serverlauncher.ui.nav.LocalManagedSshRetry
 import dev.serverlauncher.ui.nav.Page
 import dev.serverlauncher.ui.theme.*
 
@@ -49,6 +51,7 @@ internal fun PrivateViewer(a: Actions, protocol: ViewerProtocol, address: String
         port == null -> Text(s(if (rdp) R.string.rdp_scope else R.string.vnc_scope),style = Body,color = Muted)
         session == null && (choice?.busy == true || selectingImage) -> Unit // Picker already offers a scoped reconnect.
         session == null && (png?.document != null || png?.cancelLogin != null) -> FrameReconnect(a)
+        session == null && (LocalManagedSshPending.current || LocalManagedSshRetry.current) -> Unit
         session == null -> TextButton({ a.go(Page.Overview) }) { Text(s(R.string.vnc_need_ssh)) }
         else -> {
             val owner = rememberCoroutineScope()

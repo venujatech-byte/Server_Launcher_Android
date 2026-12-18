@@ -12,6 +12,8 @@ import dev.serverlauncher.R
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.Actions
+import dev.serverlauncher.ui.nav.LocalManagedSshPending
+import dev.serverlauncher.ui.nav.LocalManagedSshRetry
 import dev.serverlauncher.ui.nav.Page
 import dev.serverlauncher.ui.theme.*
 
@@ -35,7 +37,8 @@ fun Applications(a: Actions, name: String): Unit = key(a.workspace) {
             val link = if (local) {
                 if (integration?.linked == true) Page.Proot else Page.Setup
             } else Page.Overview
-            Rows {
+            val managed = !local && !a.preview && (LocalManagedSshPending.current || LocalManagedSshRetry.current)
+            if (!managed) Rows {
                 ListRow(R.drawable.ic_link, if (local) "Choose a local runtime" else "Connect a verified SSH host",
                     "Packages are read only after you approve the request.", Tone.Warn, { a.go(link) })
             }
