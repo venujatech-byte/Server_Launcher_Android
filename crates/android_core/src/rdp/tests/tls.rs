@@ -157,10 +157,9 @@ async fn transport_probe_verifies_leaf_without_sending_any_login() {
                 peer.write_all(&encode_vec(&response).unwrap())
                     .await
                     .unwrap();
-                if let Ok(mut tls) = acceptor.accept(peer).await {
-                    assert_eq!(tls.read(&mut [0; 1]).await.unwrap_or(0), 0);
-                } else {
-                    assert!(!good);
+                match acceptor.accept(peer).await {
+                    Ok(mut tls) => assert_eq!(tls.read(&mut [0; 1]).await.unwrap_or(0), 0),
+                    Err(error) => assert!(!good, "pinned fixture failed: {error:?}"),
                 }
             };
             let (outcome, ()) = timeout(Duration::from_secs(3), async {

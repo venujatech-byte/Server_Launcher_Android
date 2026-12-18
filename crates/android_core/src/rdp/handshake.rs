@@ -17,7 +17,7 @@ use ironrdp::{
 };
 use ironrdp_tokio::{self as rdp, FramedWrite, TokioFramed};
 use std::sync::Arc;
-use tokio::io::{self, AsyncRead, AsyncReadExt, AsyncWrite};
+use tokio::io::{self, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio_rustls::{TlsConnector, client::TlsStream, rustls::pki_types::ServerName};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -149,8 +149,10 @@ pub(super) async fn test_transport<S: AsyncRead + AsyncWrite + Unpin + Send + Sy
 ) -> Result<()> {
     let config = options::config(super::Size(1024, 768), security, false);
     let mut connector = ClientConnector::new(config, ([127, 0, 0, 1], 0).into());
-    pinned_transport(stream, &mut connector, security, pin).await?;
-    Ok(())
+    let (mut tls, _) = pinned_transport(stream, &mut connector, security, pin).await?;
+    // Close at the TLS layer. This flushes the final flight and sends a
+    // close notification rather than abandoning a completed handshake.
+    tls.shutdown().await.map_err(|_| Offline)
 }
 
 pub(super) async fn connect<S: AsyncRead + AsyncWrite + Unpin + Send + Sync>(
