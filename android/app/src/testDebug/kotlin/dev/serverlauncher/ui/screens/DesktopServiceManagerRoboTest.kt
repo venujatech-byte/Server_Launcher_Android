@@ -57,6 +57,10 @@ class DesktopServiceManagerRoboTest {
     @Test fun vncPasswordTestNeedsAnExplicitMaskedReviewAndClearsItOnFocusLoss() =
         exercise(rdp = false, login = true)
     @Test fun vncStartRequiresAValidDraftAndOneSeparateReview() = exercise(rdp = false,start = true)
+    @Test fun zeroExitWithoutVncPostcheckExportsAnUnconfirmedObservation() =
+        exercise(rdp = false,start = true,export = ExportCase.Return,vncEvidence = VncEvidence.Missing)
+    @Test fun embeddedVncPostcheckCannotVerifyTheStart() =
+        exercise(rdp = false,start = true,vncEvidence = VncEvidence.Embedded)
     @Test fun xrdpActionsNeedCurrentServiceObservationAndExplicitReviewedRun() = exercise(rdp = true,control = true)
 
     @Test fun latestVncReportSurvivesExpectedPickerStopAndExportsOnlyItsObservation() =
@@ -76,6 +80,7 @@ class DesktopServiceManagerRoboTest {
     }
 
     private enum class ExportCase { Return, Locked, Replaced }
+    private enum class VncEvidence { Confirmed, Missing, Embedded }
 
     private class ReportPicker(private val context: Context) : ActivityResultRegistry(), ActivityResultRegistryOwner {
         override val activityResultRegistry get() = this
@@ -91,6 +96,7 @@ class DesktopServiceManagerRoboTest {
 
     private fun exercise(
         rdp: Boolean, start: Boolean = false, export: ExportCase? = null, control: Boolean = false, login: Boolean = false,
+        vncEvidence: VncEvidence = VncEvidence.Confirmed,
     ) {
         val libraryOverride = "uniffi.component.server_launcher_core.libraryOverride"
         val path = System.getenv("LAUNCHER_HOST_CORE")
@@ -126,7 +132,10 @@ class DesktopServiceManagerRoboTest {
         val xrdpAccepted = "Active xrdp unit and IPv4 loopback listener observed. Desktop login was not tested."
         val xrdpReport = "$xrdpPreflight\n$xrdpAccepted\n"
         var xrdpOverride: TaskResult? = null
-        val observed = "Owned loopback TigerVNC listener observed. Desktop login was not tested."
+        val observed = "Owned IPv4 loopback TigerVNC listener observed. Desktop login was not tested."
+        val vncPreflight = "Preflight passed; requesting a new loopback TigerVNC session."
+        val vncReport = "$vncPreflight\n$observed\n"
+        val vncPrivate = "Private fixture path and account details"
         val ssh = object : Session(NoHandle) {
             override fun connected() = true
             override fun retire() = Unit
@@ -144,7 +153,12 @@ class DesktopServiceManagerRoboTest {
                     override fun preview() = "TigerVNC start fixture :2 · port 5902"
                     override suspend fun run(): TaskResult {
                         starts++
-                        return TaskResult(observed,"Private fixture path and account details",0u,false)
+                        val stdout = when (vncEvidence) {
+                            VncEvidence.Confirmed -> vncReport
+                            VncEvidence.Missing -> ""
+                            VncEvidence.Embedded -> "unexpected fixture prefix\n$vncReport"
+                        }
+                        return TaskResult(stdout,vncPrivate,0u,false)
                     }
                 }
             }
@@ -344,12 +358,22 @@ class DesktopServiceManagerRoboTest {
                 ui.waitUntil(5_000) { ui.onAllNodesWithText(prepared).fetchSemanticsNodes().isNotEmpty() }
                 assertEquals(2,preparations.get())
                 press(text(R.string.once))
-                ui.waitUntil(5_000) { ui.onAllNodesWithText(observed).fetchSemanticsNodes().isNotEmpty() }
+                val confirmed = vncEvidence == VncEvidence.Confirmed
+                val reported = if (confirmed) observed else text(R.string.manager_vnc_start_unconfirmed)
+                ui.waitUntil(5_000) { ui.onAllNodesWithText(reported,substring = confirmed).fetchSemanticsNodes().isNotEmpty() }
+                if (!confirmed) {
+                    ui.onNodeWithText(activity.getString(R.string.execution_exit,0)).assertIsDisplayed()
+                    ui.onNodeWithText(observed,substring = true).assertDoesNotExist()
+                    ui.onNodeWithText(vncPrivate,substring = true).assertDoesNotExist()
+                }
                 assertEquals(1,starts)
                 ui.onNodeWithContentDescription(text(R.string.back)).assertIsDisplayed().performClick()
                 settle()
                 tab(R.string.manager_history)
-                ui.onNodeWithText(text(R.string.manager_vnc_start_confirmed)).assertIsDisplayed()
+                val historyResult = if (confirmed) R.string.manager_vnc_start_confirmed else R.string.manager_vnc_start_unconfirmed
+                val otherResult = if (confirmed) R.string.manager_vnc_start_unconfirmed else R.string.manager_vnc_start_confirmed
+                ui.onNodeWithText(text(historyResult)).assertIsDisplayed()
+                ui.onNodeWithText(text(otherResult)).assertDoesNotExist()
                 ui.onNodeWithText(activity.getString(R.string.manager_port,5902)).assertIsDisplayed()
                 assertEquals(0,reads)
                 assertEquals(0,picker.launches)
@@ -396,7 +420,7 @@ class DesktopServiceManagerRoboTest {
                     if (export == ExportCase.Return) {
                         val expected = listOf(text(R.string.manager_vnc_report_title),
                             activity.getString(R.string.manager_vnc_report_port,5902),
-                            text(R.string.manager_vnc_start_confirmed),text(R.string.manager_vnc_report_limits), "")
+                            text(historyResult),text(R.string.manager_vnc_report_limits), "")
                             .joinToString("\n")
                         ui.waitUntil(5_000) { bytes.size() >= expected.toByteArray().size }
                         assertEquals(expected,bytes.toString("UTF-8"))

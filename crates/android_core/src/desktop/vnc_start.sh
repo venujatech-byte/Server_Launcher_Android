@@ -62,16 +62,17 @@ observed=$(ss -H -lntp "sport = :$port") ||
     reject 'Start returned success, but listener verification is unavailable. Refresh status before retrying.'
 pid=$(printf '%s\n' "$observed" | awk -v port="$port" '
     NF {
-        if ($4 != "127.0.0.1:" port && $4 != "[::1]:" port && $4 != "::1:" port) bad=1;
-        sub(/^.*users:\(\("Xtigervnc",pid=/, "");
-        if ($0 !~ /^[0-9]+,fd=/) bad=1;
+        if ($4 == "127.0.0.1:" port) ipv4=1;
+        else if ($4 != "[::1]:" port && $4 != "::1:" port) bad=1;
+        if (!sub(/^.*[[:space:]]users:\(\("Xtigervnc",pid=/, "")) { bad=1; next; }
+        if ($0 !~ /^[1-9][0-9]*,fd=[0-9]+\)\)[[:space:]]*$/) { bad=1; next; }
         sub(/,.*/, "");
         if (owner != "" && owner != $0) bad=1;
         owner=$0;
     }
-    END { if (bad || owner !~ /^[1-9][0-9]*$/) exit 1; print owner; }
-') || reject 'Start returned success, but a single owned loopback listener was not confirmed. Review the host before retrying.'
+    END { if (bad || !ipv4 || owner !~ /^[1-9][0-9]*$/) exit 1; print owner; }
+') || reject 'Start returned success, but the selected owned IPv4 loopback listener was not confirmed. Refresh status before retrying.'
 [ "$(stat -c %u -- "/proc/$pid" 2>/dev/null)" = "$uid" ] &&
     [ "$(readlink -- "/proc/$pid/exe" 2>/dev/null)" = /usr/bin/Xtigervnc ] ||
     reject 'Start returned success, but the listening process was not verified. Review the host before retrying.'
-printf '%s\n' 'Owned loopback TigerVNC listener observed. Desktop login was not tested.'
+printf '%s\n' 'Owned IPv4 loopback TigerVNC listener observed. Desktop login was not tested.'

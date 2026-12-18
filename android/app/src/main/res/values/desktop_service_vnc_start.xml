@@ -13,8 +13,8 @@
     <string name="manager_vnc_review_start">Review start</string>
     <string name="manager_vnc_start_review">Review the exact account, display, port and startup checks. The action refuses an existing display or port, does not use sudo, and does not change packages or passwords.</string>
     <string name="manager_vnc_provisioning">Provisioning is not verified. For a preconfigured Debian host, Start VNC opens a separate review. For installation or removal, use the manual guide.</string>
-    <string name="manager_vnc_start_confirmed">Owned loopback listener observed. Desktop login was not tested.</string>
-    <string name="manager_vnc_start_unconfirmed">Start was not confirmed. Check the host before attempting another action.</string>
+    <string name="manager_vnc_start_confirmed">Owned IPv4 loopback listener observed. Desktop login was not tested.</string>
+    <string name="manager_vnc_start_unconfirmed">Start was not confirmed. Refresh Status and check the host before attempting another action.</string>
     <string name="manager_vnc_start_this_visit">Latest start outcome for this manager visit.</string>
     <string name="manager_vnc_export">Export report</string>
     <string name="manager_vnc_export_hint">Save a text report with the requested port and app-observed result only. No account details or command output.</string>

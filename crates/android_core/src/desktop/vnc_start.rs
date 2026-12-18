@@ -42,7 +42,7 @@ fn only_reviewed_owned_renderable_display_shapes_can_be_prepared() {
     assert!(plan.contains("-localhost yes"));
     assert!(plan.contains("-SecurityTypes VncAuth"));
     assert!(plan.contains("policy_clear && available"));
-    assert!(plan.contains("Owned loopback TigerVNC listener observed"));
+    assert!(plan.contains("Owned IPv4 loopback TigerVNC listener observed"));
     assert!(!plan.contains("sudo"));
     for (display, width, height, depth) in [
         (0, 1920, 1080, 24),

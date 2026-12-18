@@ -52,7 +52,11 @@ private data class ReviewedVncStart(val spec: VncStartSpec, val request: WorkReq
 
 private val presets = listOf("1024" to "768","1280" to "720","1920" to "1080")
 private val depths = listOf(16,24,32)
-private const val observed = "Owned loopback TigerVNC listener observed. Desktop login was not tested."
+private const val startObservation = "Preflight passed; requesting a new loopback TigerVNC session.\n" +
+    "Owned IPv4 loopback TigerVNC listener observed. Desktop login was not tested.\n"
+
+private fun ExecutionOutput.confirmedVncStart() =
+    outcome == ActivityResultCode.Success && stdout == startObservation
 
 @Composable
 internal fun DesktopVncStart(a: Actions, port: UShort, ticket: Long, back: () -> Unit,
@@ -91,9 +95,7 @@ internal fun DesktopVncStart(a: Actions, port: UShort, ticket: Long, back: () ->
                     request = null
                     if (returned != null && owns(current)) {
                         output = returned
-                        val verified = returned.outcome == ActivityResultCode.Success &&
-                            returned.stdout.lineSequence().any { it == observed }
-                        completed(VncStartReceipt(review.spec.port,verified))
+                        completed(VncStartReceipt(review.spec.port,returned.confirmedVncStart()))
                     }
                 }
             }
@@ -101,14 +103,25 @@ internal fun DesktopVncStart(a: Actions, port: UShort, ticket: Long, back: () ->
                 BackHandler(onBack = back)
                 val spec = VncStartSpec.parse(display,width,height,depths[depth])
                 val ready = spec != null && config.user != "root" && stage == Lifecycle.State.RESUMED && foreground(a)
+                val unconfirmed = s(R.string.manager_vnc_start_unconfirmed)
                 fun prepare() {
                     val selected = VncStartSpec.parse(display,width,height,depths[depth]) ?: return
                     if (request != null || config.user == "root" || !foreground(current)) return
                     val next = remoteRequest(current,ActivityKind.Service,R.string.manager_vnc_start_review) {
                         it.prepareVncStart(selected.display,selected.width,selected.height,selected.depth)
                     }
-                    request = ReviewedVncStart(selected,WorkRequest(next.workspace,next.kind,next.notice,
-                        { latest -> foreground(latest) && next.matches(latest) },next.prepare))
+                    val checked = WorkRequest(next.workspace,next.kind,next.notice,
+                        { latest -> foreground(latest) && next.matches(latest) }) {
+                        next.prepare()?.let { prepared ->
+                            PreparedWork(prepared.preview,prepared.release,prepared.progress) {
+                                val result = prepared.execute()
+                                if (result.exitCode == 0L && result.issue == null && !result.confirmedVncStart())
+                                    ExecutionOutput(exitCode = result.exitCode,truncated = result.truncated,issue = unconfirmed)
+                                else result
+                            }
+                        }
+                    }
+                    request = ReviewedVncStart(selected,checked)
                 }
                 ScreenScaffold(s(R.string.manager_vnc_start_title),account,back,actions = {
                     BottomActions(s(R.string.manager_vnc_review_start),::prepare,s(R.string.cancel_run),back,
