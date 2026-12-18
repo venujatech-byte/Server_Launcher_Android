@@ -1,6 +1,8 @@
 package dev.serverlauncher.ui.screens
 
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -10,8 +12,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.compose.currentBackStackEntryAsState
 import dev.serverlauncher.R
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
@@ -21,6 +30,8 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 private fun ActivityKind.label() = when (this) {
@@ -79,6 +90,36 @@ private fun LogScreen(a: Actions, name: String, title: String, back: () -> Unit,
 }
 
 @Composable
+private fun UpdateActivityWindow(
+    a: Actions, query: ActivityQuery, events: List<ActivityEvent>, now: MutableLongState,
+    names: Map<ActivityKind,String>, results: Map<ActivityResultCode,String>,
+) {
+    if (query.period.millis == null || events.isEmpty() || a.covered || a.preview) return
+    val entry = LocalLifecycleOwner.current as? NavBackStackEntry ?: return
+    val navigation = LocalPickerNavigation.current ?: return
+    val activity = LocalActivity.current as? ComponentActivity ?: return
+    val selected by navigation.currentBackStackEntryAsState()
+    if (selected !== entry || !LocalWindowInfo.current.isWindowFocused) return
+    val window = LocalView.current
+    val workspace = a.workspace
+    val current by rememberUpdatedState(a)
+    LaunchedEffect(entry,navigation,activity,window,workspace,query,events,names,results,now) {
+        activity.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            entry.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (isActive && window.isAttachedToWindow && window.hasWindowFocus() &&
+                    navigation.currentBackStackEntry === entry && current.workspace == workspace &&
+                    !current.covered && !current.preview) {
+                    val observed = System.currentTimeMillis()
+                    now.longValue = observed
+                    val next = query.nextChangeInMillis(events,observed,names::getValue,results::getValue) ?: break
+                    delay(next)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun ActivityLogs(a: Actions, name: String) {
     var settings by remember { mutableStateOf(false) }
     if (settings) {
@@ -95,8 +136,13 @@ fun ActivityLogs(a: Actions, name: String) {
         val export = rememberActivityExport(a)
         val names = ActivityKind.entries.associateWith { s(it.label()) }
         val results = ActivityResultCode.entries.associateWith { s(it.presentation().first) }
-        val matching = remember(journal.events, query, names, results) {
-            query.select(journal.events,System.currentTimeMillis(),names::getValue,results::getValue)
+        val now = remember(journal.events,query) {
+            mutableLongStateOf(if (query.period.millis == null) 0L else System.currentTimeMillis())
+        }
+        UpdateActivityWindow(a,query,journal.events,now,names,results)
+        val observed = now.longValue
+        val matching = remember(journal.events,query,names,results,observed) {
+            query.select(journal.events,observed,names::getValue,results::getValue)
         }
         val zone = ZoneId.systemDefault()
         val date = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
@@ -107,8 +153,15 @@ fun ActivityLogs(a: Actions, name: String) {
         ScreenScaffold(s(R.string.logs), name, a.back, scroll = false, trailing = {
             IconButton({ settings = true }) { Glyph(R.drawable.ic_settings, description = s(R.string.activity_storage)) }
         }, actions = {
-            BottomActions(s(R.string.activity_export), { exportSnapshot = export(matching) }, s(R.string.activity_clear),
-                { clear = true }, enabled = matching.isNotEmpty() && !busy,
+            BottomActions(s(R.string.activity_export), {
+                // Recheck elapsed time once before review, without adding rows not shown.
+                val selected = if (query.period.millis == null) matching else {
+                    val fresh = System.currentTimeMillis()
+                    now.longValue = fresh
+                    query.select(matching.asReversed(),fresh,names::getValue,results::getValue)
+                }
+                exportSnapshot = export(selected)
+            }, s(R.string.activity_clear), { clear = true }, enabled = matching.isNotEmpty() && !busy,
                 secondaryEnabled = journal.events.isNotEmpty() && !busy)
         }) {
             LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {

@@ -16,11 +16,33 @@ internal data class ActivityQuery(
         val range = period.millis?.let { (now.coerceAtLeast(Long.MIN_VALUE + it) - it)..now }
         val search = text.trim()
         return events.asReversed().filter { entry ->
-            (result == null || entry.result == result) &&
-                (source == null || entry.kind == source) &&
-                (range == null || entry.time in range) &&
-                (search.isEmpty() || sourceName(entry.kind).contains(search, true) ||
-                    resultName(entry.result).contains(search, true))
+            (range == null || entry.time in range) && matches(entry,search,sourceName,resultName)
         }
     }
+
+    /** One future wake, just when a matching row enters or leaves the inclusive window. */
+    fun nextChangeInMillis(events: List<ActivityEvent>, now: Long, sourceName: (ActivityKind) -> String,
+                           resultName: (ActivityResultCode) -> String): Long? {
+        val duration = period.millis ?: return null
+        val start = now.coerceAtLeast(Long.MIN_VALUE + duration) - duration
+        val search = text.trim()
+        var next: Long? = null
+        for (event in events) {
+            if (!matches(event,search,sourceName,resultName)) continue
+            val at = event.time
+            val boundary = when {
+                at > now -> at
+                at >= start && at < Long.MAX_VALUE - duration -> at + duration + 1
+                else -> continue
+            }
+            if (next == null || boundary < next) next = boundary
+        }
+        return next?.let { if (now < 0 && it > Long.MAX_VALUE + now) Long.MAX_VALUE else it - now }
+    }
+
+    private fun matches(entry: ActivityEvent, search: String, sourceName: (ActivityKind) -> String,
+                        resultName: (ActivityResultCode) -> String): Boolean =
+        (result == null || entry.result == result) && (source == null || entry.kind == source) &&
+            (search.isEmpty() || sourceName(entry.kind).contains(search,true) ||
+                resultName(entry.result).contains(search,true))
 }

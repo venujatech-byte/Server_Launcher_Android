@@ -42,6 +42,46 @@ class ActivityQueryTest {
         assertEquals(2 * ActivityResultCode.entries.size,base.visible(rows).size)
     }
 
+    private fun ActivityQuery.next(items: List<ActivityEvent>, time: Long = now) =
+        nextChangeInMillis(items,time,{ it.name },{ it.name })
+
+    @Test fun onlyMatchingFiniteRowsScheduleTheNearestEntryOrExpiry() {
+        val query = ActivityQuery("docker",ActivityResultCode.Failed,ActivityKind.Docker,ActivityPeriod.Hour)
+        val later = future.copy(time = now + 4)
+        val excluded = future.copy(kind = ActivityKind.Security)
+        assertEquals(1L,query.next(listOf(first,later,excluded)))
+        assertEquals(3L,query.next(listOf(first,later,excluded),now + 1))
+        assertEquals(3_600_001L,query.next(listOf(later),now + 4))
+        assertEquals(null,query.next(listOf(old,excluded,success)))
+        assertEquals(null,query.next(emptyList()))
+        assertEquals(null,query.copy(period = ActivityPeriod.AnyTime).next(listOf(first,later)))
+    }
+
+    @Test fun lastRepresentableTransitionAndOverflowStayWellDefined() {
+        val query = ActivityQuery(period = ActivityPeriod.Hour)
+        val end = Long.MAX_VALUE
+        val minimum = first.copy(time = Long.MIN_VALUE)
+        val lastExpiring = first.copy(time = end - 3_600_001L)
+        val notExpiring = first.copy(time = lastExpiring.time + 1)
+        assertEquals(1L,query.next(listOf(lastExpiring,notExpiring),end - 1))
+        assertEquals(null,query.next(listOf(lastExpiring,notExpiring),end))
+        assertEquals(listOf(notExpiring),query.visible(listOf(lastExpiring,notExpiring),end))
+        assertEquals(3_600_001L,query.next(listOf(minimum),Long.MIN_VALUE))
+        assertEquals(Long.MAX_VALUE,query.next(listOf(first.copy(time = end)),Long.MIN_VALUE))
+    }
+
+    @Test fun freshExportSnapshotCanDropExpiredRowsButCannotAddUnseenNewlyEligibleRows() {
+        val query = ActivityQuery(source = ActivityKind.Docker,period = ActivityPeriod.Hour)
+        val shown = query.visible()
+        assertEquals(listOf(last,success,first),shown)
+        val export = query.visible(shown.asReversed(),now + 1)
+        assertEquals(listOf(last,success),export)
+        assertEquals(listOf(future,last,success),query.visible(time = now + 1))
+        // The report uses an immutable approved list; later expiry cannot change it.
+        assertEquals(emptyList<ActivityEvent>(),query.visible(export.asReversed(),now + 3_600_001L))
+        assertEquals(listOf(last,success),export)
+    }
+
     @Test fun rollingWindowsIncludeTheirFirstMillisecondAndExcludeFutureRecords() {
         for (period in ActivityPeriod.entries.filter { it != ActivityPeriod.AnyTime }) {
             val earliest = now - requireNotNull(period.millis)
