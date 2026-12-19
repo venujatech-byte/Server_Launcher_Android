@@ -94,7 +94,9 @@ internal fun UploadReview(
 @Composable
 internal fun Transfers(state: FileWorkspace) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        state.transfer?.let { task -> item { ActiveTransfer(task,state::cancel) } }
+        state.transfer?.let { task -> item {
+            key(task.item) { ActiveTransfer(task) { state.cancelTransfer(task) } }
+        } }
         if (state.waiting.isNotEmpty()) {
             item { Text(s(R.string.file_waiting,state.waiting.size),style = Label,color = Ink) }
             items(state.waiting) { row ->

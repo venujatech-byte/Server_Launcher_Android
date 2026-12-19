@@ -26,6 +26,8 @@ internal data class TransferRow(
     val name: String, val type: TransferType, val expected: ULong?,
     val done: ULong = 0uL, val status: ActivityResultCode = ActivityResultCode.Started,
     val speed: ULong? = null, val skipped: Boolean = false,
+    // Progress copies belong to one item; a same-name successor gets a new identity.
+    val item: Any = Any(),
 ) {
     val finalizingZip get() = type == TransferType.Compress && status == ActivityResultCode.Started &&
         expected?.let { it > 0uL && done == it } == true
@@ -190,6 +192,10 @@ internal class FileWorkspace(
         return true
     }
     fun cancel() { pending?.cancel() }
+
+    fun cancelTransfer(shown: TransferRow) {
+        if (!retired && tab == 2 && transfer?.item === shown.item) cancel()
+    }
     fun dispose() { retired = true; phone = null; onStop() }
 
     fun onStop() {

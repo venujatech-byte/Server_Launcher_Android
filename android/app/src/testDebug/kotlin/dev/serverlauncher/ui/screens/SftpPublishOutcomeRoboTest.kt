@@ -12,6 +12,7 @@ import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.core.app.ActivityOptionsCompat
@@ -85,6 +86,8 @@ class SftpPublishOutcomeRoboTest {
         val ticket = vault.claim(vault.state.value)
         val waiting = CompletableDeferred<Unit>()
         val reply = CompletableDeferred<Unit>()
+        val firstWrite = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
         val opened = Collections.synchronizedList(mutableListOf<String>())
         val attempted = Collections.synchronizedList(mutableListOf<String>())
         val aborted = Collections.synchronizedList(mutableListOf<String>())
@@ -106,6 +109,10 @@ class SftpPublishOutcomeRoboTest {
                 return object : RemoteTransfer(NoHandle) {
                     override suspend fun writeBlock(bytes: ByteArray) {
                         assertArrayEquals(byteArrayOf(42),bytes)
+                        if (name == "first.txt" && end == End.BeforePublish) {
+                            firstWrite.complete(Unit)
+                            releaseFirst.await()
+                        }
                         if (name == "second.txt" && end == End.BeforePublish) {
                             waiting.complete(Unit)
                             awaitCancellation()
@@ -184,13 +191,29 @@ class SftpPublishOutcomeRoboTest {
             viewerWindowFocus(true)
             settle()
             click(ui.onNode(hasText(label(R.string.file_upload)) and hasClickAction() and hasAnyAncestor(isDialog())))
-            ui.waitUntil(7_000) { waiting.isCompleted }
-            settle()
             val list = ui.onNode(hasScrollToIndexAction())
             fun reveal(matcher: SemanticsMatcher): SemanticsNodeInteraction {
                 val node = ui.onNode(matcher)
                 if (!node.isDisplayed()) list.performScrollToNode(matcher)
                 return node.assertIsDisplayed()
+            }
+            val cancelTransfer = hasText(label(R.string.file_transfer_cancel)) and hasClickAction()
+            val firstCancel = if (end == End.BeforePublish) {
+                ui.waitUntil(7_000) { firstWrite.isCompleted }
+                val queuedClick = checkNotNull(reveal(cancelTransfer).fetchSemanticsNode()
+                    .config[SemanticsActions.OnClick].action)
+                releaseFirst.complete(Unit)
+                queuedClick
+            } else null
+            ui.waitUntil(7_000) { waiting.isCompleted }
+            settle()
+            if (firstCancel != null) {
+                ui.runOnIdle { firstCancel() }
+                settle()
+                list.performScrollToIndex(0)
+                ui.onNodeWithText(docs[1]).assertIsDisplayed()
+                assertTrue(sees(R.string.file_transfer_active))
+                assertTrue(aborted.isEmpty())
             }
             fun retained(name: String, status: Int) {
                 reveal(hasText(label(status)))
@@ -202,7 +225,7 @@ class SftpPublishOutcomeRoboTest {
             // Start from the active card, not the lazy item's current history/queue offset.
             list.performScrollToIndex(0)
             if (end == End.BeforePublish || end == End.AfterPublish) {
-                click(reveal(hasText(label(R.string.file_transfer_cancel)) and hasClickAction()))
+                click(reveal(cancelTransfer))
             } else reply.complete(Unit)
             val outcome = when (end) {
                 End.LostAck, End.AfterPublish -> R.string.file_unconfirmed
@@ -226,6 +249,7 @@ class SftpPublishOutcomeRoboTest {
             assertEquals(docs.take(if (end == End.BeforePublish) 1 else 2),attempted.toList())
             assertEquals(if (end == End.BeforePublish) listOf("second.txt") else emptyList<String>(),aborted.toList())
         } finally {
+            releaseFirst.complete(Unit)
             reply.complete(Unit)
             scope.cancel()
             try { controller.pause().stop().destroy() }
