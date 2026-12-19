@@ -55,22 +55,28 @@ class DockerSudoPasswordRoboTest {
         var readFailure: RemoteException = RemoteException.Permission()
         var passwordless = 0
         var sudoFailure: RemoteException = RemoteException.Permission()
+        var validatedVersion: String? = null
+        private var rememberedProbe = false
         val submitted = mutableListOf<ByteArray?>()
         val beforeWipe = mutableListOf<String?>()
         var wait: CompletableDeferred<DockerSudoProbe>? = null
         override fun connected() = true
         override fun retire() = Unit
         override suspend fun summary() = Summary("Fixture",0uL,null,null,1uL)
-        override fun dockerReadSudoRemembered() = remembered
+        override fun dockerReadSudoRemembered() = remembered || rememberedProbe
         override suspend fun approveDockerReadSudo(): Boolean {
             passwordless++
-            throw sudoFailure
+            if (validatedVersion == null) throw sudoFailure
+            rememberedProbe = true
+            return true
         }
         override fun forgetDockerReadSudo() = error("Unexpected change to Docker access")
         override suspend fun panel(panel: RemotePanel,target: String): List<PanelRow> {
             assertEquals(RemotePanel.ENGINE,panel)
             assertEquals("",target)
             engineReads.incrementAndGet()
+            val version = validatedVersion
+            if (rememberedProbe && version != null) return listOf(PanelRow("Version","Version",version,"",""))
             throw readFailure
         }
         override fun prepareDockerPlan(
@@ -121,7 +127,7 @@ class DockerSudoPasswordRoboTest {
             }
             generic.assertIsDisplayed()
             ui.onNodeWithText("No elevated privileges are requested",substring = true).assertDoesNotExist()
-            ui.onNodeWithText(scene.text(R.string.engine_review_sudo)).assertDoesNotExist()
+            ui.onNodeWithText(scene.text(R.string.engine_try_sudo)).assertDoesNotExist()
             ui.onNodeWithText(scene.text(R.string.engine_sudo_password_review)).assertDoesNotExist()
             assertEquals(0,peer.passwordless)
             ui.runOnIdle {
@@ -130,11 +136,11 @@ class DockerSudoPasswordRoboTest {
             }
             ui.onNodeWithContentDescription(scene.text(R.string.engine_refresh)).assertIsDisplayed().performClick()
             ui.waitUntil(5_000) {
-                ui.onAllNodesWithText(scene.text(R.string.engine_review_sudo)).fetchSemanticsNodes().isNotEmpty()
+                ui.onAllNodesWithText(scene.text(R.string.engine_try_sudo)).fetchSemanticsNodes().isNotEmpty()
             }
             val deniedBounds = ui.onNodeWithText(scene.text(R.string.engine_docker_socket_denied))
                 .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            val reviewBounds = ui.onNode(hasText(scene.text(R.string.engine_review_sudo)) and hasClickAction())
+            val reviewBounds = ui.onNode(hasText(scene.text(R.string.engine_try_sudo)) and hasClickAction())
                 .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             assertTrue(deniedBounds.bottom <= reviewBounds.top)
             ui.onNodeWithText(scene.text(R.string.engine_socket_access)).assertIsDisplayed()
@@ -142,17 +148,14 @@ class DockerSudoPasswordRoboTest {
             generic.assertDoesNotExist()
             ui.onNodeWithText(scene.text(R.string.engine_sudo_password_review)).assertDoesNotExist()
             assertEquals(0,peer.passwordless)
-            scene.press(R.string.engine_review_sudo)
-            assertEquals(0,peer.passwordless)
-            ui.onNode(hasText(scene.text(R.string.engine_review_sudo_title)) and hasAnyAncestor(isDialog()))
-                .assertIsDisplayed()
-            viewerWindowFocus(true)
-            scene.press(R.string.engine_try_sudo,dialog = true)
+            ui.onNodeWithText(scene.text(R.string.engine_review_sudo_title)).assertIsDisplayed()
+            ui.onNode(isDialog()).assertDoesNotExist()
+            scene.press(R.string.engine_try_sudo)
             ui.waitUntil(5_000) {
                 ui.onAllNodesWithText(scene.text(R.string.engine_sudo_password_review)).fetchSemanticsNodes().isNotEmpty()
             }
             ui.onNodeWithText(scene.text(R.string.engine_docker_sudo_password_required)).assertExists()
-            ui.onNodeWithText(scene.text(R.string.engine_review_sudo)).assertDoesNotExist()
+            ui.onNodeWithText(scene.text(R.string.engine_try_sudo)).assertDoesNotExist()
             assertEquals(1,peer.passwordless)
             assertTrue(peer.submitted.isEmpty())
             val reads = peer.engineReads.get()
@@ -168,6 +171,33 @@ class DockerSudoPasswordRoboTest {
             assertEquals(reads,peer.engineReads.get())
             assertEquals(1,peer.passwordless)
         }
+
+    @Test fun oneInlineApprovalRefreshesOnlyAfterTheReadOnlyProbeSucceeds() = exercise(realDocker = true) { scene ->
+        val peer = scene.peer
+        ui.waitUntil(5_000) { peer.engineReads.get() == 1 }
+        ui.runOnIdle {
+            peer.readFailure = RemoteException.DockerSocketDenied()
+            peer.validatedVersion = "29.1.2-fixture"
+        }
+        ui.onNodeWithContentDescription(scene.text(R.string.engine_refresh)).performClick()
+        val approval = ui.onNodeWithText(scene.text(R.string.engine_try_sudo))
+        ui.waitUntil(5_000) { approval.isDisplayed() }
+        assertEquals(2,peer.engineReads.get())
+        assertEquals(0,peer.passwordless)
+        ui.onNode(isDialog()).assertDoesNotExist()
+        scene.press(R.string.engine_try_sudo)
+        ui.waitUntil(5_000) { peer.engineReads.get() == 3 }
+        ui.waitForIdle()
+        ui.onNodeWithText(scene.text(R.string.engine_remembered_sudo)).assertExists()
+        approval.assertDoesNotExist()
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("29.1.2-fixture"))
+        ui.onNodeWithText("29.1.2-fixture").assertIsDisplayed()
+        assertEquals(3,peer.engineReads.get())
+        assertEquals(1,peer.passwordless)
+        assertTrue(peer.submitted.isEmpty())
+        assertEquals(0,peer.planPreparations.get())
+        assertEquals(0,peer.planRuns.get())
+    }
 
     @Test fun rememberedSudoOnlyOffersPasswordTestForTheExactTypedPasswordRequirement() =
         exercise(realDocker = true,remembered = true) { scene ->
@@ -192,7 +222,7 @@ class DockerSudoPasswordRoboTest {
             }
             ui.onNodeWithText(scene.text(R.string.engine_docker_sudo_password_required)).assertExists()
             ui.onNodeWithText(scene.text(R.string.engine_forget_sudo)).assertExists()
-            ui.onNodeWithText(scene.text(R.string.engine_review_sudo)).assertDoesNotExist()
+            ui.onNodeWithText(scene.text(R.string.engine_try_sudo)).assertDoesNotExist()
             assertTrue(peer.submitted.isEmpty())
             assertEquals(0,peer.passwordless)
             assertEquals(3,peer.engineReads.get())
@@ -215,41 +245,40 @@ class DockerSudoPasswordRoboTest {
             ui.runOnIdle { peer.readFailure = RemoteException.DockerSocketDenied() }
             refresh.performClick()
             ui.waitUntil(5_000) {
-                ui.onAllNodesWithText(scene.text(R.string.engine_review_sudo)).fetchSemanticsNodes().isNotEmpty()
+                ui.onAllNodesWithText(scene.text(R.string.engine_try_sudo)).fetchSemanticsNodes().isNotEmpty()
             }
 
-            fun dialogAction(id: Int) = ui.onNode(hasClickAction() and hasText(scene.text(id)) and
-                hasAnyAncestor(isDialog())).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
-            fun review() {
-                scene.focus()
-                scene.press(R.string.engine_review_sudo)
-                viewerWindowFocus(true)
-            }
-
-            review()
-            val old = dialogAction(R.string.engine_try_sudo)
-            val dismiss = dialogAction(R.string.cancel_run)
+            fun inlineAction(id: Int) = ui.onNode(hasClickAction() and hasText(scene.text(id)))
+                .fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+            val approval = ui.onNodeWithText(scene.text(R.string.engine_try_sudo))
+            val old = inlineAction(R.string.engine_try_sudo)
+            val dismiss = inlineAction(R.string.cancel_run)
             ui.runOnIdle { dismiss(); old() }
             ui.waitForIdle()
-            ui.onNode(isDialog()).assertDoesNotExist()
+            approval.assertDoesNotExist()
             assertEquals(0,peer.passwordless)
 
             val startNewRead = refresh.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
-            review()
-            val stale = dialogAction(R.string.engine_try_sudo)
+            refresh.performClick()
+            ui.waitUntil(5_000) { approval.isDisplayed() }
+            val stale = inlineAction(R.string.engine_try_sudo)
             ui.runOnIdle { startNewRead(); stale() }
-            ui.waitUntil(5_000) { peer.engineReads.get() == 3 }
+            ui.waitUntil(5_000) { peer.engineReads.get() == 4 && approval.isDisplayed() }
             ui.onNode(isDialog()).assertDoesNotExist()
             assertEquals(0,peer.passwordless)
             assertTrue(peer.submitted.isEmpty())
 
-            review()
-            scene.press(R.string.engine_try_sudo,dialog = true)
+            val unfocused = inlineAction(R.string.engine_try_sudo)
+            scene.focus(false)
+            ui.runOnIdle { unfocused() }
+            assertEquals(0,peer.passwordless)
+            scene.focus()
+            scene.press(R.string.engine_try_sudo)
             ui.waitUntil(5_000) {
                 ui.onAllNodesWithText(scene.text(R.string.engine_sudo_unavailable)).fetchSemanticsNodes().isNotEmpty()
             }
             assertEquals(1,peer.passwordless)
-            assertEquals(3,peer.engineReads.get())
+            assertEquals(4,peer.engineReads.get())
             assertTrue(peer.submitted.isEmpty())
             ui.onNodeWithText(scene.text(R.string.engine_sudo_password_review)).assertDoesNotExist()
 
@@ -260,8 +289,8 @@ class DockerSudoPasswordRoboTest {
                 ui.onAllNodesWithText(scene.text(R.string.engine_client)).fetchSemanticsNodes().isNotEmpty()
             }
             ui.onNodeWithText(scene.text(R.string.engine_sudo_unavailable)).assertDoesNotExist()
-            ui.onNodeWithText(scene.text(R.string.engine_review_sudo)).assertDoesNotExist()
-            assertEquals(4,peer.engineReads.get())
+            ui.onNodeWithText(scene.text(R.string.engine_try_sudo)).assertDoesNotExist()
+            assertEquals(5,peer.engineReads.get())
             assertEquals(1,peer.passwordless)
             assertTrue(peer.submitted.isEmpty())
         }
@@ -278,11 +307,9 @@ class DockerSudoPasswordRoboTest {
                 startNewRead()
             }
             ui.waitUntil(5_000) {
-                ui.onAllNodesWithText(scene.text(R.string.engine_review_sudo)).fetchSemanticsNodes().isNotEmpty()
+                ui.onAllNodesWithText(scene.text(R.string.engine_try_sudo)).fetchSemanticsNodes().isNotEmpty()
             }
-            scene.press(R.string.engine_review_sudo)
-            viewerWindowFocus(true)
-            scene.press(R.string.engine_try_sudo,dialog = true)
+            scene.press(R.string.engine_try_sudo)
             val diagnostic = ui.onNode(hasClickAction() and hasText(scene.text(R.string.engine_sudo_password_review)))
             ui.waitUntil(5_000) {
                 ui.onAllNodesWithText(scene.text(R.string.engine_sudo_password_review)).fetchSemanticsNodes().isNotEmpty()

@@ -11,22 +11,42 @@ use crate::{
 use std::sync::Arc;
 
 fn socket_denied(result: &TaskResult) -> bool {
-    if result.exit_code == 0 || result.truncated {
+    if result.exit_code != 1 || result.truncated {
         return false;
     }
     // Docker CLI v29.1.2 omits the nested dial error for os.ErrPermission.
-    const API_DENIED: &str =
-        "permission denied while trying to connect to the docker API at unix:///var/run/docker.sock\n";
-    if result.exit_code == 1 && result.stderr == API_DENIED {
+    const API_DENIED: &str = "permission denied while trying to connect to the docker API at unix:///var/run/docker.sock\n";
+    if result.stderr == API_DENIED {
         return true;
     }
-    result.stderr.lines().any(|line| {
-        let line = line.to_ascii_lowercase();
-        line.ends_with("dial unix /var/run/docker.sock: connect: permission denied")
-            || line
-                .strip_prefix("permission denied while trying to connect to the docker daemon socket at unix:///var/run/docker.sock")
-                .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with(": "))
-    })
+
+    const LEGACY: &str = "permission denied while trying to connect to the docker daemon socket at unix:///var/run/docker.sock";
+    const DIAL: &str = "dial unix /var/run/docker.sock: connect: permission denied";
+    const GET_PREFIX: &str = "get \"http://%2fvar%2frun%2fdocker.sock/";
+    const GET_SUFFIX: &str = "\": dial unix /var/run/docker.sock: connect: permission denied";
+    // A legacy line must be the whole diagnostic. A second failure, arbitrary
+    // text after the preamble, or an unrelated endpoint is not approval evidence.
+    let line = result.stderr.strip_suffix('\n').unwrap_or(&result.stderr);
+    if line.contains(['\r', '\n']) {
+        return false;
+    }
+    let line = line.to_ascii_lowercase();
+    if matches!(line.as_str(), LEGACY | DIAL) || line.strip_prefix("get version: ") == Some(DIAL) {
+        return true;
+    }
+    let Some(detail) = line
+        .strip_prefix(LEGACY)
+        .and_then(|rest| rest.strip_prefix(": "))
+    else {
+        return false;
+    };
+    detail == DIAL
+        || detail
+            .strip_prefix(GET_PREFIX)
+            .and_then(|rest| rest.strip_suffix(GET_SUFFIX))
+            .is_some_and(|path| {
+                !path.is_empty() && path.bytes().all(|c| c.is_ascii_graphic() && c != b'"')
+            })
 }
 
 fn elevated(command: &str) -> Option<String> {
@@ -128,6 +148,34 @@ fn requires_the_fixed_socket_permission_error_before_a_sudo_probe() {
             true,
         ),
         (
+            "permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock",
+            true,
+        ),
+        (
+            "Permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock: dial unix /var/run/docker.sock: connect: permission denied\n",
+            true,
+        ),
+        (
+            "permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock: dial unix /var/run/docker.sock: connect: connection refused",
+            false,
+        ),
+        (
+            "permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock: Get \"https://registry.test.invalid/v2/\": dial unix /var/run/docker.sock: connect: permission denied",
+            false,
+        ),
+        (
+            "Cannot connect to the Docker daemon\nGet version: dial unix /var/run/docker.sock: connect: permission denied\n",
+            false,
+        ),
+        (
+            "Get version: dial unix /var/run/docker.sock: connect: permission denied\nsh: docker: not found\n",
+            false,
+        ),
+        (
+            "Get version: dial unix /var/run/docker.sock: connect: permission denied\r\n",
+            false,
+        ),
+        (
             "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?",
             false,
         ),
@@ -156,6 +204,8 @@ fn requires_the_fixed_socket_permission_error_before_a_sudo_probe() {
         assert_eq!(socket_denied(&result), expected);
         result.exit_code = 0;
         assert!(!socket_denied(&result));
+        result.exit_code = 2;
+        assert!(!socket_denied(&result));
         result.exit_code = 1;
         result.truncated = true;
         assert!(!socket_denied(&result));
@@ -172,8 +222,7 @@ fn requires_the_fixed_socket_permission_error_before_a_sudo_probe() {
 
 #[test]
 fn recognizes_only_the_exact_modern_api_socket_denial() {
-    const DENIED: &str =
-        "permission denied while trying to connect to the docker API at unix:///var/run/docker.sock\n";
+    const DENIED: &str = "permission denied while trying to connect to the docker API at unix:///var/run/docker.sock\n";
     let mut result = TaskResult {
         // Docker version may print the first part of its format before returning the API error.
         stdout: "{\"Server.Version\":\n".into(),

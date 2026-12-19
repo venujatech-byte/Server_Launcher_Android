@@ -1,9 +1,9 @@
 package dev.serverlauncher.ui.screens
 
-import android.view.ViewTreeObserver
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -19,6 +19,7 @@ import dev.serverlauncher.R
 import dev.serverlauncher.data.VaultLease
 import dev.serverlauncher.data.accountEndpoint
 import dev.serverlauncher.data.hasVerifiedRoute
+import dev.serverlauncher.ui.kit.Card
 import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.theme.*
 import kotlinx.coroutines.CancellationException
@@ -31,7 +32,14 @@ import kotlinx.coroutines.withContext
 import uniffi.server_launcher_core.RemoteException
 import uniffi.server_launcher_core.Session
 
-private class DockerSudoDisclosure(val ownsRead: () -> Boolean)
+private class DockerSudoDisclosure(val ownsRead: () -> Boolean) {
+    private var visible by mutableStateOf(true)
+
+    fun mayApprove(current: DockerSudoDisclosure, eligible: Boolean) =
+        this === current && visible && eligible && ownsRead()
+
+    fun dismiss() { visible = false }
+}
 
 /** Sudo is never inferred from a generic permission or connectivity error. */
 @Composable
@@ -53,7 +61,8 @@ internal fun DockerSudoReview(
     val scope = rememberCoroutineScope()
     var remembered by remember(session,config,pin,ticket) { mutableStateOf(false) }
     var checked by remember(session,config,pin,ticket) { mutableStateOf(false) }
-    var disclosure by remember(session,config,pin,ticket) { mutableStateOf<DockerSudoDisclosure?>(null) }
+    val disclosure = remember(session,config,pin,ticket,readRevision,readError) { DockerSudoDisclosure(ownsRead) }
+    val latestDisclosure by rememberUpdatedState(disclosure)
     var passwordRequired by remember(session,config,pin,ticket) { mutableStateOf<DockerSudoDisclosure?>(null) }
     var active by remember(session,config,pin,ticket) { mutableStateOf<Job?>(null) }
     // A failed review describes this inventory read, not the next one after Refresh.
@@ -63,22 +72,24 @@ internal fun DockerSudoReview(
         current.verifiedSession === session && connection.host.config == config &&
         connection.host.info?.fingerprint == pin
     fun foreground(focused: Boolean = window.isWindowFocused && view.hasWindowFocus()) =
-        owned() && lifecycle.currentState == Lifecycle.State.RESUMED && focused
+        owned() && lifecycle.currentState == Lifecycle.State.RESUMED && view.isAttachedToWindow && focused
     fun socketDenied() = owned() && latestRead() && latestError == R.string.engine_docker_socket_denied
     fun reviewedPasswordRequired() = socketDenied() && passwordRequired?.ownsRead?.invoke() == true
     fun offered() = !remembered && socketDenied() && !reviewedPasswordRequired()
-    fun currentReview(token: DockerSudoDisclosure) = disclosure === token && token.ownsRead() && offered()
+    fun currentReview(token: DockerSudoDisclosure) = token.mayApprove(latestDisclosure,offered())
     fun passwordEligible() = reviewedPasswordRequired() ||
         (owned() && latestRead() && latestError == R.string.engine_docker_sudo_password_required)
-    fun dismiss(token: DockerSudoDisclosure) { if (disclosure === token) disclosure = null }
+    fun dismiss(token: DockerSudoDisclosure) { if (latestDisclosure === token) token.dismiss() }
     fun stop() {
-        disclosure = null
         passwordRequired = null
         val previous = active
         active = null
         previous?.cancel()
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { stop() }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        latestDisclosure.dismiss()
+        stop()
+    }
     DisposableEffect(session,config,pin,ticket) { onDispose { stop() } }
     LaunchedEffect(session,config,pin,ticket) {
         try {
@@ -90,7 +101,6 @@ internal fun DockerSudoReview(
         } catch (_: RemoteException) { /* Keep the unapproved baseline. */ }
     }
     LaunchedEffect(readError,readRevision) {
-        disclosure?.let { if (!currentReview(it)) dismiss(it) }
         if (!reviewedPasswordRequired()) passwordRequired = null
     }
     fun apply(token: DockerSudoDisclosure?, focused: () -> Boolean) {
@@ -123,34 +133,7 @@ internal fun DockerSudoReview(
         active = task
         task.start()
     }
-    val review = disclosure?.takeIf(::currentReview)
-    if (review != null) AlertDialog(
-        onDismissRequest = { dismiss(review) },
-        properties = identityDialog,
-        title = { Text(s(R.string.engine_review_sudo_title)) },
-        text = {
-            Column {
-                Text(accountEndpoint(config.address,config.port.toInt(),config.user),style = Mono)
-                Text(s(R.string.engine_review_sudo_body),style = Body)
-            }
-        },
-        confirmButton = {
-            val dialog = LocalWindowInfo.current
-            val dialogView = LocalView.current
-            DisposableEffect(dialogView,review) {
-                val tree = dialogView.viewTreeObserver
-                var focused = dialogView.hasWindowFocus()
-                val listener = ViewTreeObserver.OnWindowFocusChangeListener {
-                    if (it) focused = true else if (focused) dismiss(review)
-                }
-                tree.addOnWindowFocusChangeListener(listener)
-                onDispose { if (tree.isAlive) tree.removeOnWindowFocusChangeListener(listener) }
-            }
-            TextButton({ apply(review) { dialog.isWindowFocused && dialogView.hasWindowFocus() } },
-                enabled = active == null) { Text(s(R.string.engine_try_sudo)) }
-        },
-        dismissButton = { TextButton({ dismiss(review) }) { Text(s(R.string.cancel_run)) } },
-    )
+    val review = disclosure.takeIf(::currentReview)
     if (active != null) Text(s(R.string.engine_sudo_working),Modifier.padding(vertical = 4.dp),style = Body,color = Muted)
     val notice = if (reviewedPasswordRequired()) R.string.engine_docker_sudo_password_required else failure
     if (notice != 0) Text(s(notice),Modifier.padding(vertical = 4.dp),style = Body,color = Red)
@@ -158,11 +141,19 @@ internal fun DockerSudoReview(
         Text(s(R.string.engine_remembered_sudo),style = Body,color = Muted)
         TextButton({ apply(null) { window.isWindowFocused && view.hasWindowFocus() } },
             enabled = active == null) { Text(s(R.string.engine_forget_sudo)) }
-    } else if (offered()) {
-        TextButton({
-            if (active == null && disclosure == null && foreground() && offered())
-                disclosure = DockerSudoDisclosure(ownsRead)
-        },enabled = active == null) { Text(s(R.string.engine_review_sudo)) }
+    } else if (review != null) {
+        Card(radius = 16) {
+            Column(Modifier.padding(12.dp),verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(s(R.string.engine_review_sudo_title),style = Label,color = Ink)
+                Text(accountEndpoint(config.address,config.port.toInt(),config.user),style = Mono,color = Muted)
+                Text(s(R.string.engine_review_sudo_body),style = Body,color = Muted)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton({ dismiss(review) },enabled = active == null) { Text(s(R.string.cancel_run)) }
+                    TextButton({ apply(review) { window.isWindowFocused && view.hasWindowFocus() } },
+                        enabled = active == null) { Text(s(R.string.engine_try_sudo)) }
+                }
+            }
+        }
     }
     if (checked && passwordEligible()) key(readRevision) {
         // A pending password review belongs to this read, not the next matching denial.
