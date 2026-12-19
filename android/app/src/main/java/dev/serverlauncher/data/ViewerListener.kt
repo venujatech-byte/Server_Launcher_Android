@@ -9,9 +9,10 @@ internal fun viewerListener(rows: List<SocketRow>, port: UShort): ViewerListener
     for (row in rows) {
         if (row.udp || row.port != port) continue
         when (row.address) {
-            "0.0.0.0", "*" -> return ViewerListener.Wildcard
-            "127.0.0.1" -> result = ViewerListener.Loopback
-            else -> if (result == ViewerListener.None) result = ViewerListener.Other
+            "0.0.0.0", "*", "::", "[::]", "0:0:0:0:0:0:0:0", "[0:0:0:0:0:0:0:0]" ->
+                return ViewerListener.Wildcard
+            "127.0.0.1" -> if (result == ViewerListener.None) result = ViewerListener.Loopback
+            else -> result = ViewerListener.Other
         }
     }
     return result

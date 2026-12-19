@@ -11,9 +11,15 @@ class ViewerListenerTest {
         fun row(address: String, service: UShort = port, udp: Boolean = false) =
             SocketRow(address,service,udp,"fixture")
         assertEquals(ViewerListener.None,sum(row("127.0.0.1",5900u),row("127.0.0.1",udp = true)))
-        assertEquals(ViewerListener.Other,sum(row("[::]"),row("::1"),row("192.0.2.1")))
-        assertEquals(ViewerListener.Loopback,sum(row("::1"),row("127.0.0.1")))
-        assertEquals(ViewerListener.Wildcard,sum(row("127.0.0.1"),row("0.0.0.0")))
-        assertEquals(ViewerListener.Wildcard,sum(row("::1"),row("*")))
+        assertEquals(ViewerListener.Loopback,sum(row("127.0.0.1"),row("[::]",udp = true),row("0.0.0.0",5900u)))
+        for (wildcard in listOf("0.0.0.0","*","::","[::]","0:0:0:0:0:0:0:0","[0:0:0:0:0:0:0:0]")) {
+            assertEquals(wildcard,ViewerListener.Wildcard,sum(row(wildcard),row("127.0.0.1"),row("192.0.2.1")))
+            assertEquals(wildcard,ViewerListener.Wildcard,sum(row("192.0.2.1"),row("127.0.0.1"),row(wildcard)))
+        }
+        for (other in listOf("::1","[::1]","192.0.2.1","[2001:db8::1]","unrecognized","127.0.0.1 ")) {
+            assertEquals(other,ViewerListener.Other,sum(row(other)))
+            assertEquals(other,ViewerListener.Other,sum(row(other),row("127.0.0.1")))
+            assertEquals(other,ViewerListener.Other,sum(row("127.0.0.1"),row(other)))
+        }
     }
 }
