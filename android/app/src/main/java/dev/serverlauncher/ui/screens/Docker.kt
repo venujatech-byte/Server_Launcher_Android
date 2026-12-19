@@ -306,7 +306,7 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?, builds:
                     }
                     current.imageMetadata()?.let { target ->
                         Rows {
-                            ListRow(target.icon,s(target.title),s(R.string.engine_image_metadata_short),
+                            ListRow(target.page.icon,s(target.page.title),s(R.string.engine_image_metadata_short),
                                 onClick = { visit(target) })
                         }
                     }
