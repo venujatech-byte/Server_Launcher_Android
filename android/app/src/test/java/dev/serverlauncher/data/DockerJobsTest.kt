@@ -24,4 +24,13 @@ class DockerJobsTest {
         val big = job.copy(result = ExecutionOutput("x".repeat(2_097_152)))
         assertEquals(2, List(10) { big }.addResult(big).size)
     }
+
+    @Test fun recheckUsesOnlyTheApprovedTagOnAnUnknownOrdinaryBuild() {
+        val job = EngineJob(EngineChange.Build, 1L, ExecutionOutput(), "fixture:v1")
+        assertEquals("fixture:v1", job.uncertainBuildTag)
+        assertNull(job.copy(result = ExecutionOutput(exitCode = 0)).uncertainBuildTag)
+        assertNull(job.copy(result = ExecutionOutput(exitCode = 1)).uncertainBuildTag)
+        assertNull(job.copy(action = EngineChange.Pull).uncertainBuildTag)
+        assertNull(job.copy(reviewedBuildTag = null).uncertainBuildTag)
+    }
 }

@@ -97,6 +97,7 @@ private fun dockerStepsEpoch(lifecycle: Lifecycle, owner: Any, live: Boolean): S
 internal fun DockerJobDetails(
     name: String, job: EngineJob, live: Boolean = false, liveOwner: Any? = null,
     parseSteps: suspend (String, Boolean) -> List<DockerStep> = { text, finished -> dockerBuildSteps(text, finished) },
+    reconciliation: (@Composable () -> Unit)? = null,
     back: () -> Unit,
 ) {
     BackHandler { back() }
@@ -168,6 +169,7 @@ internal fun DockerJobDetails(
                     if (!live && outcome == null) Text(s(R.string.engine_retry_safely), Modifier.padding(vertical = 10.dp),
                         style = Body, color = Orange)
                 }
+                if (!live && job.uncertainBuildTag != null && reconciliation != null) item { reconciliation() }
                 if (build) item {
                     val total = counts
                     when {

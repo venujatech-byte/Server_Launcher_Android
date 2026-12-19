@@ -2,7 +2,10 @@ package dev.serverlauncher.data
 
 import uniffi.server_launcher_core.DockerStep
 
-internal data class EngineJob(val action: EngineChange, val finished: Long, val result: ExecutionOutput) {
+internal data class EngineJob(
+    val action: EngineChange, val finished: Long, val result: ExecutionOutput, val reviewedBuildTag: String? = null,
+) {
+    val uncertainBuildTag get() = reviewedBuildTag.takeIf { action == EngineChange.Build && result.exitCode == null }
     val length get() = result.stdout.length + result.stderr.length
     fun combined(): String = when {
         result.stdout.isEmpty() -> result.stderr

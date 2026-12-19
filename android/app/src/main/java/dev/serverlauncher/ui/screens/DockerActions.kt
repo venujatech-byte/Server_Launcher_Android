@@ -21,7 +21,7 @@ import dev.serverlauncher.ui.theme.*
 @Composable
 internal fun DockerActions(
     a: Actions, name: String, current: EngineLocation, back: () -> Unit,
-    inspect: (EngineLocation) -> Unit, finished: (EngineChange, ExecutionOutput) -> Unit
+    inspect: (EngineLocation) -> Unit, finished: (EngineChange, ExecutionOutput, String?) -> Unit
 ) {
     var choice by remember { mutableStateOf<EngineChange?>(null) }
     val action = choice
@@ -45,17 +45,17 @@ internal fun DockerActions(
 @Composable
 private fun DockerForm(
     a: Actions, name: String, current: EngineLocation, action: EngineChange, close: () -> Unit,
-    inspect: (EngineLocation) -> Unit, finished: (EngineChange, ExecutionOutput) -> Unit
+    inspect: (EngineLocation) -> Unit, finished: (EngineChange, ExecutionOutput, String?) -> Unit
 ) {
     var draft by remember { mutableStateOf(EngineInput(action, current)) }
     var confirm by remember { mutableStateOf(false) }
     var trusted by remember { mutableStateOf(false) }
-    var request by remember { mutableStateOf<WorkRequest?>(null) }
+    var request by remember { mutableStateOf<Pair<WorkRequest, String?>?>(null) }
     val review = request
     if (review != null) {
-        WorkReview(a,name,review,action,requireWindowFocus = true) { result ->
+        WorkReview(a,name,review.first,action,requireWindowFocus = true) { result ->
             request = null
-            if (result != null) finished(action, result)
+            if (result != null) finished(action, result, review.second)
         }
         return
     }
@@ -64,7 +64,8 @@ private fun DockerForm(
     ScreenScaffold(s(action.label), name, close, actions = {
         if (action != EngineChange.Inspect) BottomActions(s(R.string.engine_review), {
             val approved = draft
-            request = remoteRequest(a, ActivityKind.Docker, action.note, approved::prepare)
+            val approvedTag = approved.second.takeIf { approved.operation == EngineChange.Build }
+            request = remoteRequest(a, ActivityKind.Docker, action.note, approved::prepare) to approvedTag
         }, enabled = eligible, danger = action.destructive)
     }) {
         if (action.first == null) {

@@ -30,4 +30,10 @@
     <string name="engine_retry_safely">The remote command may still be running. Check before retrying. The app waits up to 30 minutes for image builds or transfers, and 2 minutes for other jobs. A disconnect can end the wait sooner.</string>
     <string name="engine_job_running">Running</string>
     <string name="engine_waiting_output">Waiting for reported output…</string>
+    <string name="engine_build_recheck_tag">Image tag · %1$s</string>
+    <string name="engine_build_recheck_note">Check what this tag points to now. A match does not confirm that this build created it.</string>
+    <string name="engine_build_recheck">Recheck engine state</string>
+    <string name="engine_build_recheck_wait">Checking engine…</string>
+    <string name="engine_build_recheck_id">Current local image ID</string>
+    <string name="engine_build_recheck_unavailable">The engine did not confirm a local image for this tag.</string>
 </resources>

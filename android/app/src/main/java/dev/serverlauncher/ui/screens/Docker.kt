@@ -101,12 +101,18 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
     var history by remember { mutableStateOf(false) }
     var showing by remember { mutableStateOf<EngineJob?>(null) }
     val receipt = showing
-    if (receipt != null) return DockerJobDetails(name, receipt) { showing = null }
+    if (receipt != null) return DockerJobDetails(name, receipt, reconciliation = {
+        val tag = receipt.uncertainBuildTag
+        if (tag != null && session != null) DockerBuildImageCheck(tag, session) {
+            !a.preview && !a.covered && a.verifiedSession === session && showing === receipt &&
+                a.connection?.dockerJobs.orEmpty().any { it === receipt }
+        }
+    }) { showing = null }
     if (history) return DockerJobHistory(name, jobs, { showing = it }, { a.connection?.updateDockerJobs(session, null) }) { history = false }
     if (actions) return DockerActions(a, name, current, { actions = false },
-        { actions = false; visit(it) }, { operation, output ->
+        { actions = false; visit(it) }, { operation, output, approvedTag ->
             actions = false
-            val job = EngineJob(operation, System.currentTimeMillis(), output)
+            val job = EngineJob(operation, System.currentTimeMillis(), output, approvedTag)
             if (a.connection?.updateDockerJobs(session, job) == true) showing = job
         })
     if (page == EnginePage.Logs) SecureWindow()

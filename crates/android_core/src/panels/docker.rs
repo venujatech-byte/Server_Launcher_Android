@@ -1,4 +1,5 @@
 mod access;
+mod build_observation;
 mod details;
 mod plans;
 mod readiness;
