@@ -91,17 +91,17 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
     val reviewKeys = keyReview
     if (reviewKeys != null) {
         val paste = reviewKeys.paste
-        ViewerKeys(account,run.port,window.isWindowFocused && !run.inputBusy,{
-            if (keyReview === reviewKeys) {
-                keyReview = null // Consume before dispatch; never queue a second tap.
-                if (keysAllowed()) run.switchWindows(frame)
-            }
-        },{ if (keyReview === reviewKeys) keyReview = null },
+        fun dispatch(action: () -> Unit) {
+            if (keyReview !== reviewKeys) return
+            keyReview = null // Consume before dispatch; never queue a second tap.
+            if (keysAllowed()) action()
+        }
+        ViewerKeys(account,run.port,window.isWindowFocused && !run.inputBusy,
+            send = { dispatch { run.switchWindows(frame) } },
+            cancel = { if (keyReview === reviewKeys) keyReview = null },
+            sendTerminal = { dispatch { run.sendTerminalShortcut(frame) } },
             sendPaste = if (clip != null && paste != null && clip.canPaste(paste)) ({
-                if (keyReview === reviewKeys) {
-                    keyReview = null
-                    if (keysAllowed()) run.pasteRemoteClipboard(frame,clip,paste)
-                }
+                dispatch { run.pasteRemoteClipboard(frame,clip,paste) }
             }) else null)
         return
     }

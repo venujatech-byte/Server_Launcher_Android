@@ -3,8 +3,10 @@ package dev.serverlauncher.ui.screens
 import android.os.Looper
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.*
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.fragment.app.FragmentActivity
+import dev.serverlauncher.R
 import dev.serverlauncher.ui.theme.LauncherTheme
 import kotlinx.coroutines.*
 import org.junit.Assert.*
@@ -40,6 +42,55 @@ class ViewerFocusRoboTest {
 
     @Test fun focusLossClosesBlankViewerAfterTransportOpened() = afterHandshake(visible = false)
     @Test fun focusLossKeepsAlreadyVisibleOrdinaryViewer() = afterHandshake(visible = true)
+
+    @Test fun terminalShortcutNeedsFreshForegroundApproval() {
+        val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        var calls = 0
+        val peer = object : DesktopViewer(NoHandle) {
+            override fun width(): UShort = 8u
+            override fun height(): UShort = 8u
+            override fun connected() = true
+            override fun disconnect() {}
+            override fun typingAvailable() = false
+            override suspend fun nextFrame(): List<DesktopRect> = awaitCancellation()
+            override suspend fun sendTerminalShortcut() { calls++ }
+        }
+        val ssh = object : Session(NoHandle) {
+            override suspend fun openVnc(
+                port: UShort, password: ByteArray, interactive: Boolean, clipboard: Boolean,
+            ): DesktopViewer = peer
+        }
+        val run = ViewerRun(scope,ssh,5901u) { true }
+        val keys = owner.get().getString(R.string.viewer_keys)
+        val shortcut = owner.get().getString(R.string.viewer_keys_terminal)
+        try {
+            owner.get().setContent { LauncherTheme { VncPanel(run,"demo:22","verified",{}) {} } }
+            ui.waitForIdle()
+            viewerWindowFocus(true)
+            ui.runOnIdle {
+                run.startVnc(byteArrayOf(65),control = true)
+                checkNotNull(run.frame).paint(listOf(DesktopRect(0u,0u,1u,1u,byteArrayOf(1,2,3,-1))))
+                run.sendTerminalShortcut(ViewerFrame(8,8))
+                assertEquals(0,calls) // A different frame can never send this shortcut.
+            }
+            ui.onNodeWithText(keys).performClick()
+            ui.onNodeWithText(shortcut).assertIsDisplayed()
+            ui.runOnIdle { assertEquals(0,calls) }
+            viewerWindowFocus(false)
+            viewerWindowFocus(true)
+            ui.onNodeWithText(shortcut).assertDoesNotExist()
+            ui.runOnIdle { assertEquals(0,calls) }
+            ui.onNodeWithText(keys).performClick()
+            ui.onNodeWithText(shortcut).performClick()
+            ui.onNodeWithText(shortcut).assertDoesNotExist()
+            ui.runOnIdle { assertEquals(1,calls) }
+        } finally {
+            run.close()
+            scope.cancel()
+            owner.pause().stop().destroy()
+        }
+    }
 
     private fun afterHandshake(visible: Boolean) {
         val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()

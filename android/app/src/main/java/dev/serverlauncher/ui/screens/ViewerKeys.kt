@@ -18,7 +18,7 @@ import dev.serverlauncher.ui.theme.*
 @Composable
 internal fun ViewerKeys(
     account: String, port: UShort, enabled: Boolean, send: () -> Unit, cancel: () -> Unit,
-    sendPaste: (() -> Unit)? = null,
+    sendTerminal: () -> Unit, sendPaste: (() -> Unit)? = null,
 ) {
     Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(s(R.string.viewer_keys),style = Section,color = Ink)
@@ -26,6 +26,8 @@ internal fun ViewerKeys(
         Text(s(R.string.viewer_keys_switch),style = Body,color = Ink)
         Text(s(R.string.viewer_keys_target),style = Small,color = Muted)
         BottomActions(s(R.string.viewer_keys_send),send,s(R.string.viewer_keys_cancel),cancel,enabled = enabled)
+        Text(s(R.string.viewer_keys_terminal_hint),style = Small,color = Muted)
+        TextButton(sendTerminal,enabled = enabled) { Text(s(R.string.viewer_keys_terminal)) }
         if (sendPaste != null) {
             Text(s(R.string.viewer_keys_paste_warning),style = Small,color = Muted)
             TextButton(sendPaste,enabled = enabled) { Text(s(R.string.viewer_keys_paste)) }

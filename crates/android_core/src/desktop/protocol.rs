@@ -213,6 +213,14 @@ impl Input {
                 4, 0, 0, 0, 0, 0, 0xff, 0x09, // Tab break.
                 4, 0, 0, 0, 0, 0, 0xff, 0xe9, // Left Alt break.
             ],
+            Self::TerminalShortcut => vec![
+                4, 1, 0, 0, 0, 0, 0xff, 0xe3, // Left Ctrl make.
+                4, 1, 0, 0, 0, 0, 0xff, 0xe9, // Left Alt make.
+                4, 1, 0, 0, 0, 0, 0, b't', // T make.
+                4, 0, 0, 0, 0, 0, 0, b't', // T break.
+                4, 0, 0, 0, 0, 0, 0xff, 0xe9, // Left Alt break.
+                4, 0, 0, 0, 0, 0, 0xff, 0xe3, // Left Ctrl break.
+            ],
             Self::PasteClipboard => vec![
                 4, 1, 0, 0, 0, 0, 0xff, 0xe3, // Left Ctrl make.
                 4, 1, 0, 0, 0, 0, 0, b'v', // V make.

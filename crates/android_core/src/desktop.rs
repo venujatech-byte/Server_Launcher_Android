@@ -81,6 +81,7 @@ pub(crate) enum Input {
     Click { x: u16, y: u16, button: u8 },
     Press(u32),
     SwitchWindows,
+    TerminalShortcut,
     PasteClipboard,
     Text(Zeroizing<Vec<char>>),
 }
@@ -404,6 +405,11 @@ impl DesktopViewer {
     /// One fixed chord, available with keyboard control even without text typing.
     pub async fn switch_windows(self: Arc<Self>) -> Result<()> {
         self.send_input(Input::SwitchWindows).await
+    }
+
+    /// Send only Ctrl+Alt+T. The remote desktop decides whether it opens a terminal.
+    pub async fn send_terminal_shortcut(self: Arc<Self>) -> Result<()> {
+        self.send_input(Input::TerminalShortcut).await
     }
 
     // Explicit one-shot text, never a paste or a submit. Validate every

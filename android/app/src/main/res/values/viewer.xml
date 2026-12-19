@@ -22,6 +22,8 @@
     <string name="viewer_keys_switch">Switch windows</string>
     <string name="viewer_keys_target">Sends the shortcut to the remote desktop, not this phone.</string>
     <string name="viewer_keys_send">Send Alt + Tab</string>
+    <string name="viewer_keys_terminal">Send Ctrl + Alt + T</string>
+    <string name="viewer_keys_terminal_hint">Open terminal shortcut. The remote desktop may use a different shortcut.</string>
     <string name="viewer_keys_paste">Send Ctrl + V</string>
     <string name="viewer_keys_paste_warning">Sends paste keys only. The remote app decides which clipboard text to paste. This does not read the phone clipboard again.</string>
     <string name="viewer_keys_cancel">Cancel</string>

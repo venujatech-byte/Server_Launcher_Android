@@ -258,6 +258,10 @@ internal class ViewerRun(
         if (frame === display) send { this.switchWindows() }
     }
 
+    fun sendTerminalShortcut(display: ViewerFrame) {
+        if (frame === display) send { this.sendTerminalShortcut() }
+    }
+
     fun pasteRemoteClipboard(display: ViewerFrame, clip: ViewerClipboard, receipt: ViewerPasteReceipt) {
         if (frame === display && attached === clip && clipboardApproved && !inputBusy && owns(display) &&
             clip.claimPaste(receipt)) send { this.pasteRemoteClipboard() }

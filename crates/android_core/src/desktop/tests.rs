@@ -129,7 +129,8 @@ async fn still_frame_wait_does_not_block_paired_deliberate_input() {
     viewer.clone().click(15, 7, 3).await.unwrap();
     viewer.clone().press(0xff0d).await.unwrap();
     viewer.clone().switch_windows().await.unwrap();
-    let mut actions = [0; 60];
+    viewer.clone().send_terminal_shortcut().await.unwrap();
+    let mut actions = [0; 108];
     peer.read_exact(&mut actions).await.unwrap();
     assert_eq!(&actions[..12], &[5, 4, 0, 15, 0, 7, 5, 0, 0, 15, 0, 7]);
     assert_eq!(
@@ -137,10 +138,17 @@ async fn still_frame_wait_does_not_block_paired_deliberate_input() {
         &[4, 1, 0, 0, 0, 0, 255, 13, 4, 0, 0, 0, 0, 0, 255, 13]
     );
     assert_eq!(
-        &actions[28..],
+        &actions[28..60],
         &[
             4, 1, 0, 0, 0, 0, 255, 233, 4, 1, 0, 0, 0, 0, 255, 9, 4, 0, 0, 0, 0, 0, 255, 9, 4, 0,
             0, 0, 0, 0, 255, 233,
+        ]
+    );
+    assert_eq!(
+        &actions[60..],
+        &[
+            4, 1, 0, 0, 0, 0, 255, 227, 4, 1, 0, 0, 0, 0, 255, 233, 4, 1, 0, 0, 0, 0, 0, b't', 4,
+            0, 0, 0, 0, 0, 0, b't', 4, 0, 0, 0, 0, 0, 255, 233, 4, 0, 0, 0, 0, 0, 255, 227,
         ]
     );
     peer.write_all(FRAME).await.unwrap();
@@ -166,6 +174,10 @@ async fn idle_bell_and_cut_text_do_not_resend_or_enable_input() {
     assert!(matches!(viewer.clone().press(65).await, Err(Permission)));
     assert!(matches!(
         viewer.clone().switch_windows().await,
+        Err(Permission)
+    ));
+    assert!(matches!(
+        viewer.clone().send_terminal_shortcut().await,
         Err(Permission)
     ));
     assert!(matches!(
