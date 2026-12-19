@@ -149,9 +149,20 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
             if (page == EnginePage.Logs) ContainerLogControls(follow,{ follow = it },visible.isNotEmpty()) {
                 save(visible.joinToString("\n") { "${it.subtitle} [${it.state}] ${readableOutput(it.title)}" })
             }
+            val readStatus: @Composable () -> Unit = {
+                when (status.error) {
+                    R.string.engine_docker_socket_denied, R.string.engine_docker_sudo_password_required ->
+                        WorkspaceNotice(s(R.string.engine_socket_access),s(status.error),true)
+                    else -> {
+                        RemoteReadStatus(a,status)
+                        if (status.error != 0) Text(s(R.string.engine_client),style = Body,color = Dim)
+                    }
+                }
+            }
             val listContent: LazyListScope.(Boolean) -> Unit = { inlineLogs ->
                 item {
                     if (top) {
+                        readStatus()
                         DockerSudoReview(a,session,status.error,readRevision,ownsRead = {
                             refresh == readRevision && pageVisit == activeVisit && path.lastOrNull() === current &&
                                 !recipe && !actions && !history && showing == null
@@ -208,10 +219,8 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
                         Text(s(R.string.engine_attachments_scope),style = Body,color = Dim)
                         if (status.error == 0) RemoteReadStatus(a,status)
                         else WorkspaceNotice(s(R.string.engine_attachments_unavailable),s(status.error),true)
-                    } else {
-                        RemoteReadStatus(a,status)
-                        if (status.error != 0 && status.error != R.string.engine_docker_sudo_password_required)
-                            Text(s(R.string.engine_client),style = Body,color = Dim)
+                    } else if (!top) {
+                        readStatus()
                     }
                     if (status.value != null) {
                         SectionHeader(if (page == EnginePage.Containers && query.isEmpty() && !filtered)

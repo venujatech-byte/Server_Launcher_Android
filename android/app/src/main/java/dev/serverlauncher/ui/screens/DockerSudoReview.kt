@@ -126,7 +126,7 @@ internal fun DockerSudoReview(
     if (review != null) AlertDialog(
         onDismissRequest = { dismiss(review) },
         properties = identityDialog,
-        title = { Text(s(R.string.engine_review_sudo)) },
+        title = { Text(s(R.string.engine_review_sudo_title)) },
         text = {
             Column {
                 Text(accountEndpoint(config.address,config.port.toInt(),config.user),style = Mono)

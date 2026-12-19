@@ -115,8 +115,15 @@ class DockerSudoPasswordRoboTest {
         exercise(realDocker = true) { scene ->
             val peer = scene.peer
             ui.waitUntil(5_000) { peer.engineReads.get() == 1 }
+            val generic = ui.onNodeWithText(scene.text(R.string.engine_client))
+            ui.waitUntil(5_000) {
+                ui.onAllNodesWithText(scene.text(R.string.engine_client)).fetchSemanticsNodes().isNotEmpty()
+            }
+            generic.assertIsDisplayed()
+            ui.onNodeWithText("No elevated privileges are requested",substring = true).assertDoesNotExist()
             ui.onNodeWithText(scene.text(R.string.engine_review_sudo)).assertDoesNotExist()
             ui.onNodeWithText(scene.text(R.string.engine_sudo_password_review)).assertDoesNotExist()
+            assertEquals(0,peer.passwordless)
             ui.runOnIdle {
                 peer.readFailure = RemoteException.DockerSocketDenied()
                 peer.sudoFailure = RemoteException.DockerSudoPasswordRequired()
@@ -125,9 +132,20 @@ class DockerSudoPasswordRoboTest {
             ui.waitUntil(5_000) {
                 ui.onAllNodesWithText(scene.text(R.string.engine_review_sudo)).fetchSemanticsNodes().isNotEmpty()
             }
+            val deniedBounds = ui.onNodeWithText(scene.text(R.string.engine_docker_socket_denied))
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val reviewBounds = ui.onNode(hasText(scene.text(R.string.engine_review_sudo)) and hasClickAction())
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue(deniedBounds.bottom <= reviewBounds.top)
+            ui.onNodeWithText(scene.text(R.string.engine_socket_access)).assertIsDisplayed()
+            ui.onNodeWithText(scene.text(R.string.project_ssh_status)).assertDoesNotExist()
+            generic.assertDoesNotExist()
             ui.onNodeWithText(scene.text(R.string.engine_sudo_password_review)).assertDoesNotExist()
             assertEquals(0,peer.passwordless)
             scene.press(R.string.engine_review_sudo)
+            assertEquals(0,peer.passwordless)
+            ui.onNode(hasText(scene.text(R.string.engine_review_sudo_title)) and hasAnyAncestor(isDialog()))
+                .assertIsDisplayed()
             viewerWindowFocus(true)
             scene.press(R.string.engine_try_sudo,dialog = true)
             ui.waitUntil(5_000) {
