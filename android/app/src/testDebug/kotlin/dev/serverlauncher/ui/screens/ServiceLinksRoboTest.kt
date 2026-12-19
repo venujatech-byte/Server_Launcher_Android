@@ -6,6 +6,8 @@ import android.content.ClipboardManager
 import android.os.Looper
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.fragment.app.FragmentActivity
@@ -16,6 +18,7 @@ import dev.serverlauncher.ui.nav.Host
 import dev.serverlauncher.ui.nav.LauncherPreferences
 import dev.serverlauncher.ui.theme.LauncherTheme
 import java.io.Closeable
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
@@ -40,8 +43,11 @@ import uniffi.server_launcher_core.*
 class ServiceLinksRoboTest {
     @get:Rule val ui = createEmptyComposeRule()
 
-    private class Peer : Session(NoHandle) {
+    private class Peer(private val allowStartup: Boolean = false) : Session(NoHandle) {
         val status = mutableListOf<Boolean>()
+        val prepared = CopyOnWriteArrayList<Pair<Boolean,UnitAction>>()
+        val ran = CopyOnWriteArrayList<Pair<Boolean,UnitAction>>()
+        @Volatile var fileState = "disabled"
         private var pending: Continuation<String>? = null
         override fun connected() = !uniffiIsDestroyed
         override fun retire() = Unit
@@ -53,7 +59,7 @@ class ServiceLinksRoboTest {
                 "Id=app.service\nLoadState=loaded\nRequires=backend.service network.target worker@.service\n"
             name == "app.service" && view == UnitView.STATUS ->
                 "Id=app.service\nLoadState=loaded\nActiveState=active\nSubState=running\n" +
-                    "CPUUsageNSec=300000000\nMemoryCurrent=18874368\nMainPID=1742\nUnitFileState=disabled\n"
+                    "CPUUsageNSec=300000000\nMemoryCurrent=18874368\nMainPID=1742\nUnitFileState=$fileState\n"
             name == "app.service" && view == UnitView.FILES ->
                 "FragmentPath=/fixture/app.service\nSourcePath=\nDropInPaths=/fixture/override.conf\n"
             name == "app.service" && view == UnitView.JOURNAL -> "keep this journal line\nhide unrelated line\n"
@@ -65,8 +71,19 @@ class ServiceLinksRoboTest {
             else -> error("Unexpected unit read: $name $view")
         }
 
-        override fun prepareUnit(user: Boolean, name: String, action: UnitAction): ReviewedTask? =
-            error("No mutation may be prepared by inspecting links")
+        override fun prepareUnit(user: Boolean, name: String, action: UnitAction): ReviewedTask? {
+            check(allowStartup && user && name == "app.service")
+            check(action == UnitAction.ENABLE || action == UnitAction.DISABLE)
+            prepared.add(user to action)
+            return object : ReviewedTask(NoHandle) {
+                override fun preview() = "Fixture reviews ${action.name}"
+                override suspend fun run(): TaskResult {
+                    ran.add(user to action)
+                    fileState = if (action == UnitAction.ENABLE) "enabled" else "disabled"
+                    return TaskResult("","",0u,false)
+                }
+            }
+        }
 
         fun finish(name: String = "backend.service", substate: String = "running") {
             val reply = checkNotNull(pending)
@@ -77,7 +94,7 @@ class ServiceLinksRoboTest {
         fun discard() { if (pending != null) finish() }
     }
 
-    private inner class Scene : Closeable {
+    private inner class Scene(allowStartup: Boolean = false) : Closeable {
         private val host = HostConfig("service-links", "Fixture host", "service.invalid", 22u, "tester", "",
             true, false, 30u, true)
         private val info = Remote(host.address, 22, host.user, "", "", "", true, "", "SHA256:" + "A".repeat(43))
@@ -85,7 +102,7 @@ class ServiceLinksRoboTest {
             runBlocking { it.load(refresh = true) { _, _ -> peer } }
         }
         val ticket = VaultLease.owners.claim(VaultLease.owners.state.value).also { check(it != 0L) }
-        val first = Peer()
+        val first = Peer(allowStartup)
         val second = Peer()
         val original = route(first)
         val replacement = route(second)
@@ -170,6 +187,58 @@ class ServiceLinksRoboTest {
         ui.onNodeWithText("Open file location").assertDoesNotExist()
         ui.onNodeWithText("Restart service").assertDoesNotExist()
         assertTrue(scene.first.status.isEmpty())
+    }
+
+    @Test fun startupUsesObservedStateAndRunsOnlyAfterItsSeparateReview() = Scene(allowStartup = true).use { scene ->
+        scene.press("User")
+        scene.press("app.service")
+        fun awaitText(text: String) = ui.waitUntil(5_000) {
+            ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        }
+        awaitText("Reload daemon")
+        ui.onNodeWithText("Stop service").assertIsDisplayed()
+        ui.onNodeWithText("Restart service").assertIsDisplayed()
+        ui.onNodeWithText("Reload daemon").performScrollTo().assertIsDisplayed().assertHasNoClickAction()
+        ui.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role,Role.Switch)).assertDoesNotExist()
+        ui.onNodeWithText("Not available in the app for the selected manager (User).",substring = true)
+            .performScrollTo().assertIsDisplayed().assertHasNoClickAction()
+
+        fun startup(label: String) = ui.onNode(hasText(label) and hasClickAction())
+        fun review(label: String, action: UnitAction) {
+            awaitText(label)
+            startup(label).performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+            val preview = ui.onNodeWithText("Fixture reviews ${action.name}")
+            ui.waitUntil(5_000) { preview.isDisplayed() }
+            ui.onNodeWithText("No password is sent.",substring = true).assertIsDisplayed()
+        }
+        assertTrue(scene.first.prepared.isEmpty())
+        review("Enable",UnitAction.ENABLE)
+        assertEquals(listOf(true to UnitAction.ENABLE),scene.first.prepared)
+        assertTrue(scene.first.ran.isEmpty())
+        scene.press("Cancel")
+        assertTrue(scene.first.ran.isEmpty())
+
+        fun runAndReturn() {
+            scene.press("Run once")
+            val result = ui.onNodeWithText("Exit code 0")
+            ui.waitUntil(5_000) { result.isDisplayed() }
+            scene.back()
+        }
+        review("Enable",UnitAction.ENABLE)
+        runAndReturn()
+        assertEquals(listOf(true to UnitAction.ENABLE),scene.first.ran)
+        review("Disable",UnitAction.DISABLE)
+        runAndReturn()
+        assertEquals(listOf(true to UnitAction.ENABLE,true to UnitAction.DISABLE),scene.first.ran)
+
+        ui.runOnIdle { scene.first.fileState = "static" }
+        ui.onNodeWithContentDescription("Refresh").performClick()
+        val unavailable = "Startup changes require a unit reported as enabled or disabled."
+        awaitText(unavailable)
+        ui.onNodeWithText(unavailable).performScrollTo().assertIsDisplayed().assertHasNoClickAction()
+        ui.onNodeWithText("Enable").assertDoesNotExist()
+        ui.onNodeWithText("Disable").assertDoesNotExist()
+        assertEquals(3,scene.first.prepared.size)
     }
 
     @Test fun journalCopyUsesOnlyMatchingOutputAndRequiresAStillCurrentReview() = Scene().use { scene ->

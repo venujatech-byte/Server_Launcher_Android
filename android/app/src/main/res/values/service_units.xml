@@ -52,7 +52,13 @@
     <string name="service_mismatch">The requested service is not loaded under that exact name. Refresh the service list before continuing.</string>
     <string name="service_boot">Start on boot</string>
     <string name="service_user_startup">Start with the user manager</string>
-    <string name="service_startup_hint">Review this change. It does not start or stop the service now.</string>
+    <string name="service_startup_enable">Enable</string>
+    <string name="service_startup_disable">Disable</string>
+    <string name="service_startup_hint">Changes startup settings without starting or stopping the service now.</string>
+    <string name="service_startup_review">This changes startup settings, not whether the service is running now. No password is sent. The SSH account must already have permission.</string>
+    <string name="service_startup_unavailable">Startup changes require a unit reported as enabled or disabled.</string>
+    <string name="service_reload_manager">Reload daemon</string>
+    <string name="service_reload_manager_unavailable">Not available in the app for the selected manager (%1$s). Refresh only reads the service status.</string>
     <string name="service_restart">Restart service</string>
     <string name="service_stop">Stop service</string>
     <string name="service_start">Start service</string>

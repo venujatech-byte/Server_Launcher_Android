@@ -3,6 +3,8 @@ package dev.serverlauncher.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -46,10 +48,18 @@ internal fun UnitDetail(a: Actions, target: String, user: Boolean, unit: String,
         remoteRead(a,Triple(user,unit,view),revision) { it.unitDetails(user,unit,view) } else null
     val fields = remember(state?.value) { serviceFields(state?.value.orEmpty()) }
     val canonical = view == UnitView.STATUS && fields["Id"] == unit && fields["LoadState"] == "loaded"
+    val startup = if (canonical && !unit.endsWith("@.service")) when (fields["UnitFileState"]) {
+        "enabled" -> UnitAction.DISABLE
+        "disabled" -> UnitAction.ENABLE
+        else -> null
+    } else null
     fun request(action: UnitAction) {
         if (review != null || leaving || !canonical || tab != UnitView.STATUS.ordinal || refresh != revision ||
             owner == null || latest.covered || latest.verifiedSession !== owner) return
-        review = remoteRequest(latest,ActivityKind.Service,R.string.execution_unit_warning) {
+        val changingStartup = action == UnitAction.ENABLE || action == UnitAction.DISABLE
+        if (changingStartup && action != startup) return
+        val notice = if (changingStartup) R.string.service_startup_review else R.string.execution_unit_warning
+        review = remoteRequest(latest,ActivityKind.Service,notice) {
             it.prepareUnit(user,unit,action)
         }
     }
@@ -78,7 +88,7 @@ internal fun UnitDetail(a: Actions, target: String, user: Boolean, unit: String,
                 item {
                     RemoteReadStatus(a,state)
                     if (state.value != null) {
-                        if (view == UnitView.STATUS) UnitStatus(unit,user,canonical,fields,::request)
+                        if (view == UnitView.STATUS) UnitStatus(unit,user,scope,canonical,startup,fields,::request)
                         else UnitFiles(fields)
                     }
                 }
@@ -88,8 +98,8 @@ internal fun UnitDetail(a: Actions, target: String, user: Boolean, unit: String,
 }
 
 @Composable
-private fun UnitStatus(unit: String, user: Boolean, canonical: Boolean, fields: Map<String,String>,
-                       request: (UnitAction) -> Unit) {
+private fun UnitStatus(unit: String, user: Boolean, scope: String, canonical: Boolean, startup: UnitAction?,
+                       fields: Map<String,String>, request: (UnitAction) -> Unit) {
     val active = fields["ActiveState"].orEmpty()
     val fileState = fields["UnitFileState"].orEmpty()
     val tone = serviceTone(active)
@@ -123,11 +133,24 @@ private fun UnitStatus(unit: String, user: Boolean, canonical: Boolean, fields: 
         s(R.string.service_result) to (fields["Result"] ?: "–"))
     Spacer(Modifier.height(12.dp))
     if (!canonical) WorkspaceNotice(s(R.string.service_unavailable),s(R.string.service_mismatch),true)
-    else if (fileState == "enabled" || fileState == "disabled") Rows {
-        ToggleRow(R.drawable.ic_power,s(if (user) R.string.service_user_startup else R.string.service_boot),
-            s(R.string.service_startup_hint),fileState == "enabled") {
-            request(if (it) UnitAction.ENABLE else UnitAction.DISABLE)
-        }
+    else Card {
+        val title = s(if (user) R.string.service_user_startup else R.string.service_boot)
+        if (startup != null) {
+            val label = if (startup == UnitAction.ENABLE) R.string.service_startup_enable
+                else R.string.service_startup_disable
+            ListRow(R.drawable.ic_power,title,s(R.string.service_startup_hint),wrapTitle = true) {
+                FilledTonalButton(onClick = { request(startup) },modifier = Modifier.heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp,vertical = 6.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = Tone.Info.bg,contentColor = Tone.Info.fg)) {
+                    Text(s(label),style = Label)
+                }
+            }
+        } else ListRow(R.drawable.ic_power,title,s(R.string.service_startup_unavailable),wrapTitle = true)
+    }
+    Spacer(Modifier.height(10.dp))
+    Card {
+        ListRow(R.drawable.ic_refresh_cw,s(R.string.service_reload_manager),
+            s(R.string.service_reload_manager_unavailable,scope),tone = Tone.Quiet)
     }
 }
 
