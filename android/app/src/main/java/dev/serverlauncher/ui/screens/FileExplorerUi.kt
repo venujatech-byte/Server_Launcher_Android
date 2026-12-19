@@ -58,8 +58,11 @@ internal enum class ExplorerAction(val label: Int,val icon: Int) {
     Permissions(R.string.explorer_permissions,R.drawable.ic_shield),
 }
 
-private val toolbar = listOf(ExplorerAction.Folder,ExplorerAction.Upload,ExplorerAction.Copy,ExplorerAction.Cut,
-    ExplorerAction.Paste,ExplorerAction.Rename,ExplorerAction.Delete)
+private val createToolbarActions = listOf(ExplorerAction.Folder,ExplorerAction.Upload)
+private val editToolbarActions = listOf(ExplorerAction.Copy,ExplorerAction.Cut,ExplorerAction.Paste,
+    ExplorerAction.Rename,ExplorerAction.Delete)
+private val toolbarActions = createToolbarActions + editToolbarActions
+private val toolbarTarget = 48.dp
 
 internal enum class ExplorerSort(val label: Int) {
     Name(R.string.explorer_by_name), Size(R.string.explorer_by_size), Time(R.string.explorer_by_modified),
@@ -145,23 +148,36 @@ internal fun FileExplorerPath(path: String, home: String?, back: Boolean, forwar
 @Composable
 internal fun FileExplorerToolbar(can: (ExplorerAction) -> Boolean,activate: (ExplorerAction) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(SurfaceColor)) {
-        val cell = maxOf(48.dp,maxWidth / 7f)
-        Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment = Alignment.CenterVertically) {
-            toolbar.forEachIndexed { index,action ->
-                val enabled = can(action)
-                Box(Modifier.width(cell),contentAlignment = Alignment.Center) {
-                    if (index > 0) Box(Modifier.align(Alignment.CenterStart).size(1.dp,22.dp).background(DividerColor.copy(alpha = .55f)))
-                    IconButton({ activate(action) },enabled = enabled,modifier = Modifier.width(cell)) {
-                        val tint = when {
-                            action == ExplorerAction.Delete -> Red.copy(alpha = if (enabled) 1f else .6f)
-                            enabled && (action == ExplorerAction.Upload || action == ExplorerAction.Paste) -> Blue
-                            enabled -> Muted
-                            else -> Dim.copy(alpha = .55f)
-                        }
-                        Glyph(action.icon,tint,18,description = s(if (action == ExplorerAction.Delete && !enabled)
-                            R.string.explorer_delete_unavailable else action.label))
-                    }
+        val columns = (maxWidth / toolbarTarget).toInt().coerceIn(1,toolbarActions.size)
+        if (columns == toolbarActions.size) ExplorerToolRow(toolbarActions,spread = true,can = can,activate = activate)
+        else Column {
+            // Keep all editing controls visible without shrinking their touch targets.
+            createToolbarActions.chunked(columns).forEach {
+                ExplorerToolRow(it,spread = false,can = can,activate = activate)
+            }
+            editToolbarActions.chunked(columns).forEach {
+                ExplorerToolRow(it,spread = true,can = can,activate = activate)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExplorerToolRow(actions: List<ExplorerAction>,spread: Boolean,can: (ExplorerAction) -> Boolean,
+                            activate: (ExplorerAction) -> Unit) {
+    Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+        for (action in actions) {
+            val enabled = can(action)
+            val cell = if (spread) Modifier.weight(1f) else Modifier.width(toolbarTarget)
+            IconButton({ activate(action) },enabled = enabled,modifier = cell.heightIn(min = toolbarTarget)) {
+                val tint = when {
+                    action == ExplorerAction.Delete -> Red.copy(alpha = if (enabled) 1f else .6f)
+                    enabled && (action == ExplorerAction.Upload || action == ExplorerAction.Paste) -> Blue
+                    enabled -> Muted
+                    else -> Dim.copy(alpha = .55f)
                 }
+                Glyph(action.icon,tint,18,description = s(if (action == ExplorerAction.Delete && !enabled)
+                    R.string.explorer_delete_unavailable else action.label))
             }
         }
     }
