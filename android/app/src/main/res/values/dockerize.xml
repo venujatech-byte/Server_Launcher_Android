@@ -13,4 +13,6 @@
     <string name="recipe_offline">Save a file here or connect to an SSH workspace to create all three.</string>
     <string name="recipe_write">Review on SSH</string>
     <string name="recipe_save">Save this file</string>
+    <string name="recipe_project_title">Dockerize project</string>
+    <string name="recipe_project_local">Vite/npm templates only. Save the selected file to this phone. The app has not inspected the project and will not write to the SSH host, build, or start anything here.</string>
 </resources>

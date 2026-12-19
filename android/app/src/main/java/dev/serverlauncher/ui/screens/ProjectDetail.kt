@@ -31,6 +31,12 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
     val record = projectRecord(a, server, refresh)
     val unit = projectUnit(record?.id)
     val session = a.verifiedSession
+    val dockerize = projectDockerRecipe(a,server,session)
+    val recipe = dockerize?.draft
+    if (dockerize != null && recipe != null) {
+        Dockerize(a,server.name,recipe,dockerize.close)
+        return
+    }
     var snapshot by remember(session, server) { mutableStateOf(false) }
     if (snapshot && session != null) {
         ProjectPreview(a, subtitle, server) { snapshot = false }
@@ -128,7 +134,7 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
                 0 -> if (record == null) Text(s(R.string.project_checking), style = Body, color = Muted)
                     else {
                         if (record.failed) WorkspaceNotice(s(R.string.project_options), s(R.string.project_options_read_failed), true)
-                        ProjectInfo(a, server, local, service, refresh, samples, window) { snapshot = true }
+                        ProjectInfo(a,server,local,service,refresh,samples,window,dockerize?.open) { snapshot = true }
                     }
                 1 -> {
                     WorkspaceNotice(s(R.string.console_title), s(if (local) R.string.project_terminal_detail else R.string.project_missing_id))

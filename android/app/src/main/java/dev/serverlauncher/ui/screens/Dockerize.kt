@@ -18,9 +18,9 @@ import uniffi.server_launcher_core.DockerRecipe
 import uniffi.server_launcher_core.dockerRecipe
 
 @Composable
-internal fun Dockerize(a: Actions, name: String, back: () -> Unit) {
+internal fun Dockerize(a: Actions, name: String, project: ProjectRecipeDraft? = null, back: () -> Unit) {
     var image by remember { mutableStateOf("web:local") }
-    var port by remember { mutableStateOf("8080") }
+    var port by remember { mutableStateOf(project?.port?.toString() ?: "8080") }
     var development by remember { mutableStateOf(false) }
     var folder by remember { mutableStateOf("") }
     var invalid by remember { mutableStateOf(false) }
@@ -37,8 +37,10 @@ internal fun Dockerize(a: Actions, name: String, back: () -> Unit) {
     if (files == null) {
         ScreenScaffold(s(R.string.recipe_title), name, close, actions = {
             BottomActions(s(R.string.recipe_preview), {
-                recipe = port.toUShortOrNull()?.let { dockerRecipe(image, it, development) }
-                invalid = recipe == null
+                if (project?.foreground?.invoke() != false) {
+                    recipe = port.toUShortOrNull()?.let { dockerRecipe(image, it, development) }
+                    invalid = recipe == null
+                }
             })
         }) {
             if (invalid) WorkspaceNotice(s(R.string.project_check_input), s(R.string.recipe_invalid), true)
@@ -60,21 +62,28 @@ internal fun Dockerize(a: Actions, name: String, back: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
     val labels = listOf("Dockerfile", ".dockerignore", "compose.yaml")
     val content = when (tab) { 0 -> files.dockerfile; 1 -> files.ignore; else -> files.compose }
-    val export = rememberTextExport("text/plain", labels[tab])
-    val online = !a.preview && a.verifiedSession != null
+    val filename = labels[tab]
+    val export = if (project == null) rememberTextExport("text/plain",filename) else null
+    val online = project == null && !a.preview && a.verifiedSession != null
     ScreenScaffold(s(R.string.recipe_preview), name, close, actions = {
-        BottomActions(s(R.string.recipe_write), {
+        if (project != null) BottomActions(s(R.string.recipe_save),{
+            project.save(TextExportType("text/plain",filename),content)
+        }) else BottomActions(s(R.string.recipe_write), {
             val destination = folder
             review = remoteRequest(a, ActivityKind.Docker, R.string.recipe_publish) { session ->
                 session.prepareDockerRecipe(destination, image, port.toUShort(), development)
             }
-        }, s(R.string.recipe_save), { export(content) }, enabled = online && folder.isNotBlank(),
+        }, s(R.string.recipe_save), { export?.invoke(content) }, enabled = online && folder.isNotBlank(),
             secondaryEnabled = !a.preview)
     }) {
-        if (online) Card {
-            FieldRow(s(R.string.engine_directory), folder, last = true, onValue = { if (it.length <= 512) folder = it })
-        } else Text(s(R.string.recipe_offline), color = Muted, style = Body)
-        Text(s(R.string.recipe_publish), Modifier.padding(vertical = 12.dp), style = Small, color = Orange)
+        if (project != null) {
+            Text(s(R.string.recipe_project_local),Modifier.padding(vertical = 12.dp),style = Body,color = Muted)
+        } else {
+            if (online) Card {
+                FieldRow(s(R.string.engine_directory), folder, last = true, onValue = { if (it.length <= 512) folder = it })
+            } else Text(s(R.string.recipe_offline),color = Muted,style = Body)
+            Text(s(R.string.recipe_publish),Modifier.padding(vertical = 12.dp),style = Small,color = Orange)
+        }
         SegmentedTabs(labels, tab) { tab = it }
         SelectionContainer {
             Text(content, Modifier.fillMaxWidth().padding(vertical = 14.dp), style = Mono, color = Ink)

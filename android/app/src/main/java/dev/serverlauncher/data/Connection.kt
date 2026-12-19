@@ -65,6 +65,7 @@ class Connection(val host: Host,
     internal val browserHandoff get() = session == null && tailscale?.browserHandoff == true
     var session by mutableStateOf<Session?>(null)
         private set
+    internal val localDocumentVisit = LocalDocumentVisit()
     private data class AcceptedStats(val owner: Session, val summary: Summary, val uptime: UptimeSample?)
     private var acceptedStats by mutableStateOf<AcceptedStats?>(null)
     val stats: Summary? get() = acceptedStats?.summary
@@ -86,12 +87,14 @@ class Connection(val host: Host,
         return true
     }
 
-    fun close() {
+    fun close() = retireConnection(false)
+
+    private fun retireConnection(preserveDocument: Boolean) {
         suspendedLease = false
         tailscale?.stop()
         tailscale = null
         pending?.cancel()
-        reset()
+        reset(preserveDocument)
     }
 
     // Per Connection owner, not per composition, resume, dialog or foreground callback.
@@ -113,7 +116,7 @@ class Connection(val host: Host,
         // Only an unadopted login can wait for an explicit browser handoff. Never park a live session.
         if (session == null && pending?.isActive == true && tailscale?.mayPark() == true) return
         val reconnect = session != null && automaticStarted && login != SshReauth.PasswordOnce
-        close()
+        retireConnection(true)
         suspendedLease = reconnect
     }
 
@@ -124,12 +127,13 @@ class Connection(val host: Host,
         if (error == R.string.trust_needed) error = 0
     }
 
-    private fun reset() {
+    private fun reset(preserveDocument: Boolean = false) {
         generation++
-        clearSession()
+        clearSession(preserveDocument)
     }
 
-    private fun clearSession() {
+    private fun clearSession(preserveDocument: Boolean = false) {
+        localDocumentVisit.retired(preserveDocument)
         dockerJobs = emptyList()
         session?.retireAndClose()
         session = null
@@ -193,6 +197,7 @@ class Connection(val host: Host,
                         ActivityLog.record(host.id, ActivityKind.Connection, ActivityResultCode.Cancelled)
                         return
                     }
+                    localDocumentVisit.accepted()
                     session = next
                     suspendedLease = false
                     attempting = false
