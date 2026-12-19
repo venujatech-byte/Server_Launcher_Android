@@ -32,7 +32,7 @@ import uniffi.server_launcher_core.*
 class SftpFolderReturnRoboTest {
     @get:Rule val ui = createEmptyComposeRule()
 
-    @Test fun backgroundDropsTheOldListingAndRequiresAnExplicitFreshReadOnTheSameRoute() {
+    @Test fun repeatedBackgroundStopsDropListingsButKeepAnExplicitFreshReadOnTheSameRoute() {
         val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val activity = controller.get()
         val cfg = HostConfig("resume-fixture","Remote","host.invalid",22u,"tester","",true,false,30u,false)
@@ -53,7 +53,7 @@ class SftpFolderReturnRoboTest {
             }
         }
         var reopens = 0
-        val fresh = object : Session(NoHandle) {
+        fun returningPeer() = object : Session(NoHandle) {
             override fun connected() = true
             override fun retire() = Unit
             override suspend fun summary() = Summary("Second",0uL,null,null,1uL)
@@ -64,11 +64,18 @@ class SftpFolderReturnRoboTest {
                 return rows("new entry")
             }
         }
+        val firstReturn = returningPeer()
+        val secondReturn = returningPeer()
         var loginCount = 0
         val connection = Connection(Host(cfg.id,cfg.name,"Linux","",false,remote,cfg),
             openSaved = { host, key ->
                 assertEquals(cfg,host); assertEquals(pin,key)
-                if (++loginCount == 1) original else fresh
+                when (++loginCount) {
+                    1 -> original
+                    2 -> firstReturn
+                    3 -> secondReturn
+                    else -> error("Unexpected sign-in")
+                }
             })
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) connection.background()
@@ -96,10 +103,20 @@ class SftpFolderReturnRoboTest {
             controller.pause().stop()
             assertNull(connection.session)
             controller.restart().start().resume().visible()
-            login(fresh)
+            login(firstReturn)
             ui.onNodeWithText("old entry").assertDoesNotExist()
+            action(R.string.file_return_folder).assertIsDisplayed()
             assertEquals(0,reopens)
-            action(R.string.file_return_folder).performClick()
+
+            // Leave again without opening a listing. No SFTP read has run on the first return.
+            controller.pause().stop()
+            assertNull(connection.session)
+            controller.restart().start().resume().visible()
+            login(secondReturn)
+            ui.onNodeWithText("old entry").assertDoesNotExist()
+            assertEquals(3,loginCount)
+            assertEquals(0,reopens)
+            action(R.string.file_return_folder).assertIsDisplayed().performClick()
             ui.onNodeWithText("new entry").assertIsDisplayed()
             assertEquals(1,reopens)
             action(R.string.file_return_folder).assertDoesNotExist()

@@ -228,13 +228,8 @@ internal class FileWorkspace(
     fun dispose() { retired = true; phone = null; onStop(rememberLocation = false) }
 
     fun onStop(rememberLocation: Boolean = true) {
-        val saved = if (rememberLocation && canKeepFolder()) {
-            val path = directory?.path
-            val ticket = listingTicket
-            if (path != null && listingOwner != null && ticket != null && VaultLease.current(ticket))
-                RemoteFolderReturn(path, route, ticket) else null
-        } else null
-        folderReturn = saved
+        folderReturn = folderHintAfterStop(folderReturn,directory?.path,listingTicket.takeIf { listingOwner != null },
+            route,unlockedTicket(),mayRemember = rememberLocation && canKeepFolder())
         clearListing()
         clearFileClipboard()
         cancel()
