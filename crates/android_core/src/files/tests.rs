@@ -7,6 +7,12 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 pub(super) async fn peer(
     mut reply: impl FnMut(Packet) -> Packet + Send + 'static,
 ) -> RawSftpSession {
+    peer_optional(move |packet| Some(reply(packet))).await
+}
+
+pub(super) async fn peer_optional(
+    mut reply: impl FnMut(Packet) -> Option<Packet> + Send + 'static,
+) -> RawSftpSession {
     let (client, mut server) = tokio::io::duplex(65536);
     tokio::spawn(async move {
         while let Ok(size) = server.read_u32().await {
@@ -15,9 +21,10 @@ pub(super) async fn peer(
             server.read_exact(&mut body).await.unwrap();
             let packet = Packet::try_from(&mut Bytes::from(body)).unwrap();
             let response = match packet {
-                Packet::Init(_) => Version::new().into(),
+                Packet::Init(_) => Some(Version::new().into()),
                 other => reply(other),
             };
+            let Some(response) = response else { continue; };
             if server
                 .write_all(&Bytes::try_from(response).unwrap())
                 .await

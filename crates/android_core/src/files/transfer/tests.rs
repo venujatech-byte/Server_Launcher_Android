@@ -1,5 +1,5 @@
 use super::*;
-use crate::files::tests::{home, opened, peer};
+use crate::files::tests::{home, opened, peer, peer_optional};
 use russh_sftp::protocol::{Attrs, Data, Packet};
 use std::sync::Mutex as StdMutex;
 
@@ -98,12 +98,19 @@ struct Effects {
 }
 
 async fn upload_target(exists_at: usize) -> (RawSftpSession, Arc<StdMutex<Effects>>) {
+    upload_with_ack_gate(exists_at, None).await
+}
+
+async fn upload_with_ack_gate(
+    exists_at: usize,
+    mut withhold_final_ack: Option<tokio::sync::oneshot::Sender<()>>,
+) -> (RawSftpSession, Arc<StdMutex<Effects>>) {
     let effects = Arc::new(StdMutex::new(Effects::default()));
     let store = effects.clone();
     let mut checks = 0;
-    let client = peer(move |packet| {
+    let client = peer_optional(move |packet| {
         let mut record = store.lock().unwrap();
-        match packet {
+        let reply = match packet {
             Packet::RealPath(r) => home(r.id),
             Packet::Lstat(r) if r.path.to_str().unwrap() == "/home/demo/dest.bin" => {
                 checks += 1;
@@ -141,6 +148,10 @@ async fn upload_target(exists_at: usize) -> (RawSftpSession, Arc<StdMutex<Effect
                 assert_eq!(r.newpath.to_str().unwrap(), "/home/demo/dest.bin");
                 assert_eq!(checks, 2);
                 record.installed = true;
+                if let Some(event) = withhold_final_ack.take() {
+                    event.send(()).unwrap();
+                    return None;
+                }
                 Packet::error(r.id, StatusCode::Ok)
             }
             Packet::Remove(r) => {
@@ -150,7 +161,8 @@ async fn upload_target(exists_at: usize) -> (RawSftpSession, Arc<StdMutex<Effect
             }
             Packet::Close(r) => Packet::error(r.id, StatusCode::Ok),
             _ => panic!("unexpected upload packet"),
-        }
+        };
+        Some(reply)
     })
     .await;
     (client, effects)
@@ -205,4 +217,145 @@ async fn existing_or_racing_destinations_are_not_overwritten() {
     let (racing, effects) = new_upload(2, Some(0)).await;
     assert_eq!(racing.unwrap().finish(true).await, Err(Exists));
     assert!(!effects.lock().unwrap().installed);
+}
+
+fn scoped_upload(size: u64) -> upload_scope::UploadScope {
+    upload_scope::UploadScope::new("/home/demo".into(), "dest.bin".into(), size).unwrap()
+}
+
+#[tokio::test]
+async fn scoped_upload_is_inert_one_shot_and_publishes_only_reviewed_bytes() {
+    use upload_scope::UploadScope;
+
+    assert!(matches!(
+        UploadScope::new("/etc".into(), "dest.bin".into(), 1),
+        Err(Protected)
+    ));
+    assert!(matches!(
+        UploadScope::new("/home/demo".into(), "../dest.bin".into(), 1),
+        Err(Invalid)
+    ));
+    let grant = scoped_upload(3);
+    let (client, effects) = upload_target(0).await;
+    assert!(effects.lock().unwrap().name.is_empty());
+    assert_eq!(grant.write(vec![0]).await, Err(Invalid));
+    grant.start(async { Ok(client) }).await.unwrap();
+    assert_eq!(
+        grant
+            .start(async { panic!("must not substitute a client") })
+            .await,
+        Err(Invalid)
+    );
+    grant.write(vec![1, 2, 3]).await.unwrap();
+    grant.finish(true).await.unwrap();
+    assert_eq!(grant.finish(true).await, Err(Invalid));
+    assert_eq!(grant.finish(false).await, Err(Invalid));
+    let record = effects.lock().unwrap();
+    assert!(record.installed && !record.discarded);
+    assert_eq!(record.data, vec![1, 2, 3]);
+}
+
+#[tokio::test]
+async fn scoped_revoke_blocks_further_packets_without_revoking_a_different_grant() {
+    let revoked = scoped_upload(2);
+    let independent = scoped_upload(0);
+    let (client, revoked_effects) = upload_target(0).await;
+    let (other, independent_effects) = upload_target(0).await;
+    revoked.start(async { Ok(client) }).await.unwrap();
+    revoked.write(vec![42]).await.unwrap();
+    revoked.revoke();
+    assert_eq!(revoked.write(vec![43]).await, Err(Unavailable));
+    assert_eq!(revoked.finish(true).await, Err(Unavailable));
+    assert_eq!(revoked.finish(false).await, Err(Unavailable));
+    let effects = revoked_effects.lock().unwrap();
+    assert_eq!(effects.data, vec![42]);
+    assert!(!effects.installed && !effects.discarded);
+    drop(effects);
+    independent.start(async { Ok(other) }).await.unwrap();
+    independent.finish(true).await.unwrap();
+    assert!(independent_effects.lock().unwrap().installed);
+}
+
+#[tokio::test]
+async fn scoped_start_loses_to_local_revocation_or_owner_retirement() {
+    use crate::files::wait_sftp;
+    use tokio::sync::oneshot;
+
+    for locally_revoked in [true, false] {
+        let grant = Arc::new(scoped_upload(1));
+        let waiting = grant.clone();
+        let (client, effects) = upload_target(0).await;
+        let (opening, started) = oneshot::channel();
+        let (retire, retired) = oneshot::channel();
+        let activity = tokio::spawn(async move {
+            wait_sftp(
+                async {
+                    let _ = retired.await;
+                },
+                waiting.start(async {
+                    opening.send(()).unwrap();
+                    std::future::pending::<()>().await;
+                    Ok(client)
+                }),
+            )
+            .await
+        });
+
+        tokio::time::timeout(Duration::from_secs(2), started)
+            .await
+            .unwrap()
+            .unwrap();
+        if locally_revoked {
+            grant.revoke();
+        } else {
+            retire.send(()).unwrap();
+        }
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(2), activity)
+                .await
+                .unwrap()
+                .unwrap(),
+            Err(Unavailable)
+        );
+        assert_eq!(
+            grant
+                .start(async { panic!("a stopped start may not retry") })
+                .await,
+            Err(if locally_revoked {
+                Unavailable
+            } else {
+                Invalid
+            })
+        );
+        assert!(effects.lock().unwrap().name.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn scoped_stop_after_wire_rename_with_lost_ack_never_retries_or_discards() {
+    use tokio::sync::oneshot;
+
+    let scope = Arc::new(scoped_upload(1));
+    let (renamed, sent) = oneshot::channel();
+    let (client, effects) = upload_with_ack_gate(0, Some(renamed)).await;
+    scope.start(async { Ok(client) }).await.unwrap();
+    scope.write(vec![99]).await.unwrap();
+    let actor = scope.clone();
+    let publishing = tokio::spawn(async move { actor.finish(true).await });
+    tokio::time::timeout(Duration::from_secs(2), sent)
+        .await
+        .unwrap()
+        .unwrap();
+    scope.revoke();
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(2), publishing)
+            .await
+            .unwrap()
+            .unwrap(),
+        Err(Unavailable)
+    );
+    assert_eq!(scope.finish(true).await, Err(Unavailable));
+    assert_eq!(scope.finish(false).await, Err(Unavailable));
+    let record = effects.lock().unwrap();
+    assert!(record.installed && !record.discarded);
 }

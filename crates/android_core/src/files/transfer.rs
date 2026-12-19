@@ -4,6 +4,7 @@ use russh_sftp::protocol::{OpenFlags, SftpHandle};
 use tokio::sync::Mutex;
 
 mod actions;
+mod upload_scope;
 pub(super) use actions::reviewed_path;
 
 const BLOCK: usize = 32 * 1024;

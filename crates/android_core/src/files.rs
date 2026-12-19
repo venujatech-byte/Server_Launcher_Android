@@ -131,19 +131,25 @@ fn child(folder: &str, name: &str) -> Result<String> {
     (path.len() <= 4096).then_some(path).ok_or(Invalid)
 }
 
+// Also used with a synthetic revocation signal in the in-memory SFTP fixtures.
+async fn wait_sftp<T>(
+    owner_retired: impl Future<Output = ()>,
+    work: impl Future<Output = Result<T>>,
+) -> Result<T> {
+    tokio::select! {
+        biased;
+        _ = owner_retired => Err(Unavailable),
+        result = tokio::time::timeout(Duration::from_secs(20), work) => result.map_err(|_| TimedOut)?,
+    }
+}
+
 async fn bounded<T: Send + 'static>(
     owner: Arc<Session>,
     work: impl Future<Output = Result<T>> + Send + 'static,
 ) -> Result<T> {
-    scoped(async move {
-        tokio::select! {
-            biased;
-            _ = owner.until_retired() => Err(Unavailable),
-            result = tokio::time::timeout(Duration::from_secs(20), work) => result.map_err(|_| TimedOut)?,
-        }
-    })
-    .await
-    .map_err(|_| Failed)?
+    scoped(async move { wait_sftp(owner.until_retired(), work).await })
+        .await
+        .map_err(|_| Failed)?
 }
 
 async fn init(
