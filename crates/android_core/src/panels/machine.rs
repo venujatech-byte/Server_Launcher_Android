@@ -276,6 +276,9 @@ fn sensor(panel: RemotePanel, line: &str) -> Option<PanelRow> {
 
 fn journal(n: usize, line: &str) -> Result<PanelRow, RemoteError> {
     let value: Value = serde_json::from_str(line).map_err(|_| Failed)?;
+    if !value.is_object() {
+        return Err(Failed);
+    }
     let message = match &value["MESSAGE"] {
         Value::String(s) => s.clone(),
         Value::Array(bytes) => {
@@ -425,6 +428,43 @@ mod tests {
         let command = query(Processes, "").unwrap();
         assert!(command.contains("comm="));
         assert!(!command.contains("args"));
+    }
+
+    #[test]
+    fn journal_rejects_json_records_that_are_not_objects() {
+        for invalid in [r#"[]"#, r#""message""#, "null", "true", "7"] {
+            assert!(matches!(parse(Journal, invalid), Err(Failed)));
+            let mixed = format!("{{\"MESSAGE\":\"valid\"}}\n{invalid}");
+            assert!(matches!(parse(Journal, &mixed), Err(Failed)));
+        }
+    }
+
+    #[test]
+    fn journal_distinguishes_missing_and_empty_message_fields() {
+        let fixtures = [
+            "{}",
+            r#"{"MESSAGE":null}"#,
+            r#"{"MESSAGE":""}"#,
+            r#"{"MESSAGE":[]}"#,
+        ]
+        .join("\n");
+        let rows = parse(Journal, &fixtures).unwrap();
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[0].title, "(No message field)");
+        assert_eq!(rows[1].title, "(No message field)");
+        assert_eq!(rows[2].title, "");
+        assert_eq!(rows[3].title, "");
+    }
+
+    #[test]
+    fn journal_rejects_invalid_binary_message_bytes() {
+        for invalid in [
+            r#"{"MESSAGE":[-1]}"#,
+            r#"{"MESSAGE":[256]}"#,
+            r#"{"MESSAGE":["65"]}"#,
+        ] {
+            assert!(matches!(parse(Journal, invalid), Err(Failed)));
+        }
     }
 
     #[test]
