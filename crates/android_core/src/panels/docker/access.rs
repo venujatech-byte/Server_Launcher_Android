@@ -53,9 +53,12 @@ fn elevated(command: &str) -> Option<String> {
     if !command.starts_with(ENGINE) {
         return None;
     }
+    // -k applies to this command: ignore any cached authentication and
+    // do not update it. It is never issued as a standalone timestamp reset.
+    // -n prevents prompting when the host requires fresh authentication.
     Some(command.replacen(
         "exec docker --host unix:///var/run/docker.sock",
-        "LC_ALL=C exec sudo -n -- docker --host unix:///var/run/docker.sock",
+        "LC_ALL=C exec sudo -k -n -- docker --host unix:///var/run/docker.sock",
         1,
     ))
 }
@@ -86,11 +89,12 @@ async fn read_status(
     }
 }
 
-async fn read_noninteractive(
+async fn read_passwordless(
     session: Arc<Session>,
     command: &str,
 ) -> Result<TaskResult, RemoteError> {
     // Only called after the direct read has proved the exact socket denial.
+    // A previously authorised read never reuses a sudo timestamp or password.
     let sudo = elevated(command).ok_or(RemoteError::Failed)?;
     check_noninteractive(read_status(session, sudo, command).await?)
 }
@@ -118,7 +122,7 @@ pub(in crate::panels) async fn read(
     if !docker_access::remembered(&session).map_err(owner_error)? {
         return Err(RemoteError::DockerSocketDenied);
     }
-    read_noninteractive(session, &command).await
+    read_passwordless(session, &command).await
 }
 
 #[uniffi::export]
@@ -140,7 +144,7 @@ impl Session {
             direct.checked()?;
             return Ok(false);
         }
-        let output = read_noninteractive(self.clone(), &engine).await?;
+        let output = read_passwordless(self.clone(), &engine).await?;
         if !version_receipt::has_server_version(&output.stdout)
             || parse(Engine, &output.stdout, &output.stderr)?.is_empty()
         {
@@ -229,10 +233,11 @@ fn requires_the_fixed_socket_permission_error_before_a_sudo_probe() {
     let derived = elevated(&command).unwrap();
     assert_eq!(
         derived,
-        command.replacen("exec docker", "LC_ALL=C exec sudo -n -- docker", 1)
+        command.replacen("exec docker", "LC_ALL=C exec sudo -k -n -- docker", 1)
     );
     assert!(elevated("docker version").is_none());
     assert!(!derived.contains("sudo -S"));
+    assert_eq!(derived.matches("exec sudo -k -n -- docker").count(), 1);
 }
 
 #[test]
@@ -270,6 +275,93 @@ fn recognizes_only_the_exact_modern_api_socket_denial() {
     result.stderr.clear();
     result.stdout = DENIED.into();
     assert!(!socket_denied(&result));
+}
+
+#[test]
+fn ordinary_success_timeout_or_daemon_errors_never_trigger_passwordless_sudo() {
+    for (exit, stdout, stderr) in [
+        (0, "{\"Version\":\"29.1.2\"}\n", ""),
+        (
+            0,
+            "",
+            "permission denied while trying to connect to the docker API at unix:///var/run/docker.sock\n",
+        ),
+        (124, "", "operation timed out\n"),
+        (
+            1,
+            "",
+            "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n",
+        ),
+        (
+            1,
+            "",
+            "permission denied while trying to connect to the docker API at unix:///run/user/1000/docker.sock\n",
+        ),
+        (
+            1,
+            "",
+            "permission denied by the Docker authorization plugin\n",
+        ),
+    ] {
+        assert!(!socket_denied(&TaskResult {
+            exit_code: exit,
+            stdout: stdout.into(),
+            stderr: stderr.into(),
+            truncated: false,
+        }));
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn passwordless_reads_cannot_succeed_on_a_cached_timestamp_alone() {
+    use std::process::Command;
+
+    let command = query(Engine, "").unwrap().unwrap();
+    let current = elevated(&command).unwrap();
+    let old = current.replace("exec sudo -k -n --", "exec sudo -n --");
+    let run = |command: &str, mode: &str| {
+        // Replace the exact executable with a shell function before
+        // execution. No sudo binary, Docker CLI, daemon or host is used.
+        let command = command.replace("exec sudo ", "fixture_sudo ");
+        assert!(!command.contains("exec sudo"));
+        let sudo_model = r#"
+mode=$1
+fixture_sudo() {
+    fresh=0
+    if [ "$1" = -k ]; then fresh=1; shift; fi
+    [ "$1" = -n ] && [ "$2" = -- ] && [ "$3" = docker ] &&
+        [ "$4" = --host ] && [ "$5" = unix:///var/run/docker.sock ] &&
+        [ "$6" = version ] && [ "$7" = --format ] && [ "$#" -eq 8 ] || return 91
+    case "$mode:$fresh" in
+        nopasswd:*|cached:0) printf '%s\n' '{"Version":"29.1.2"}'; return 0 ;;
+        cached:1) printf '%s\n' 'sudo: a password is required' >&2; return 1 ;;
+        *) return 92 ;;
+    esac
+}
+"#;
+        let output = Command::new("/bin/sh")
+            .args(["-c", &format!("{sudo_model}\n{command}"), "fixture", mode])
+            .env_clear()
+            .output()
+            .unwrap();
+        TaskResult {
+            exit_code: output.status.code().unwrap() as u32,
+            stdout: String::from_utf8(output.stdout).unwrap(),
+            stderr: String::from_utf8(output.stderr).unwrap(),
+            truncated: false,
+        }
+    };
+
+    let cached_with_old_flags = run(&old, "cached");
+    assert_eq!(cached_with_old_flags.exit_code, 0);
+    assert_eq!(cached_with_old_flags.stdout, "{\"Version\":\"29.1.2\"}\n");
+    assert!(matches!(
+        check_noninteractive(run(&current, "cached")),
+        Err(RemoteError::DockerSudoPasswordRequired)
+    ));
+    let actual_nopasswd_model = check_noninteractive(run(&current, "nopasswd")).unwrap();
+    assert_eq!(actual_nopasswd_model.stdout, "{\"Version\":\"29.1.2\"}\n");
 }
 
 #[test]

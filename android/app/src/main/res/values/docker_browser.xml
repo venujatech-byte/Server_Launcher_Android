@@ -83,9 +83,9 @@
     <string name="engine_docker_socket_denied">This SSH account cannot access the selected host’s Docker socket.</string>
     <string name="engine_docker_sudo_password_required">Non-interactive sudo needs a password for this Docker check. You can review a one-time password test; it won’t retry the Docker read.</string>
     <string name="engine_review_sudo_title">Review Docker read access</string>
-    <string name="engine_review_sudo_body">Try one passwordless Docker version check on this verified host. If it succeeds, remember sudo for supported reads on this host and account. Direct access still comes first. This does not reuse your SSH password or approve Docker changes.</string>
+    <string name="engine_review_sudo_body">Try one Docker version check without a password or cached sudo login. A successful check remembers approval for supported reads on this verified host and account. Direct access still comes first, and the host can deny individual reads. This does not approve Docker changes.</string>
     <string name="engine_try_sudo">Approve read-only sudo</string>
-    <string name="engine_remembered_sudo">Read-only Docker sudo approved for this host</string>
+    <string name="engine_remembered_sudo">Passwordless Docker reads approved here. The host still checks each read.</string>
     <string name="engine_forget_sudo">Forget Docker sudo</string>
     <string name="engine_sudo_unavailable">Could not confirm passwordless Docker reads with sudo. Refresh to check again.</string>
     <string name="engine_sudo_forget_failed">Could not forget Docker sudo for this host.</string>
