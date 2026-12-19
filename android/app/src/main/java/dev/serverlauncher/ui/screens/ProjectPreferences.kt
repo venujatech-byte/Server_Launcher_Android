@@ -2,7 +2,6 @@ package dev.serverlauncher.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -18,11 +17,6 @@ import uniffi.server_launcher_core.SavedServer
 import uniffi.server_launcher_core.projectId
 import uniffi.server_launcher_core.readNotebook
 import uniffi.server_launcher_core.saveNotebook
-
-private class LinkDraft(name: String = "", address: String = "") {
-    var label by mutableStateOf(name)
-    var url by mutableStateOf(address)
-}
 
 internal class ProjectRecord(val id: String? = null, val book: ProjectBook? = null, val failed: Boolean = false) {
     val options = book?.entries?.get(id) ?: ProjectOptions()
@@ -46,11 +40,19 @@ internal fun projectRecord(a: Actions, server: SavedServer, refresh: Int) = key(
     }.value
 }
 
+internal suspend fun saveProjectOptions(
+    workspace: String, port: UShort, record: ProjectRecord, changed: ProjectOptions,
+) = withContext(Dispatchers.IO) {
+    val id = checkNotNull(record.id)
+    val book = checkNotNull(record.book)
+    check(projectId(workspace, port) == id)
+    saveNotebook(workspace, "projects", book.original, book.replacement(id, changed))
+}
+
 @Composable
 internal fun ProjectPreferences(a: Actions, server: SavedServer, record: ProjectRecord, close: (Boolean) -> Unit) {
     val options = record.options
     val scope = rememberCoroutineScope()
-    val links = remember { options.links.map { LinkDraft(it.label, it.url) }.toMutableStateList() }
     val policy = options.policy
     var group by remember { mutableStateOf(options.group) }
     var custom by remember { mutableStateOf(policy != null) }
@@ -68,7 +70,7 @@ internal fun ProjectPreferences(a: Actions, server: SavedServer, record: Project
                 !custom -> null
                 else -> StartPolicy(restart, if (restart) delay.toInt() else 5, timeout.toInt())
             }
-            ProjectOptions(links.map { ProjectLink(it.label.trim(), it.url.trim()) }, start, observe, group.trim())
+            options.copy(policy = start, observePort = observe, group = group.trim())
         } catch (_: IllegalArgumentException) {
             error = R.string.project_options_invalid
             return
@@ -76,11 +78,7 @@ internal fun ProjectPreferences(a: Actions, server: SavedServer, record: Project
         busy = true
         scope.launch {
             try {
-                withContext(Dispatchers.IO) {
-                    check(projectId(a.workspace, server.port) == record.id)
-                    val next = record.book.replacement(record.id, changed)
-                    saveNotebook(a.workspace, "projects", record.book.original, next)
-                }
+                saveProjectOptions(a.workspace, server.port, record, changed)
                 close(true)
             } catch (e: CancellationException) {
                 throw e
@@ -130,20 +128,5 @@ internal fun ProjectPreferences(a: Actions, server: SavedServer, record: Project
                 Text(s(R.string.project_stop_warning), style = Body, color = Muted)
             }
         }
-        SectionHeader(s(R.string.project_links), if (links.size < 8) s(R.string.project_add_link) else null) {
-            if (links.size < 8) links.add(LinkDraft())
-        }
-        Text(s(R.string.project_link_hint), style = Body, color = Muted)
-        links.forEachIndexed { i, link -> key(link) {
-            Spacer(Modifier.height(12.dp))
-            Rows {
-                FieldRow(s(R.string.project_link_name, i + 1), link.label, onValue = { link.label = it }) {
-                    IconButton({ links.remove(link) }) {
-                        Glyph(R.drawable.ic_x, Red, 18, s(R.string.project_remove_link, i + 1))
-                    }
-                }
-                FieldRow(s(R.string.project_link_url), link.url, last = true, onValue = { link.url = it })
-            }
-        } }
     }
 }

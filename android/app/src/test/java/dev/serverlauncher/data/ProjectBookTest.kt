@@ -34,6 +34,29 @@ class ProjectBookTest {
         assertNull(remaining.replacement(second, ProjectOptions()))
     }
 
+    @Test fun editingOnlyLinksPreservesOptionsAndRejectsDuplicates() {
+        val existing = ProjectOptions(listOf(link), StartPolicy(true, 5, 30), true, "Demos")
+        val docs = ProjectLink("Guide", "https://docs.example.net/manual")
+        assertEquals(existing, existing.copy(links = listOf(docs)).copy(links = existing.links))
+        assertThrows(IllegalArgumentException::class.java) { existing.copy(links = listOf(docs, docs)) }
+        assertThrows(IllegalArgumentException::class.java) { existing.copy(links = (1..9).map {
+            ProjectLink("Guide", "https://docs.example.net/manual/$it")
+        }) }
+    }
+
+    @Test fun linkEditsRoundTripAndOnlyAffectTheSelectedProject() {
+        val baseline = ProjectOptions(policy = StartPolicy(true, 5, 30), observePort = true, group = "Demos")
+        val book = ProjectBook.decode(ProjectBook.decode(null).replacement(first, baseline))
+        val existing = ProjectOptions(listOf(link), group = "Shared")
+        val two = ProjectBook.decode(book.replacement(second, existing))
+        val docs = ProjectLink("Guide", "https://docs.example.net/manual")
+        val edited = ProjectBook.decode(two.replacement(first, baseline.copy(links = listOf(docs))))
+        assertEquals(baseline.copy(links = listOf(docs)), edited.entries[first])
+        assertEquals(existing, edited.entries[second])
+        val removed = ProjectBook.decode(edited.replacement(first, baseline))
+        assertEquals(two.entries, removed.entries)
+    }
+
     @Test fun listenerFollowUpIsOptInLimitedAndStopsAsSoonAsThePortAppears() {
         assertFalse(ProjectOptions().observePort)
         val wait = ListenerWindow(8080, 500)

@@ -20,6 +20,8 @@ import dev.serverlauncher.data.Connection
 import dev.serverlauncher.data.ExecutionOutput
 import dev.serverlauncher.data.ProjectBook
 import dev.serverlauncher.data.ProjectLink
+import dev.serverlauncher.data.ProjectOptions
+import dev.serverlauncher.data.StartPolicy
 import dev.serverlauncher.data.Snippet
 import dev.serverlauncher.data.QuickHit
 import dev.serverlauncher.data.SnippetBook
@@ -520,18 +522,53 @@ class LauncherUiRoboTest {
         check(shadowOf(host).nextStartedActivity == null)
     }
 
-    @Test fun projectSettingsRejectCredentialBearingLinksBeforeSaving() {
-        val actions = reviewActions()
-        val record = ProjectRecord("a".repeat(32), ProjectBook.decode(null))
+    @Test fun projectLinksSaveOnlyAfterExplicitValidationAndPreserveOtherSettings() {
+        val id = "a".repeat(32)
         val server = SavedServer("Demo", 8080u, "apps/demo", "npm start")
+        val options = ProjectOptions(policy = StartPolicy(true, 5, 30), observePort = true, group = "Demos")
+        var book by mutableStateOf(ProjectBook.decode(ProjectBook.decode(null).replacement(id, options)))
+        var writes = 0
+        var editing by mutableStateOf(false)
         host.setContent {
-            LauncherTheme { ProjectPreferences(actions, server, record) { error("Unexpected close") } }
+            LauncherTheme {
+                val record = ProjectRecord(id, book)
+                if (!editing) SavedProjectLinks(record.options.links, edit = { editing = true })
+                else ProjectLinksEditor(reviewActions(), server, record, "Fixture", close = { editing = false },
+                    persist = { changed ->
+                        check(changed.copy(links = emptyList()) == options)
+                        book = ProjectBook.decode(book.replacement(id, changed))
+                        writes++
+                    })
+            }
         }
+        press("Edit links")
+        expect("No links saved for this project.")
         press("Add link")
-        ui.onNode(hasContentDescription("Link 1 · Name")).performTextReplacement("Docs")
-        ui.onNode(hasContentDescription("HTTPS URL")).performTextReplacement("https://guest@example.org")
-        press("Save")
-        expect("Check project settings")
+        ui.onNode(hasContentDescription("Title")).performTextReplacement("Docs")
+        val address = ui.onNode(hasContentDescription("HTTPS URL"))
+        address.performTextReplacement("https://guest@example.org")
+        press("Save links")
+        expect("Give each link a title and a unique public HTTPS address.")
+        check(writes == 0)
+        address.performTextReplacement("https://docs.example.org/v1/")
+        press("Save links")
+        expect("Docs")
+        check(writes == 1 && shadowOf(host).nextStartedActivity == null)
+        press("Edit links")
+        address.assertTextEquals("https://docs.example.org/v1/")
+        address.performTextReplacement("https://elsewhere.example.org/")
+        press("Cancel")
+        expect("Discard link changes?")
+        press("Keep editing")
+        address.assertTextEquals("https://elsewhere.example.org/")
+        press("Cancel")
+        press("Discard")
+        press("Edit links")
+        address.assertTextEquals("https://docs.example.org/v1/")
+        ui.onNodeWithContentDescription("Remove link 1").performClick()
+        press("Save links")
+        expect("No links saved for this project.")
+        check(writes == 2 && shadowOf(host).nextStartedActivity == null)
     }
 
     @Test fun doubleSubmissionRunsOnlyOnce() = checkReview(interrupted = false)

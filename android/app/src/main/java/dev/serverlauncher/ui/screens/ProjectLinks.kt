@@ -27,10 +27,11 @@ internal fun LocalPreview(port: Int) {
 }
 
 @Composable
-internal fun SavedProjectLinks(links: List<ProjectLink>) {
-    if (links.isNotEmpty()) {
-        SectionHeader(s(R.string.project_links))
-        Rows { links.forEach { link -> BrowserRow(link.label, link.url, false) } }
+internal fun SavedProjectLinks(links: List<ProjectLink>, edit: (() -> Unit)? = null) {
+    if (links.isNotEmpty() || edit != null) {
+        SectionHeader(s(R.string.project_links), edit?.let { s(R.string.project_links_edit) }, edit)
+        if (links.isEmpty()) Text(s(R.string.project_links_empty), style = Body, color = Muted)
+        else Rows { links.forEach { link -> BrowserRow(link.label, link.url, false) } }
     }
 }
 

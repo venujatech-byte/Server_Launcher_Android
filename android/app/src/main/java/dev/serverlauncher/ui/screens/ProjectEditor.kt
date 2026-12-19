@@ -23,6 +23,7 @@ import uniffi.server_launcher_core.termuxSpec
 
 private enum class ProjectEditorPane(val label: Int) {
     Basics(R.string.project_basics), Launch(R.string.project_launch), Options(R.string.project_editor_options_tab),
+    Links(R.string.project_links),
 }
 
 @Composable
@@ -44,7 +45,8 @@ internal fun ProjectEditor(a: Actions, subtitle: String, old: SavedServer?, canc
     var imported by remember { mutableStateOf(false) }
     var settings by remember(a.workspace,old,a.covered) { mutableStateOf(false) }
     var metadataRefresh by remember(a.workspace,old) { mutableIntStateOf(0) }
-    val record = if (tab == ProjectEditorPane.Options && old != null && !a.preview && !a.covered)
+    val metadataPane = tab == ProjectEditorPane.Options || tab == ProjectEditorPane.Links
+    val record = if (metadataPane && old != null && !a.preview && !a.covered)
         projectRecord(a,old,metadataRefresh) else null
     val saved = record?.takeIf { it.id != null && it.book != null }
     if (settings && old != null && saved != null) {
@@ -52,6 +54,18 @@ internal fun ProjectEditor(a: Actions, subtitle: String, old: SavedServer?, canc
             settings = false
             if (changed) metadataRefresh++
         }
+        return
+    }
+    if (tab == ProjectEditorPane.Links && old != null && saved != null) {
+        ProjectLinksEditor(a, old, saved, subtitle, close = { changed ->
+            if (changed) metadataRefresh++ else tab = ProjectEditorPane.Basics
+        }, tabs = { enabled, leave ->
+            SegmentedTabs(ProjectEditorPane.entries.map { s(it.label) }, tab.ordinal,
+                if (enabled) { index: Int ->
+                    val next = ProjectEditorPane.entries[index]
+                    if (next != tab) leave { tab = next }
+                } else null)
+        })
         return
     }
     val read = rememberTextImport(16 * 1024, arrayOf("application/json", "text/plain")) { data ->
@@ -87,9 +101,10 @@ internal fun ProjectEditor(a: Actions, subtitle: String, old: SavedServer?, canc
         ProjectEditorPane.Basics -> if (old == null) R.string.add_server else R.string.edit_server
         ProjectEditorPane.Launch -> R.string.project_editor_launch_title
         ProjectEditorPane.Options -> R.string.project_editor_options_title
+        ProjectEditorPane.Links -> R.string.project_links_title
     }
     ScreenScaffold(s(title),subtitle,cancel,scroll = false,actions = {
-        if (tab == ProjectEditorPane.Options) BottomActions(s(R.string.project_editor_options_back),
+        if (metadataPane) BottomActions(s(R.string.project_editor_options_back),
             { tab = ProjectEditorPane.Basics },s(R.string.cancel_run),cancel,icon = R.drawable.ic_arrow_left)
         else BottomActions(s(R.string.save_server),save,s(R.string.cancel_run),cancel,icon = R.drawable.ic_check)
     }) {
@@ -97,9 +112,9 @@ internal fun ProjectEditor(a: Actions, subtitle: String, old: SavedServer?, canc
         Spacer(Modifier.height(12.dp))
         key(tab) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                if (error != 0 && tab != ProjectEditorPane.Options)
+                if (error != 0 && !metadataPane)
                     WorkspaceNotice(s(R.string.project_check_input),s(error),true)
-                if (imported && tab != ProjectEditorPane.Options)
+                if (imported && !metadataPane)
                     WorkspaceNotice(s(R.string.project_review_import),s(R.string.project_import_notice))
                 when (tab) {
                     ProjectEditorPane.Basics -> {
@@ -152,6 +167,11 @@ internal fun ProjectEditor(a: Actions, subtitle: String, old: SavedServer?, canc
                         Spacer(Modifier.height(12.dp))
                         Text(s(R.string.project_editor_command_scope),style = Body,color = Muted)
                     }
+                    ProjectEditorPane.Links -> WorkspaceNotice(s(R.string.project_links_title), s(when {
+                        old == null -> R.string.project_editor_saved_first
+                        !a.preview && !a.covered && record == null -> R.string.project_checking
+                        else -> R.string.project_editor_options_unavailable
+                    }))
                     ProjectEditorPane.Options -> {
                         WorkspaceNotice(s(R.string.project_editor_options_title),s(when {
                             old == null -> R.string.project_editor_saved_first

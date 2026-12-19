@@ -28,6 +28,7 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
     var draft by remember(a.workspace, server) { mutableStateOf<Pair<SnippetBook, Snippet>?>(null) }
     val local = a.deviceWorkspace
     var settings by remember(a.workspace, server) { mutableStateOf(false) }
+    var editLinks by remember(a.workspace, server, a.covered) { mutableStateOf(false) }
     val record = projectRecord(a, server, refresh)
     val unit = projectUnit(record?.id)
     val session = a.verifiedSession
@@ -44,6 +45,13 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
     }
     var observeStart by remember(session, server) { mutableStateOf(false) }
     var window by remember(session, server) { mutableStateOf<ListenerWindow?>(null) }
+    if (editLinks && record?.id != null && record.book != null && !a.covered) {
+        ProjectLinksEditor(a, server, record, subtitle, close = { saved ->
+            editLinks = false
+            if (saved) refresh++
+        })
+        return
+    }
     if (settings && record != null) {
         ProjectPreferences(a, server, record) { saved ->
             settings = false
@@ -130,7 +138,7 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
         }
         Spacer(Modifier.height(14.dp))
         if (tab == 2) {
-            ProjectActions(a, server, record, refresh, canRun, { settings = true },
+            ProjectActions(a, server, record, refresh, canRun, { settings = true }, { editLinks = true },
                 { book, item -> draft = book to item }, ::runAction, ::manage, {})
         } else if (tab == 1 && !local && unit != null) {
             ServiceJournal(a,true,unit,refresh)
