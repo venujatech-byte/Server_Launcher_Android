@@ -366,6 +366,71 @@ class PostVaultSensorsRoboTest {
         } finally { pending.complete(Unit) }
     }
 
+    @Test fun sensorDetailsKeepIntervalsInHeaderOverflowAndDoNotReadWhenItOpens() {
+        val reads = CopyOnWriteArrayList<String>()
+        val peer = object : Peer() {
+            override suspend fun panel(panel: RemotePanel, target: String): List<PanelRow> {
+                assertEquals("",target)
+                reads += panel.name
+                return when (panel) {
+                    RemotePanel.NETWORK_IO -> listOf(PanelRow("eth0","eth0","10 B received","4 B sent",""))
+                    RemotePanel.BATTERY -> listOf(PanelRow("BAT0","BAT0","86%","12.50 W","Discharging"))
+                    RemotePanel.TEMPERATURES -> listOf(PanelRow("cpu_temp","cpu_temp","52.0 °C","/sys/sensor",""))
+                    else -> error("Unexpected panel")
+                }
+            }
+            override suspend fun monitor(source: MonitorSource, target: String): List<PanelRow> {
+                assertEquals("",target)
+                if (source == MonitorSource.HIGHLIGHTS) return sample("24.0%","39.0%")
+                reads += source.name
+                return when (source) {
+                    MonitorSource.WIRELESS -> listOf(PanelRow("wlan0","wlan0","Signal -53","Quality 48 · Driver units",""))
+                    MonitorSource.BLUETOOTH -> listOf(PanelRow("rfkill0","rfkill0","Unblocked","Bluetooth radio switch",""))
+                    else -> error("Unexpected source")
+                }
+            }
+        }
+        Scene(peer).use { scene ->
+            val headings = listOf(
+                Triple(R.string.monitor_wifi,R.string.monitor_wifi,MonitorSource.WIRELESS.name),
+                Triple(R.string.monitor_data_tile,R.string.monitor_data,RemotePanel.NETWORK_IO.name),
+                Triple(R.string.monitor_power,R.string.monitor_power,RemotePanel.BATTERY.name),
+                Triple(R.string.monitor_bluetooth,R.string.monitor_bluetooth,MonitorSource.BLUETOOTH.name),
+                Triple(R.string.monitor_temp,R.string.monitor_temp,RemotePanel.TEMPERATURES.name),
+            )
+            val interval = ui.onNodeWithText(scene.text(R.string.monitor_interval))
+            val refresh = ui.onNodeWithContentDescription(scene.text(R.string.refresh))
+            val overflow = ui.onNodeWithContentDescription(scene.text(R.string.monitor_sensor_options))
+            fun back() {
+                ui.runOnIdle { scene.activity.onBackPressedDispatcher.onBackPressed() }
+                scene.settle()
+            }
+            for ((index,ids) in headings.withIndex()) {
+                val (tile,title) = ids
+                scene.waitFor("24.0%")
+                scene.click(scene.text(tile))
+                ui.waitUntil(5_000) { reads.size == index + 1 }
+                scene.settle()
+                val heading = ui.onNode(hasText(scene.text(title)) and
+                    SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertIsDisplayed()
+                interval.assertDoesNotExist()
+                check(refresh.assertIsEnabled().fetchSemanticsNode().boundsInRoot.right <=
+                    overflow.assertIsEnabled().fetchSemanticsNode().boundsInRoot.left)
+                overflow.performClick()
+                scene.settle()
+                interval.assertIsDisplayed()
+                ui.onNode(hasText(scene.text(R.string.monitor_manual)) and hasClickAction()).assertIsSelected()
+                ui.onAllNodes(isPopup()).assertCountEquals(0)
+                check(scene.activity.window.decorView.hasWindowFocus())
+                assertEquals(headings.take(index + 1).map { it.third },reads.toList())
+                back()
+                interval.assertDoesNotExist()
+                heading.assertIsDisplayed()
+                back()
+            }
+        }
+    }
+
     @Test fun cpuAndMemoryChartsUseOnlyTheExistingDedicatedSamples() {
         val cpuReads = AtomicInteger()
         val ramReads = AtomicInteger()
