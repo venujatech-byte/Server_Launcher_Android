@@ -34,7 +34,9 @@ import dev.serverlauncher.R
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.Actions
+import dev.serverlauncher.ui.nav.LocalManagedSshConfigured
 import dev.serverlauncher.ui.nav.LocalManagedSshPending
+import dev.serverlauncher.ui.nav.LocalManagedSshRetry
 import dev.serverlauncher.ui.nav.Page
 import dev.serverlauncher.ui.theme.*
 import uniffi.server_launcher_core.PanelRow
@@ -182,7 +184,15 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?, builds:
                     if (!LocalManagedSshPending.current)
                         WorkspaceNotice(s(R.string.docker_title), s(R.string.engine_ssh_hint))
                     Rows { openRecipe(); openBuilds() }
-                    RemoteReadStatus(a, status)
+                    val offlineAction = dockerOfflineAction(a.covered, a.preview, LocalManagedSshPending.current,
+                        LocalManagedSshRetry.current, LocalManagedSshConfigured.current,
+                        !a.deviceWorkspace && a.connection?.host?.config != null)
+                    when (offlineAction) {
+                        DockerOfflineAction.Reconnect -> VerifiedReconnect(a, R.string.engine_ssh_setup)
+                        DockerOfflineAction.SshSetup -> TextButton({ a.go(Page.Overview) }) { Text(s(R.string.engine_ssh_setup)) }
+                        DockerOfflineAction.ChooseWorkspace -> TextButton(a.panel) { Text(s(R.string.select_linux)) }
+                        DockerOfflineAction.None -> Unit
+                    }
                 }
                 return@ScreenScaffold
             }

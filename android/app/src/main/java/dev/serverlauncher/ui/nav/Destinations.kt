@@ -32,6 +32,8 @@ data class Route(val page: Page, val tab: Page, val project: String? = null)
 internal val LocalManagedSshPending = staticCompositionLocalOf { false }
 /** This route has a live, explicit retry, even if the prior attempt left no error. */
 internal val LocalManagedSshRetry = staticCompositionLocalOf { false }
+/** The selected host policy owns authentication choices, even when a managed attempt is blocked. */
+internal val LocalManagedSshConfigured = staticCompositionLocalOf { false }
 
 private val remoteWorkspacePages = setOf(
     Page.Servers, Page.Console, Page.Commands, Page.Scripts, Page.Docker, Page.Apps, Page.System,
@@ -64,7 +66,8 @@ internal fun Destination(route: Route, a: Actions, host: Host?, linked: Boolean,
                     retry?.let { TextButton(it) { Text(s(R.string.host_auto_retry)) } }
                 }
             }
-            CompositionLocalProvider(LocalManagedSshPending provides pending,LocalManagedSshRetry provides (retry != null)) {
+            CompositionLocalProvider(LocalManagedSshPending provides pending, LocalManagedSshRetry provides (retry != null),
+                LocalManagedSshConfigured provides auto.managed) {
                 Box(Modifier.weight(1f)) { DestinationContent(route,a,host,linked,count,samples) }
             }
         }

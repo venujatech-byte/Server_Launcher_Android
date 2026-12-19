@@ -45,6 +45,8 @@ class HostAutoArrivalRoboTest {
     private var covered by mutableStateOf(false)
     private val accepted = CompletableDeferred<Unit>()
     private var savedCalls = 0
+    private var manualCalls = 0
+    private var openedPage: Page? = null
     private var summaries = 0
     private var tailscaleCalls = 0
     private lateinit var owner: Connection
@@ -97,17 +99,25 @@ class HostAutoArrivalRoboTest {
 
     private fun show(mode: HostAutoMode?, locked: Boolean = false, configured: Boolean = true,
                      verified: Boolean = true, legacyOptIn: Boolean = false, page: Page = Page.Home,
-                     openAgain: (suspend () -> Session)? = null, openFirst: (suspend () -> Session)? = null) {
+                     openAgain: (suspend () -> Session)? = null, openFirst: (suspend () -> Session)? = null,
+                     openManual: (suspend () -> Session)? = null) {
         val config = HostConfig("fixture","Saved fixture","host.invalid",22u,"demo","",true,false,30u,true)
         val remote = Remote(config.address,22,config.user,"","","",false,"",if (verified) pin else "")
         val host = Host(config.id,config.name,"Linux","",false,remote,config,Identity(null,null,configured),mode)
-        val savedFixture = if (mode == HostAutoMode.TAILSCALE) null else Connection(host) { reviewed,key,expected ->
-            assertEquals(config,reviewed)
-            assertEquals(pin,key)
-            assertEquals(mode,expected)
-            savedCalls++
-            if (savedCalls == 1) openFirst?.invoke() ?: peer else checkNotNull(openAgain).invoke()
-        }
+        val savedFixture = if (mode == HostAutoMode.TAILSCALE) null else Connection(host,
+            openSaved = { reviewed,key ->
+                assertEquals(config,reviewed)
+                assertEquals(pin,key)
+                manualCalls++
+                checkNotNull(openManual) { "Unexpected manual authentication" }.invoke()
+            },
+            openAutomatic = { reviewed,key,expected ->
+                assertEquals(config,reviewed)
+                assertEquals(pin,key)
+                assertEquals(mode,expected)
+                savedCalls++
+                if (savedCalls == 1) openFirst?.invoke() ?: peer else checkNotNull(openAgain).invoke()
+            })
         val settings = activity.get().getSharedPreferences("auto-fixture",0)
         settings.edit().putBoolean("protection",locked).commit()
         val preferences = LauncherPreferences(settings).apply { startup(Page.Home,legacyOptIn,false) }
@@ -121,7 +131,7 @@ class HostAutoArrivalRoboTest {
             SideEffect { navigate = { next -> nav.navigate(Route(next,next)) } }
             NavHost(nav,route) {
                 composable<Route> { entry ->
-                    val a = Actions(go = {},back = {},panel = {},review = {},workspace = config.id,
+                    val a = Actions(go = { openedPage = it },back = {},panel = {},review = {},workspace = config.id,
                         save = { error("Unexpected save") },delete = {},unlock = { error("Unexpected unlock") },
                         trust = { _,_,_ -> error("Unexpected trust") },preview = false,
                         identity = { error("Unexpected credential change") },connection = connection,covered = covered,
@@ -194,6 +204,36 @@ class HostAutoArrivalRoboTest {
 
     @Test fun filesShowOnlyTheManagedRecoveryWhileItsExactSshLeaseIsPending() =
         verifyManagedDestinationRecovery(Page.Files,activity.get().getString(R.string.png_connect))
+
+    @Test fun offlineDockerReconnectsInPlaceOnlyAfterAnExplicitTap() {
+        show(HostAutoMode.DISABLED,page = Page.Docker,openManual = { peer })
+        hostFocus(true)
+        assertEquals(0,manualCalls)
+        assertEquals(0,savedCalls)
+        val reconnect = ui.onNode(hasText(activity.get().getString(R.string.png_connect)) and hasClickAction())
+        val captured = checkNotNull(reconnect.assertIsDisplayed().assertIsEnabled().fetchSemanticsNode()
+            .config[SemanticsActions.OnClick].action)
+        reconnect.performClick()
+        settle()
+        assertSame(peer,owner.session)
+        assertEquals(1,manualCalls)
+        assertNull(openedPage)
+        ui.runOnIdle { captured() }
+        settle()
+        assertEquals(1,manualCalls)
+        assertEquals(0,savedCalls)
+        reconnect.assertDoesNotExist()
+    }
+
+    @Test fun offlineDockerWithAnUnverifiedRouteCanOnlyOpenSshSetup() {
+        show(HostAutoMode.DISABLED,verified = false,page = Page.Docker)
+        hostFocus(true)
+        ui.onNodeWithText(activity.get().getString(R.string.png_connect)).assertDoesNotExist()
+        ui.onNode(hasText(activity.get().getString(R.string.engine_ssh_setup)) and hasClickAction()).performClick()
+        assertEquals(Page.Overview,openedPage)
+        assertEquals(0,manualCalls)
+        assertEquals(0,savedCalls)
+    }
 
     @Test fun dockerShowsOnlyTheManagedRecoveryWhileItsExactSshLeaseIsPending() =
         verifyManagedDestinationRecovery(Page.Docker,activity.get().getString(R.string.engine_ssh_hint))

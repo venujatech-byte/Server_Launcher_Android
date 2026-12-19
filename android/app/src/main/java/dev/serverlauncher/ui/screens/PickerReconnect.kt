@@ -6,6 +6,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.res.stringResource as s
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.navigation.NavBackStackEntry
 import dev.serverlauncher.R
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.nav.Actions
@@ -21,12 +22,20 @@ internal fun FrameReconnect(
     a: Actions,
     password: suspend (HostConfig,String,ByteArray) -> Session = ::connectWithPassword,
     tailscale: suspend (HostConfig,String,TailscaleCheck) -> Session = ::connectTailscale,
+) = VerifiedReconnect(a, R.string.vnc_need_ssh, password, tailscale)
+
+/** Continue this route's existing authentication only, after an explicit tap. */
+@Composable
+internal fun VerifiedReconnect(
+    a: Actions, setupLabel: Int,
+    password: suspend (HostConfig,String,ByteArray) -> Session = ::connectWithPassword,
+    tailscale: suspend (HostConfig,String,TailscaleCheck) -> Session = ::connectTailscale,
 ) {
     val owner = a.connection ?: return
     val route = FileScope.current(a)
     if (a.preview || a.covered || a.deviceWorkspace || a.verifiedSession != null || LocalManagedSshPending.current) return
     if (!route.permits(FileChoice.FramePng) || owner.error == R.string.trust_needed) {
-        TextButton({ a.go(Page.Overview) }) { Text(s(R.string.vnc_need_ssh)) }
+        TextButton({ a.go(Page.Overview) }) { Text(s(setupLabel)) }
         return
     }
     key(owner,route) {
@@ -38,18 +47,25 @@ internal fun FrameReconnect(
             }
             SshReauth.Saved -> {
                 val latest by rememberUpdatedState(a)
-                val lifecycle = LocalLifecycleOwner.current.lifecycle
+                val active = LocalLifecycleOwner.current
+                val nav = LocalPickerNavigation.current
+                val entry = active as? NavBackStackEntry
+                val ticket = remember(owner,route) { VaultLease.owners.state.value.id }
                 val scope = rememberCoroutineScope()
                 val unlock = rememberHostUnlock(a)
-                val connect: () -> Unit = {
-                    scope.launch {
-                        if (lifecycle.currentState == Lifecycle.State.RESUMED && !latest.covered &&
-                            latest.connection === owner && FileScope.current(latest) == route &&
-                            !owner.busy && latest.verifiedSession == null && owner.error != R.string.trust_needed)
-                            owner.load(unlocked = route.unlock == true)
+                fun canConnect() = active.lifecycle.currentState == Lifecycle.State.RESUMED &&
+                    (nav == null || entry != null && nav.currentBackStackEntry === entry) &&
+                    VaultLease.current(ticket) && !latest.covered && !latest.preview &&
+                    latest.connection === owner && FileScope.current(latest) == route &&
+                    !owner.busy && latest.verifiedSession == null && owner.error != R.string.trust_needed
+                val connect: () -> Unit = { scope.launch {
+                    if (canConnect()) owner.load(unlocked = route.unlock == true)
+                } }
+                TextButton({
+                    if (canConnect()) {
+                        if (route.unlock == true) unlock(connect) else connect()
                     }
-                }
-                TextButton({ if (route.unlock == true) unlock(connect) else connect() },enabled = !owner.busy) {
+                },enabled = !owner.busy) {
                     Text(s(R.string.png_connect))
                 }
             }

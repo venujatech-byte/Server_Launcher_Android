@@ -36,6 +36,7 @@
     <string name="engine_services">Compose services</string>
     <string name="engine_dependencies">Compose images</string>
     <string name="engine_mounts">Compose volumes</string>
+    <string name="engine_ssh_setup">Open SSH setup</string>
     <string name="engine_ssh_hint">Choose a Linux workspace with Docker Engine and connect over SSH. Termux and PRoot do not provide a Docker daemon.</string>
     <string name="engine_socket">SSH · /var/run/docker.sock</string>
     <string name="engine_inventory">Resources</string>
