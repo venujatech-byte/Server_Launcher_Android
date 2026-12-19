@@ -15,6 +15,7 @@ mod vnc_start;
 mod vnc_units;
 mod xfce;
 mod xrdp_control;
+mod xrdp_journal;
 mod xrdp_xorg;
 
 use crate::{

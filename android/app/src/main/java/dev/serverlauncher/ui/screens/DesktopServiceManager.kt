@@ -79,6 +79,7 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
         var startVnc by remember { mutableStateOf(false) }
         var lastStart by remember { mutableStateOf<VncStartReceipt?>(null) }
         var xrdpReview by remember { mutableStateOf<XrdpManagerReview?>(null) }
+        var journalVisit by remember { mutableStateOf<Any?>(null) }
         var lastXrdp by remember { mutableStateOf<XrdpActionReceipt?>(null) }
         var xrdpOutput by remember { mutableStateOf<ExecutionOutput?>(null) }
         var work by remember { mutableStateOf<Job?>(null) }
@@ -101,6 +102,7 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
         }
         fun clearScope() {
             setupVisit = Any()
+            journalVisit = null
             lastXrdp = null
             clear()
         }
@@ -146,11 +148,12 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
         fun reviewXrdp(action: XrdpControl) {
             val proof = report ?: return
             val hostOs = owner.stats?.os
-            if (!target.rdp || work != null || xrdpReview != null || !foreground() || !window.isWindowFocused ||
+            if (!target.rdp || work != null || journalVisit != null || xrdpReview != null ||
+                !foreground() || !window.isWindowFocused ||
                 action !in xrdpControls(hostOs,proof)) return
             val next = remoteRequest(current,ActivityKind.Service,action.notice) { it.prepareXrdpControl(action) }
             val request = WorkRequest(next.workspace,next.kind,next.notice,{ latest ->
-                foreground() && window.isWindowFocused && report === proof &&
+                journalVisit == null && foreground() && window.isWindowFocused && report === proof &&
                     owner.stats?.os == hostOs && next.matches(latest)
             }) {
                 next.prepare()?.let { prepared ->
@@ -164,9 +167,16 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
         }
         val outcome = xrdpOutput
         val review = xrdpReview
+        val journal = journalVisit
         // Use exclusive branches instead of a labeled return from Compose key.
         when {
             startVnc && !target.rdp -> DesktopVncStart(a,target.port,ticket,{ startVnc = false }) { lastStart = it }
+            journal != null && session != null && target.rdp -> key(journal) {
+                val account = accountEndpoint(config.address,config.port.toInt(),config.user)
+                DesktopXrdpJournal(a,session,account,currentScope = {
+                    journalVisit === journal && foreground() && view.isAttachedToWindow && window.isWindowFocused
+                }) { if (journalVisit === journal) journalVisit = null }
+            }
             outcome != null -> {
                 val account = accountEndpoint(config.address,config.port.toInt(),config.user)
                 ExecutionResult(account,outcome) { xrdpOutput = null }
@@ -197,7 +207,8 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
                     },
                     actions = {
                         BottomActions(s(R.string.manager_open_viewer,target.protocol.name),{
-                            if (foreground()) current.openDesktopTarget?.invoke(false,target.route(current.workspace))
+                            if (journalVisit == null && foreground())
+                                current.openDesktopTarget?.invoke(false,target.route(current.workspace))
                         },secondary = if (target.rdp) null else s(R.string.manager_start_vnc),cancel = {
                             if (!target.rdp && foreground() && work == null) {
                                 clear()
@@ -217,20 +228,36 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
                                     DesktopManagerStatus(target,visible,os,connected,
                                         if (ready) handshake.outcome else DesktopHandshake.NotTested,
                                         { selectTab(ManagerTab.Setup) },{ selectTab(ManagerTab.Manual) })
-                                    if (target.rdp) DesktopXrdpControls(reportedOs,visible,ready && work == null,::reviewXrdp)
                                     val visit = statusVisit
+                                    if (target.rdp) {
+                                        DesktopXrdpControls(reportedOs,visible,ready && work == null,::reviewXrdp)
+                                        ManagerCard(s(R.string.manager_xrdp_journal_title)) {
+                                            TextButton({
+                                                if (statusVisit === visit && tab == ManagerTab.Status && journalVisit == null &&
+                                                    xrdpReview == null && xrdpOutput == null && work == null && foreground() &&
+                                                    view.isAttachedToWindow && window.isWindowFocused) {
+                                                    statusVisit = Any()
+                                                    retireHandshake()
+                                                    journalVisit = Any()
+                                                }
+                                            },enabled = ready && work == null) {
+                                                Text(s(R.string.manager_xrdp_journal_open))
+                                            }
+                                        }
+                                    }
                                     // A queued confirmation cannot outlive this Status visit, even between frames.
                                     key(visit) {
                                         if (target.rdp && ready && work == null) {
                                             ServiceManagerCheck(a,user = false) {
                                                 statusVisit === visit && tab == ManagerTab.Status &&
-                                                    xrdpReview == null && xrdpOutput == null && work == null &&
-                                                    foreground() && view.isAttachedToWindow && window.isWindowFocused
+                                                    xrdpReview == null && xrdpOutput == null && journalVisit == null &&
+                                                    work == null && foreground() && view.isAttachedToWindow && window.isWindowFocused
                                             }
                                         }
                                         val transport = handshake.token
                                         fun currentTransport() = handshake.token === transport && statusVisit === visit &&
-                                            tab == ManagerTab.Status && !startVnc && xrdpReview == null && xrdpOutput == null &&
+                                            tab == ManagerTab.Status && !startVnc && journalVisit == null &&
+                                            xrdpReview == null && xrdpOutput == null &&
                                             foreground() && window.isWindowFocused && work == null
                                         key(transport) {
                                             DesktopTransportCheck(target,session,ready && work == null,

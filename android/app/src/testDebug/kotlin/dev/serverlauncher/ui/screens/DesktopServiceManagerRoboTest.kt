@@ -63,6 +63,8 @@ class DesktopServiceManagerRoboTest {
         exercise(rdp = true,setupOverrides = true)
     @Test fun xrdpXorgCheckIsIndependentOfLoginAndItsResultCannotOutliveSetup() =
         exercise(rdp = true,xorgBackend = true)
+    @Test fun xrdpJournalReadsOnlyExplicitSystemUnitAndNeverRetainsOtherUnitsOrOffersExport() =
+        exercise(rdp = true,xrdpJournal = true)
     @Test fun vncSystemUnitCheckIsExplicitAndItsResultCannotOutliveSetup() =
         exercise(rdp = false, vncSystemCheck = true)
     @Test fun vncStartRequirementsUseExactlyTheSelectedDisplayAndAreRetiredOnTabChange() =
@@ -120,7 +122,7 @@ class DesktopServiceManagerRoboTest {
         vncEvidence: VncEvidence = VncEvidence.Confirmed, readiness: Boolean = false, setupOverrides: Boolean = false,
         checkRelocation: Boolean = false, chosenVncPort: UShort? = null, vncSystemCheck: Boolean = false,
         openStarted: Boolean = false, retireStarted: Boolean = false, transportUnavailable: Boolean = false,
-        vncReadiness: Boolean = false, xorgBackend: Boolean = false,
+        vncReadiness: Boolean = false, xorgBackend: Boolean = false, xrdpJournal: Boolean = false,
     ) {
         val libraryOverride = "uniffi.component.server_launcher_core.libraryOverride"
         val path = System.getenv("LAUNCHER_HOST_CORE")
@@ -152,6 +154,8 @@ class DesktopServiceManagerRoboTest {
         var unitFileReads = 0
         var xorgReads = 0
         var heldXorg: CompletableDeferred<XrdpXorgBackend>? = null
+        val journalReads = CopyOnWriteArrayList<XrdpJournalUnit>()
+        var heldJournal: CompletableDeferred<XrdpJournalSnapshot>? = null
         var vncUnitReads = 0
         var heldVncUnits: CompletableDeferred<VncSystemUnits>? = null
         var readinessReads = 0
@@ -207,6 +211,15 @@ class DesktopServiceManagerRoboTest {
                 xorgReads++
                 val held = heldXorg ?: return XrdpXorgBackend.OBSERVED
                 return withContext(NonCancellable) { held.await() }
+            }
+            override suspend fun xrdpJournal(unit: XrdpJournalUnit): XrdpJournalSnapshot {
+                check(xrdpJournal && rdp)
+                journalReads.add(unit)
+                val held = heldJournal
+                if (held != null) return withContext(NonCancellable) { held.await() }
+                return if (unit == XrdpJournalUnit.XRDP) XrdpJournalSnapshot(XrdpJournalState.ENTRIES,
+                    "2026-12-19T20:06:11+00:00 fixture xrdp[12]: xrdp fixture entry\n")
+                else XrdpJournalSnapshot(XrdpJournalState.ACCESS_LIMITED,"")
             }
             override suspend fun vncSystemUnits(): VncSystemUnits {
                 check(vncSystemCheck && !rdp)
@@ -391,6 +404,47 @@ class DesktopServiceManagerRoboTest {
             assertEquals(0,managerReads)
             if (rdp) ui.onNodeWithText(text(R.string.manager_start_vnc)).assertDoesNotExist()
             else ui.onNodeWithText(text(R.string.service_manager_check)).assertDoesNotExist()
+            if (xrdpJournal) {
+                val read = text(R.string.manager_xrdp_journal_read)
+                val oldMessage = "late sesman fixture entry"
+                val entries = "xrdp fixture entry"
+                press(text(R.string.manager_xrdp_journal_open))
+                assertTrue(journalReads.isEmpty())
+                press(read)
+                ui.waitUntil(5_000) { ui.onAllNodesWithText(entries).fetchSemanticsNodes().isNotEmpty() }
+                ui.onNodeWithText(entries).assertIsDisplayed()
+                assertEquals(listOf(XrdpJournalUnit.XRDP),journalReads)
+                ui.onNodeWithText(text(R.string.service_follow)).assertDoesNotExist()
+                ui.onNodeWithText(text(R.string.service_save_journal)).assertDoesNotExist()
+                ui.onNodeWithText(text(R.string.copy)).assertDoesNotExist()
+                press(text(R.string.service_journal_raw))
+                ui.onNodeWithText(entries,substring = true).assertIsDisplayed()
+                ui.onNodeWithText(text(R.string.copy)).assertDoesNotExist()
+
+                press("xrdp-sesman.service")
+                ui.onNodeWithText(entries).assertDoesNotExist()
+                assertEquals(1,journalReads.size)
+                val pending = CompletableDeferred<XrdpJournalSnapshot>()
+                ui.runOnIdle { heldJournal = pending }
+                press(read)
+                ui.waitUntil(5_000) { journalReads.size == 2 }
+                press("xrdp.service")
+                ui.runOnIdle {
+                    heldJournal = null
+                    pending.complete(XrdpJournalSnapshot(XrdpJournalState.ENTRIES,oldMessage))
+                }
+                settle()
+                ui.onNodeWithText(oldMessage).assertDoesNotExist()
+                press("xrdp-sesman.service")
+                press(read)
+                ui.onNodeWithText(text(R.string.manager_xrdp_journal_limited)).assertIsDisplayed()
+                ui.onNodeWithText(text(R.string.manager_xrdp_journal_empty)).assertDoesNotExist()
+                assertEquals(listOf(XrdpJournalUnit.XRDP,XrdpJournalUnit.SESMAN,XrdpJournalUnit.SESMAN),journalReads)
+                assertEquals(0,reads)
+                assertEquals(0,checks)
+                assertTrue(xrdpPrepared.isEmpty())
+                return
+            }
             if (xorgBackend) {
                 val check = text(R.string.manager_xrdp_xorg_check)
                 val observed = text(R.string.manager_xrdp_xorg_observed)

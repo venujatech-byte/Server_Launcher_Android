@@ -11,6 +11,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +39,7 @@ import kotlinx.coroutines.withContext
 internal fun SystemdJournal(
     a: Actions, state: RemoteRead<String>, feed: JournalFollow, matching: String?,
     filterActive: Boolean, query: String, change: (String) -> Unit, modifier: Modifier,
+    snapshotOnly: Boolean = false,
 ) {
     var formatted by remember { mutableStateOf(true) }
     val sample = matching?.takeUnless { it.isBlank() }
@@ -51,7 +53,7 @@ internal fun SystemdJournal(
     val chunks = remember(matching,raw) { if (raw) outputChunks(matching.orEmpty()) else emptyList() }
     val list = rememberLazyListState()
     val count = if (raw) chunks.size else rows?.size ?: 0
-    FollowJournalTail(list,feed,matching,filterActive,if (fallback) count else count - 1)
+    if (!snapshotOnly) FollowJournalTail(list,feed,matching,filterActive,if (fallback) count else count - 1)
     val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.getDefault()
     val day = remember(locale) { DateTimeFormatter.ofPattern("dd MMM uuuu",locale) }
     Column(modifier.fillMaxWidth(),verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -63,9 +65,11 @@ internal fun SystemdJournal(
                 Text(s(if (raw) R.string.service_journal_original_limit else R.string.service_journal_utc_limit),
                     style = Small,color = Muted)
             }
-            JournalViewMenu(formatted) { formatted = it }
+            if (snapshotOnly) TextButton({ formatted = !formatted }) {
+                Text(s(if (formatted) R.string.service_journal_raw else R.string.service_journal_formatted))
+            } else JournalViewMenu(formatted) { formatted = it }
         }
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(SurfaceColor),
+        if (!snapshotOnly) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(SurfaceColor),
             verticalAlignment = Alignment.CenterVertically) {
             JournalFollowSwitch(feed,s(if (feed.enabled) R.string.service_follow_hint else R.string.off),
                 Modifier.weight(1f))
@@ -77,7 +81,10 @@ internal fun SystemdJournal(
             if (fallback) item {
                 Text(s(R.string.service_journal_format_limit),Modifier.padding(12.dp),style = Body,color = Muted)
             }
-            if (raw) outputBlocks(chunks)
+            if (raw && snapshotOnly) items(chunks) { chunk ->
+                // The generic raw renderer is selectable. A manager preview has no copy or export.
+                Text(readableOutput(chunk),Modifier.padding(horizontal = 12.dp),style = Mono,color = Ink)
+            } else if (raw) outputBlocks(chunks)
             else items(rows.orEmpty()) { row -> JournalEntry(row,day) }
             if (state.value != null && count == 0) item {
                 val hint = when {

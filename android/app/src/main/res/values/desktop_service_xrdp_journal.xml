@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="manager_xrdp_journal_title">XRDP system journal</string>
+    <string name="manager_xrdp_journal_open">Open journal preview</string>
+    <string name="manager_xrdp_journal_account">%1$s · System</string>
+    <string name="manager_xrdp_journal_scope">Read up to 300 entries for the selected system service using this SSH account. Journal entries may contain sensitive details. Nothing is saved or shared.</string>
+    <string name="manager_xrdp_journal_read">Read snapshot</string>
+    <string name="manager_xrdp_journal_not_read">No snapshot requested for this unit.</string>
+    <string name="manager_xrdp_journal_empty">No entries were returned for this system unit.</string>
+    <string name="manager_xrdp_journal_limited">This SSH account could not read the full system journal. No partial entries are shown.</string>
+    <string name="manager_xrdp_journal_unavailable">This journal snapshot is unavailable or exceeds the preview limit.</string>
+</resources>
