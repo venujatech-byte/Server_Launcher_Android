@@ -1,6 +1,7 @@
 //! Only fixed local-socket read-only Docker commands may use remembered sudo.
 //! Scope is the live, pinned SSH session and its encrypted vault entry.
 mod sudo_prompt;
+mod version_receipt;
 use super::{ENGINE, Engine, parse, query};
 use crate::{
     ssh::{RemoteError, Session},
@@ -105,7 +106,9 @@ impl Session {
             return Ok(false);
         }
         let output = read_noninteractive(self.clone(), &engine).await?;
-        if parse(Engine, &output.stdout, &output.stderr)?.is_empty() {
+        if !version_receipt::has_server_version(&output.stdout)
+            || parse(Engine, &output.stdout, &output.stderr)?.is_empty()
+        {
             return Err(RemoteError::Failed);
         }
         docker_access::set(&self, true).map_err(owner_error)?;
