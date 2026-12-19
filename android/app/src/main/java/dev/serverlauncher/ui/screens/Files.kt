@@ -1,11 +1,14 @@
 package dev.serverlauncher.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -76,6 +79,22 @@ fun Files(
     }
     val download: (ReviewedFile) -> Unit = { pick(FileChoice.Download(it)) }
     val session = a.verifiedSession?.takeUnless { a.covered || a.preview }
+    val remoteBack = session != null && state.tab == 0
+    val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    val view = LocalView.current
+    fun canGoBack() = sameVisit() && latest.connection === a.connection && FileScope.current(latest) == route &&
+        !latest.covered && lifecycle.currentState == Lifecycle.State.RESUMED &&
+        view.isAttachedToWindow && view.hasWindowFocus()
+    fun leave() { if (canGoBack()) latest.back() }
+    // Register the destination fallback before the remote pane registers selection, history
+    // and sort handlers. The same dispatch order then applies to Android Back and the header.
+    BackHandler(enabled = remoteBack,onBack = ::leave)
+    fun headerBack() {
+        if (!canGoBack()) return
+        if (remoteBack && state.tab == 0 && latest.verifiedSession === session &&
+            dispatcher?.hasEnabledCallbacks() == true) dispatcher.onBackPressed()
+        else leave()
+    }
     val vault by VaultLease.owners.state.collectAsState()
     LaunchedEffect(state,session,vault,state.uploadReview,state.downloadReview) {
         if (!VaultLease.current(vault.id)) state.clearFolderReturn()
@@ -95,7 +114,7 @@ fun Files(
         else if (state.endpoint != null) s(R.string.file_workspace,name) else name
     val task = state.transfer
     val activeTransfers = state.waiting.size + if (task == null) 0 else 1
-    ScreenScaffold(s(R.string.files),subtitle,a.back,scroll = false,flushBottom = true,actions = {
+    ScreenScaffold(s(R.string.files),subtitle,::headerBack,scroll = false,flushBottom = true,actions = {
         if (state.tab != 2 && task != null) FileExplorerTransfer(task) { state.tab = 2 }
     }) {
         FileExplorerTabs(state.tab,activeTransfers) { state.tab = it }
