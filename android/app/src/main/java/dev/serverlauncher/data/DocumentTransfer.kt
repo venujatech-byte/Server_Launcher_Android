@@ -50,8 +50,29 @@ internal sealed interface DocumentTransfer {
     }
 }
 
+internal enum class RemotePublishOutcome { NotAttempted, Unconfirmed, Acknowledged, Rejected }
+
+/** One item only. The IO pump records the final ACK before returning to its waiting UI. */
+internal class RemotePublishReceipt {
+    @Volatile var outcome = RemotePublishOutcome.NotAttempted
+        private set
+
+    suspend fun acknowledge(request: suspend () -> Unit) {
+        outcome = RemotePublishOutcome.Unconfirmed
+        try {
+            request()
+            outcome = RemotePublishOutcome.Acknowledged
+        } catch (e: RemoteFileException) {
+            if (e !is RemoteFileException.TimedOut && e !is RemoteFileException.Unavailable &&
+                e !is RemoteFileException.Failed) outcome = RemotePublishOutcome.Rejected
+            throw e
+        }
+    }
+}
+
 private suspend fun DocumentTransfer.publish(
-    session: Session, expectedSize: ULong? = expected, write: suspend (RemoteTransfer) -> ULong,
+    session: Session, receipt: RemotePublishReceipt, expectedSize: ULong? = expected,
+    write: suspend (RemoteTransfer) -> ULong,
 ): ULong {
     currentCoroutineContext().ensureActive()
     return session.beginRemoteUpload(folder, name, expectedSize).use { transfer ->
@@ -61,7 +82,7 @@ private suspend fun DocumentTransfer.publish(
             currentCoroutineContext().ensureActive()
             // Never retry an ambiguous final ACK or reconnect automatically for cleanup.
             publishing = true
-            transfer.endUpload(true)
+            receipt.acknowledge { transfer.endUpload(true) }
             total
         } finally {
             if (!publishing) withContext(NonCancellable) {
@@ -75,7 +96,7 @@ private suspend fun DocumentTransfer.publish(
 }
 
 internal suspend fun DocumentTransfer.copyDocument(
-    resolver: ContentResolver, session: Session, progress: suspend (ULong) -> Unit,
+    resolver: ContentResolver, session: Session, receipt: RemotePublishReceipt, progress: suspend (ULong) -> Unit,
 ): ULong = withContext(Dispatchers.IO) {
     when (val request = this@copyDocument) {
         is DocumentTransfer.Upload -> {
@@ -83,12 +104,12 @@ internal suspend fun DocumentTransfer.copyDocument(
             if (resolver.describeDocument(request.document.uri) != request.document) throw IOException()
             val source = resolver.openInputStream(request.document.uri) ?: throw IOException()
             source.use { stream ->
-                request.publish(session) { transfer -> sendBlocks(stream, request.expected, transfer::writeBlock, progress) }
+                request.publish(session,receipt) { transfer -> sendBlocks(stream, request.expected, transfer::writeBlock, progress) }
             }
         }
         is DocumentTransfer.Copy -> {
             session.beginRemoteDownload(request.source, request.file).use { source ->
-                request.publish(session) { target ->
+                request.publish(session,receipt) { target ->
                     relayBlocks(request.expected, { source.readBlock() }, target::writeBlock, progress)
                 }
             }
@@ -99,7 +120,7 @@ internal suspend fun DocumentTransfer.copyDocument(
                 reviewedZip(file.name,size,{ source.readBlock() },progress)
             }
             try {
-                request.publish(session,archive.size.toULong()) { target ->
+                request.publish(session,receipt,archive.size.toULong()) { target ->
                     var offset = 0
                     while (offset < archive.size) {
                         currentCoroutineContext().ensureActive()

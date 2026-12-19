@@ -424,24 +424,28 @@ internal class FileWorkspace(
     private fun queue(batch: List<DocumentTransfer>, owner: Session, ticket: Long) {
         fun current() = VaultLease.current(ticket) && owns(owner)
         fun requireCurrent() { if (!current()) throw TransferUnconfirmed() }
-        runRemote(batch, transferCurrent = ::current) { session ->
+        var publication = RemotePublishReceipt()
+        runRemote(batch, transferCurrent = ::current, publication = { publication.outcome }) { session ->
             runTransferBatch(batch,
                 started = { index ->
                     requireCurrent()
+                    publication = RemotePublishReceipt()
                     transfer = batch[index].row()
                     waiting = waiting.drop(1)
                 },
-                copy = { request -> send(session,request,::requireCurrent) },
+                copy = { request -> send(session,request,publication,::requireCurrent) },
                 completed = { finish(ActivityResultCode.Success) })
             val last = batch.last()
             if (current() && last !is DocumentTransfer.Download) refreshAfterChange(session,last.folder)
         }
     }
 
-    private suspend fun send(session: Session, request: DocumentTransfer, requireCurrent: () -> Unit) {
+    private suspend fun send(
+        session: Session, request: DocumentTransfer, publication: RemotePublishReceipt, requireCurrent: () -> Unit,
+    ) {
         val start = SystemClock.elapsedRealtime()
         var last = 0L
-        val total = request.copyDocument(resolver, session) { done ->
+        val total = request.copyDocument(resolver,session,publication) { done ->
             val now = SystemClock.elapsedRealtime()
             if (now - last >= 100 || done == request.expected) {
                 last = now
@@ -463,14 +467,25 @@ internal class FileWorkspace(
 
     private fun runRemote(
         batch: List<DocumentTransfer> = emptyList(), log: Boolean = batch.isNotEmpty(),
-        transferCurrent: (() -> Boolean)? = null, mutation: MutationReceipt? = null,
+        transferCurrent: (() -> Boolean)? = null, publication: (() -> RemotePublishOutcome)? = null,
+        mutation: MutationReceipt? = null,
         operation: suspend (Session) -> Unit,
     ) {
         // A reviewed file operation must not reconnect implicitly or migrate to a newer session.
         val session = actions.verifiedSession ?: return
         fun current() = owns(session) && transferCurrent?.invoke() != false &&
             (mutation == null || mutation.owner === session && VaultLease.current(mutation.ticket))
-        fun unconfirmed() = transfer != null && transferCurrent?.invoke() == false
+        // Only the active item has this receipt. Keep the existing owner-loss outcome, and
+        // distinguish a lost final ACK even when the very same SSH session still looks live.
+        fun transferOutcome(): ActivityResultCode? {
+            if (transfer == null) return null
+            if (transferCurrent?.invoke() == false) return ActivityResultCode.Warning
+            return when (publication?.invoke()) {
+                RemotePublishOutcome.Unconfirmed -> ActivityResultCode.Warning
+                RemotePublishOutcome.Acknowledged -> ActivityResultCode.Success
+                else -> null
+            }
+        }
         if (busy || !current()) return
         pending = scope.launch {
             if (!current()) return@launch
@@ -490,14 +505,14 @@ internal class FileWorkspace(
                 // Directory refresh can be cancelled after the actual write was acknowledged.
                 status = when {
                     mutation?.acknowledged == true || transferNotice != 0 -> ActivityResultCode.Success
-                    unconfirmed() -> ActivityResultCode.Warning
-                    else -> ActivityResultCode.Cancelled
+                    else -> transferOutcome() ?: ActivityResultCode.Cancelled
                 }
                 throw e
             } catch (_: TransferUnconfirmed) {
                 status = ActivityResultCode.Warning
             } catch (e: Exception) {
-                if (unconfirmed()) status = ActivityResultCode.Warning
+                val outcome = transferOutcome()
+                if (outcome != null) status = outcome
                 else if (mutation != null && !mutation.acknowledged &&
                     (e is RemoteFileException.TimedOut || e is RemoteFileException.Unavailable || e is RemoteFileException.Failed)) {
                     // The same transport error can precede the request or follow its application.
