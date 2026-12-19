@@ -59,18 +59,25 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
     val view = LocalView.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val window = LocalWindowInfo.current
+    var keyReview by remember(run,frame) { mutableStateOf<Any?>(null) }
     val horizontal = key(zoom) { rememberScrollState() }
     val vertical = key(zoom) { rememberScrollState() }
     val scroll = remember(run,frame,view,lifecycle,zoom) { ViewerScroll(frame) }
     val blocked by rememberUpdatedState(transferring)
+    fun keysAllowed() = run.interactive && !typing && !run.inputBusy && run.owns(frame) &&
+        clip?.busy != true && clip?.showing != true && images?.busy != true && images?.reviewing != true &&
+        images?.bitmap == null && view.hasWindowFocus() && lifecycle.currentState == Lifecycle.State.RESUMED
     fun wheelAllowed() = run.interactive && !blocked && !run.inputBusy && view.hasWindowFocus() &&
         lifecycle.currentState == Lifecycle.State.RESUMED && run.owns(frame)
     if (run.interactive) {
         DisposableEffect(scroll,view) {
             val observer = view.viewTreeObserver
-            val listener = ViewTreeObserver.OnWindowFocusChangeListener { focused -> if (!focused) scroll.clear() }
+            val listener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+                if (!focused) { scroll.clear(); keyReview = null }
+            }
             observer.addOnWindowFocusChangeListener(listener)
             onDispose {
+                keyReview = null
                 scroll.clear()
                 if (observer.isAlive) observer.removeOnWindowFocusChangeListener(listener)
             }
@@ -78,6 +85,16 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
         if (scroll.hasTarget) LaunchedEffect(scroll,horizontal,vertical) {
             snapshotFlow { horizontal.value to vertical.value }.collect { (x,y) -> scroll.originChanged(x,y) }
         }
+    }
+    val reviewKeys = keyReview
+    if (reviewKeys != null) {
+        ViewerKeys(account,run.port,window.isWindowFocused && !run.inputBusy,{
+            if (keyReview === reviewKeys) {
+                keyReview = null // Consume before dispatch; never queue a second tap.
+                if (keysAllowed()) run.switchWindows(frame)
+            }
+        },{ if (keyReview === reviewKeys) keyReview = null })
+        return
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         val mode = s(if (run.interactive) R.string.vnc_control else R.string.vnc_view_only)
@@ -126,8 +143,14 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
     if (run.interactive) {
         val notice = images?.message?.takeIf { it != 0 } ?: clip?.message ?: 0
         if (images?.busy == true && images.message != 0) ViewerImageReceiving(images)
-        else Text(s(if (notice == 0) R.string.vnc_input_hint else notice),style = Body,
-            color = if (notice == 0) Muted else Ink)
+        else Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(s(if (notice == 0) R.string.vnc_input_hint else notice),Modifier.weight(1f),style = Body,
+                color = if (notice == 0) Muted else Ink)
+            TextButton({ if (keyReview == null && keysAllowed()) { scroll.clear(); keyReview = Any() } },
+                enabled = window.isWindowFocused && !transferring && !run.inputBusy) {
+                Text(s(R.string.viewer_keys))
+            }
+        }
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             if (clip != null) TextButton({ images?.discard(); clip.open() },enabled = !run.inputBusy && !transferring) {
                 Text(s(R.string.clip_button))

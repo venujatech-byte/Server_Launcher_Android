@@ -254,6 +254,10 @@ internal class ViewerRun(
     fun click(x: UShort, y: UShort, button: UByte) { send { this.click(x,y,button) } }
     fun key(symbol: UInt) { send { press(symbol) } }
 
+    fun switchWindows(display: ViewerFrame) {
+        if (frame === display) send { this.switchWindows() }
+    }
+
     fun scroll(display: ViewerFrame, x: UShort, y: UShort, up: Boolean): Job? {
         if (frame !== display || x.toInt() >= display.width || y.toInt() >= display.height) return null
         return send { this.click(x,y,if (up) 4u else 5u) }

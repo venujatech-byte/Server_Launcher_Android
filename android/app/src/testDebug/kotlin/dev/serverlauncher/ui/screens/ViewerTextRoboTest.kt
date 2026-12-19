@@ -28,6 +28,8 @@ class ViewerTextRoboTest {
 
     private class Peer : DesktopViewer(NoHandle) {
         val gate = CompletableDeferred<Unit>()
+        val switchGate = CompletableDeferred<Unit>()
+        var switches = 0
         var supportsText = true
         override fun typingAvailable() = supportsText
         var sent = 0
@@ -49,6 +51,10 @@ class ViewerTextRoboTest {
             sent++
             bytes = text
             gate.await()
+        }
+        override suspend fun switchWindows() {
+            switches++
+            switchGate.await()
         }
         override suspend fun press(keysym: UInt) { other++ }
         override suspend fun click(x: UShort, y: UShort, button: UByte) { other++ }
@@ -116,6 +122,64 @@ class ViewerTextRoboTest {
         assertTrue(ssh.peer.bytes.all { it == 0.toByte() })
         run.text("new line")
         assertEquals(1,ssh.peer.sent)
+    }
+
+    @Test fun switchWindowsRequiresOneExplicitSendAndNoTextCapability() = withRun(supportsText = false) { run,ssh ->
+        val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        var open by mutableStateOf(true)
+        try {
+            owner.get().setContent {
+                LauncherTheme {
+                    if (open) VncPanel(run,"server.test:22","test pin",{}) { open = false }
+                }
+            }
+            ui.waitForIdle()
+            ShadowDialog.getLatestDialog()?.window?.decorView?.dispatchWindowFocusChanged(true)
+            ui.waitForIdle()
+            fun button(label: String) = ui.onNode(hasText(label) and hasClickAction())
+            fun press(label: String) { button(label).performClick(); ui.waitForIdle() }
+            ui.onNodeWithText("Type text").assertDoesNotExist()
+            press("Send keys")
+            ui.onNodeWithText("Switch windows").assertIsDisplayed()
+            assertEquals(0,ssh.peer.switches)
+            press("Cancel")
+            assertEquals(0,ssh.peer.switches)
+            press("Send keys")
+            press("Send Alt + Tab")
+            assertEquals(1,ssh.peer.switches)
+            assertTrue(run.inputBusy)
+            button("Send keys").assertIsNotEnabled()
+            ui.onNodeWithText("Send Alt + Tab").assertDoesNotExist()
+            ssh.peer.switchGate.complete(Unit)
+            ui.waitForIdle()
+            assertFalse(run.inputBusy)
+            press("Send keys")
+            owner.pause()
+            ui.waitForIdle()
+            assertFalse(open)
+            ui.onNodeWithText("Send Alt + Tab").assertDoesNotExist()
+            assertEquals(1,ssh.peer.switches)
+            assertEquals(0,ssh.peer.other)
+            assertEquals(0,ssh.peer.sent)
+        } finally {
+            if (open) owner.pause()
+            owner.stop().destroy()
+        }
+    }
+
+    @Test fun switchWindowsRejectsViewOnlyAndStaleViewer() {
+        withRun(false) { run,ssh ->
+            run.switchWindows(checkNotNull(run.frame))
+            assertEquals(0,ssh.peer.switches)
+        }
+        withRun { run,ssh ->
+            val display = checkNotNull(run.frame)
+            ssh.valid = false
+            run.switchWindows(display)
+            run.close()
+            run.switchWindows(display)
+            assertEquals(0,ssh.peer.switches)
+        }
     }
 
     @Test fun protectedDraftWaitsForExplicitSendAndDiscardsOnPause() = withRun { run,ssh ->

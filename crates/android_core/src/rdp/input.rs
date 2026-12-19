@@ -39,6 +39,12 @@ pub(super) fn encode(input: Input) -> Result<Vec<u8>> {
                 _ => return Err(Failed),
             }
         }
+        Input::SwitchWindows => vec![
+            Event::KeyboardEvent(Key::empty(), 0x38),
+            Event::KeyboardEvent(Key::empty(), 0x0f),
+            Event::KeyboardEvent(Key::RELEASE, 0x0f),
+            Event::KeyboardEvent(Key::RELEASE, 0x38),
+        ],
         Input::Press(key @ 32..=126) => vec![
             Event::UnicodeKeyboardEvent(Key::empty(), key as u16),
             Event::UnicodeKeyboardEvent(Key::RELEASE, key as u16),

@@ -198,6 +198,15 @@ fn input_uses_one_paired_message_and_rejects_unknown_keys() {
         ]
     );
     assert!(input::encode(Input::Press(0xffe1)).is_err());
+    assert_eq!(
+        events(Input::SwitchWindows).input_events(),
+        &[
+            Event::KeyboardEvent(Key::empty(), 0x38),
+            Event::KeyboardEvent(Key::empty(), 0x0f),
+            Event::KeyboardEvent(Key::RELEASE, 0x0f),
+            Event::KeyboardEvent(Key::RELEASE, 0x38),
+        ]
+    );
     let mouse = |button| events(Input::Click { x: 7, y: 2, button });
     assert!(
         matches!(mouse(3).input_events(), [Event::MouseEvent(m), Event::MouseEvent(d), Event::MouseEvent(u)]
@@ -260,7 +269,9 @@ async fn actual_bitmap_decode_preserves_stride_colour_and_input_during_a_pending
     let (viewer, mut peer, _retire) = viewer(true);
     let peer_work = async {
         viewer.clone().press(65).await.unwrap();
-        let expected = input::encode(Input::Press(65)).unwrap();
+        viewer.clone().switch_windows().await.unwrap();
+        let mut expected = input::encode(Input::Press(65)).unwrap();
+        expected.extend(input::encode(Input::SwitchWindows).unwrap());
         let mut recv = vec![0; expected.len()];
         peer.read_exact(&mut recv).await.unwrap();
         assert_eq!(recv, expected);
@@ -287,6 +298,10 @@ async fn view_only_idle_partial_and_retirement_never_send_input() {
         Err(Permission)
     ));
     assert!(matches!(viewer.clone().press(65).await, Err(Permission)));
+    assert!(matches!(
+        viewer.clone().switch_windows().await,
+        Err(Permission)
+    ));
     assert!(matches!(
         viewer.clone().type_text(b"a".to_vec()).await,
         Err(Permission)

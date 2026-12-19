@@ -128,12 +128,20 @@ async fn still_frame_wait_does_not_block_paired_deliberate_input() {
     assert!(viewer.clone().press(0xffe3).await.is_err()); // No held Ctrl.
     viewer.clone().click(15, 7, 3).await.unwrap();
     viewer.clone().press(0xff0d).await.unwrap();
-    let mut actions = [0; 28];
+    viewer.clone().switch_windows().await.unwrap();
+    let mut actions = [0; 60];
     peer.read_exact(&mut actions).await.unwrap();
     assert_eq!(&actions[..12], &[5, 4, 0, 15, 0, 7, 5, 0, 0, 15, 0, 7]);
     assert_eq!(
-        &actions[12..],
+        &actions[12..28],
         &[4, 1, 0, 0, 0, 0, 255, 13, 4, 0, 0, 0, 0, 0, 255, 13]
+    );
+    assert_eq!(
+        &actions[28..],
+        &[
+            4, 1, 0, 0, 0, 0, 255, 233, 4, 1, 0, 0, 0, 0, 255, 9, 4, 0, 0, 0, 0, 0, 255, 9, 4, 0,
+            0, 0, 0, 0, 255, 233,
+        ]
     );
     peer.write_all(FRAME).await.unwrap();
     let rects = poll.await.unwrap().unwrap();
@@ -156,6 +164,10 @@ async fn idle_bell_and_cut_text_do_not_resend_or_enable_input() {
         Err(Permission)
     ));
     assert!(matches!(viewer.clone().press(65).await, Err(Permission)));
+    assert!(matches!(
+        viewer.clone().switch_windows().await,
+        Err(Permission)
+    ));
     assert!(matches!(
         viewer.clone().type_text(b"a".to_vec()).await,
         Err(Permission)

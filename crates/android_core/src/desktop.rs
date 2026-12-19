@@ -80,6 +80,7 @@ pub(crate) enum Controls {
 pub(crate) enum Input {
     Click { x: u16, y: u16, button: u8 },
     Press(u32),
+    SwitchWindows,
     Text(Zeroizing<Vec<char>>),
 }
 pub(crate) type Event = (Input, Reply<()>);
@@ -383,7 +384,7 @@ impl DesktopViewer {
         self.exchange(&self.frames, |reply| reply).await
     }
 
-    // Emit only paired events. No held modifiers, hooks, clipboard or recording.
+    // Emit only paired events. No latched modifiers, key hooks or recording.
     pub async fn click(self: Arc<Self>, x: u16, y: u16, button: u8) -> Result<()> {
         if x >= self.width() || y >= self.height() || !matches!(button, 1 | 3 | 4 | 5) {
             return Err(Failed);
@@ -397,6 +398,11 @@ impl DesktopViewer {
             return Err(Failed);
         }
         self.send_input(Input::Press(keysym)).await
+    }
+
+    /// One fixed chord, available with keyboard control even without text typing.
+    pub async fn switch_windows(self: Arc<Self>) -> Result<()> {
+        self.send_input(Input::SwitchWindows).await
     }
 
     // Explicit one-shot text, never a paste or a submit. Validate every

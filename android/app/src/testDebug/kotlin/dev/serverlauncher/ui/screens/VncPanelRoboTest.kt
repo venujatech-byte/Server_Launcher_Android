@@ -187,6 +187,7 @@ class VncPanelRoboTest {
                 press("Disconnect")
             } else {
                 ui.onNodeWithText("Enter").assertDoesNotExist()
+                ui.onNodeWithText("Send keys").assertDoesNotExist()
                 run.key(0xff0du)
                 assertEquals(0,ssh.peer.clicks)
                 assertEquals(0,ssh.peer.keys)

@@ -207,6 +207,12 @@ impl Input {
                 vec![5, 1 << (button - 1), a, b, c, d, 5, 0, a, b, c, d]
             }
             Self::Press(keysym) => key(keysym).to_vec(),
+            Self::SwitchWindows => vec![
+                4, 1, 0, 0, 0, 0, 0xff, 0xe9, // Left Alt make.
+                4, 1, 0, 0, 0, 0, 0xff, 0x09, // Tab make.
+                4, 0, 0, 0, 0, 0, 0xff, 0x09, // Tab break.
+                4, 0, 0, 0, 0, 0, 0xff, 0xe9, // Left Alt break.
+            ],
             Self::Text(chars) => {
                 let mut bytes = Vec::with_capacity(16 * chars.len());
                 for &ch in chars.iter() {

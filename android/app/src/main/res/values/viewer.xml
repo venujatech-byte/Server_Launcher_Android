@@ -18,5 +18,10 @@
     <string name="viewer_missing">No compatible external viewer found. A separate app is not needed for the built-in viewer over SSH.</string>
     <string name="viewer_confirm">Open %1$s in a viewer?</string>
     <string name="viewer_disclose">Select a trusted app by package name. Check the endpoint and security settings there before signing in. Some viewers ignore link options.</string>
+    <string name="viewer_keys">Send keys</string>
+    <string name="viewer_keys_switch">Switch windows</string>
+    <string name="viewer_keys_target">Sends the shortcut to the remote desktop, not this phone.</string>
+    <string name="viewer_keys_send">Send Alt + Tab</string>
+    <string name="viewer_keys_cancel">Cancel</string>
     <string name="viewer_changed">The viewer is no longer available. Choose an app again.</string>
 </resources>
