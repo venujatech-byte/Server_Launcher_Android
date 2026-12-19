@@ -28,11 +28,25 @@ class DockerJobsTest {
 
     @Test fun recheckUsesOnlyTheApprovedTagOnAnUnknownOrdinaryBuild() {
         val job = EngineJob(EngineChange.Build, 1L, ExecutionOutput(), "fixture:v1")
-        assertEquals("fixture:v1", job.uncertainBuildTag)
-        assertNull(job.copy(result = ExecutionOutput(exitCode = 0)).uncertainBuildTag)
-        assertNull(job.copy(result = ExecutionOutput(exitCode = 1)).uncertainBuildTag)
-        assertNull(job.copy(action = EngineChange.Pull).uncertainBuildTag)
-        assertNull(job.copy(reviewedBuildTag = null).uncertainBuildTag)
+        assertEquals("fixture:v1", job.uncertainImageTag)
+        assertNull(job.copy(result = ExecutionOutput(exitCode = 0)).uncertainImageTag)
+        assertNull(job.copy(result = ExecutionOutput(exitCode = 1)).uncertainImageTag)
+        assertNull(job.copy(action = EngineChange.Pull).uncertainImageTag)
+        assertNull(job.copy(reviewedBuildTag = null).uncertainImageTag)
+    }
+
+    @Test fun unknownPullKeepsOnlyTheExactExplicitTagChosenInReview() {
+        val selected = "registry.example:5000/team/demo:next"
+        val pull = EngineJob(EngineChange.Pull, 1L, ExecutionOutput(), reviewedPullTag = selected)
+        assertEquals(selected, pull.uncertainImageTag)
+        assertNull(pull.copy(result = ExecutionOutput(exitCode = 0)).uncertainImageTag)
+        assertNull(pull.copy(result = ExecutionOutput(exitCode = 1)).uncertainImageTag)
+        assertNull(pull.copy(action = EngineChange.Load).uncertainImageTag)
+        assertEquals("alpine:3.20", explicitReviewedPullTag("alpine:3.20"))
+        for (notReviewed in listOf("alpine","registry.example:5000/team/demo","alpine:",
+            "repo@sha256:" + "a".repeat(64),"sha256:" + "a".repeat(64),"repo:bad tag","repo::tag","/demo:1\n"))
+            assertNull(explicitReviewedPullTag(notReviewed))
+        assertNull(pull.copy(reviewedPullTag = "alpine").uncertainImageTag)
     }
 
     @Test fun stoppingAnOwnedWatchPreservesOnlyItsBoundedOutputAndCannotClaimAnExit() {

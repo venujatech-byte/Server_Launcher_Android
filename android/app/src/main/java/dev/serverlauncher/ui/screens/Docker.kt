@@ -128,13 +128,15 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?, builds:
         actions = false
         buildForm = false
         imageForm = false
-        val job = EngineJob(operation, System.currentTimeMillis(), output, approvedTag)
+        val job = EngineJob(operation, System.currentTimeMillis(), output,
+            reviewedBuildTag = approvedTag.takeIf { operation == EngineChange.Build },
+            reviewedPullTag = approvedTag.takeIf { operation == EngineChange.Pull })
         if (a.connection?.updateDockerJobs(session, job) == true) openReceipt(job)
     }
     val receipt = showing?.takeIf { selected -> jobs.any { it === selected } }
     if (receipt != null) return DockerJobDetails(name, receipt, reconciliation = {
-        val tag = receipt.uncertainBuildTag
-        if (tag != null && session != null) DockerBuildImageCheck(tag, session) {
+        val tag = receipt.uncertainImageTag
+        if (tag != null && session != null) DockerImageTagCheck(tag, session, receipt.action == EngineChange.Pull) {
             !a.preview && !a.covered && a.verifiedSession === session && showing === receipt &&
                 a.connection?.dockerJobs.orEmpty().any { it === receipt }
         }

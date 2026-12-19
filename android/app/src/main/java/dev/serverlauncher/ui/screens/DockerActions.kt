@@ -97,7 +97,11 @@ private fun DockerForm(
     ScreenScaffold(s(action.label), name, close, actions = {
         if (action != EngineChange.Inspect) BottomActions(s(R.string.engine_review), {
             val approved = draft
-            val approvedTag = approved.second.takeIf { approved.operation == EngineChange.Build }
+            val approvedTag = when (approved.operation) {
+                EngineChange.Build -> approved.second
+                EngineChange.Pull -> explicitReviewedPullTag(approved.first)
+                else -> null
+            }
             val next = if (action == EngineChange.NewContainerFromImage) selectedImageCreate(a, approved)
                 else remoteRequest(a, ActivityKind.Docker, action.note, approved::prepare)
             if (next != null) request = next to approvedTag

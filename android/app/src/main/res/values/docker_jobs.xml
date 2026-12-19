@@ -35,6 +35,7 @@
     <string name="engine_waiting_output">Waiting for reported output…</string>
     <string name="engine_build_recheck_tag">Image tag · %1$s</string>
     <string name="engine_build_recheck_note">Check what this tag points to now. A match does not confirm that this build created it.</string>
+    <string name="engine_pull_recheck_note">Check this tag on the same engine. Finding a local image does not prove that this pull finished or stopped.</string>
     <string name="engine_build_recheck">Recheck engine state</string>
     <string name="engine_build_recheck_wait">Checking engine…</string>
     <string name="engine_build_recheck_id">Current local image ID</string>

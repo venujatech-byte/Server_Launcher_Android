@@ -22,10 +22,10 @@ import uniffi.server_launcher_core.Session
 
 /** Same reviewed tag and current SSH connection. Never re-run or rewrite the job's status. */
 @Composable
-internal fun DockerBuildImageCheck(tag: String, owner: Session, ownsJob: () -> Boolean) {
+internal fun DockerImageTagCheck(tag: String, owner: Session, pull: Boolean, ownsJob: () -> Boolean) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
-    val check = remember(tag, owner, lifecycle) { DockerBuildRecheck() }
+    val check = remember(tag, owner, pull, lifecycle) { DockerBuildRecheck() }
     val current by rememberUpdatedState(ownsJob)
     var readJob by remember(check) { mutableStateOf<Job?>(null) }
     var checking by remember(check) { mutableStateOf(false) }
@@ -58,7 +58,8 @@ internal fun DockerBuildImageCheck(tag: String, owner: Session, ownsJob: () -> B
     Card {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(s(R.string.engine_build_recheck_tag, tag), color = Ink, style = Label)
-            Text(s(R.string.engine_build_recheck_note), color = Muted, style = Body)
+            Text(s(if (pull) R.string.engine_pull_recheck_note else R.string.engine_build_recheck_note),
+                color = Muted, style = Body)
             TextButton(onClick = {
                 val ticket = check.begin(ownsView()) ?: return@TextButton
                 checking = true

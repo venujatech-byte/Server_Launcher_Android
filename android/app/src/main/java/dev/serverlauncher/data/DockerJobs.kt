@@ -5,8 +5,13 @@ import uniffi.server_launcher_core.DockerStep
 
 internal data class EngineJob(
     val action: EngineChange, val finished: Long, val result: ExecutionOutput, val reviewedBuildTag: String? = null,
+    val reviewedPullTag: String? = null,
 ) {
-    val uncertainBuildTag get() = reviewedBuildTag.takeIf { action == EngineChange.Build && result.exitCode == null }
+    val uncertainImageTag get() = if (result.exitCode != null) null else when (action) {
+        EngineChange.Build -> reviewedBuildTag
+        EngineChange.Pull -> reviewedPullTag?.let(::explicitReviewedPullTag)
+        else -> null
+    }
     val length get() = result.stdout.length + result.stderr.length
     fun combined(): String = when {
         result.stdout.isEmpty() -> result.stderr
@@ -15,6 +20,26 @@ internal data class EngineJob(
         else -> result.stdout + "\n" + result.stderr
     }
 }
+
+/**
+ * Reconciliation only knows explicit tags; never infer :latest or pass an image ID to the inspector.
+ * The native plan and native inspector still independently validate the exact repository grammar.
+ */
+internal fun explicitReviewedPullTag(text: String): String? {
+    if (text.length !in 3..384 || text.startsWith('/') || "//" in text ||
+        text.any { !(it.isAsciiLetterOrDigit() || it in "./_:-") }) return null
+    val nameAndTag = text.substringAfterLast('/')
+    val name = nameAndTag.substringBefore(':', "")
+    val tag = nameAndTag.substringAfter(':', "")
+    if (name.isEmpty() || tag.length !in 1..128 || !tag.first().isAsciiLetterOrDigit() && tag.first() != '_' ||
+        tag.any { !(it.isAsciiLetterOrDigit() || it in "_.-") }) return null
+    // A hex SHA-256 identifier can be resolved as an image ID rather than a repository tag.
+    if (name.equals("sha256", true) && '/' !in text && tag.length == 64 &&
+        tag.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
+    return text
+}
+
+private fun Char.isAsciiLetterOrDigit() = this in 'a'..'z' || this in 'A'..'Z' || this in '0'..'9'
 
 /** A progress snapshot can become a partial receipt, never proof of exit or cancellation. */
 internal fun watchedDockerOutput(snapshot: DockerProgress?, ownsObservation: Boolean): ExecutionOutput {
