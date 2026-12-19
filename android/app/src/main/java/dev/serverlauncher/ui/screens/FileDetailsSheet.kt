@@ -26,7 +26,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.serverlauncher.R
+import dev.serverlauncher.data.FileDetailsType
 import dev.serverlauncher.data.childPath
+import dev.serverlauncher.data.fileDetailsType
+import dev.serverlauncher.data.fileModeDisplay
 import dev.serverlauncher.data.readableOutput
 import dev.serverlauncher.ui.kit.BottomActions
 import dev.serverlauncher.ui.kit.Card
@@ -38,6 +41,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import uniffi.server_launcher_core.EntryKind
+import uniffi.server_launcher_core.RemoteEntry
 
 private val shortcuts = listOf(ExplorerAction.Preview,ExplorerAction.Copy,ExplorerAction.Cut,
     ExplorerAction.Rename,ExplorerAction.Compress,ExplorerAction.Permissions)
@@ -109,14 +113,7 @@ internal fun FileDetailsSheet(
                             is TextPreview.Failure -> Text(s(output.message),style = Body,color = Red)
                         }
                     } else {
-                        Card(color = Secondary,radius = 14) {
-                            Column(Modifier.padding(vertical = 8.dp,horizontal = 14.dp),verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                FileFact(s(R.string.file_size),fileSize(entry.size))
-                                FileFact(s(R.string.file_permissions),entry.permissions?.toString(8) ?: "–")
-                                FileFact(s(R.string.file_owner),"${entry.owner ?: "–"} / ${entry.group ?: "–"}")
-                                FileFact(s(R.string.file_modified),modified ?: "–")
-                            }
-                        }
+                        FileMetadataFacts(entry,modified)
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             shortcuts.chunked(columns).forEach { row ->
                                 Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -161,10 +158,35 @@ internal fun FileDetailsSheet(
 }
 
 @Composable
-private fun FileFact(label: String,value: String) {
+internal fun FileMetadataFacts(entry: RemoteEntry,modified: String?) {
+    val kind = when (fileDetailsType(entry.kind,entry.name)) {
+        FileDetailsType.Regular -> R.string.file_metadata_regular
+        FileDetailsType.MarkdownByName -> R.string.file_metadata_markdown
+        FileDetailsType.Directory -> R.string.file_metadata_directory
+        FileDetailsType.Symlink -> R.string.file_metadata_link
+        FileDetailsType.Unspecified -> R.string.file_metadata_other
+    }
+    val mode = fileModeDisplay(entry.permissions)
+    Card(color = Secondary,radius = 14) {
+        Column(Modifier.padding(vertical = 8.dp,horizontal = 14.dp),verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            FileFact(s(R.string.file_metadata_type),s(kind))
+            FileFact(s(R.string.file_size),fileSize(entry.size))
+            FileFact(s(R.string.file_owner),"${entry.owner ?: "–"} / ${entry.group ?: "–"}")
+            FileFact(s(R.string.file_metadata_permissions),mode?.symbolic ?: s(R.string.file_metadata_unavailable),
+                mode?.let { s(R.string.file_metadata_mode,it.octal) })
+            FileFact(s(R.string.file_modified),modified ?: "–")
+        }
+    }
+}
+
+@Composable
+private fun FileFact(label: String,value: String,detail: String? = null) {
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),verticalAlignment = Alignment.CenterVertically) {
         Text(label,Modifier.weight(1f),style = Body,color = Muted)
-        Text(value,Modifier.weight(1f),style = Body,color = Ink,textAlign = TextAlign.End)
+        Column(Modifier.weight(1f),horizontalAlignment = Alignment.End) {
+            Text(value,style = if (detail == null) Body else Mono,color = Ink,textAlign = TextAlign.End)
+            detail?.let { Text(it,style = Small,color = Muted,textAlign = TextAlign.End) }
+        }
     }
 }

@@ -45,6 +45,15 @@
     <string name="file_phone_partial">Showing up to 512 entries. Some names, duplicate IDs or virtual documents were skipped.</string>
     <string name="file_phone_select">Choose documents</string>
     <string name="file_info">File details</string>
+    <string name="file_metadata_type">Type</string>
+    <string name="file_metadata_regular">Regular file</string>
+    <string name="file_metadata_markdown">Markdown (by filename)</string>
+    <string name="file_metadata_directory">Folder</string>
+    <string name="file_metadata_link">Symbolic link</string>
+    <string name="file_metadata_other">Other or not reported</string>
+    <string name="file_metadata_permissions">Permissions</string>
+    <string name="file_metadata_unavailable">Unavailable</string>
+    <string name="file_metadata_mode">Mode %1$s</string>
     <string name="file_size">Size</string>
     <string name="file_permissions">Mode</string>
     <string name="file_owner">Owner / group</string>
