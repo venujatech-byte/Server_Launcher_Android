@@ -93,4 +93,11 @@
     <string name="manager_history_unconfirmed">Unconfirmed</string>
     <string name="manager_no_changes">No manager changes recorded</string>
     <string name="manager_no_changes_hint">The latest reviewed change in this visit can appear here. This is not a permanent audit history.</string>
+    <string name="manager_vnc_boot_title">Startup unit files</string>
+    <string name="manager_vnc_boot_scope">Checks explicit enablement of known TigerVNC system units. It does not check user units, manual sessions, custom services, or dependency-triggered starts.</string>
+    <string name="manager_vnc_boot_check">Check startup units</string>
+    <string name="manager_vnc_boot_none">No explicitly enabled matching system instances were reported. This does not establish removal eligibility.</string>
+    <string name="manager_vnc_boot_unknown">Startup enablement could not be checked.</string>
+    <string name="manager_vnc_boot_runtime">%1$s · Enabled for this boot</string>
+    <string name="manager_vnc_boot_enabled">%1$s · Enabled persistently</string>
 </resources>

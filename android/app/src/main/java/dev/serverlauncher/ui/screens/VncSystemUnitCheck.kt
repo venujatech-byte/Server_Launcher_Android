@@ -30,6 +30,7 @@ internal fun VncRemovalEvidence(a: Actions, installed: Boolean?, canCheckUnits: 
                 VncSystemUnits.UNKNOWN -> R.string.manager_vnc_units_unknown
             }
         } else Text(s(R.string.not_checked),style = Body,color = Muted)
+        VncBootUnitCheck(a,canCheckUnits,currentScope)
         Text(s(R.string.manager_vnc_removal_unavailable),style = Body,color = Muted)
     }
 }

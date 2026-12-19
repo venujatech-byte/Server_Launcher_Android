@@ -69,6 +69,8 @@ class DesktopServiceManagerRoboTest {
         exercise(rdp = false, vncSystemCheck = true)
     @Test fun vncStartRequirementsUseExactlyTheSelectedDisplayAndAreRetiredOnTabChange() =
         exercise(rdp = false, chosenVncPort = 5907u, vncReadiness = true)
+    @Test fun vncStartupUnitEvidenceIsExplicitAndIndependentOfRunningUnits() =
+        exercise(rdp = false,vncBootCheck = true)
     @Test fun vncPasswordTestNeedsAnExplicitMaskedReviewAndClearsItOnFocusLoss() =
         exercise(rdp = false, login = true)
     @Test fun tigerVncShowsObservedPackageWithoutInventingAServiceOrHandshake() =
@@ -123,6 +125,7 @@ class DesktopServiceManagerRoboTest {
         checkRelocation: Boolean = false, chosenVncPort: UShort? = null, vncSystemCheck: Boolean = false,
         openStarted: Boolean = false, retireStarted: Boolean = false, transportUnavailable: Boolean = false,
         vncReadiness: Boolean = false, xorgBackend: Boolean = false, xrdpJournal: Boolean = false,
+        vncBootCheck: Boolean = false,
     ) {
         val libraryOverride = "uniffi.component.server_launcher_core.libraryOverride"
         val path = System.getenv("LAUNCHER_HOST_CORE")
@@ -158,6 +161,8 @@ class DesktopServiceManagerRoboTest {
         var heldJournal: CompletableDeferred<XrdpJournalSnapshot>? = null
         var vncUnitReads = 0
         var heldVncUnits: CompletableDeferred<VncSystemUnits>? = null
+        var bootReads = 0
+        var heldBoot: CompletableDeferred<List<VncBootUnit>?>? = null
         var readinessReads = 0
         var heldReadiness: CompletableDeferred<VncStartReadiness>? = null
         val preparations = AtomicInteger()
@@ -225,6 +230,13 @@ class DesktopServiceManagerRoboTest {
                 check(vncSystemCheck && !rdp)
                 vncUnitReads++
                 val held = heldVncUnits ?: return VncSystemUnits.ACTIVE_OR_CHANGING
+                return withContext(NonCancellable) { held.await() }
+            }
+            override suspend fun vncBootUnits(): List<VncBootUnit>? {
+                check(vncBootCheck && !rdp)
+                bootReads++
+                val held = heldBoot ?: return listOf(VncBootUnit("tigervncserver@:8.service",false),
+                    VncBootUnit("vncserver@:9.service",true))
                 return withContext(NonCancellable) { held.await() }
             }
             override suspend fun vncStartReadiness(display: UByte): VncStartReadiness {
@@ -470,6 +482,33 @@ class DesktopServiceManagerRoboTest {
                 assertEquals(0,unitFileReads)
                 assertEquals(0,checks)
                 assertTrue(xrdpPrepared.isEmpty())
+                return
+            }
+            if (vncBootCheck) {
+                val check = text(R.string.manager_vnc_boot_check)
+                val persistent = activity.getString(R.string.manager_vnc_boot_enabled,"tigervncserver@:8.service")
+                val runtime = activity.getString(R.string.manager_vnc_boot_runtime,"vncserver@:9.service")
+                ui.onNodeWithText(check).assertDoesNotExist()
+                tab(R.string.manager_setup)
+                assertEquals(0,bootReads)
+                assertEquals(0,vncUnitReads)
+                press(check)
+                ui.onNodeWithText(persistent).performScrollTo().assertIsDisplayed()
+                ui.onNodeWithText(runtime).performScrollTo().assertIsDisplayed()
+                assertEquals(1,bootReads)
+                val old = CompletableDeferred<List<VncBootUnit>?>()
+                ui.runOnIdle { heldBoot = old }
+                press(check)
+                ui.waitUntil(5_000) { bootReads == 2 }
+                tab(R.string.manager_host)
+                tab(R.string.manager_setup)
+                ui.runOnIdle { old.complete(emptyList()) }
+                settle()
+                ui.onNodeWithText(text(R.string.manager_vnc_boot_none)).assertDoesNotExist()
+                ui.onNodeWithText(persistent).assertDoesNotExist()
+                assertEquals(0,vncUnitReads)
+                assertEquals(0,preparations.get())
+                assertEquals(0,starts)
                 return
             }
             if (vncReadiness) {

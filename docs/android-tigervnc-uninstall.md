@@ -1,6 +1,6 @@
 # TigerVNC removal gate on Android
 
-Android can report a healthy installed dpkg record for Debian’s standalone server package, listener evidence for the selected TCP port, and whether the system manager reports active or changing units under two known template names. These do not identify who installed the package. A negative system-unit check does not cover enabled-but-inactive services, user units, customized names, manual sessions or non-default transports. The reviewed Start action's loopback listener receipt is process evidence, not package ownership. No uninstall or package-manager simulation is offered.
+Android can report a healthy installed dpkg record for Debian’s standalone server package, listener evidence for the selected TCP port, and whether the system manager reports active or changing units under two known template names. These do not identify who installed the package. A separate Check startup units action reports explicitly enabled matching system instances, including runtime-only enablement, without changing any unit. A negative result does not cover dependency-triggered starts, user units, customized names, manual sessions or non-default transports. The reviewed Start action's loopback listener receipt is process evidence, not package ownership. No uninstall or package-manager simulation is offered.
 
 ## Linux parity and boundaries
 
