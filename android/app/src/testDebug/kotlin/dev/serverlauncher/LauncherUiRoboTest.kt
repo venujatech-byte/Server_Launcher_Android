@@ -111,6 +111,24 @@ class LauncherUiRoboTest {
         expect("Add server")
     }
 
+    @Test fun addServerKeepsDraftAcrossRealEditorTabsAndDoesNotOfferUnsavedOptions() {
+        host.setContent { Fixtures(Page.Servers) }
+        press("Add server")
+        ui.onNode(hasContentDescription("Display name") and hasSetTextAction()).performTextReplacement("Fixture draft")
+        press("Options")
+        expect("Save the server before editing its project options.")
+        ui.onNodeWithText("Save server").assertDoesNotExist()
+        ui.onNodeWithText("Restart on failure").assertDoesNotExist()
+        press("Back to Basics")
+        ui.onNode(hasContentDescription("Display name") and hasSetTextAction()).assertTextEquals("Fixture draft")
+        press("Launch")
+        expect("Launch settings")
+        ui.onNode(hasContentDescription("Command to send") and hasSetTextAction()).assertTextEquals("npm run dev")
+        press("Cancel")
+        ui.onNodeWithText("Fixture draft").assertDoesNotExist()
+        expect("Add server")
+    }
+
     @Test fun editingPortRetargetsLoopbackButNotASelectedNodeFile() {
         host.setContent { Fixtures(Page.Servers) }
         press("Add server")

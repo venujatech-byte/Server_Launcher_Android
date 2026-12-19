@@ -1,0 +1,16 @@
+<resources>
+    <string name="project_editor_options_tab">Options</string>
+    <string name="project_editor_launch_title">Launch settings</string>
+    <string name="project_editor_options_title">Project options</string>
+    <string name="project_editor_template">Launch template</string>
+    <string name="project_editor_custom_command">Custom command</string>
+    <string name="project_editor_command_type">Server type</string>
+    <string name="project_editor_command_value">Command</string>
+    <string name="project_editor_command_scope">Only the working directory and start command are used. This editor does not set environment variables, run before-stop hooks, or open a terminal automatically.</string>
+    <string name="project_editor_saved_first">Save the server before editing its project options.</string>
+    <string name="project_editor_separate_settings">Options are saved separately from Basics and Launch.</string>
+    <string name="project_editor_settings_target">Editing options for saved project %1$s (port %2$d). Unsaved Basics and Launch changes are not applied.</string>
+    <string name="project_editor_open_settings">Edit saved options</string>
+    <string name="project_editor_options_unavailable">Saved options aren’t available here. Return to the saved server and try again.</string>
+    <string name="project_editor_options_back">Back to Basics</string>
+</resources>
