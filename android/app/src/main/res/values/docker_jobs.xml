@@ -39,4 +39,22 @@
     <string name="engine_build_follow_latest">Follow latest</string>
     <string name="engine_build_follow_hint">Jump to new captured output. Scroll to pause.</string>
     <string name="engine_build_follow_paused">Showing the paused snapshot. Turn on to jump to the latest output.</string>
+    <string name="engine_builds">Builds</string>
+    <string name="engine_build_new">New build</string>
+    <string name="engine_builds_scope">This list shows build results captured in this SSH session. Watch active builds in the live build view.</string>
+    <string name="engine_builds_offline">Connect by SSH to start a build. Build results from earlier sessions are not retained here.</string>
+    <string name="engine_build_an_image">Build an image</string>
+    <string name="engine_build_from_file">Dockerfile</string>
+    <string name="engine_build_from_file_note">Review and build from a Dockerfile on this host</string>
+    <string name="engine_build_recipe_note">Generate Dockerfile and Compose templates</string>
+    <string name="engine_build_projects">Projects</string>
+    <string name="engine_build_projects_note">Find Docker tools for a saved server</string>
+    <string name="engine_builds_recent">Recent builds</string>
+    <string name="engine_all_jobs">All jobs</string>
+    <string name="engine_builds_empty">No build results captured in this session yet.</string>
+    <string name="engine_builds_offline_empty">No results from a current SSH session.</string>
+    <string name="engine_builds_no_match">No build results match this status.</string>
+    <string name="engine_build_succeeded">Succeeded</string>
+    <string name="engine_build_failed">Failed</string>
+    <string name="engine_build_unknown">Unknown</string>
 </resources>

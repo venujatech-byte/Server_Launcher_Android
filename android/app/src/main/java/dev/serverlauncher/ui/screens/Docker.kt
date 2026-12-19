@@ -35,6 +35,7 @@ import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.nav.LocalManagedSshPending
+import dev.serverlauncher.ui.nav.Page
 import dev.serverlauncher.ui.theme.*
 import uniffi.server_launcher_core.PanelRow
 import uniffi.server_launcher_core.Session
@@ -74,11 +75,13 @@ private val EnginePage.icon: Int get() = when (this) {
 @Composable
 fun Docker(a: Actions, name: String) {
     val session = a.verifiedSession
-    key(a.workspace, session) { DockerWorkspace(a, name, session) }
+    // Retain the Builds landing, not its receipts or draft, if this route disconnects.
+    var builds by remember(a.workspace) { mutableStateOf(false) }
+    key(a.workspace, session) { DockerWorkspace(a, name, session, builds) { builds = it } }
 }
 
 @Composable
-private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
+private fun DockerWorkspace(a: Actions, name: String, session: Session?, builds: Boolean, showBuilds: (Boolean) -> Unit) {
     val online = session != null
     val path = remember { mutableStateListOf(EngineLocation()) }
     val current = path.last()
@@ -96,11 +99,34 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
     val openRecipe: @Composable () -> Unit = {
         ListRow(R.drawable.ic_file_text, s(R.string.recipe_title), s(R.string.recipe_stack), Tone.Info, { recipe = true })
     }
+    val openBuilds: @Composable () -> Unit = {
+        ListRow(R.drawable.ic_boxes, s(R.string.engine_builds), s(R.string.engine_builds_recent),
+            Tone.Info, { pageVisit++; showBuilds(true) })
+    }
     var actions by remember { mutableStateOf(false) }
-    val jobs = if (online) a.connection?.dockerJobs.orEmpty() else emptyList()
+    val tracked = online && !a.covered && !a.preview
+    val jobs = if (tracked) a.connection?.dockerJobs.orEmpty() else emptyList()
     var history by remember { mutableStateOf(false) }
+    var buildForm by remember { mutableStateOf(false) }
     var showing by remember { mutableStateOf<EngineJob?>(null) }
-    val receipt = showing
+    LaunchedEffect(tracked) {
+        if (!tracked) {
+            buildForm = false
+            showing = null
+        }
+    }
+    fun openReceipt(receipt: EngineJob) {
+        if (tracked && a.verifiedSession === session && a.connection?.dockerJobs.orEmpty().any { it === receipt }) {
+            showing = receipt
+        }
+    }
+    fun finishJob(operation: EngineChange, output: ExecutionOutput, approvedTag: String?) {
+        actions = false
+        buildForm = false
+        val job = EngineJob(operation, System.currentTimeMillis(), output, approvedTag)
+        if (a.connection?.updateDockerJobs(session, job) == true) openReceipt(job)
+    }
+    val receipt = showing?.takeIf { selected -> jobs.any { it === selected } }
     if (receipt != null) return DockerJobDetails(name, receipt, reconciliation = {
         val tag = receipt.uncertainBuildTag
         if (tag != null && session != null) DockerBuildImageCheck(tag, session) {
@@ -108,14 +134,15 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
                 a.connection?.dockerJobs.orEmpty().any { it === receipt }
         }
     }) { showing = null }
-    if (history) return DockerJobHistory(name, jobs, { showing = it }, { a.connection?.updateDockerJobs(session, null) }) { history = false }
+    if (history) return DockerJobHistory(name, jobs, ::openReceipt,
+        { if (tracked) a.connection?.updateDockerJobs(session, null) }) { history = false }
+    if (buildForm && tracked) return DockerBuildForm(a, name, { buildForm = false }, ::finishJob)
+    if (builds) return DockerBuilds(name, tracked, jobs, ::openReceipt, { history = true },
+        { if (tracked && a.verifiedSession === session) buildForm = true }, { recipe = true },
+        { showBuilds(false); a.go(Page.Servers) }, { showBuilds(false) })
     if (page == EnginePage.Disk) return DockerDiskUsage(a, name, ::back)
     if (actions) return DockerActions(a, name, current, { actions = false },
-        { actions = false; visit(it) }, { operation, output, approvedTag ->
-            actions = false
-            val job = EngineJob(operation, System.currentTimeMillis(), output, approvedTag)
-            if (a.connection?.updateDockerJobs(session, job) == true) showing = job
-        })
+        { actions = false; visit(it) }, ::finishJob)
     if (page == EnginePage.Logs) SecureWindow()
     key(current) {
         var refresh by remember { mutableIntStateOf(0) }
@@ -154,7 +181,7 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     if (!LocalManagedSshPending.current)
                         WorkspaceNotice(s(R.string.docker_title), s(R.string.engine_ssh_hint))
-                    Rows { openRecipe() }
+                    Rows { openRecipe(); openBuilds() }
                     RemoteReadStatus(a, status)
                 }
                 return@ScreenScaffold
@@ -194,6 +221,7 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
                         }) { refresh++ }
                         Rows {
                             openRecipe()
+                            openBuilds()
                             ListRow(R.drawable.ic_list_tree, s(R.string.engine_jobs), s(R.string.engine_job_scope),
                                 Tone.Violet, { history = true }) { StatusChip(jobs.size.toString(), Tone.Violet, false) }
                         }

@@ -43,6 +43,11 @@ internal fun DockerActions(
 }
 
 @Composable
+internal fun DockerBuildForm(
+    a: Actions, name: String, back: () -> Unit, finished: (EngineChange, ExecutionOutput, String?) -> Unit,
+) = DockerForm(a, name, EngineLocation(), EngineChange.Build, back, {}, finished)
+
+@Composable
 private fun DockerForm(
     a: Actions, name: String, current: EngineLocation, action: EngineChange, close: () -> Unit,
     inspect: (EngineLocation) -> Unit, finished: (EngineChange, ExecutionOutput, String?) -> Unit
