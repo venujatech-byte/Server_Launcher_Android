@@ -31,6 +31,20 @@ internal class ShellAdmission {
     }
 }
 
+/** Native linkage is distinct from a refused tool or a denied PTY operation. */
+internal fun runLocalPtyCheck(
+    isolated: () -> Boolean, loadNative: () -> Unit, inspectNative: () -> Int,
+): ShellResult {
+    if (!isolated()) return ShellResult(ShellState.ToolUnavailable)
+    val stage = try {
+        loadNative()
+        if (!isolated()) return ShellResult(ShellState.ToolUnavailable)
+        inspectNative()
+    } catch (_: LinkageError) { return ShellResult(ShellState.PtyNativeUnavailable) }
+    catch (_: SecurityException) { return ShellResult(ShellState.ToolUnavailable) }
+    return ShellResult(ShellState.Finished,localPtyMessage(stage),if (stage == 3) 0 else 1)
+}
+
 /** Fixed diagnostic only: never returns a device path, descriptor or raw errno. */
 internal fun localPtyMessage(stage: Int): String = when (stage) {
     0 -> "The isolated process could not open a PTY master."

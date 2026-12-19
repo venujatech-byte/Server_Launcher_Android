@@ -264,6 +264,7 @@ private fun LocalConsoleStatus(result: ShellResult) {
         ShellState.ToolUnavailable -> s(R.string.local_console_tool_unavailable)
         ShellState.ToolFailed -> s(R.string.local_console_tool_failed)
         ShellState.ToolDeadline -> s(R.string.local_console_tool_timeout)
+        ShellState.PtyNativeUnavailable -> s(R.string.local_console_pty_native_unavailable)
         ShellState.Stopped -> s(R.string.local_console_stopped)
     }
     Text(text,style = Body,color = if (result.exitCode == 0) Ink else Orange,

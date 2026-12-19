@@ -49,6 +49,36 @@ class FixedShellRunTest {
         assertTrue(localPtyMessage(3).contains("No shell or package runtime was started"))
     }
 
+    @Test fun ptyNativeLinkageFailureIsNotAProcessDenialOrAnUnansweredRequest() {
+        val expected = ShellResult(ShellState.PtyNativeUnavailable)
+        val sensitiveDetail = "fixture native error must never be shown"
+        assertEquals(expected,runLocalPtyCheck({ true },{ throw UnsatisfiedLinkError(sensitiveDetail) }) {
+            error("Do not inspect after failed native loading")
+        })
+        assertEquals(expected,runLocalPtyCheck({ true },{}) { throw UnsatisfiedLinkError(sensitiveDetail) })
+        assertEquals(expected,shellReply(expected.state.replyCode,0,sensitiveDetail))
+        assertEquals(ShellResult(ShellState.ToolUnavailable),shellReply(2,0,sensitiveDetail))
+    }
+
+    @Test fun ptyStillRequiresIsolationAndReportsOnlyTheExistingNumberedPairStages() {
+        val unavailable = ShellResult(ShellState.ToolUnavailable)
+        var isolated = false
+        assertEquals(unavailable,runLocalPtyCheck({ isolated },{ error("Must not load outside isolation") }) {
+            error("Must not inspect outside isolation")
+        })
+        isolated = true
+        assertEquals(unavailable,runLocalPtyCheck({ isolated },{ isolated = false }) {
+            error("Must recheck isolation after loading")
+        })
+        assertEquals(unavailable,runLocalPtyCheck({ true },{ throw SecurityException("not an errno report") }) {
+            error("Must not inspect after a rejected load")
+        })
+        for (stage in -1..3) {
+            assertEquals(ShellResult(ShellState.Finished,localPtyMessage(stage),if (stage == 3) 0 else 1),
+                runLocalPtyCheck({ true },{}) { stage })
+        }
+    }
+
     @Test(timeout = 4_000) fun pipeProbeSendsTwoFixedLineRecordsAndReportsOnlyExpectedResponse() = runBlocking {
         val admission = ShellAdmission()
         assertNull(admission.claim(SHELL_CONSOLE,"pipe-check; id"))

@@ -56,16 +56,9 @@ class IsolatedShellService : Service() {
     @Keep
     private external fun inspectLocalPty(): Int
 
-    private fun ptyCheck(): ShellResult {
-        if (!isolated()) return ShellResult(ShellState.ToolUnavailable)
-        val stage = try {
-            System.loadLibrary("server_launcher_core")
-            if (!isolated()) return ShellResult(ShellState.ToolUnavailable)
-            inspectLocalPty()
-        } catch (_: LinkageError) { return ShellResult(ShellState.ToolUnavailable) }
-        catch (_: SecurityException) { return ShellResult(ShellState.ToolUnavailable) }
-        return ShellResult(ShellState.Finished,localPtyMessage(stage),if (stage == 3) 0 else 1)
-    }
+    private fun ptyCheck() = runLocalPtyCheck(
+        ::isolated, { System.loadLibrary("server_launcher_core") }, ::inspectLocalPty,
+    )
 
     private fun identity(): ShellResult {
         if (!isolated()) return ShellResult(ShellState.ToolUnavailable)

@@ -305,6 +305,27 @@ class PostVaultLocalConsoleRoboTest {
         verifyNoShareOrFallback()
     }
 
+    @Test fun reviewedPtyCheckDistinguishesNativeLinkageFromNoServiceReply() {
+        openConsole()
+        val native = R.string.local_console_pty_native_unavailable
+        val timeout = R.string.local_console_reply_timeout
+        listOf(ShellState.PtyNativeUnavailable to native,ShellState.ResponseDeadline to timeout)
+            .forEachIndexed { index, (state,label) ->
+                field.performTextReplacement("pty-check")
+                val approve = reviewDraft("pty-check")
+                assertEquals(index,lines.size)
+                ui.runOnIdle { approve(); approve() }
+                settle()
+                assertEquals(List(index + 1) { "pty-check" },lines)
+                ui.runOnIdle { finish(index,ShellResult(state)) }
+                settle()
+                marker(activity.getString(label)).assertIsDisplayed()
+                marker(activity.getString(if (label == native) timeout else native)).assertDoesNotExist()
+                marker(activity.getString(R.string.local_console_tool_unavailable)).assertDoesNotExist()
+            }
+        verifyNoShareOrFallback()
+    }
+
     @Test fun waitingTimedOutStoppedAndEmptyResultAreDistinctAfterIdReview() {
         openConsole()
         start()

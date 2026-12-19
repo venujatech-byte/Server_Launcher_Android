@@ -28,6 +28,7 @@
     <string name="local_console_tool_unavailable">Android could not start this command in isolation. No other shell was used.</string>
     <string name="local_console_tool_failed">The isolated service could not return the command output.</string>
     <string name="local_console_tool_timeout">The command took too long. Stopping it was requested.</string>
+    <string name="local_console_pty_native_unavailable">The native PTY check could not load or run. No shell was started.</string>
     <string name="local_console_stopped">Stopped waiting. Cleanup was requested.</string>
     <string name="local_console_exit">Exit %1$d</string>
     <string name="local_console_no_exit">Exit status unavailable</string>

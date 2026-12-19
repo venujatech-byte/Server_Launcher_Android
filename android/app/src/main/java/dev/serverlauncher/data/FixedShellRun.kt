@@ -15,7 +15,7 @@ internal const val SHELL_LIMIT = 16 * 1024
 internal const val SHELL_TOOL_WAIT_MS = 6_000L
 
 internal enum class ShellState(val replyCode: Int = 0) {
-    Finished(1), ToolUnavailable(2), ToolFailed(3), ToolDeadline(4),
+    Finished(1), ToolUnavailable(2), ToolFailed(3), ToolDeadline(4), PtyNativeUnavailable(5),
     Unavailable, BindRefused, ServiceLost, BindDeadline, ResponseDeadline, Stopped,
 }
 
