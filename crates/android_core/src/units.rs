@@ -5,6 +5,7 @@ mod installed;
 mod links;
 mod main_file;
 mod preview;
+mod project_cpu;
 mod readiness;
 mod reload_sudo;
 mod service_sudo;

@@ -44,4 +44,15 @@
     <string name="running">Running</string>
     <string name="stopped">Stopped</string>
     <string name="scripts">Scripts</string>
+    <string name="project_cpu_average">CPU usage</string>
+    <string name="project_cpu_measure">Measure 60 sec</string>
+    <string name="project_cpu_percent">%1$.1f%%</string>
+    <string name="project_cpu_ready">Measure this running project for up to 60 seconds while you keep this screen open.</string>
+    <string name="project_cpu_sampling">Measuring the current project run…</string>
+    <string name="project_cpu_captured">Capture complete. The latest value is the average over the last measured interval.</string>
+    <string name="project_cpu_unavailable">CPU usage is unavailable for this project run. The total CPU time above is separate.</string>
+    <string name="project_cpu_interrupted">Capture cleared because the project, clock, or running instance changed.</string>
+    <string name="project_cpu_note">Average over measured host elapsed time. 100% means one full CPU core.</string>
+    <string name="project_cpu_from">Start</string>
+    <string name="project_cpu_to">60 sec</string>
 </resources>

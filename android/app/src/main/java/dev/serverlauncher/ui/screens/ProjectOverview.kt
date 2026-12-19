@@ -15,7 +15,7 @@ import dev.serverlauncher.ui.nav.Page
 import dev.serverlauncher.ui.theme.*
 import uniffi.server_launcher_core.SavedServer
 
-internal class ProjectService(id: String?, val state: RemoteRead<String>) {
+internal class ProjectService(val id: String?, val state: RemoteRead<String>) {
     val unit = projectUnit(id)
     val fields = serviceFields(state.value.orEmpty())
     val matches = matchesProject(id, fields)
@@ -41,6 +41,12 @@ internal fun ProjectInfo(a: Actions, server: SavedServer, local: Boolean, servic
             }
         }
         Spacer(Modifier.height(12.dp))
+        val projectId = service.id
+        if (projectId != null && !local && a.verifiedSession != null && !a.covered && !a.preview &&
+            fields["ActiveState"] == "active") {
+            ProjectCpuCard(a,server,projectId,refresh)
+            Spacer(Modifier.height(12.dp))
+        }
     }
 
     ProjectMetricTiles(port,fields)
