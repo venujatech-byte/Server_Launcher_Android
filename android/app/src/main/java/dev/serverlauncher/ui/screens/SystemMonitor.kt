@@ -145,6 +145,7 @@ private class MonitorFilters {
 internal class MonitorObservation(firstRead: Boolean) {
     var snapshot by mutableStateOf<MonitorSnapshot?>(null)
     var chart by mutableStateOf(MonitorLine(""))
+    var temperature by mutableStateOf(TemperatureDetails())
     var busy by mutableStateOf(firstRead)
     var updated by mutableStateOf("")
     var seconds by mutableIntStateOf(0)
@@ -185,7 +186,8 @@ internal fun observeMonitor(local: Boolean, session: Session?, page: MonitorPage
             },publish = { result ->
                 if (!owns() || version != state.revision) throw CancellationException()
                 state.snapshot = result
-                if (page != MonitorPage.Sensors || local)
+                if (page == MonitorPage.Temperature) state.temperature = state.temperature.observe(result.rows)
+                else if (page != MonitorPage.Sensors || local)
                     state.chart = result.highlights.firstOrNull()?.let(state.chart::append) ?: MonitorLine("")
                 state.updated = DateFormat.getTimeFormat(context).format(Date())
                 state.busy = false
@@ -196,6 +198,7 @@ internal fun observeMonitor(local: Boolean, session: Session?, page: MonitorPage
             if (version == state.revision && owns()) {
                 state.snapshot = null
                 state.chart = MonitorLine("")
+                state.temperature = state.temperature.unavailable()
                 state.updated = ""
                 state.error = when {
                     page.processDetail -> R.string.monitor_process_error
@@ -238,7 +241,9 @@ private fun MonitorPanel(
     val query = filters.query
     val sort = filters.sort
     val alerts = filters.alertsOnly
-    val visible = key(state,rows,query,sort,alerts) {
+    val thermalPage = page == MonitorPage.Temperature
+    val thermal = state.temperature
+    val visible = if (thermalPage) emptyList() else key(state,rows,query,sort,alerts) {
         produceState(emptyList<PanelRow>()) {
             value = withContext(Dispatchers.Default) { filterMonitor(page,rows,query,sort,alerts) }
         }.value
@@ -303,6 +308,8 @@ private fun MonitorPanel(
             if (dashboard && !local) item { MonitorOverviewValues(readings) }
             else if (page == MonitorPage.Cpu || page == MonitorPage.Ram) {
                 item { MonitorUsageCard(page == MonitorPage.Cpu,readings,state.chart) }
+            } else if (thermalPage) item {
+                TemperatureHero(thermal,waiting = state.busy && snapshot == null && state.error == 0)
             } else if (!top && readings.isNotEmpty()) item { MonitorHighlights(readings,state.chart) }
             if (dashboard) {
                 item {
@@ -339,11 +346,21 @@ private fun MonitorPanel(
             if (state.snapshot?.wholeDisksIncomplete == true) item {
                 InfoBanner(Tone.Info, s(R.string.monitor_whole_disks), s(R.string.monitor_whole_disks_partial))
             }
-            if (state.snapshot != null && rows.isEmpty() && readings.isEmpty()) item {
+            if (thermalPage) {
+                if (thermal.readings.isNotEmpty()) item { SectionHeader(s(R.string.monitor_temperature_sensors)) }
+                items(thermal.readings,key = { "temperature:" + it.source.id }) { reading ->
+                    TemperatureSensorRow(reading,selected = reading.source == thermal.selected,enabled = active) {
+                        if (current() && state.temperature === thermal) state.temperature = thermal.select(reading.source)
+                    }
+                }
+                if (thermal.fans.isNotEmpty()) item { SectionHeader(s(R.string.monitor_temperature_fans)) }
+                items(thermal.fans,key = { "fan:" + it.source.id }) { reading -> TemperatureFanRow(reading) }
+            }
+            if (!thermalPage && state.snapshot != null && rows.isEmpty() && readings.isEmpty()) item {
                 val detail = if (page == MonitorPage.WholeDisks) R.string.monitor_whole_disks_empty else R.string.monitor_no_data
                 InfoBanner(Tone.Quiet, s(R.string.monitor_empty), s(detail), R.drawable.ic_info)
             }
-            if (rows.isNotEmpty()) {
+            if (!thermalPage && rows.isNotEmpty()) {
                 if (!top && (page.processList || page == MonitorPage.Journal)) item {
                     if (page.processList) SegmentedTabs(
                         listOf(s(R.string.monitor_cpu), s(R.string.memory), s(R.string.monitor_pid)),

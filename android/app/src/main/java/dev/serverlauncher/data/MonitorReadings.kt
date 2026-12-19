@@ -42,9 +42,6 @@ internal suspend fun readRemoteMonitor(session: Session, page: MonitorPage, pid:
             }
         }
         MonitorPage.Graphics -> rows.filter { it.id.endsWith(":gpu_busy_percent") }
-        MonitorPage.Temperature -> rows.filter { it.subtitle.endsWith(" °C") }.maxByOrNull {
-            it.subtitle.removeSuffix(" °C").toFloatOrNull() ?: Float.NEGATIVE_INFINITY
-        }?.let { listOf(it) }.orEmpty()
         MonitorPage.Storage -> rows.filter { it.id == "/" }.map {
             PanelRow(it.id, it.title, it.state, it.subtitle, "")
         }
@@ -136,10 +133,8 @@ internal fun readPhoneMonitor(context: Context, page: MonitorPage): MonitorSnaps
             if (!dashboard) {
                 val tenths = battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
                 if (tenths in -1000..2000) {
-                    val temp = reading("temp", R.string.monitor_battery_temp,
+                    rows += reading("temp", R.string.monitor_battery_temp,
                         String.format(Locale.ROOT, "%.1f °C", tenths / 10f))
-                    rows += temp
-                    if (page == MonitorPage.Temperature) highlights += temp
                 }
             }
         }

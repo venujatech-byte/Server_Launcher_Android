@@ -26,6 +26,15 @@
     <string name="monitor_power">Power</string>
     <string name="monitor_bluetooth">Bluetooth</string>
     <string name="monitor_temp">Temperature</string>
+    <string name="monitor_temperature_current">Current reading</string>
+    <string name="monitor_temperature_value">%1$.1f °C</string>
+    <string name="monitor_temperature_peak">Observed peak</string>
+    <string name="monitor_temperature_average">Observed average</string>
+    <string name="monitor_temperature_sensors">Temperature sensors</string>
+    <string name="monitor_temperature_fans">Fan speeds</string>
+    <string name="monitor_temperature_rpm">%1$d RPM</string>
+    <string name="monitor_temperature_wait_history">Take another reading to see the trend.</string>
+    <string name="monitor_temperature_pick_other">This sensor did not report a temperature. Select another sensor below.</string>
     <string name="monitor_processes">Processes</string>
     <string name="monitor_journal">Journal</string>
     <string name="monitor_process">Process details</string>

@@ -431,6 +431,105 @@ class PostVaultSensorsRoboTest {
         }
     }
 
+    @Test fun temperatureDetailKeepsOneSensorThroughRefreshAndClearsItsMissingHistory() =
+        temperatureDetail()
+
+    @Test
+    @Config(sdk = [36], qualifiers = "en-rUS-w320dp-h650dp-port-mdpi", fontScale = 1.5f)
+    fun narrowTemperatureDetailKeepsStatsAndSensorChoicesReachable() = temperatureDetail()
+
+    private fun temperatureDetail() {
+        val thermalReads = AtomicInteger()
+        val peer = object : Peer() {
+            override suspend fun monitor(source: MonitorSource, target: String): List<PanelRow> {
+                assertEquals(MonitorSource.HIGHLIGHTS,source)
+                assertEquals("",target)
+                return sample("24.0%","39.0%")
+            }
+            override suspend fun panel(panel: RemotePanel,target: String): List<PanelRow> {
+                assertEquals(RemotePanel.TEMPERATURES,panel)
+                assertEquals("",target)
+                fun cpu(value: String) = PanelRow("/sys/fixture/cpu","Package fixture",value,"","")
+                fun nvme(value: String) = PanelRow("/sys/fixture/nvme","Storage fixture",value,"","")
+                return when (thermalReads.incrementAndGet()) {
+                    1 -> emptyList()
+                    2 -> listOf(cpu("52.0 °C"),nvme("40.0 °C"),PanelRow("/sys/fixture/fan","Chassis fixture","1650 RPM","",""))
+                    3 -> listOf(nvme("80.0 °C"),cpu("55.0 °C"))
+                    4 -> listOf(cpu("56.0 °C")) // The selected storage sensor disappeared.
+                    else -> error("Unexpected Temperature read")
+                }
+            }
+        }
+        Scene(peer).use { scene ->
+            scene.waitFor("24.0%")
+            scene.click(scene.text(R.string.monitor_temp))
+            scene.waitFor(scene.text(R.string.monitor_metric_unavailable))
+            val list = ui.onNode(hasScrollToIndexAction())
+            fun show(label: String) = list.performScrollToNode(hasText(label))
+            fun choice(label: String) = ui.onNode(hasText(label) and
+                SemanticsMatcher.expectValue(SemanticsProperties.Role,Role.RadioButton))
+            fun refresh() {
+                val expected = thermalReads.get() + 1
+                ui.onNodeWithContentDescription(scene.text(R.string.refresh)).assertIsEnabled().performClick()
+                ui.waitUntil(5_000) { thermalReads.get() == expected }
+                scene.settle()
+            }
+            val peak = scene.text(R.string.monitor_temperature_peak)
+            val average = scene.text(R.string.monitor_temperature_average)
+            ui.onNodeWithText(peak).assertDoesNotExist()
+            ui.onNodeWithText(average).assertDoesNotExist()
+
+            refresh()
+            val first = scene.text(R.string.monitor_temperature_wait_history)
+            show(first)
+            scene.waitFor(first)
+            list.performScrollToNode(hasText("Package fixture") and
+                SemanticsMatcher.expectValue(SemanticsProperties.Role,Role.RadioButton))
+            choice("Package fixture").assertIsSelected()
+            show("1650 RPM")
+            scene.waitFor("1650 RPM")
+
+            val overflow = ui.onNodeWithContentDescription(scene.text(R.string.monitor_sensor_options))
+            overflow.performClick()
+            scene.settle()
+            ui.onNodeWithText(scene.text(R.string.monitor_interval)).performScrollTo().assertIsDisplayed()
+            assertEquals(2,thermalReads.get())
+            ui.runOnIdle { scene.activity.onBackPressedDispatcher.onBackPressed() }
+            scene.settle()
+
+            refresh()
+            show(peak)
+            scene.waitFor(peak)
+            show(average)
+            show("53.5 °C")
+            scene.waitFor("53.5 °C")
+            list.performScrollToNode(hasText("Package fixture") and
+                SemanticsMatcher.expectValue(SemanticsProperties.Role,Role.RadioButton))
+            choice("Package fixture").assertIsSelected()
+
+            show("Storage fixture")
+            choice("Storage fixture").assertIsNotSelected().performClick()
+            scene.settle()
+            show(first)
+            scene.waitFor(first)
+            ui.onNodeWithText(peak).assertDoesNotExist()
+            ui.onNodeWithText(average).assertDoesNotExist()
+            list.performScrollToNode(hasText("Storage fixture") and
+                SemanticsMatcher.expectValue(SemanticsProperties.Role,Role.RadioButton))
+            choice("Storage fixture").assertIsSelected()
+
+            refresh()
+            show(scene.text(R.string.monitor_metric_unavailable))
+            scene.waitFor(scene.text(R.string.monitor_metric_unavailable))
+            ui.onNodeWithText(peak).assertDoesNotExist()
+            assertEquals(4,thermalReads.get())
+            for (tab in scene.activity.resources.getStringArray(R.array.nav))
+                ui.onNode(hasText(tab) and SemanticsMatcher.expectValue(SemanticsProperties.Role,Role.Tab)).assertIsDisplayed()
+            assertEquals(listOf("Home","Servers","Console","Docker","Sensors","Apps"),
+                scene.activity.resources.getStringArray(R.array.nav).toList())
+        }
+    }
+
     @Test fun cpuAndMemoryChartsUseOnlyTheExistingDedicatedSamples() {
         val cpuReads = AtomicInteger()
         val ramReads = AtomicInteger()
