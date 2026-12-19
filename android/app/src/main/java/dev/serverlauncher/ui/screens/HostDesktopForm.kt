@@ -1,10 +1,10 @@
 package dev.serverlauncher.ui.screens
 
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
@@ -136,6 +136,15 @@ internal fun HostDesktopForm(a: Actions, protocol: ViewerProtocol, address: Stri
         }
 
         Spacer(Modifier.height(18.dp))
+        if (savedTarget && a.openDesktopTarget != null) Card {
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),verticalAlignment = Alignment.CenterVertically) {
+                Badge(R.drawable.ic_monitor,Tone.Info)
+                if (endpointPort.isNotEmpty()) DesktopServiceLink(a,protocol,address,endpointPort)
+                else Text(s(R.string.manager_open_tigervnc),Modifier.padding(horizontal = 12.dp,vertical = 8.dp),
+                    style = Label,color = Muted)
+            }
+        }
         SectionHeader(s(if (rdp) R.string.host_rdp_section else R.string.host_vnc_section))
         if (!editable) Text(s(R.string.host_desktop_save_host_first),style = Body,color = Muted)
         Rows {
@@ -143,8 +152,15 @@ internal fun HostDesktopForm(a: Actions, protocol: ViewerProtocol, address: Stri
             else FieldRow(s(R.string.host_vnc_port),port,onValue = { value ->
                 if (value.length <= 4 && value.all { it in '0'..'9' }) port = value
             })
-            FieldRow(s(R.string.host_desktop_transport),s(R.string.host_desktop_tunnel),last = true) {
+            FieldRow(s(R.string.host_desktop_transport),s(R.string.host_desktop_tunnel),last = !rdp) {
                 Glyph(R.drawable.ic_shield,Green)
+            }
+            if (rdp) Column(Modifier.padding(horizontal = 16.dp,vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(s(R.string.host_desktop_security),style = Label,color = Ink)
+                SegmentedTabs(listOf(s(R.string.rdp_nla_label),s(R.string.rdp_xrdp_label)),if (tls) 1 else 0,
+                    if (editable) { choice -> tls = choice == 1 } else null)
+                Text(s(if (tls) R.string.rdp_xrdp else R.string.rdp_nla),style = Body,color = if (tls) Orange else Muted)
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -159,18 +175,6 @@ internal fun HostDesktopForm(a: Actions, protocol: ViewerProtocol, address: Stri
             } else Text(s(if (displayPort == null) R.string.host_vnc_port_hint else R.string.host_desktop_save_host_first),
                 style = Body,color = if (entered.isEmpty()) Muted else Orange)
         }
-        if (editable && endpointPort.isNotEmpty()) {
-            DesktopServiceLink(a,protocol,address,endpointPort)
-            DesktopServices(a,protocol,address,endpointPort)
-        }
-        if (rdp) {
-            SectionHeader(s(R.string.host_desktop_security))
-            SegmentedTabs(listOf(s(R.string.rdp_nla_label),s(R.string.rdp_xrdp_label)),if (tls) 1 else 0,
-                if (editable) { choice -> tls = choice == 1 } else null)
-            Spacer(Modifier.height(8.dp))
-            Text(s(if (tls) R.string.rdp_xrdp else R.string.rdp_nla),style = Body,color = if (tls) Orange else Muted)
-        }
-
         SectionHeader(s(R.string.host_desktop_credentials))
         Rows {
             if (rdp && sameAccount != null) {
@@ -188,10 +192,11 @@ internal fun HostDesktopForm(a: Actions, protocol: ViewerProtocol, address: Stri
         Rows {
             FieldRow(s(R.string.host_desktop_input),s(R.string.host_desktop_review))
             FieldRow(s(R.string.host_desktop_manual_clip),s(R.string.host_desktop_review),last = !rdp)
-            if (rdp) {
-                FieldRow(s(R.string.viewer_audio),s(R.string.host_desktop_review))
-                FieldRow(s(R.string.host_desktop_file),s(R.string.host_desktop_readonly),last = true)
-            }
+            if (rdp) FieldRow(s(R.string.viewer_audio),s(R.string.host_desktop_review),last = true)
+        }
+        if (rdp) {
+            SectionHeader(s(R.string.host_desktop_devices))
+            Rows { FieldRow(s(R.string.host_desktop_file),s(R.string.host_desktop_readonly),last = true) }
         }
         Spacer(Modifier.height(8.dp))
         Text(s(R.string.host_desktop_no_save),style = Body,color = Muted)
@@ -209,6 +214,7 @@ internal fun HostDesktopForm(a: Actions, protocol: ViewerProtocol, address: Stri
                 enabled = ready && proposed != null && snapshot?.profiles?.settings(protocol,binding) != proposed)
         }
         if (editable) {
+            if (endpointPort.isNotEmpty()) DesktopServices(a,protocol,address,endpointPort)
             val defaults = ViewerEditorDefaults(
                 if (tls) RdpSecurity.XRDP_TLS else RdpSecurity.NLA,size.preset,sameAccount.takeIf { useSsh },
                 size.requested,

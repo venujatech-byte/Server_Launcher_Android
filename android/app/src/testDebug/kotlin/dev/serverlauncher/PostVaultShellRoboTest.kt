@@ -249,6 +249,8 @@ class PostVaultShellRoboTest {
         heading(R.string.edit_remote)
 
         selectEditorTab(R.string.rdp)
+        ui.onNode(hasText(text(R.string.manager_open_xrdp)) and hasClickAction())
+            .assertIsDisplayed().assertIsEnabled()
         ui.onNode(hasText(text(R.string.viewer_host_review)) and hasClickAction())
             .performScrollTo().assertIsDisplayed().assertIsEnabled()
         ui.onNode(hasText(text(R.string.host_desktop_load)) and hasClickAction())
@@ -268,6 +270,8 @@ class PostVaultShellRoboTest {
         selectEditorTab(R.string.general)
         editField(R.string.port,host.port.toString())
         selectEditorTab(R.string.vnc)
+        ui.onNode(hasText(text(R.string.manager_open_tigervnc)) and hasClickAction())
+            .assertIsDisplayed().assertIsEnabled()
         ui.onNode(hasText(text(R.string.host_desktop_load)) and hasClickAction())
             .performScrollTo().assertIsDisplayed().assertIsEnabled()
         ui.onNodeWithText(text(R.string.host_desktop_save_host_first)).assertDoesNotExist()
@@ -324,7 +328,7 @@ class PostVaultShellRoboTest {
     private fun expectUnboundDesktopEditor(section: Int) {
         ui.onNodeWithText(text(section)).performScrollTo().assertIsDisplayed()
         for (id in listOf(R.string.host_desktop_load,R.string.viewer_host_review,R.string.host_desktop_same_user,
-            R.string.viewer_profiles,R.string.png_prepare)) {
+            R.string.viewer_profiles,R.string.png_prepare,R.string.manager_open_xrdp,R.string.manager_open_tigervnc)) {
             ui.onNodeWithText(text(id)).assertDoesNotExist()
         }
         ui.onNodeWithText(text(R.string.host_desktop_save_host_first)).performScrollTo().assertIsDisplayed()
