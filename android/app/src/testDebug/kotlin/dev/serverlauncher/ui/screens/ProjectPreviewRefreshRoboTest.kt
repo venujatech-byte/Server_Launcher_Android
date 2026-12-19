@@ -2,6 +2,7 @@ package dev.serverlauncher.ui.screens
 
 import android.os.Looper
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.fragment.app.FragmentActivity
@@ -32,6 +33,28 @@ import uniffi.server_launcher_core.*
 @Config(sdk = [36], qualifiers = "en-rUS-w390dp-h820dp-port-mdpi")
 class ProjectPreviewRefreshRoboTest {
     @get:Rule val ui = createEmptyComposeRule()
+
+    @Test fun aListeningPortNeedsAnExactLoopbackObservationBeforeItCanOpenReview() {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val activity = controller.get()
+        val port = 5173
+        val current = mutableStateOf(ProjectStatus(setOf(port)))
+        var reviews = 0
+        val label = activity.getString(R.string.project_http_preview)
+        try {
+            activity.setContent { LauncherTheme { ProjectPreviewEntry(current.value, port) { reviews++ } } }
+            ui.onNodeWithText(activity.getString(R.string.project_http_unavailable)).assertIsDisplayed()
+            ui.onNode(hasText(label) and hasClickAction()).assertDoesNotExist()
+            assertEquals(0, reviews)
+
+            ui.runOnIdle { current.value = ProjectStatus(setOf(port), exactLoopbackPorts = setOf(port)) }
+            ui.onNode(hasText(label) and hasClickAction()).performClick()
+            ui.runOnIdle { assertEquals(1, reviews); current.value = ProjectStatus() }
+            ui.onNode(hasText(label) and hasClickAction()).assertDoesNotExist()
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
 
     @Test fun refreshDiscardsTheTextAndRequiresOneNewReviewWithoutABrowser() {
         val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()

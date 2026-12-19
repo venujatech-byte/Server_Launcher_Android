@@ -3,7 +3,9 @@
     <string name="project_http_target">Review GET / on host loopback · port %1$d</string>
     <string name="project_http_notice">Confirm this is your HTTP service. Even a managed project does not prove who owns the port. Runs curl on the verified SSH host once, without credentials or redirects. Text only, up to 64 KiB. The exit code belongs to curl, not the app.</string>
     <string name="project_http_loopback">Host loopback · port %1$d</string>
-    <string name="project_http_private">Private</string>
+    <string name="project_http_loopback_badge">Host loopback</string>
+    <string name="project_http_unavailable">Preview unavailable</string>
+    <string name="project_http_binding_needed">On port %1$d, the socket list must show 127.0.0.1 without any other TCP binding. Listening on the port alone is not enough.</string>
     <string name="project_http_snapshot">Response snapshot</string>
     <string name="project_http_review_refresh">Review refresh</string>
     <string name="project_http_status">HTTP %1$d</string>

@@ -15,6 +15,7 @@ import dev.serverlauncher.R
 import dev.serverlauncher.data.ListenerWindow
 import dev.serverlauncher.data.PortState
 import dev.serverlauncher.data.portState
+import dev.serverlauncher.data.projectListenerInventory
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.theme.*
@@ -22,7 +23,9 @@ import kotlinx.coroutines.*
 import uniffi.server_launcher_core.SavedServer
 import uniffi.server_launcher_core.localRunning
 
-internal data class ProjectStatus(val ports: Set<Int>? = null, val checking: Boolean = false)
+internal data class ProjectStatus(
+    val ports: Set<Int>? = null, val checking: Boolean = false, val exactLoopbackPorts: Set<Int> = emptySet(),
+)
 
 @Composable
 internal fun projectStatus(a: Actions, refresh: Int = 0, samples: Samples? = null,
@@ -58,11 +61,10 @@ internal fun projectStatus(a: Actions, refresh: Int = 0, samples: Samples? = nul
                     } else if (session != null) {
                         // Reuse the authenticated host's socket list, never connect to a remote port.
                         while (true) {
-                            val ports = session.listeners().mapNotNullTo(mutableSetOf()) {
-                                if (it.udp) null else it.port.toInt()
-                            }
-                            val retry = window?.retry(ports, SystemClock.elapsedRealtime()) == true
-                            value = ProjectStatus(ports, checking = retry)
+                            val inventory = projectListenerInventory(session.listeners())
+                            val retry = window?.retry(inventory.tcpPorts, SystemClock.elapsedRealtime()) == true
+                            value = ProjectStatus(inventory.tcpPorts, checking = retry,
+                                exactLoopbackPorts = inventory.exactLoopbackPorts)
                             if (!retry) break
                             delay(2_000)
                         }

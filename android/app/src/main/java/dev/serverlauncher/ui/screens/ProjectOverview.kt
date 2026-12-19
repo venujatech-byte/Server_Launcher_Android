@@ -51,10 +51,8 @@ internal fun ProjectInfo(a: Actions, server: SavedServer, local: Boolean, servic
         FieldRow(s(R.string.command),server.command,last = true)
         if (dockerize != null) ListRow(R.drawable.ic_file_text,s(R.string.recipe_project_title),
             s(R.string.recipe_stack),Tone.Info,onClick = dockerize,wrapTitle = true)
-        if (!local && !a.preview && service.matches && fields["ActiveState"] == "active" &&
-            port >= 1024 && snapshot.ports.portState(port) == PortState.Listening) {
-            ListRow(R.drawable.ic_globe,s(R.string.project_http_preview),s(R.string.project_http_target,port),
-                Tone.Good,onClick = preview)
+        if (!local && !a.preview && !a.covered && service.matches && fields["ActiveState"] == "active") {
+            ProjectPreviewEntry(snapshot, port, preview)
         }
     }
     Spacer(Modifier.height(12.dp))
@@ -76,6 +74,19 @@ internal fun ProjectInfo(a: Actions, server: SavedServer, local: Boolean, servic
         }
         Spacer(Modifier.height(12.dp))
         Text(s(R.string.project_managed_detail),style = Body,color = Muted)
+    }
+}
+
+/** Use only the current SSH inventory, not a guessed localhost route from a port number. */
+@Composable
+internal fun ProjectPreviewEntry(snapshot: ProjectStatus, port: Int, open: () -> Unit) {
+    if (port < 1024 || snapshot.ports.portState(port) != PortState.Listening) return
+    if (port in snapshot.exactLoopbackPorts) {
+        ListRow(R.drawable.ic_globe, s(R.string.project_http_preview), s(R.string.project_http_target, port),
+            Tone.Info, onClick = open)
+    } else {
+        ListRow(R.drawable.ic_lock, s(R.string.project_http_unavailable),
+            s(R.string.project_http_binding_needed, port), Tone.Warn, wrapTitle = true)
     }
 }
 

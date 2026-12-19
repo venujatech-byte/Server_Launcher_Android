@@ -83,7 +83,7 @@ private fun ProjectPreviewResult(subtitle: String, server: SavedServer, response
                 Card {
                     ListRow(R.drawable.ic_globe,readableOutput(server.name),
                         s(R.string.project_http_loopback,server.port.toInt()),Tone.Good,wrapTitle = true) {
-                        StatusChip(s(R.string.project_http_private),Tone.Good)
+                        StatusChip(s(R.string.project_http_loopback_badge),Tone.Info)
                     }
                 }
             }
