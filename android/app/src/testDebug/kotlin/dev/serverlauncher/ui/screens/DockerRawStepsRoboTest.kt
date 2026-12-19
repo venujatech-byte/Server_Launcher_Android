@@ -31,6 +31,68 @@ import uniffi.server_launcher_core.DockerStep
 class DockerRawStepsRoboTest {
     @get:Rule val ui = createEmptyComposeRule()
 
+    @Test fun rawFollowsTheEndAndADragHoldsTheDisplayedSnapshotUntilResume() {
+        val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        fun sample(revision: Int, limit: Boolean = false): EngineJob {
+            val body = (1..120).joinToString("\n") { "revision-$revision · fixture-line-$it" }
+            return EngineJob(EngineChange.Build, 1L, ExecutionOutput(body, truncated = limit))
+        }
+        val current = mutableStateOf(sample(0, limit = true))
+        val live = mutableStateOf(true)
+        val actualOwner = Any()
+        val toggle = ui.onNode(hasText("Follow latest") and isToggleable())
+        val list = ui.onNode(hasScrollToIndexAction())
+        fun press(label: String) {
+            ui.onNode(hasText(label) and hasClickAction()).performClick()
+            ui.waitForIdle()
+        }
+        fun see(line: String) {
+            ui.waitUntil(8_000) {
+                ui.onAllNodesWithText(line, substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            ui.onNodeWithText(line, substring = true).assertIsDisplayed()
+        }
+
+        try {
+            owner.get().setContent {
+                LauncherTheme {
+                    DockerJobDetails("Fixture", current.value, live.value, liveOwner = actualOwner,
+                        parseSteps = { _, _ -> emptyList() }) {}
+                }
+            }
+            press("Logs")
+            press("Raw")
+            toggle.assertIsOn().assertIsDisplayed()
+            see("revision-0 · fixture-line-120")
+            list.performTouchInput { swipeDown(durationMillis = 500) }
+            ui.waitForIdle()
+            toggle.assertIsOff().assertIsDisplayed()
+
+            // Captured data continues to arrive, but none can replace the held Raw snapshot.
+            ui.runOnIdle { current.value = sample(1) }
+            list.performScrollToIndex(0)
+            see("revision-0 · fixture-line-1")
+            ui.onNodeWithText("revision-1", substring = true).assertDoesNotExist()
+            ui.onNodeWithText("Copy").assertIsDisplayed().assertIsEnabled()
+            ui.onNodeWithText("Save log").assertIsDisplayed().assertIsEnabled()
+
+            toggle.performClick()
+            see("revision-1 · fixture-line-120")
+            toggle.assertIsOn()
+            toggle.performClick()
+            ui.runOnIdle {
+                current.value = sample(2)
+                live.value = false
+            }
+            ui.waitForIdle()
+            toggle.assertDoesNotExist()
+            list.performScrollToIndex(0)
+            see("revision-2 · fixture-line-1")
+        } finally {
+            owner.pause().stop().destroy()
+        }
+    }
+
     @Test fun rawRevisionsDoNotParseAndOnlyTheCurrentVisibleSnapshotCanReturn() {
         val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         fun snapshot(id: String) = EngineJob(EngineChange.Build,1L,ExecutionOutput("stdout $id","stderr $id"))

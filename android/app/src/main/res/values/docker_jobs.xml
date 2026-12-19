@@ -36,4 +36,7 @@
     <string name="engine_build_recheck_wait">Checking engine…</string>
     <string name="engine_build_recheck_id">Current local image ID</string>
     <string name="engine_build_recheck_unavailable">The engine did not confirm a local image for this tag.</string>
+    <string name="engine_build_follow_latest">Follow latest</string>
+    <string name="engine_build_follow_hint">Jump to new captured output. Scroll to pause.</string>
+    <string name="engine_build_follow_paused">Showing the paused snapshot. Turn on to jump to the latest output.</string>
 </resources>

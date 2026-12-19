@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -108,7 +109,11 @@ internal fun DockerJobDetails(
     var raw by remember(owner) { mutableStateOf(!build) }
     var copy by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
-    val output = remember(job) { job.combined() }
+    var rawFollow by remember(owner, live) { mutableStateOf(DockerBuildRawFollow()) }
+    val followingBuildRaw = build && live && tab == 1 && raw
+    val visibleJob = if (followingBuildRaw) rawFollow.shown(job) else job
+    val rawList = remember(owner, live) { LazyListState() }
+    val output = remember(visibleJob) { visibleJob.combined() }
     val save = rememberTextExport("text/plain", "docker-${job.finished}.log")
     // Raw owns only captured text. Give each visible parse a fresh holder, so
     // a canceled native parse cannot replace another snapshot or show old counts.
@@ -210,12 +215,17 @@ internal fun DockerJobDetails(
                 JobButton(s(R.string.engine_copy), false, output.isNotEmpty()) { copy = output }
                 JobButton(s(R.string.engine_save_log), false, output.isNotEmpty()) { save(output) }
             }
-            if (job.result.truncated) Text(s(R.string.execution_limit), color = Orange, style = Small)
+            if (visibleJob.result.truncated) Text(s(R.string.execution_limit), color = Orange, style = Small)
             val chunks = remember(raw, output) { if (raw) outputChunks(output) else emptyList() }
             val visibleSteps = steps ?: previous
             if (previous != null) Text(s(R.string.engine_steps_previous), color = Muted, style = Small)
-            key(raw, owner) {
-                LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (followingBuildRaw) {
+                DockerBuildRawOutput(rawList, visibleJob, chunks, rawFollow.enabled,
+                    ownsFollow = { live && tab == 1 && raw && rawFollow.enabled },
+                    pause = { rawFollow = rawFollow.pause(visibleJob) },
+                    toggle = { rawFollow = if (it) rawFollow.resume() else rawFollow.pause(visibleJob) })
+            } else key(raw, owner) {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     when {
                         output.isEmpty() -> item { Text(s(if (live) R.string.engine_waiting_output else R.string.execution_empty), color = Dim, style = Body) }
                         raw -> outputBlocks(chunks)
