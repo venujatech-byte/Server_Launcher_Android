@@ -25,6 +25,8 @@ fun HTTP(a: Actions, name: String): Unit = key(a.workspace) {
     val scope = rememberCoroutineScope()
     var raw by remember { mutableStateOf<String?>(null) }
     var saved by remember { mutableStateOf(emptyList<HttpTemplate>()) }
+    // Keep the list's search/method when an editor temporarily replaces it, but never across workspaces.
+    var listFilter by remember { mutableStateOf(HttpRouteFilter()) }
     // Only timing and status for the exact saved route, never the response or request body.
     var statuses by remember { mutableStateOf(emptyMap<HttpTemplate, HttpStatus>()) }
     var loaded by remember { mutableStateOf(false) }
@@ -135,7 +137,8 @@ fun HTTP(a: Actions, name: String): Unit = key(a.workspace) {
 
     val editor = draft
     val back: () -> Unit = if (editor == null) a.back else ::closeEditor
-    val lastRoute = statuses.keys.lastOrNull()
+    val list = remember(saved,statuses,listFilter) { visibleHttpRoutes(saved,statuses,listFilter) }
+    val lastRoute = list.latest?.route
     ScreenScaffold(s(if (editor == null) R.string.http_requests_title else R.string.http_edit_request),
         s(R.string.http_phone_subtitle, name), back,
         scroll = editor != null,
@@ -145,7 +148,9 @@ fun HTTP(a: Actions, name: String): Unit = key(a.workspace) {
         actions = {
             if (editor == null) {
                 if (lastRoute != null) BottomActions(s(R.string.http_open_last), {
-                    if (lastRoute in saved) change(lastRoute.draft())
+                    // Do not open the old selection if a filter/save changed before this tap was dispatched.
+                    if (visibleHttpRoutes(saved,statuses,listFilter).latest?.route == lastRoute)
+                        change(lastRoute.draft())
                 }, icon = R.drawable.ic_globe)
             } else if (running) BottomActions("Cancel request", {
                 worker?.cancel()
@@ -168,7 +173,8 @@ fun HTTP(a: Actions, name: String): Unit = key(a.workspace) {
         error?.let { Text(it, color = Red, style = Body, modifier = Modifier.padding(bottom = 12.dp)) }
         notice?.let { Text(it, color = Blue, style = Body, modifier = Modifier.padding(bottom = 12.dp)) }
         if (editor == null) {
-            HttpRoutes(a, saved, statuses, loaded, newRequest = { change(HttpDraft()) }, change = ::change)
+            HttpRoutes(a, saved, statuses, loaded, newRequest = { change(HttpDraft()) },
+                currentFilter = listFilter, updateFilter = { listFilter = it }, selection = list, change = ::change)
         } else {
             if (!running) {
                 HttpEditor(editor, ::change)

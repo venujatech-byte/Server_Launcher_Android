@@ -22,40 +22,37 @@ import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.theme.*
 
-internal class HttpStatus(val code: Int, val elapsedMs: Long)
-
 internal fun HttpTemplate.draft() = HttpDraft(name, method, address)
 
 @Composable
 internal fun HttpRoutes(a: Actions, saved: List<HttpTemplate>, statuses: Map<HttpTemplate, HttpStatus>,
-                        loaded: Boolean, newRequest: (() -> Unit)? = null, change: (HttpDraft) -> Unit) {
-    var filter by remember { mutableStateOf("") }
-    var method by remember { mutableStateOf<String?>(null) }
+                        loaded: Boolean, newRequest: (() -> Unit)? = null,
+                        currentFilter: HttpRouteFilter? = null, updateFilter: ((HttpRouteFilter) -> Unit)? = null,
+                        selection: HttpRouteSelection? = null, change: (HttpDraft) -> Unit) {
+    var localFilter by remember { mutableStateOf(HttpRouteFilter()) }
+    val filter = currentFilter ?: localFilter
+    val method = filter.method
+    fun select(next: HttpRouteFilter) { if (updateFilter != null) updateFilter(next) else localFilter = next }
     var menu by remember { mutableStateOf(false) }
     val allMethods = s(R.string.http_all_methods)
-    SearchField(filter, s(R.string.http_search_requests), { filter = it.take(128) }) {
+    SearchField(filter.query, s(R.string.http_search_requests), { select(filter.copy(query = it.take(128))) }) {
         Box {
             IconButton({ menu = true }) {
                 Glyph(R.drawable.ic_sliders_horizontal, if (method == null) Dim else Blue,
                     description = s(R.string.http_filter_method, method ?: allMethods))
             }
             DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem({ Text(allMethods) }, { method = null; menu = false })
+                DropdownMenuItem({ Text(allMethods) }, { select(filter.copy(method = null)); menu = false })
                 httpMethods.forEach { choice ->
-                    DropdownMenuItem({ Text(choice) }, { method = choice; menu = false })
+                    DropdownMenuItem({ Text(choice) }, { select(filter.copy(method = choice)); menu = false })
                 }
             }
         }
     }
-    val shown = remember(saved, filter, method) {
-        val query = filter.trim()
-        saved.filter {
-            (method == null || it.method == method) &&
-                (it.name.contains(query, true) || it.address.contains(query, true) || it.method.contains(query, true))
-        }
-    }
-    val state = remember(filter, method) { LazyListState() }
-    val recent = statuses.entries.lastOrNull()?.takeIf { it.key in saved }
+    val listing = selection ?: remember(saved,statuses,filter) { visibleHttpRoutes(saved,statuses,filter) }
+    val shown = listing.rows
+    val recent = listing.latest
+    val state = remember(filter) { LazyListState() }
     LazyColumn(Modifier.fillMaxSize(), state = state) {
         item {
             if (!a.preview && a.deviceWorkspace && a.servers.isNotEmpty()) LocalEndpoint(a, change)
@@ -84,9 +81,9 @@ internal fun HttpRoutes(a: Actions, saved: List<HttpTemplate>, statuses: Map<Htt
             Spacer(Modifier.height(8.dp))
             SectionHeader(s(R.string.http_latest_saved_response))
             Card(color = Inset) {
-                ListRow(R.drawable.ic_globe, recent.key.name, s(R.string.http_response_time, recent.value.elapsedMs),
-                    recent.value.tone) {
-                    StatusChip(recent.value.code.toString(), recent.value.tone, dot = false)
+                ListRow(R.drawable.ic_globe, recent.route.name, s(R.string.http_response_time, recent.status.elapsedMs),
+                    recent.status.tone) {
+                    StatusChip(recent.status.code.toString(), recent.status.tone, dot = false)
                 }
             }
         }

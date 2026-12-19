@@ -12,7 +12,7 @@
     <string name="http_no_matches">No matching requests.</string>
     <string name="http_not_loaded">No requests loaded.</string>
     <string name="http_no_status">No status</string>
-    <string name="http_latest_saved_response">Last saved-route response</string>
+    <string name="http_latest_saved_response">Latest response in this view</string>
     <string name="http_response_time">%1$d ms</string>
     <string name="http_review_request">Review request</string>
     <string name="http_save_route">Save route</string>

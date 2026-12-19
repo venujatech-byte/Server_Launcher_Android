@@ -113,9 +113,14 @@ class RuntimeWorkspaceRoboTest {
         val checkedRow = hasText(checked.name) and hasClickAction()
         ui.onNode(checkedRow and hasText("204")).assertIsDisplayed()
         ui.onNode(hasText(draft.name) and hasClickAction() and hasText("No status")).assertIsDisplayed()
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("37 ms"))
+        ui.onNodeWithText("37 ms").assertIsDisplayed()
         ui.onNodeWithContentDescription("Filter by method: All methods").performClick()
         ui.onNodeWithText("POST").performClick()
+        ui.onNodeWithContentDescription("Search saved requests").performTextInput("/orders")
         ui.onNode(checkedRow).assertDoesNotExist()
+        ui.onNodeWithText("Latest response in this view").assertDoesNotExist()
+        ui.onNodeWithText("37 ms").assertDoesNotExist()
         ui.onNode(hasText(draft.name) and hasClickAction()).performClick()
         ui.runOnIdle { assertEquals(draft.draft(), chosen) }
     }
