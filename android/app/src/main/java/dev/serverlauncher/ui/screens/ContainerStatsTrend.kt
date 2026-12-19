@@ -12,7 +12,9 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.serverlauncher.R
 import dev.serverlauncher.data.ContainerIo
+import dev.serverlauncher.data.ContainerOverviewUsage
 import dev.serverlauncher.data.EngineLocation
+import dev.serverlauncher.data.reportedContainerPercent
 import dev.serverlauncher.ui.kit.Card
 import dev.serverlauncher.ui.kit.SectionHeader
 import dev.serverlauncher.ui.kit.Sparkline
@@ -25,9 +27,8 @@ import uniffi.server_launcher_core.PanelRow
 import uniffi.server_launcher_core.Session
 
 private const val RECENT_READS = 24
-private val decimalPercent = Regex("[0-9]+(?:\\.[0-9]+)?%")
-private fun percentage(text: String?): Float? = text?.trim()?.takeIf { it.length <= 32 && it.matches(decimalPercent) }
-    ?.dropLast(1)?.toFloatOrNull()?.takeIf(Float::isFinite)
+private fun percentage(text: String?): Float? =
+    reportedContainerPercent(text)?.dropLast(1)?.toFloatOrNull()
 
 internal data class ContainerUsage(val cpu: Float?, val memory: Float?)
 
@@ -91,6 +92,30 @@ internal fun containerStats(
         rows
     }
     return ContainerStatsFeed(status,trend)
+}
+
+@Composable
+internal fun ContainerOverviewUsageCard(status: RemoteRead<List<PanelRow>>?) {
+    val rows = status?.value
+    val reading = remember(rows) { rows?.let(ContainerOverviewUsage::from) }
+    Card {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionHeader(s(R.string.engine_overview_usage))
+            when {
+                status == null -> Text(s(R.string.engine_overview_usage_not_running), style = Body, color = Muted)
+                status.error != 0 || reading != null && reading.cpu == null && reading.memory == null ->
+                    Text(s(R.string.engine_stats_unavailable), style = Body, color = Muted)
+                reading == null -> Text(s(R.string.engine_overview_usage_reading), style = Body, color = Muted)
+                else -> {
+                    val unavailable = s(R.string.engine_overview_usage_field_missing)
+                    IoRow(s(R.string.cpu), reading.cpu ?: unavailable)
+                    IoRow(s(R.string.memory), reading.memory?.let { s(R.string.engine_overview_memory_amount, it.first, it.second) }
+                        ?: unavailable)
+                    Text(s(R.string.engine_overview_usage_snapshot), style = Small, color = Muted)
+                }
+            }
+        }
+    }
 }
 
 @Composable

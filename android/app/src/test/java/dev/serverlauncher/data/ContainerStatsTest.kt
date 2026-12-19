@@ -8,6 +8,29 @@ class ContainerStatsTest {
     private fun net(values: String) = PanelRow("NetIO", "", values, "", "")
     private fun block(values: String) = PanelRow("BlockIO", "", values, "", "")
 
+    @Test fun overviewRequiresOneCurrentRunningInspectField() {
+        fun status(value: String) = PanelRow("Status", "Status", value, "", "")
+        assertTrue(hasRunningContainerDetail(listOf(status("running"))))
+        for (rows in listOf(null, emptyList(), listOf(status("exited")), listOf(status("restarting")),
+            listOf(PanelRow("Name", "State", "running", "", "")), listOf(status("running"), status("exited"))))
+            assertFalse(rows.toString(), hasRunningContainerDetail(rows))
+    }
+
+    @Test fun overviewShowsIdleAndMulticoreCpuOnlyWhenActuallyReported() {
+        fun cpu(value: String) = PanelRow("CPUPerc", "CPU", value, "", "")
+        fun ram(value: String) = PanelRow("MemUsage", "Memory", value, "", "")
+        assertEquals(ContainerOverviewUsage("0.00%", DirectionalBytes("0B", "256MiB")),
+            ContainerOverviewUsage.from(listOf(cpu("0.00%"), ram("0B / 256MiB"))))
+        assertEquals(ContainerOverviewUsage("250.5%", null),
+            ContainerOverviewUsage.from(listOf(cpu("250.5%"), ram("0B / 0B"))))
+        assertEquals(ContainerOverviewUsage(null, DirectionalBytes("64 MiB", "512 MiB")),
+            ContainerOverviewUsage.from(listOf(cpu("--"), ram("64 MiB / 512 MiB"))))
+        assertEquals(ContainerOverviewUsage(null, null),
+            ContainerOverviewUsage.from(listOf(cpu("42%"), cpu("3%"), ram("-- / --"))))
+        assertEquals(ContainerOverviewUsage(null, null),
+            ContainerOverviewUsage.from(listOf(cpu("NaN%"), ram("12MiB / 0.0 MiB"))))
+    }
+
     @Test fun cumulativeDirectionsAreDistinctAndUnitsArePreserved() {
         val io = ContainerIo.from(listOf(net("539kB / 606kB"), block("0B / 13.3 MB")))
         assertEquals(DirectionalBytes("539kB", "606kB"), io.network)

@@ -53,17 +53,25 @@ class ContainerStatsTrendRoboTest {
         assertEquals(listOf(ContainerUsage(310.25f,25f)),history.samples)
     }
 
-    private class Engine : Session(NoHandle) {
+    private class Engine(private val includeSecond: Boolean = false) : Session(NoHandle) {
         val id = "ab".repeat(32)
+        val second = "cd".repeat(32)
+        @Volatile var detailStates: Map<String, String> = emptyMap()
+        @Volatile var statsRequests: List<String> = emptyList()
         @Volatile var pending: CompletableDeferred<List<PanelRow>>? = null
         override fun connected() = true
         override fun retire() = Unit
         override suspend fun summary() = Summary("Test",0uL,null,null,1uL)
         override suspend fun panel(panel: RemotePanel, target: String): List<PanelRow> = when (panel) {
-            RemotePanel.ENGINE, RemotePanel.CONTAINER_DETAIL -> emptyList()
-            RemotePanel.CONTAINERS -> listOf(PanelRow(id,"Fixture container","demo","","running"))
+            RemotePanel.ENGINE -> emptyList()
+            RemotePanel.CONTAINER_DETAIL -> detailStates[target]?.let {
+                listOf(PanelRow("Status","Status",it,"",""))
+            }.orEmpty()
+            RemotePanel.CONTAINERS -> listOf(PanelRow(id,"Fixture container","demo","","running")) +
+                if (includeSecond) listOf(PanelRow(second,"Other container","demo","","running")) else emptyList()
             RemotePanel.CONTAINER_STATS -> {
-                assertEquals(id,target)
+                assertTrue(target == id || includeSecond && target == second)
+                statsRequests = statsRequests + target
                 val next = CompletableDeferred<List<PanelRow>>()
                 pending = next
                 try { next.await() } finally { if (pending === next) pending = null }
@@ -72,9 +80,7 @@ class ContainerStatsTrendRoboTest {
         }
     }
 
-    @Test fun followedContainerCountsEqualCompletionsAndKeepsAbsoluteMemory() {
-        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
-        val engine = Engine()
+    private fun workspace(): Pair<HostConfig, Actions> {
         val cfg = HostConfig("stats-fixture","Test host","host.invalid",22u,"tester","",true,false,30u,true)
         val remote = Remote(cfg.address,22,cfg.user,"","–","–",true,"","SHA256:" + "A".repeat(43))
         val connection = Connection(Host(cfg.id,cfg.name,"","",false,remote,cfg))
@@ -83,6 +89,84 @@ class ContainerStatsTrendRoboTest {
             preview = false,identity = {},connection = connection,covered = false,recent = emptyList(),
             record = {},integration = null,servers = emptyList(),saveServer = { _,_,_ -> },openServer = {},
             preferences = LauncherPreferences(null),lock = {},canRestore = false,restored = {})
+        return cfg to a
+    }
+
+    @Test fun overviewSamplesTheSelectedRunningContainerAndRetiresStaleOrFailedReadings() {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val engine = Engine(includeSecond = true)
+        engine.detailStates = mapOf(engine.id to "running", engine.second to "exited")
+        val (cfg, a) = workspace()
+        val connection = checkNotNull(a.connection)
+        val list = ui.onNode(hasScrollToIndexAction())
+        fun see(label: String) {
+            ui.waitUntil(8_000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+            list.performScrollToNode(hasText(label))
+            ui.onNodeWithText(label).assertIsDisplayed()
+        }
+        fun press(label: String) {
+            list.performScrollToNode(hasText(label))
+            ui.onNode(hasText(label) and hasClickAction()).performClick()
+            ui.waitForIdle()
+        }
+        fun requested(number: Int): CompletableDeferred<List<PanelRow>> {
+            ui.waitUntil(8_000) { engine.statsRequests.size == number && engine.pending != null }
+            return checkNotNull(engine.pending)
+        }
+        fun refresh() {
+            ui.onNodeWithContentDescription("Refresh Docker data").performClick()
+            ui.waitForIdle()
+        }
+        fun back() {
+            ui.runOnIdle { controller.get().onBackPressedDispatcher.onBackPressed() }
+            ui.waitForIdle()
+        }
+        try {
+            runBlocking { connection.load(refresh = true) { _, _ -> engine } }
+            controller.get().setContent { LauncherTheme { Docker(a,cfg.name) } }
+            ui.waitForIdle()
+            press("Containers")
+            press("Fixture container")
+            val first = requested(1)
+            ui.runOnIdle { assertTrue(first.complete(rows("0.00%","25.00%"))) }
+            see("0.00%")
+            see("64MiB of 256MiB")
+            see("One reading from this container. Tap Refresh to update.")
+
+            refresh()
+            val failing = requested(2)
+            see("Reading CPU and memory…")
+            ui.onNodeWithText("64MiB of 256MiB").assertDoesNotExist()
+            ui.runOnIdle { assertTrue(failing.completeExceptionally(IllegalStateException("no sample"))) }
+            see("Container statistics unavailable")
+
+            refresh()
+            val stale = requested(3)
+            back()
+            press("Other container")
+            see("No running state was confirmed. No usage was sampled.")
+            assertEquals(listOf(engine.id, engine.id, engine.id),engine.statsRequests)
+            ui.runOnIdle { stale.complete(rows("777.00%","25.00%")) }
+            ui.onNodeWithText("777.00%").assertDoesNotExist()
+
+            engine.detailStates = mapOf(engine.second to "running")
+            refresh()
+            val other = requested(4)
+            assertEquals(engine.second,engine.statsRequests.last())
+            ui.runOnIdle { assertTrue(other.complete(rows("177.00%","25.00%"))) }
+            see("177.00%")
+            ui.onNodeWithText("777.00%").assertDoesNotExist()
+        } finally {
+            connection.close()
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test fun followedContainerCountsEqualCompletionsAndKeepsAbsoluteMemory() {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val engine = Engine()
+        val (cfg, a) = workspace()
+        val connection = checkNotNull(a.connection)
         val inventory = ui.onNode(hasScrollToIndexAction())
         fun see(label: String) = inventory.performScrollToNode(hasText(label))
         fun press(label: String) {

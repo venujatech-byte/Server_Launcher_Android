@@ -13,6 +13,12 @@
     <string name="engine_storage">Disk usage</string>
     <string name="engine_container">Container details</string>
     <string name="engine_stats">Resource usage</string>
+    <string name="engine_overview_usage">Container usage</string>
+    <string name="engine_overview_usage_not_running">No running state was confirmed. No usage was sampled.</string>
+    <string name="engine_overview_usage_reading">Reading CPU and memory…</string>
+    <string name="engine_overview_usage_field_missing">Unavailable</string>
+    <string name="engine_overview_memory_amount">%1$s of %2$s</string>
+    <string name="engine_overview_usage_snapshot">One reading from this container. Tap Refresh to update.</string>
     <string name="engine_transfer_totals">I/O totals</string>
     <string name="engine_network_in">Network received</string>
     <string name="engine_network_out">Network sent</string>

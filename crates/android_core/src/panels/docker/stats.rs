@@ -42,6 +42,19 @@ pub(in crate::panels) fn parse(
     if snapshot.id != target {
         return Err(RemoteError::Failed);
     }
+    // A non-streaming Docker response for a stopped/restarting container can
+    // include its true ID but no counters. The CLI formats that as all zeros;
+    // do not confuse it with an idle running container reporting 0% CPU.
+    let empty = |value: &str, zero: &str| matches!(value, "" | "--" | "-- / --") || value == zero;
+    if empty(&snapshot.cpu, "0.00%")
+        && empty(&snapshot.memory, "0B / 0B")
+        && empty(&snapshot.memory_pct, "0.00%")
+        && empty(&snapshot.network, "0B / 0B")
+        && empty(&snapshot.block, "0B / 0B")
+        && empty(&snapshot.pids, "0")
+    {
+        return Err(RemoteError::Failed);
+    }
     let fields = [
         ("CPUPerc", "CPU", snapshot.cpu),
         ("MemUsage", "Memory", snapshot.memory),
@@ -106,6 +119,28 @@ mod tests {
             (&*actual[4].id, &*actual[4].subtitle),
             ("BlockIO", "0B / 13.3kB")
         );
+    }
+
+    #[test]
+    fn exact_id_without_stats_is_not_a_measured_idle_container() {
+        let id = "a".repeat(64);
+        let empty = serde_json::json!({
+            "ID": id, "CPUPerc": "0.00%", "MemUsage": "0B / 0B", "MemPerc": "0.00%",
+            "NetIO": "0B / 0B", "BlockIO": "0B / 0B", "PIDs": "0"
+        });
+        assert!(parse(&id, reply(empty.to_string(), 0, false)).is_err());
+        let absent = serde_json::json!({
+            "ID": id, "CPUPerc": "--", "MemUsage": "-- / --", "MemPerc": "--",
+            "NetIO": "--", "BlockIO": "--", "PIDs": "--"
+        });
+        assert!(parse(&id, reply(absent.to_string(), 0, false)).is_err());
+
+        let mut idle = empty.clone();
+        idle["MemUsage"] = "0B / 256MiB".into();
+        let rows = parse(&id, reply(idle.to_string(), 0, false)).unwrap();
+        assert_eq!(rows[0].subtitle, "0.00%");
+        assert_eq!(rows[1].subtitle, "0B / 256MiB");
+        assert_eq!(rows[3].subtitle, "0B / 0B");
     }
 
     #[test]

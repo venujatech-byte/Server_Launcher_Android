@@ -161,12 +161,20 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?, builds:
         var logFollow by remember(a.covered,a.preview) { mutableStateOf(ContainerLogFollow()) }
         if (logs) LifecycleEventEffect(Lifecycle.Event.ON_STOP) { logFollow = ContainerLogFollow() }
         val stats = if (page == EnginePage.Statistics) containerStats(a,current,session,refresh,follow) else null
-        val reading = stats?.status ?: remoteRead(a,current,refresh,logs && logFollow.enabled) { current.read(it) }
+        val reading = stats?.status ?: remoteRead(a,current,refresh,logs && logFollow.enabled,
+            minimumState = if (page == EnginePage.Container) Lifecycle.State.RESUMED else Lifecycle.State.STARTED) {
+            current.read(it)
+        }
         // A completed periodic read (even an error) must not move or replace the paused view.
         val status = if (logs && logFollow.paused) RemoteRead(value = logFollow.shown(reading.value)) else reading
         val readRevision = refresh
         val activeVisit = pageVisit
         val snapshot = status.value
+        val containerOverview = page == EnginePage.Container && tracked && snapshot != null
+        val overviewUsage = if (containerOverview && hasRunningContainerDetail(snapshot)) {
+            val statsTarget = remember(current) { current.copy(page = EnginePage.Statistics) }
+            containerStats(a, statsTarget, session, refresh, follow = false).status
+        } else null
         val statsIo = if (page == EnginePage.Statistics && snapshot != null)
             remember(snapshot) { ContainerIo.from(snapshot) } else null
         val rows = if (statsIo != null && snapshot != null) remember(snapshot) {
@@ -272,6 +280,7 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?, builds:
                         SelectionContainer { Text(readableOutput(current.id), color = Dim, style = Mono) }
                         Spacer(Modifier.height(8.dp))
                     }
+                    if (containerOverview) ContainerOverviewUsageCard(overviewUsage)
                     if (page == EnginePage.Image || page == EnginePage.Container) {
                         val details = if (page == EnginePage.Image) listOf(EnginePage.Layers, EnginePage.History)
                             else listOf(EnginePage.Statistics, EnginePage.Logs)
