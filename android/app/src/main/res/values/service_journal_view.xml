@@ -1,0 +1,10 @@
+<resources>
+    <string name="service_journal_formatted">Formatted</string>
+    <string name="service_journal_raw">Raw</string>
+    <string name="service_journal_utc_limit">Last 300 entries · UTC for formatted times</string>
+    <string name="service_journal_original_limit">Last 300 entries · Original timestamps</string>
+    <string name="service_journal_formatting">Formatting journal…</string>
+    <string name="service_journal_format_limit">This capture is too large to format. Showing the original lines.</string>
+    <string name="service_journal_copy_original">Copy the matching original journal lines to Android’s clipboard? Journal entries can contain secrets.</string>
+    <string name="service_journal_save_original">Save a plain-text snapshot of the matching original journal lines? Entries can contain secrets and hidden control characters.</string>
+</resources>

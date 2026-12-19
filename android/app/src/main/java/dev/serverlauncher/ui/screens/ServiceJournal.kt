@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,7 +47,7 @@ internal class JournalFollow {
 }
 
 @Composable
-private fun RefreshMenu(feed: JournalFollow) {
+internal fun JournalIntervalMenu(feed: JournalFollow) {
     var open by remember { mutableStateOf(false) }
     val label = s(R.string.service_refresh_period, feed.seconds)
     Box {
@@ -60,6 +61,35 @@ private fun RefreshMenu(feed: JournalFollow) {
                     open = false
                 })
             }
+        }
+    }
+}
+
+@Composable
+internal fun JournalFollowSwitch(feed: JournalFollow, subtitle: String, modifier: Modifier = Modifier) {
+    Row(modifier.clip(RoundedCornerShape(18.dp)).background(SurfaceColor)
+        .toggleable(feed.enabled, role = Role.Switch) { feed.enabled = it }
+        .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(s(R.string.service_follow), style = Label, color = Ink)
+            Text(subtitle, style = Small, color = Dim)
+        }
+        SwitchIndicator(feed.enabled)
+    }
+}
+
+@Composable
+internal fun FollowJournalTail(list: LazyListState, feed: JournalFollow, matching: String?,
+                              filterActive: Boolean, last: Int) {
+    val follow = feed.enabled
+    LaunchedEffect(matching, follow, last) {
+        if (follow && !filterActive && last >= 0) list.scrollToItem(last)
+    }
+    LaunchedEffect(follow) {
+        if (follow) list.interactionSource.interactions.collect {
+            if (it is DragInteraction.Start) feed.enabled = false
         }
     }
 }
@@ -111,7 +141,6 @@ private class JournalDelivery(val text: String,val copy: Boolean)
 internal fun JournalOutput(a: Actions, state: RemoteRead<String>, feed: JournalFollow,
                            save: (String) -> Unit, header: @Composable () -> Unit = {},
                            copy: UnitJournalCopy? = null) {
-    val follow = feed.enabled
     var query by remember { mutableStateOf("") }
     var export by remember { mutableStateOf<JournalDelivery?>(null) }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { if (export?.copy == true) export = null }
@@ -119,18 +148,11 @@ internal fun JournalOutput(a: Actions, state: RemoteRead<String>, feed: JournalF
     val text = state.value.orEmpty()
     val filter = query.trim()
     val matching = filteredText(text, filter)
-    val chunks = remember(matching) { outputChunks(matching.orEmpty()) }
-    val list = rememberLazyListState()
-    LaunchedEffect(matching, follow) {
-        if (follow && filter.isEmpty() && chunks.isNotEmpty()) list.scrollToItem(chunks.size + 2)
-    }
-    LaunchedEffect(follow) {
-        if (follow) list.interactionSource.interactions.collect {
-            if (it is DragInteraction.Start) feed.enabled = false
-        }
-    }
-    val output: @Composable (Modifier) -> Unit = { modifier ->
-        LazyColumn(modifier.fillMaxWidth(),state = list) {
+    if (copy == null) {
+        val chunks = remember(matching) { outputChunks(matching.orEmpty()) }
+        val list = rememberLazyListState()
+        FollowJournalTail(list,feed,matching,filter.isNotEmpty(),if (chunks.isEmpty()) -1 else chunks.size + 2)
+        LazyColumn(Modifier.fillMaxSize(),state = list) {
             item {
                 header()
                 OutputSearch(query, s(R.string.service_search_journal)) { query = it }
@@ -140,23 +162,11 @@ internal fun JournalOutput(a: Actions, state: RemoteRead<String>, feed: JournalF
             stickyHeader {
                 Row(Modifier.fillMaxWidth().background(Background).padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(SurfaceColor)
-                        .toggleable(follow, role = Role.Switch) { feed.enabled = it }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(s(R.string.service_follow), style = Label, color = Ink)
-                            Text(s(R.string.service_follow_hint), style = Small, color = Dim)
-                        }
-                        SwitchIndicator(follow)
-                    }
-                    RefreshMenu(feed)
-                    if (copy == null) {
-                        val enabled = !matching.isNullOrBlank()
-                        IconButton({ matching?.let { export = JournalDelivery(it,false) } },enabled = enabled) {
-                            Glyph(R.drawable.ic_file_text,if (enabled) Blue else Dim,20,s(R.string.service_save_journal))
-                        }
+                    JournalFollowSwitch(feed,s(R.string.service_follow_hint),Modifier.weight(1f))
+                    JournalIntervalMenu(feed)
+                    val enabled = !matching.isNullOrBlank()
+                    IconButton({ matching?.let { export = JournalDelivery(it,false) } },enabled = enabled) {
+                        Glyph(R.drawable.ic_file_text,if (enabled) Blue else Dim,20,s(R.string.service_save_journal))
                     }
                 }
             }
@@ -168,10 +178,8 @@ internal fun JournalOutput(a: Actions, state: RemoteRead<String>, feed: JournalF
                 } else Spacer(Modifier.height(1.dp))
             }
         }
-    }
-    if (copy == null) output(Modifier.fillMaxSize())
-    else Column(Modifier.fillMaxSize()) {
-        output(Modifier.weight(1f))
+    } else Column(Modifier.fillMaxSize(),verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SystemdJournal(a,state,feed,matching,filter.isNotEmpty(),query,{ query = it },Modifier.weight(1f))
         val sample = matching?.takeUnless { it.isBlank() }
         val canCopy = sample != null && sample.length <= JOURNAL_COPY_LIMIT && window.isWindowFocused && copy.owns()
         BottomActions(s(R.string.service_save_journal),{
@@ -184,7 +192,11 @@ internal fun JournalOutput(a: Actions, state: RemoteRead<String>, feed: JournalF
     export?.let { snapshot ->
         AlertDialog(onDismissRequest = { export = null },containerColor = SurfaceColor,
             title = { Text(s(if (snapshot.copy) R.string.service_copy_journal else R.string.service_save_journal)) },
-            text = { Text(s(if (snapshot.copy) R.string.service_journal_copy_privacy else R.string.service_journal_privacy)) },
+            text = { Text(s(when {
+                snapshot.copy -> R.string.service_journal_copy_original
+                copy != null -> R.string.service_journal_save_original
+                else -> R.string.service_journal_privacy
+            })) },
             dismissButton = { TextButton({ export = null }) { Text(s(R.string.cancel_run)) } },
             confirmButton = {
                 val dialog = LocalWindowInfo.current

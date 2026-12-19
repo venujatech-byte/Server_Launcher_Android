@@ -37,6 +37,8 @@ import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowViewRootImpl
 import uniffi.server_launcher_core.*
 
+private const val KEEP_LINE = "2026-12-05T01:30:00+02:00 box systemd[1]: keep this journal line"
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "en-rUS-w390dp-h800dp-port-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -62,7 +64,7 @@ class ServiceLinksRoboTest {
                     "CPUUsageNSec=300000000\nMemoryCurrent=18874368\nMainPID=1742\nUnitFileState=$fileState\n"
             name == "app.service" && view == UnitView.FILES ->
                 "FragmentPath=/fixture/app.service\nSourcePath=\nDropInPaths=/fixture/override.conf\n"
-            name == "app.service" && view == UnitView.JOURNAL -> "keep this journal line\nhide unrelated line\n"
+            name == "app.service" && view == UnitView.JOURNAL -> syntheticJournal()
             name == "backend.service" && view == UnitView.STATUS -> {
                 status += user
                 // Return a deliberately non-cooperative reply after cancellation.
@@ -89,6 +91,12 @@ class ServiceLinksRoboTest {
             val reply = checkNotNull(pending)
             pending = null
             reply.resume("Id=$name\nLoadState=loaded\nActiveState=active\nSubState=$substate\n")
+        }
+
+        private fun syntheticJournal(): String = buildString {
+            appendLine(KEEP_LINE)
+            repeat(35) { index -> appendLine("2026-12-05T02:00:00Z box worker[7]: unrelated journal row $index") }
+            appendLine("hide unrelated line")
         }
 
         fun discard() { if (pending != null) finish() }
@@ -244,8 +252,20 @@ class ServiceLinksRoboTest {
     @Test fun journalCopyUsesOnlyMatchingOutputAndRequiresAStillCurrentReview() = Scene().use { scene ->
         scene.press("app.service")
         scene.press("Journal")
-        ui.onNodeWithContentDescription("Filter journal entries").performTextReplacement("keep")
-        ui.waitUntil(5_000) { ui.onAllNodesWithText("keep this journal line",substring = true).fetchSemanticsNodes().isNotEmpty() }
+        ui.waitUntil(5_000) { ui.onNodeWithText("04 Dec 2026").isDisplayed() }
+        ui.onNodeWithText("23:30:00").assertIsDisplayed()
+        ui.onNodeWithText("systemd[1]").assertIsDisplayed()
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(30)
+        ui.onNodeWithContentDescription("Filter journal entries").assertIsDisplayed()
+        ui.onNodeWithText("Formatted").assertIsDisplayed()
+        ui.onNodeWithText("Follow output").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Refresh interval · 5 s").assertIsDisplayed()
+        ui.onNodeWithText("Save visible journal").assertIsDisplayed()
+        scene.press("Formatted")
+        scene.press("Raw")
+        scene.focus(true)
+        ui.onNodeWithContentDescription("Filter journal entries").assertIsDisplayed().performTextReplacement("keep")
+        ui.waitUntil(5_000) { ui.onNodeWithText(KEEP_LINE).isDisplayed() }
         ui.runOnIdle { scene.clipboard.setPrimaryClip(ClipData.newPlainText("fixture","previous clipboard")) }
         fun clipboardText() = scene.clipboard.primaryClip?.getItemAt(0)?.text?.toString()
         val confirmation = ui.onNode(hasText("Copy") and hasClickAction() and hasAnyAncestor(isDialog()))
@@ -258,12 +278,12 @@ class ServiceLinksRoboTest {
         scene.press("Copy")
         scene.focusCopyDialog()
         confirmation.assertIsDisplayed().assertIsEnabled().performClick()
-        assertEquals("keep this journal line",clipboardText())
+        assertEquals(KEEP_LINE,clipboardText())
         scene.focus(true)
         scene.press("Copy")
         ui.runOnIdle { scene.current.value = scene.actions(scene.replacement) }
         ui.onNodeWithText("Copy shown journal?").assertDoesNotExist()
-        assertEquals("keep this journal line",clipboardText())
+        assertEquals(KEEP_LINE,clipboardText())
     }
 
     @Test fun canonicalDirectServiceIsReadOnlyOnceInEachScope() = Scene().use { scene ->
