@@ -69,6 +69,38 @@ class MainFileTests(unittest.TestCase):
         with self.assertRaises(UnicodeError):
             self.read()
 
+    def folder(self):
+        return reader.get_folder(self.root, self.pieces, "demo.service", os.getuid())
+
+    def test_folder_lists_names_but_never_reads_or_follows_entries(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "private.service").write_bytes(b"private contents")
+        (self.directory / "alias").symlink_to(outside)
+        (self.directory / "other.service").write_bytes(b"other secret")
+        self.assertEqual(self.folder(), b"unit-folder/1 0\ndemo.service\nalias\nother.service\n")
+
+    def test_folder_rejects_redirected_directories_and_replaced_main_file(self):
+        self.pieces = ["lib", "systemd", "system"]
+        (self.root / "lib").symlink_to("usr/lib")
+        with self.assertRaises(OSError):
+            self.folder()
+        self.pieces = ["usr", "lib", "systemd", "system"]
+        self.file.unlink()
+        self.file.symlink_to("other.service")
+        with self.assertRaises(ValueError):
+            self.folder()
+
+    def test_huge_or_unsafe_folder_names_report_partial(self):
+        (self.directory / "unsafe\nname.service").touch()
+        for index in range(110):
+            (self.directory / f"a-{index}.service").touch()
+        output = self.folder()
+        self.assertTrue(output.startswith(b"unit-folder/1 1\ndemo.service\n"))
+        self.assertLessEqual(len(output), reader.MAX_BYTES)
+        self.assertLessEqual(len(output.splitlines()) - 1, reader.MAX_FOLDER_NAMES)
+        self.assertNotIn(b"unsafe", output)
+
     def test_metadata_must_uniquely_match_loaded_nontransient_unit(self):
         path = "/usr/lib/systemd/system/demo.service"
         valid = (

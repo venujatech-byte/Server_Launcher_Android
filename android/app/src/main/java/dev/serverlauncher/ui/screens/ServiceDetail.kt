@@ -112,10 +112,12 @@ internal fun UnitDetail(a: Actions, target: String, user: Boolean, unit: String,
                                 if (owner != null && !a.preview && !a.covered) ::reloadManager else null)
                         } else {
                             val visit = filesVisit
+                            val path = fields["FragmentPath"]
+                            fun currentFiles() = !leaving && tab == UnitView.FILES.ordinal &&
+                                filesVisit === visit && refresh == revision
                             UnitFiles(fields)
-                            UnitMainFilePreview(a,user,unit,fields["FragmentPath"],visit,revision) {
-                                !leaving && tab == UnitView.FILES.ordinal && filesVisit === visit && refresh == revision
-                            }
+                            UnitMainFilePreview(a,user,unit,path,visit,revision,::currentFiles)
+                            UnitContainingFolder(a,user,unit,path,visit,revision,::currentFiles)
                         }
                     }
                 }

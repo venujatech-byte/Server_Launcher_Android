@@ -44,6 +44,13 @@
     <string name="service_preview_unsupported">Preview is limited to exact main unit files under the standard system directories. User units, custom paths, symlinks and drop-ins aren’t supported.</string>
     <string name="service_preview_unavailable">Couldn’t safely read this file. Check its location or permissions. The preview also requires Python 3 on the host.</string>
     <string name="service_preview_empty">The unit file is empty.</string>
+    <string name="service_folder_title">File location</string>
+    <string name="service_folder_open">View containing folder</string>
+    <string name="service_folder_close">Hide folder</string>
+    <string name="service_folder_scope">Read-only folder listing. Only the main unit’s checked directory is opened; listed entries are not opened.</string>
+    <string name="service_folder_selected">Main unit: %1$s</string>
+    <string name="service_folder_unavailable">Couldn’t safely list this directory. Check its location or permissions.</string>
+    <string name="service_folder_partial">Partial listing. Some names were omitted or the folder reached the preview limit.</string>
     <string name="service_no_paths">No unit files were reported.</string>
     <string name="service_links_hint">Stopping a dependency may affect related units.</string>
     <string name="service_no_links">No dependencies were reported.</string>

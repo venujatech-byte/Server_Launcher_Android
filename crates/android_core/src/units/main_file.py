@@ -3,8 +3,11 @@ import os
 import stat
 import subprocess
 import sys
+from contextlib import contextmanager
 
 MAX_BYTES = 16 * 1024
+MAX_FOLDER_NAMES = 96
+MAX_FOLDER_SCAN = 512
 DIRS = ("/usr/lib/systemd/system", "/lib/systemd/system")
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 
@@ -58,7 +61,8 @@ def identity(info):
     )
 
 
-def get_bytes(root_dir, pieces, filename, uid):
+@contextmanager
+def exact_directory(root_dir, pieces, uid):
     directory = os.open(root_dir, DIR_FLAGS)
     try:
         if not protected(os.fstat(directory), uid):
@@ -70,6 +74,13 @@ def get_bytes(root_dir, pieces, filename, uid):
             if not protected(os.fstat(directory), uid):
                 raise ValueError
 
+        yield directory
+    finally:
+        os.close(directory)
+
+
+def get_bytes(root_dir, pieces, filename, uid):
+    with exact_directory(root_dir, pieces, uid) as directory:
         # Open an inode reference first, without opening a FIFO/device for I/O.
         # Linux O_PATH|O_NOFOLLOW yields an O_PATH descriptor to a final link
         # rather than following it; fstat rejects that (and every non-regular inode).
@@ -92,19 +103,69 @@ def get_bytes(root_dir, pieces, filename, uid):
                 raise ValueError
         finally:
             os.close(inode)
-    finally:
-        os.close(directory)
     raw.decode("utf-8", "strict")
     return raw
 
 
-def main(unit, path):
+def usable_name(name):
+    return (
+        0 < len(name) <= 255 and name not in (".", "..")
+        and all(c.isascii() and (c.isalnum() or c in "_.-:@") for c in name)
+    )
+
+
+def get_folder(root_dir, pieces, filename, uid):
+    # Names only, not file content. scandir on the checked descriptor never follows
+    # entry symlinks or reopens the untrusted directory path.
+    with exact_directory(root_dir, pieces, uid) as directory:
+        opened = os.fstat(directory)
+        main_file = os.stat(filename, dir_fd=directory, follow_symlinks=False)
+        if not checked_file(main_file, uid):
+            raise ValueError
+        names = []
+        partial = False
+        remaining = MAX_BYTES - 32 - len(filename)
+        with os.scandir(directory) as entries:
+            for index, entry in enumerate(entries):
+                if index >= MAX_FOLDER_SCAN:
+                    partial = True
+                    break
+                name = entry.name
+                if name == filename:
+                    continue
+                if not usable_name(name):
+                    partial = True
+                    continue
+                if len(names) + 1 >= MAX_FOLDER_NAMES or len(name) + 1 > remaining:
+                    partial = True
+                    break
+                names.append(name)
+                remaining -= len(name) + 1
+
+        # Detect path or entry replacement before returning the result; never list
+        # the second descriptor or a substituted directory.
+        with exact_directory(root_dir, pieces, uid) as current_directory:
+            current_file = os.stat(filename, dir_fd=current_directory, follow_symlinks=False)
+            if (identity(os.fstat(current_directory)) != identity(opened)
+                    or identity(current_file) != identity(main_file)):
+                raise ValueError
+
+    prefix = f"unit-folder/1 {int(partial)}"
+    return ("\n".join((prefix, filename, *sorted(names))) + "\n").encode("ascii")
+
+
+def main(unit, path, operation="preview"):
     # Rust additionally validates the unit alphabet and length before the SSH request.
     root = next((root for root in DIRS if path == f"{root}/{unit}"), None)
     if root is None or not unit.endswith(".service") or "/" in unit or unit.startswith("-"):
         raise ValueError
     check_loaded_unit(unit, path)
-    raw = get_bytes("/", root[1:].split("/"), unit, 0)
+    if operation == "folder":
+        raw = get_folder("/", root[1:].split("/"), unit, 0)
+    elif operation == "preview":
+        raw = get_bytes("/", root[1:].split("/"), unit, 0)
+    else:
+        raise ValueError
     check_loaded_unit(unit, path)
     sys.stdout.buffer.write(raw)
 
