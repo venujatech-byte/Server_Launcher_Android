@@ -1,0 +1,133 @@
+name: Verify Android UI privately
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_verification:
+        description: Run the CPU-only Android UI verification on this private repository
+        type: boolean
+        default: false
+      source_sha:
+        description: Full commit SHA in this repository (blank uses the selected workflow commit)
+        type: string
+        required: false
+      expected_tree:
+        description: Optional full source tree hash to verify before running any source code
+        type: string
+        required: false
+      include_xrdp_journal:
+        description: Also build and load the matching Linux core and run the XRDP journal fixture
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-ui-verify
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.event_name == 'workflow_dispatch' && inputs.run_verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      CARGO_BUILD_JOBS: 2
+      DRAWER_TEST: dev.serverlauncher.ui.nav.WorkspacesDrawerRoboTest.narrowDrawerKeepsOneLineAddressesAndSeparatesPortStatusFromSshLogin
+      XRDP_TEST: dev.serverlauncher.ui.screens.DesktopServiceManagerRoboTest.xrdpJournalReadsOnlyExplicitSystemUnitAndNeverRetainsOtherUnitsOrOffersExport
+    steps:
+      - name: Validate private source selection
+        id: selection
+        env:
+          PRIVATE_REPOSITORY: ${{ github.event.repository.private }}
+          SOURCE_SHA_INPUT: ${{ inputs.source_sha }}
+          EXPECTED_TREE: ${{ inputs.expected_tree }}
+        run: |
+          set -euo pipefail
+          if [[ "$PRIVATE_REPOSITORY" != true ]]; then
+            echo "Use a separate private repository with no release workflows."
+            exit 1
+          fi
+          sha="${SOURCE_SHA_INPUT:-$GITHUB_SHA}"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "Expected a full lowercase source SHA."; exit 1; }
+          [[ -z "$EXPECTED_TREE" || "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ ]] ||
+            { echo "Expected a full lowercase source tree hash."; exit 1; }
+          printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
+      - name: Check out the selected revision of this repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.selection.outputs.sha }}
+          fetch-depth: 0
+          path: source
+          persist-credentials: false
+      - name: Verify source and prepare the pinned Android toolchain
+        working-directory: source
+        env:
+          SELECTED_SHA: ${{ steps.selection.outputs.sha }}
+          EXPECTED_TREE: ${{ inputs.expected_tree }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SELECTED_SHA"
+          repository_refs="$(git for-each-ref --contains="$SELECTED_SHA" --format='%(refname)'             refs/remotes/origin/ refs/tags/)"
+          [[ -n "$repository_refs" ]] || { echo "Source is not reachable from a branch or tag of this repository."; exit 1; }
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          [[ -z "$EXPECTED_TREE" || "$tree" == "$EXPECTED_TREE" ]] ||
+            { echo "Selected revision has a different source tree."; exit 1; }
+          printf 'Tested commit: %s\nTested tree: %s\n' "$SELECTED_SHA" "$tree"
+          printf 'JAVA_HOME=%s\n' "$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          printf '%s/bin\n' "$JAVA_HOME_21_X64" >> "$GITHUB_PATH"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;35.0.0' 'build-tools;36.0.0' 'ndk;27.2.12479018'
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install cargo-ndk --version '=4.1.2' --locked
+      - name: Compile Android Kotlin and Compose without packaging
+        working-directory: source/android
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --max-workers=2 -Dorg.gradle.jvmargs=-Xmx3072m :app:compileDebugKotlin
+      - name: Build and load the exact Linux host core for XRDP
+        if: inputs.include_xrdp_journal
+        working-directory: source
+        env:
+          HOST_RUST_TARGET: x86_64-unknown-linux-gnu
+        run: |
+          set -euo pipefail
+          host_target_dir="$RUNNER_TEMP/android-ui-host-core"
+          cargo build --manifest-path crates/android_core/Cargo.toml --locked --lib \
+            --target "$HOST_RUST_TARGET" --target-dir "$host_target_dir"
+          core="$host_target_dir/$HOST_RUST_TARGET/debug/libserver_launcher_core.so"
+          python3 -c 'import ctypes,sys; ctypes.CDLL(sys.argv[1])' "$core"
+          printf 'LAUNCHER_HOST_CORE=%s\n' "$core" >> "$GITHUB_ENV"
+      - name: Run the focused Compose fixtures
+        working-directory: source/android
+        env:
+          CHECK_XRDP: ${{ inputs.include_xrdp_journal }}
+        run: |
+          set -euo pipefail
+          filters=(--tests "$DRAWER_TEST")
+          if [[ "$CHECK_XRDP" == true ]]; then
+            test -r "${LAUNCHER_HOST_CORE:?The exact Linux core must be loaded for XRDP}"
+            filters+=(--tests "$XRDP_TEST")
+          else
+            unset LAUNCHER_HOST_CORE
+          fi
+          touch "$RUNNER_TEMP/android-ui-results-start"
+          ./gradlew --no-daemon --max-workers=2 -Dorg.gradle.jvmargs=-Xmx3072m \
+            -PlauncherUiTests=true :app:testDebugUnitTest --rerun "${filters[@]}"
+      - name: Check out the workflow's result verifier, not the tested revision's verifier
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: verification-control
+          sparse-checkout: scripts/verification
+          persist-credentials: false
+      - name: Require every selected test to appear once and pass
+        env:
+          CHECK_XRDP: ${{ inputs.include_xrdp_journal }}
+        run: |
+          set -euo pipefail
+          names=("$DRAWER_TEST")
+          if [[ "$CHECK_XRDP" == true ]]; then names+=("$XRDP_TEST"); fi
+          python3 -B verification-control/scripts/verification/check_android_junit.py \
+            source/android/app/build/test-results/testDebugUnitTest \
+            --since "$RUNNER_TEMP/android-ui-results-start" --expect "${names[@]}"
