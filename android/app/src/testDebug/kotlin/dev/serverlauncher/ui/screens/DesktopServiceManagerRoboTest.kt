@@ -712,6 +712,11 @@ class DesktopServiceManagerRoboTest {
                 ui.onNodeWithContentDescription(text(R.string.back)).assertIsDisplayed().performClick()
                 settle()
                 tab(R.string.manager_history)
+                ui.onNodeWithText(text(R.string.manager_vnc_start_this_visit)).assertIsDisplayed()
+                val badge = if (confirmed) R.string.manager_history_observed else R.string.manager_history_unconfirmed
+                val otherBadge = if (confirmed) R.string.manager_history_unconfirmed else R.string.manager_history_observed
+                ui.onNodeWithText(text(badge)).assertIsDisplayed()
+                ui.onNodeWithText(text(otherBadge)).assertDoesNotExist()
                 val historyResult = if (confirmed) R.string.manager_vnc_start_confirmed else R.string.manager_vnc_start_unconfirmed
                 val otherResult = if (confirmed) R.string.manager_vnc_start_unconfirmed else R.string.manager_vnc_start_confirmed
                 ui.onNodeWithText(text(historyResult)).assertIsDisplayed()
@@ -895,7 +900,11 @@ class DesktopServiceManagerRoboTest {
             press(text(R.string.manager_manual_verify))
             ui.onNodeWithText(text(R.string.manager_manual_verify_hint)).performScrollTo().assertIsDisplayed()
             tab(R.string.manager_history)
+            val visit = if (rdp) R.string.manager_xrdp_history_this_visit else R.string.manager_vnc_start_this_visit
+            ui.onNodeWithText(text(visit)).assertIsDisplayed()
             ui.onNodeWithText(text(R.string.manager_no_changes)).assertIsDisplayed()
+            ui.onNodeWithText(text(R.string.manager_history_observed)).assertDoesNotExist()
+            ui.onNodeWithText(text(R.string.manager_history_unconfirmed)).assertDoesNotExist()
             assertEquals(1,reads)
 
             tab(R.string.manager_status)

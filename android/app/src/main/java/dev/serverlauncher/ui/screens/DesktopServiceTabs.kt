@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
@@ -179,34 +181,67 @@ internal fun DesktopManagerManual(target: DesktopServiceTarget) {
 }
 
 @Composable
-private fun EmptyManagerHistory() = ManagerCard(s(R.string.manager_no_changes)) {
-    Text(s(R.string.manager_no_changes_hint),style = Body,color = Muted)
+private fun ManagerHistoryHeader(visit: Int) {
+    Column {
+        SectionHeader(s(R.string.manager_recent_changes))
+        Text(s(visit),Modifier.padding(start = 4.dp),style = Body,color = Muted)
+    }
 }
 
 @Composable
+private fun EmptyManagerHistory() = Card(radius = 22) {
+    Column(Modifier.padding(16.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Badge(R.drawable.ic_monitor,Tone.Info,48)
+        Text(s(R.string.manager_no_changes),style = Section,color = Ink)
+        Text(s(R.string.manager_no_changes_hint),style = Body,color = Muted)
+    }
+}
+
+@Composable
+private fun ManagerHistoryReceipt(title: String, observed: Boolean, details: @Composable ColumnScope.() -> Unit) =
+    Card(radius = 22) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(16.dp)) {
+            val outcome = s(if (observed) R.string.manager_history_observed else R.string.manager_history_unconfirmed)
+            val tone = if (observed) Tone.Good else Tone.Warn
+            val inline = maxWidth >= 260.dp * LocalDensity.current.fontScale
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (inline) {
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(title,Modifier.weight(1f),style = Section,color = Ink)
+                        StatusChip(outcome,tone)
+                    }
+                } else {
+                    Text(title,style = Section,color = Ink)
+                    StatusChip(outcome,tone)
+                }
+                details()
+            }
+        }
+    }
+
+@Composable
 internal fun DesktopXrdpHistory(receipt: XrdpActionReceipt?) {
-    SectionHeader(s(R.string.manager_recent_changes))
+    ManagerHistoryHeader(R.string.manager_xrdp_history_this_visit)
     if (receipt == null) EmptyManagerHistory()
-    else ManagerCard(s(receipt.action.label)) {
+    else ManagerHistoryReceipt(s(receipt.action.label),receipt.observed) {
         val observation = when {
             !receipt.observed -> R.string.manager_xrdp_history_unconfirmed
             receipt.action == XrdpControl.STOP -> R.string.manager_xrdp_history_inactive
             else -> R.string.manager_xrdp_history_active
         }
-        Text(s(observation),style = Body,color = if (receipt.observed) Green else Orange)
-        Text(s(R.string.manager_xrdp_history_this_visit),style = Body,color = Muted)
+        Text(s(observation),style = Body,color = Muted)
     }
 }
 
 @Composable
 internal fun DesktopManagerHistory(start: VncStartReceipt?, enabled: Boolean, export: (() -> Unit)?) {
-    SectionHeader(s(R.string.manager_recent_changes))
+    ManagerHistoryHeader(R.string.manager_vnc_start_this_visit)
     if (start == null) EmptyManagerHistory()
-    else ManagerCard(s(R.string.manager_start_vnc)) {
+    else ManagerHistoryReceipt(s(R.string.manager_start_vnc),start.listenerVerified) {
         Text(s(R.string.manager_port,start.port),style = Body,color = Muted)
         Text(s(if (start.listenerVerified) R.string.manager_vnc_start_confirmed else R.string.manager_vnc_start_unconfirmed),
-            style = Body,color = if (start.listenerVerified) Green else Orange)
-        Text(s(R.string.manager_vnc_start_this_visit),style = Body,color = Muted)
+            style = Body,color = Muted)
         if (export != null) {
             TextButton(export,enabled = enabled) { Text(s(R.string.manager_vnc_export)) }
             Text(s(R.string.manager_vnc_export_hint),style = Body,color = Muted)

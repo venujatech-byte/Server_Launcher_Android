@@ -71,6 +71,8 @@
     <string name="manager_before_removing">Before removing anything</string>
     <string name="manager_remove_warning">Save your work. Removing a service can disconnect sessions. Desktop settings and password cleanup are separate decisions.</string>
     <string name="manager_recent_changes">Recent service changes</string>
+    <string name="manager_history_observed">Observed</string>
+    <string name="manager_history_unconfirmed">Unconfirmed</string>
     <string name="manager_no_changes">No manager changes recorded</string>
     <string name="manager_no_changes_hint">The latest reviewed change in this visit can appear here. This is not a permanent audit history.</string>
 </resources>
