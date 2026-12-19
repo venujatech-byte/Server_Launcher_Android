@@ -57,4 +57,24 @@
     <string name="engine_build_succeeded">Succeeded</string>
     <string name="engine_build_failed">Failed</string>
     <string name="engine_build_unknown">Unknown</string>
+    <string name="project_build_inputs">Review build inputs</string>
+    <string name="project_build_inputs_entry">Preview this project’s Dockerfile and ignore rules</string>
+    <string name="project_build_inputs_read">Read build files</string>
+    <string name="project_build_inputs_loading">Reading build files…</string>
+    <string name="project_build_inputs_notice">Read-only preview from this saved SSH folder. It can contain secrets. The app does not copy, save or log the contents.</string>
+    <string name="project_build_inputs_read_failed">The preview requires an ordinary folder under a non-root SSH user’s home on Linux, Python 3, and a live verified connection.</string>
+    <string name="project_build_inputs_unavailable">This saved project or SSH session is no longer current.</string>
+    <string name="project_build_inputs_dockerfile">Dockerfile</string>
+    <string name="project_build_inputs_ignore">Ignore rules</string>
+    <string name="project_build_inputs_context">Context</string>
+    <string name="project_build_inputs_specific_first">Docker uses Dockerfile.dockerignore before the root .dockerignore when both are present.</string>
+    <string name="project_build_inputs_specific_unknown">The Dockerfile-specific rules could not be read. Do not assume the root rules apply.</string>
+    <string name="project_build_inputs_root_rules">No Dockerfile-specific rules were found. Docker uses the root .dockerignore if present.</string>
+    <string name="project_build_inputs_context_note">Top-level names only. This does not show exactly what Docker will include or send.</string>
+    <string name="project_build_inputs_partial">Some names were omitted or the view reached its limit.</string>
+    <string name="project_build_inputs_none_shown">No names to display.</string>
+    <string name="project_build_inputs_empty_file">This file is empty.</string>
+    <string name="project_build_inputs_missing">Not found in this folder.</string>
+    <string name="project_build_inputs_file_unavailable">Preview unavailable. Only ordinary, unlinked UTF-8 files up to 16 KiB are shown.</string>
+    <string name="project_build_inputs_build_separate">Nothing has been sent to Docker. To build this folder, use the separate Build image review. Files can change after this preview.</string>
 </resources>

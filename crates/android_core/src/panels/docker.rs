@@ -1,4 +1,5 @@
 mod access;
+mod build_inputs;
 mod build_observation;
 mod details;
 mod disk_usage;

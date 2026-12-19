@@ -38,6 +38,13 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
         Dockerize(a,server.name,recipe,dockerize.close)
         return
     }
+    var buildInputs by remember(session, server, a.covered) { mutableStateOf(false) }
+    val buildInputsAvailable = session != null && !a.preview && !a.covered && !local &&
+        server.cwd.isNotBlank() && server.cwd != "." && a.servers.firstOrNull { it.port == server.port } == server
+    if (buildInputs && buildInputsAvailable) {
+        ProjectDockerInputs(a, server) { buildInputs = false }
+        return
+    }
     var snapshot by remember(session, server) { mutableStateOf(false) }
     if (snapshot && session != null) {
         ProjectPreview(a, subtitle, server) { snapshot = false }
@@ -147,7 +154,8 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
                 0 -> if (record == null) Text(s(R.string.project_checking), style = Body, color = Muted)
                     else {
                         if (record.failed) WorkspaceNotice(s(R.string.project_options), s(R.string.project_options_read_failed), true)
-                        ProjectInfo(a,server,local,service,refresh,samples,window,dockerize?.open) { snapshot = true }
+                        val openBuildInputs: (() -> Unit)? = if (buildInputsAvailable) ({ buildInputs = true }) else null
+                        ProjectInfo(a,server,local,service,refresh,samples,window,dockerize?.open,openBuildInputs) { snapshot = true }
                     }
                 1 -> {
                     WorkspaceNotice(s(R.string.console_title), s(if (local) R.string.project_terminal_detail else R.string.project_missing_id))

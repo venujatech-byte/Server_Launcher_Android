@@ -23,7 +23,8 @@ internal class ProjectService(id: String?, val state: RemoteRead<String>) {
 
 @Composable
 internal fun ProjectInfo(a: Actions, server: SavedServer, local: Boolean, service: ProjectService, refresh: Int,
-                         samples: Samples?, window: ListenerWindow?, dockerize: (() -> Unit)?, preview: () -> Unit) {
+                         samples: Samples?, window: ListenerWindow?, dockerize: (() -> Unit)?,
+                         buildInputs: (() -> Unit)?, preview: () -> Unit) {
     val snapshot = projectStatus(a,refresh,samples,window)
     val fields = service.fields.takeIf { service.matches }.orEmpty()
     val port = server.port.toInt()
@@ -49,6 +50,8 @@ internal fun ProjectInfo(a: Actions, server: SavedServer, local: Boolean, servic
         ProjectRow(server,snapshot) { a.go(if (local) Page.Console else Page.Listeners) }
         ListRow(R.drawable.ic_folder,s(R.string.project_overview_folder),server.cwd,Tone.Warn,wrapTitle = true)
         FieldRow(s(R.string.command),server.command,last = true)
+        if (buildInputs != null) ListRow(R.drawable.ic_files_code, s(R.string.project_build_inputs),
+            s(R.string.project_build_inputs_entry), Tone.Info, onClick = buildInputs, wrapTitle = true)
         if (dockerize != null) ListRow(R.drawable.ic_file_text,s(R.string.recipe_project_title),
             s(R.string.recipe_stack),Tone.Info,onClick = dockerize,wrapTitle = true)
         if (!local && !a.preview && !a.covered && service.matches && fields["ActiveState"] == "active") {
