@@ -431,6 +431,55 @@ class PostVaultSensorsRoboTest {
         }
     }
 
+    @Test fun powerUsesActualWattsAndChargeWithoutBorrowingAnotherSupply() {
+        val reads = AtomicInteger()
+        val peer = object : Peer() {
+            override suspend fun monitor(source: MonitorSource,target: String): List<PanelRow> {
+                assertEquals(MonitorSource.HIGHLIGHTS,source)
+                assertEquals("",target)
+                return sample("24.0%","39.0%")
+            }
+            override suspend fun panel(panel: RemotePanel,target: String): List<PanelRow> {
+                assertEquals(RemotePanel.BATTERY,panel)
+                assertEquals("",target)
+                val other = PanelRow("BAT0","BAT0","Unknown","","0%")
+                return when (reads.incrementAndGet()) {
+                    1 -> listOf(other,PanelRow("BAT1","BAT1","Discharging","5.80 W · 3.99 V · 20 cycles · Full/design 75.0%","63%"))
+                    2 -> listOf(PanelRow("BAT1","BAT1","Discharging","6.20 W","60%"),other)
+                    else -> error("Unexpected Power read")
+                }
+            }
+        }
+        Scene(peer).use { scene ->
+            scene.waitFor("24.0%")
+            scene.click(scene.text(R.string.monitor_power))
+            scene.waitFor("5.80 W")
+            scene.waitFor("Discharging")
+            val list = ui.onNode(hasScrollToIndexAction())
+            list.performScrollToNode(hasText("3.99 V"))
+            scene.waitFor("3.99 V")
+            list.performScrollToNode(hasText("75.0%"))
+            scene.waitFor("75.0%")
+            ui.onNodeWithText("4h 15m").assertDoesNotExist()
+            val caption = scene.activity.getString(R.string.monitor_power_history,2,"6.20 W")
+            ui.onNodeWithText(caption).assertDoesNotExist()
+            ui.onNodeWithContentDescription(scene.text(R.string.refresh)).assertIsEnabled().performClick()
+            ui.waitUntil(5_000) { reads.get() == 2 }
+            scene.settle()
+            list.performScrollToNode(hasText(caption))
+            scene.waitFor(caption)
+            val choice = hasText("BAT0") and SemanticsMatcher.expectValue(SemanticsProperties.Role,Role.RadioButton)
+            list.performScrollToNode(choice)
+            ui.onNode(choice).performClick().assertIsSelected()
+            scene.settle()
+            val unavailable = scene.text(R.string.monitor_metric_unavailable)
+            list.performScrollToNode(hasText(unavailable))
+            scene.waitFor(unavailable)
+            ui.onNodeWithText(caption).assertDoesNotExist()
+            assertEquals(2,reads.get())
+        }
+    }
+
     @Test fun dataUsageShowsOnlySelectedInterfaceRatesAndRealBoundedObservedSamples() {
         val reads = AtomicInteger()
         val peer = object : Peer() {

@@ -45,7 +45,6 @@ internal suspend fun readRemoteMonitor(session: Session, page: MonitorPage, pid:
         MonitorPage.Storage -> rows.filter { it.id == "/" }.map {
             PanelRow(it.id, it.title, it.state, it.subtitle, "")
         }
-        MonitorPage.Power -> rows.map { PanelRow(it.id, it.title, it.state, it.subtitle, "") }
         else -> emptyList()
     }
     check(session.connected())
@@ -104,8 +103,7 @@ internal fun readPhoneMonitor(context: Context, page: MonitorPage): MonitorSnaps
                     battery.getIntExtra(BatteryManager.EXTRA_SCALE, -1))
                 if (percentage != null) {
                     val value = reading("power", R.string.monitor_charge, "$percentage%")
-                    highlights += value
-                    if (!dashboard) rows += value
+                    if (dashboard) highlights += value else rows += value
                 }
                 if (!dashboard) {
                     val status = when (battery.getIntExtra(BatteryManager.EXTRA_STATUS, -1)) {
