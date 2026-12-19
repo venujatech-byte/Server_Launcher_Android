@@ -122,10 +122,16 @@ fn counter(source: MonitorSource, line: &str) -> Option<PanelRow> {
         Bluetooth => {
             let mut fields = line.split('\t');
             let device = fields.next()?;
-            let state = match (fields.next()?, fields.next()?) {
-                ("0", "0") => "Unblocked",
-                ("1", "0") => "Software blocked",
-                ("0" | "1", "1") => "Hardware blocked",
+            let number = device.strip_prefix("rfkill")?;
+            let index: u32 = number.parse().ok()?;
+            if index.to_string() != number {
+                return None;
+            }
+            let state = match (fields.next()?, fields.next()?, fields.next()) {
+                ("0", "0", None) => "Unblocked",
+                ("1", "0", None) => "Software blocked",
+                ("0", "1", None) => "Hardware blocked",
+                ("1", "1", None) => "Hardware and software blocked",
                 _ => return None,
             };
             Some(row(device, device, state, "Bluetooth radio switch", ""))
@@ -258,6 +264,31 @@ mod tests {
             counter(Bluetooth, "rfkill1\t1\t0").unwrap().subtitle,
             "Software blocked"
         );
+    }
+
+    #[test]
+    fn bluetooth_keeps_both_blocks_and_never_promotes_unblocked_to_connected() {
+        for (raw, status) in [
+            ("rfkill0\t0\t0", "Unblocked"),
+            ("rfkill1\t1\t0", "Software blocked"),
+            ("rfkill2\t0\t1", "Hardware blocked"),
+            ("rfkill3\t1\t1", "Hardware and software blocked"),
+        ] {
+            let radio = counter(Bluetooth, raw).unwrap();
+            assert_eq!(radio.subtitle, status);
+            assert_eq!(radio.detail, "Bluetooth radio switch");
+            assert!(radio.state.is_empty());
+        }
+        for raw in [
+            "hci0\t0\t0",
+            "rfkill01\t0\t0",
+            "rfkill4294967296\t0\t0",
+            "rfkill2\t0\t2",
+            "rfkill2\t1",
+            "rfkill2\t1\t0\textra",
+        ] {
+            assert!(counter(Bluetooth, raw).is_none(), "{raw}");
+        }
     }
 
     #[test]

@@ -728,6 +728,38 @@ class PostVaultSensorsRoboTest {
         }
     }
 
+    @Test fun bluetoothShowsReportedBlocksAndDoesNotInventDevices() {
+        val reads = AtomicInteger()
+        val peer = object : Peer() {
+            override suspend fun monitor(source: MonitorSource,target: String): List<PanelRow> {
+                assertEquals("",target)
+                if (source == MonitorSource.HIGHLIGHTS) return sample("24.0%","39.0%")
+                assertEquals(MonitorSource.BLUETOOTH,source)
+                fun radio(id: String,state: String) = PanelRow(id,id,state,"Bluetooth radio switch","")
+                return if (reads.incrementAndGet() == 1) emptyList()
+                    else listOf(radio("rfkill0","Unblocked"),radio("rfkill1","Hardware and software blocked"))
+            }
+        }
+        Scene(peer).use { scene ->
+            scene.waitFor("24.0%")
+            scene.click(scene.text(R.string.monitor_bluetooth))
+            scene.waitFor(scene.text(R.string.monitor_bt_empty))
+            val list = ui.onNode(hasScrollToIndexAction())
+            fun show(label: String) { list.performScrollToNode(hasText(label)); scene.waitFor(label) }
+            val notReported = scene.text(R.string.monitor_bt_not_reported)
+            show(notReported)
+            assertEquals(1,reads.get())
+            ui.onNodeWithContentDescription(scene.text(R.string.refresh)).assertIsEnabled().performClick()
+            ui.waitUntil(5_000) { reads.get() == 2 }
+            scene.settle()
+            show(scene.activity.getString(R.string.monitor_bt_counts,1,1))
+            show("rfkill0")
+            show(scene.text(R.string.monitor_bt_both_blocked))
+            show(notReported)
+            assertEquals(2,reads.get())
+        }
+    }
+
     @Test fun cpuAndMemoryChartsUseOnlyTheExistingDedicatedSamples() {
         val cpuReads = AtomicInteger()
         val ramReads = AtomicInteger()

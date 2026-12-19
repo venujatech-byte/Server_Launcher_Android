@@ -260,7 +260,9 @@ private fun MonitorPanel(
     val wifi = state.wifi
     val storagePage = page == MonitorPage.Storage
     val volumes = snapshot?.storageVolumes.orEmpty()
-    val customDetail = thermalPage || trafficPage || powerPage || wifiPage || storagePage
+    val bluetoothPage = page == MonitorPage.Bluetooth
+    val radios = remember(bluetoothPage,rows) { if (bluetoothPage) bluetoothRadios(rows) else emptyList() }
+    val customDetail = thermalPage || trafficPage || powerPage || wifiPage || storagePage || bluetoothPage
     val visible = if (customDetail) emptyList() else key(state,rows,query,sort,alerts) {
         produceState(emptyList<PanelRow>()) {
             value = withContext(Dispatchers.Default) { filterMonitor(page,rows,query,sort,alerts) }
@@ -338,6 +340,8 @@ private fun MonitorPanel(
             } else if (storagePage) item {
                 val summary = if (local) volumes.firstOrNull() else volumes.firstOrNull { it.mount == "/" }
                 StorageHero(summary,local,waiting = state.busy && snapshot == null && state.error == 0)
+            } else if (bluetoothPage) item {
+                BluetoothRadioSummary(radios,waiting = state.busy && snapshot == null && state.error == 0)
             } else if (!top && readings.isNotEmpty()) item { MonitorHighlights(readings,state.chart) }
             if (dashboard) {
                 item {
@@ -411,6 +415,11 @@ private fun MonitorPanel(
                         if (current() && state.power === power) state.power = power.select(value.name)
                     }
                 }
+            }
+            if (bluetoothPage) {
+                if (radios.isNotEmpty()) item { SectionHeader(s(R.string.monitor_bt_switches)) }
+                items(radios,key = { "radio:" + it.id }) { radio -> BluetoothRadioCard(radio) }
+                item { BluetoothUnmeasured() }
             }
             if (wifiPage && (wifi.interfaces.size > 1 || wifi.selected == null) && wifi.interfaces.isNotEmpty()) {
                 item { SectionHeader(s(R.string.monitor_wifi_interfaces)) }
