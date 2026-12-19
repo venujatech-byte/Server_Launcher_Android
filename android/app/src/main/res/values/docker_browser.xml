@@ -13,6 +13,15 @@
     <string name="engine_storage">Disk usage</string>
     <string name="engine_container">Container details</string>
     <string name="engine_stats">Resource usage</string>
+    <string name="engine_transfer_totals">I/O totals</string>
+    <string name="engine_network_in">Network received</string>
+    <string name="engine_network_out">Network sent</string>
+    <string name="engine_block_read">Block read</string>
+    <string name="engine_block_written">Block written</string>
+    <string name="engine_network_totals_missing">Network totals unavailable</string>
+    <string name="engine_block_totals_missing">Block totals unavailable</string>
+    <string name="engine_stats_unavailable">Container statistics unavailable</string>
+    <string name="engine_stats_refresh">No complete reading for this container. Check that it is running and tap Refresh to try again.</string>
     <string name="engine_follow_stats">Follow statistics</string>
     <string name="engine_follow_stats_hint">Show recent readings while this view is active.</string>
     <string name="engine_recent_usage">Recent usage</string>

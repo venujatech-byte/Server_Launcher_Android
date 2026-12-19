@@ -31,7 +31,7 @@ internal suspend fun awaitNextRead(cadence: State<Int>) {
 @Composable
 internal fun <T> remoteRead(
     a: Actions, identity: Any, refresh: Int, follow: Boolean = false, intervalSeconds: Int = 5,
-    read: suspend (Session) -> T
+    minimumState: Lifecycle.State = Lifecycle.State.STARTED, read: suspend (Session) -> T
 ): RemoteRead<T> {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val session = a.verifiedSession
@@ -40,10 +40,10 @@ internal fun <T> remoteRead(
     if (session == null) return RemoteRead(error = if (a.connection.busy) R.string.connecting
         else a.connection.error.takeIf { it != 0 } ?: R.string.connect_first)
     val cadence = rememberUpdatedState(if (follow) intervalSeconds.coerceIn(1, 60) else 0)
-    return key(a.workspace, session, lifecycle, identity, refresh, a.covered) {
+    return key(a.workspace, session, lifecycle, identity, refresh, a.covered, a.preview, minimumState) {
         produceState(RemoteRead<T>()) {
             if (a.covered || a.preview) return@produceState
-            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            lifecycle.repeatOnLifecycle(minimumState) {
                 try {
                     do {
                         value = try {

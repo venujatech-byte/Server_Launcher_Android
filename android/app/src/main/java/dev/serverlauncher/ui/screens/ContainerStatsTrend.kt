@@ -11,12 +11,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.serverlauncher.R
+import dev.serverlauncher.data.ContainerIo
 import dev.serverlauncher.data.EngineLocation
 import dev.serverlauncher.ui.kit.Card
 import dev.serverlauncher.ui.kit.SectionHeader
 import dev.serverlauncher.ui.kit.Sparkline
 import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.theme.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import uniffi.server_launcher_core.PanelRow
@@ -43,6 +45,8 @@ internal class ContainerTrend {
             percentage(rows.firstOrNull { it.id == "MemPerc" }?.subtitle)))
     }
 
+    fun invalidate(ticket: Long) { if (ticket == revision) clear() }
+
     fun clear() { revision++; entries.clear() }
 }
 
@@ -64,18 +68,58 @@ internal fun containerStats(
         DisposableEffect(trend) { onDispose { trend.clear() } }
     }
     val current by rememberUpdatedState(trend)
-    val status = remoteRead(a,target,refresh,follow) { session ->
+    val route by rememberUpdatedState(a)
+    val status = remoteRead(a,target,refresh,follow,minimumState = Lifecycle.State.RESUMED) { session ->
+        fun ownsRead() = !route.preview && !route.covered && session === owner &&
+            route.verifiedSession === session && lifecycle.currentState == Lifecycle.State.RESUMED
+        if (!ownsRead()) throw CancellationException()
         val start = current
-        val ticket = start?.revision?.takeIf {
-            session === owner && lifecycle.currentState == Lifecycle.State.RESUMED
+        val ticket = start?.revision
+        val rows = try {
+            target.read(session)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // Following does not bridge a failed measurement to the next explicit Refresh.
+            currentCoroutineContext().ensureActive()
+            if (ticket != null && current === start && ownsRead()) start?.invalidate(ticket)
+            throw failure
         }
-        val rows = target.read(session)
         currentCoroutineContext().ensureActive()
-        if (ticket != null && current === start && lifecycle.currentState == Lifecycle.State.RESUMED)
-            start?.record(ticket,rows)
+        if (!ownsRead()) throw CancellationException()
+        if (ticket != null && current === start) start?.record(ticket, rows)
         rows
     }
     return ContainerStatsFeed(status,trend)
+}
+
+@Composable
+internal fun ContainerIoCard(io: ContainerIo) {
+    Card {
+        Column(Modifier.padding(14.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionHeader(s(R.string.engine_transfer_totals))
+            if (io.network == null) {
+                Text(s(R.string.engine_network_totals_missing), style = Body, color = Muted)
+            } else {
+                IoRow(s(R.string.engine_network_in), io.network.first)
+                IoRow(s(R.string.engine_network_out), io.network.second)
+            }
+            if (io.block == null) {
+                Text(s(R.string.engine_block_totals_missing), style = Body, color = Muted)
+            } else {
+                IoRow(s(R.string.engine_block_read), io.block.first)
+                IoRow(s(R.string.engine_block_written), io.block.second)
+            }
+        }
+    }
+}
+
+@Composable
+private fun IoRow(name: String, value: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        Text(name, Modifier.weight(1f), style = Body, color = Dim)
+        Text(value, style = Label, color = Ink)
+    }
 }
 
 @Composable

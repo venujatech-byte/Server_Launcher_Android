@@ -5,7 +5,9 @@ mod details;
 mod disk_usage;
 mod plans;
 mod readiness;
+mod stats;
 pub(super) use access::read as read_access;
+pub(super) use stats::parse as parse_stats;
 mod recipe;
 mod timeline;
 
@@ -95,7 +97,7 @@ pub(super) fn query(panel: RemotePanel, target: &str) -> Result<Option<String>, 
         ContainerLogs => format!("container logs --timestamps --tail 300 -- {target}"),
         ContainerStats => format!(
             "container stats --no-trunc --no-stream --format {} -- {target}",
-            template(&["CPUPerc", "MemUsage", "MemPerc", "NetIO", "BlockIO", "PIDs"])
+            template(stats::FIELDS)
         ),
         ContainerDetail => format!(
             "container inspect --format {} -- {target}",
@@ -236,6 +238,10 @@ pub(super) fn parse(
     text: &str,
     stderr: &str,
 ) -> Result<Vec<PanelRow>, RemoteError> {
+    if panel == ContainerStats {
+        // Statistics must use the target-checked parser, never the generic row parser.
+        return Err(Failed);
+    }
     if panel == ContainerLogs {
         return logs(text, stderr);
     }
@@ -250,18 +256,13 @@ pub(super) fn parse(
     let mut rows = Vec::new();
     for (n, line) in text.lines().filter(|s| !s.trim().is_empty()).enumerate() {
         let value = serde_json::from_str::<Value>(line).map_err(|_| Failed)?;
-        if matches!(panel, Engine | ContainerStats | ContainerDetail) {
+        if matches!(panel, Engine | ContainerDetail) {
             if n != 0 {
                 return Err(Failed);
             }
             let obj = value.as_object().ok_or(Failed)?;
             for (name, item) in obj {
                 let label = match name.as_str() {
-                    "CPUPerc" => "CPU",
-                    "MemUsage" => "Memory",
-                    "MemPerc" => "Memory used",
-                    "NetIO" => "Network I/O",
-                    "BlockIO" => "Block I/O",
                     "APIVersion" => "API version",
                     "GoVersion" => "Go version",
                     "Os" => "OS",
@@ -272,7 +273,7 @@ pub(super) fn parse(
                     "RestartCount" => "Restarts",
                     "ReadonlyRootfs" => "Read-only root",
                     "NetworkMode" => "Network mode",
-                    "Version" | "PIDs" | "Name" | "Image" | "Pid" | "Status" => name.as_str(),
+                    "Version" | "Name" | "Image" | "Pid" | "Status" => name.as_str(),
                     _ => continue,
                 };
                 rows.push(row(name, label, scalar(item)?, "", ""));

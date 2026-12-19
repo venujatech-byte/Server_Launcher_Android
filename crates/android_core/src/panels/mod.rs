@@ -101,6 +101,14 @@ impl Session {
         target: String,
     ) -> Result<Vec<PanelRow>, RemoteError> {
         if let Some(query) = docker::query(panel, &target)? {
+            if panel == RemotePanel::ContainerStats {
+                let data = docker::read_access(self.clone(), query, true).await?;
+                let rows = docker::parse_stats(&target, data)?;
+                if !self.connected() {
+                    return Err(RemoteError::Offline);
+                }
+                return Ok(rows);
+            }
             let data = docker::read_access(self, query, panel != RemotePanel::Compose).await?;
             return docker::parse(panel, &data.stdout, &data.stderr);
         }

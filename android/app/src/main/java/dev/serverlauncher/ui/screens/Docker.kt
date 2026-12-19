@@ -160,7 +160,12 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?, builds:
         val status = if (logs && logFollow.paused) RemoteRead(value = logFollow.shown(reading.value)) else reading
         val readRevision = refresh
         val activeVisit = pageVisit
-        val rows = status.value.orEmpty()
+        val snapshot = status.value
+        val statsIo = if (page == EnginePage.Statistics && snapshot != null)
+            remember(snapshot) { ContainerIo.from(snapshot) } else null
+        val rows = if (statsIo != null && snapshot != null) remember(snapshot) {
+            snapshot.filterNot { it.id == "NetIO" || it.id == "BlockIO" }
+        } else snapshot.orEmpty()
         val visible = remember(rows, query, filtered) {
             val matching = matchingRows(rows, query, page == EnginePage.Logs && filtered)
             if (page == EnginePage.Containers && filtered) matching.filter { it.state == "running" } else matching
@@ -215,7 +220,9 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?, builds:
                 when (status.error) {
                     R.string.engine_docker_socket_denied, R.string.engine_docker_sudo_password_required ->
                         WorkspaceNotice(s(R.string.engine_socket_access),s(status.error),true)
-                    else -> {
+                    else -> if (page == EnginePage.Statistics && status.error == R.string.remote_failed) {
+                        WorkspaceNotice(s(R.string.engine_stats_unavailable), s(R.string.engine_stats_refresh), true)
+                    } else {
                         RemoteReadStatus(a,status)
                         if (status.error != 0) Text(s(R.string.engine_client),style = Body,color = Dim)
                     }
@@ -271,7 +278,10 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?, builds:
                             if (!it) stats?.trend?.clear()
                             follow = it
                         } }
-                        if (status.error == 0) stats?.trend?.let { ContainerTrendCard(it) }
+                        if (snapshot != null) {
+                            stats?.trend?.let { ContainerTrendCard(it) }
+                            statsIo?.let { ContainerIoCard(it) }
+                        }
                     }
                     if (page == EnginePage.Logs) {
                         Text(s(R.string.engine_log_scope), Modifier.padding(vertical = 8.dp), style = Body, color = Dim)

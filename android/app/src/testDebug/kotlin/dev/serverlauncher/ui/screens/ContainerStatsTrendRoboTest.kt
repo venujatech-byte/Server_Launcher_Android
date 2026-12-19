@@ -27,7 +27,9 @@ class ContainerStatsTrendRoboTest {
 
     private fun rows(cpu: String, memory: String) = listOf(
         PanelRow("CPUPerc","CPU",cpu,"",""), PanelRow("MemPerc","Memory used",memory,"",""),
-        PanelRow("MemUsage","Memory","64MiB / 256MiB","","")
+        PanelRow("MemUsage","Memory","64MiB / 256MiB","",""),
+        PanelRow("NetIO","Network I/O","539kB / 606kB","",""),
+        PanelRow("BlockIO","Block I/O","0B / 13.3kB","","")
     )
 
     @Test fun largeCpuEqualReadingsMissingValuesAndResetHaveNoFakePoints() {
@@ -43,10 +45,11 @@ class ContainerStatsTrendRoboTest {
         assertTrue(history.samples.recent(ContainerUsage::memory).isEmpty())
         repeat(28) { history.record(ticket,rows("$it%","25%")) }
         assertEquals((4..27).map(Int::toFloat),history.samples.recent(ContainerUsage::cpu))
-        history.clear()
+        history.invalidate(ticket)
         history.record(ticket,rows("250%","25%"))
         assertTrue(history.samples.isEmpty())
         history.record(history.revision,rows("310.25%","25%"))
+        history.invalidate(ticket)
         assertEquals(listOf(ContainerUsage(310.25f,25f)),history.samples)
     }
 
@@ -101,6 +104,10 @@ class ContainerStatsTrendRoboTest {
             press("Fixture container")
             press("Resource usage")
             reply()
+            see("Network received")
+            ui.onNodeWithText("539kB").assertIsDisplayed()
+            see("Block written")
+            ui.onNodeWithText("13.3kB").assertIsDisplayed()
             see("64MiB / 256MiB")
             ui.onNodeWithText("Recent usage").assertDoesNotExist()
             assertNull(engine.pending)
@@ -111,9 +118,31 @@ class ContainerStatsTrendRoboTest {
             ui.waitForIdle()
             reply()
             see(latest + "2")
+            ui.onNodeWithContentDescription("Refresh Docker data").performClick()
+            ui.waitUntil(8_000) { engine.pending != null }
+            ui.runOnIdle {
+                assertTrue(checkNotNull(engine.pending).completeExceptionally(IllegalStateException("unreadable statistics")))
+            }
+            see("Container statistics unavailable")
+            ui.onNodeWithText("Recent usage").assertDoesNotExist()
+            ui.onNodeWithText("Network received").assertDoesNotExist()
+            assertNull(engine.pending)
+            ui.onNodeWithContentDescription("Refresh Docker data").performClick()
+            reply()
+            see(latest + "1")
             press("Follow statistics")
             ui.onNodeWithText("Recent usage").assertDoesNotExist()
             see("64MiB / 256MiB")
+            ui.onNodeWithContentDescription("Refresh Docker data").performClick()
+            ui.waitUntil(8_000) { engine.pending != null }
+            ui.runOnIdle {
+                val held = checkNotNull(engine.pending)
+                connection.close()
+                held.complete(rows("111.00%","77.00%"))
+            }
+            ui.onNodeWithText("Choose a Linux workspace with Docker Engine", substring = true).assertIsDisplayed()
+            ui.onNodeWithText("Recent usage").assertDoesNotExist()
+            ui.onNodeWithText("Network received").assertDoesNotExist()
         } finally {
             connection.close()
             controller.pause().stop().destroy()
