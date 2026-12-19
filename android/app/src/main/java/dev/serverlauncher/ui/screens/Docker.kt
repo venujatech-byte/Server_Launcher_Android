@@ -25,7 +25,6 @@ import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -214,11 +213,15 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?, builds:
                 else listOf(s(R.string.engine_all_containers), s(R.string.engine_active))
                 SegmentedTabs(labels, if (filtered) 1 else 0) { filtered = it == 1 }
             }
-            if (logs) ContainerLogControls(logFollow.enabled,logFollow.paused,{ on ->
-                logFollow = if (on) logFollow.resume() else logFollow.pause(status.value)
-                if (on && reading.error != 0) refresh++ // explicit resume also retries a failed snapshot
-            },visible.isNotEmpty()) {
-                save(visible.joinToString("\n") { "${it.subtitle} [${it.state}] ${readableOutput(it.title)}" })
+            if (logs) {
+                ContainerLogControls(logFollow.enabled,logFollow.paused) { on ->
+                    logFollow = if (on) logFollow.resume() else logFollow.pause(status.value)
+                    if (on && reading.error != 0) refresh++ // explicit resume also retries a failed snapshot
+                }
+                ContainerLogDelivery(a,session,current.id,visible,save) {
+                    pageVisit == activeVisit && path.lastOrNull() === current && !recipe && !actions &&
+                        !history && showing == null && !builds
+                }
             }
             val readStatus: @Composable () -> Unit = {
                 when (status.error) {
@@ -376,17 +379,11 @@ internal fun EngineRow(page: EnginePage, row: PanelRow, select: (() -> Unit)?) {
 }
 
 @Composable
-private fun ContainerLogControls(follow: Boolean, paused: Boolean, change: (Boolean) -> Unit, canSave: Boolean, save: () -> Unit) {
-    Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).heightIn(min = 48.dp).toggleable(follow,role = Role.Switch,onValueChange = change),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),verticalAlignment = Alignment.CenterVertically) {
-            Text(s(R.string.engine_log_auto_refresh),Modifier.weight(1f,fill = false),style = Small,color = Ink)
-            SwitchIndicator(follow)
-        }
-        TextButton(save,Modifier.weight(1f,fill = false),enabled = canSave) {
-            Text(s(R.string.engine_log_export),style = Small,color = if (canSave) Blue else Dim,textAlign = TextAlign.Center)
-        }
+private fun ContainerLogControls(follow: Boolean, paused: Boolean, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(follow,role = Role.Switch,onValueChange = change),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),verticalAlignment = Alignment.CenterVertically) {
+        Text(s(R.string.engine_log_auto_refresh),Modifier.weight(1f),style = Small,color = Ink)
+        SwitchIndicator(follow)
     }
     if (follow || paused) Text(s(if (follow) R.string.engine_log_follow_hint else R.string.engine_log_follow_paused),
         style = Small,color = Muted)

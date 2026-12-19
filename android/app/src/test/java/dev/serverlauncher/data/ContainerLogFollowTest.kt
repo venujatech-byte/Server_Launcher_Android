@@ -45,4 +45,14 @@ class ContainerLogFollowTest {
         assertSame(next,refreshed.shown(next))
         assertTrue(paused.resume().refresh().enabled)
     }
+
+    @Test fun exportFreezesOnlyTheMatchingPausedRowsAndEscapesControlCharacters() {
+        val held = initial + PanelRow("escape","old error\r", "time", "", "stderr")
+        val paused = ContainerLogFollow().resume().pause(held)
+        val snapshot = displayedContainerLog(matchingRows(paused.shown(next).orEmpty(),"old error",true))
+        assertEquals(" [stderr] old error\ntime [stderr] old error\\u000d", snapshot)
+        assertEquals(" [stderr] latest error",
+            displayedContainerLog(matchingRows(paused.resume().shown(next).orEmpty(),"latest error",true)))
+        assertEquals("", displayedContainerLog(emptyList()))
+    }
 }

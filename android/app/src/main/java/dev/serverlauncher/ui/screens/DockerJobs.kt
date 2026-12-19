@@ -17,6 +17,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -56,6 +58,28 @@ private fun Context.copyJobLog(output: String) {
     val status = if (output.length <= 100_000 && copySensitive("Docker log", output))
         R.string.engine_copied else R.string.engine_no_copy
     Toast.makeText(this, status, Toast.LENGTH_SHORT).show()
+}
+
+/** Share the same sensitive clipboard confirmation and Binder size limit across Docker logs. */
+@Composable
+internal fun DockerLogCopyDialog(
+    text: String, close: () -> Unit, owns: (() -> Boolean)? = null, title: Int = R.string.engine_confirm_copy,
+) {
+    val context = LocalContext.current
+    AlertDialog(onDismissRequest = close,containerColor = SurfaceColor,
+        properties = androidx.compose.ui.window.DialogProperties(securePolicy = protectedDialogPolicy),
+        title = { Text(s(title)) },
+        text = { Text(s(R.string.engine_privacy)) },
+        confirmButton = {
+            val window = LocalWindowInfo.current
+            val view = LocalView.current
+            fun authorized() = owns == null ||
+                (window.isWindowFocused && view.isAttachedToWindow && view.hasWindowFocus() && owns())
+            TextButton({
+                if (authorized()) { close(); context.copyJobLog(text) }
+            },enabled = owns == null || window.isWindowFocused && owns()) { Text(s(R.string.engine_copy)) }
+        },
+        dismissButton = { TextButton(close) { Text(s(R.string.back)) } })
 }
 
 @Composable
@@ -108,7 +132,6 @@ internal fun DockerJobDetails(
     val build = job.action == EngineChange.Build
     var raw by remember(owner) { mutableStateOf(!build) }
     var copy by remember { mutableStateOf<String?>(null) }
-    val context = LocalContext.current
     var rawFollow by remember(owner, live) { mutableStateOf(DockerBuildRawFollow()) }
     val followingBuildRaw = build && live && tab == 1 && raw
     val visibleJob = if (followingBuildRaw) rawFollow.shown(job) else job
@@ -150,11 +173,7 @@ internal fun DockerJobDetails(
     val counts = if (build && tab == 0) remember(steps) { steps?.let(::summarizeSteps) } else null
     val expanded = remember(owner, live) { mutableStateMapOf<String, Boolean>() }
     val snapshot = copy
-    if (snapshot != null) AlertDialog(onDismissRequest = { copy = null },
-        title = { Text(s(R.string.engine_confirm_copy)) },
-        text = { Text(s(R.string.engine_privacy)) },
-        confirmButton = { TextButton({ copy = null; context.copyJobLog(snapshot) }) { Text(s(R.string.engine_copy)) } },
-        dismissButton = { TextButton({ copy = null }) { Text(s(R.string.back)) } })
+    if (snapshot != null) DockerLogCopyDialog(snapshot,close = { copy = null })
     ScreenScaffold(s(job.action.label), name, back, scroll = false) {
         if (live) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -64,6 +64,8 @@
     <string name="engine_active">Running</string>
     <string name="engine_all_containers">All containers</string>
     <string name="engine_running">%1$d running · %2$d total</string>
+    <string name="engine_log_confirm_shown">Copy shown container logs?</string>
+    <string name="engine_log_copy_shown">Copy shown logs</string>
     <string name="engine_log_export">Save shown logs</string>
     <string name="engine_log_auto_refresh">Follow output</string>
     <string name="engine_log_follow_hint">Refreshes recent snapshots. Scroll up to pause.</string>

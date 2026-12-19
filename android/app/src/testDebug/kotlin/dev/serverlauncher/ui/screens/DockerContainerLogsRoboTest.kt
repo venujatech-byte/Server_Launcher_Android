@@ -1,6 +1,7 @@
 package dev.serverlauncher.ui.screens
 
 import android.app.Activity
+import android.content.ClipboardManager
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
@@ -21,6 +22,7 @@ import androidx.core.app.ActivityOptionsCompat
 import androidx.fragment.app.FragmentActivity
 import dev.serverlauncher.R
 import dev.serverlauncher.data.Connection
+import dev.serverlauncher.data.VaultLease
 import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.nav.Host
 import dev.serverlauncher.ui.nav.LauncherPreferences
@@ -37,6 +39,8 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowViewRootImpl
 import uniffi.server_launcher_core.*
 
 @RunWith(RobolectricTestRunner::class)
@@ -129,6 +133,8 @@ class DockerContainerLogsRoboTest {
             }
         }
         val caller = object : ActivityResultRegistryOwner { override val activityResultRegistry = registry }
+        val vault = VaultLease.owners
+        val vaultTicket = if (follow) vault.claim(vault.state.value).also { check(it != 0L) } else 0L
         val list = ui.onNode(hasScrollToIndexAction())
         fun press(text: String) {
             list.performScrollToNode(hasText(text))
@@ -174,6 +180,31 @@ class DockerContainerLogsRoboTest {
                     list.performScrollToNode(hasText(engine.warning.last().title))
                     ui.onNodeWithText(engine.warning.last().title).assertIsDisplayed()
                     ui.onNodeWithText(lastMatch.title).assertDoesNotExist()
+
+                    val clipboard = activity.getSystemService(ClipboardManager::class.java)
+                    fun focusPage() {
+                        ui.runOnIdle {
+                            val root = checkNotNull(activity.window.decorView.parent)
+                            Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true)
+                        }
+                        ui.waitForIdle()
+                    }
+                    val copy = ui.onNode(hasText(s(R.string.engine_log_copy_shown)) and hasClickAction())
+                    focusPage()
+                    clipboard.clearPrimaryClip()
+                    copy.assertIsEnabled().performClick()
+                    assertFalse(clipboard.hasPrimaryClip())
+                    ui.onNodeWithText(s(R.string.engine_log_confirm_shown)).assertIsDisplayed()
+                    viewerWindowFocus(true)
+                    ui.onNode(hasText(s(R.string.engine_copy)) and hasClickAction()).assertIsEnabled().performClick()
+                    ui.waitForIdle()
+                    val retained = checkNotNull(clipboard.primaryClip)
+                    assertEquals(engine.warning.joinToString("\n") { "${it.subtitle} [${it.state}] ${it.title}" },
+                        retained.getItemAt(0).text.toString())
+                    assertTrue(retained.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true)
+                    assertEquals(2,engine.logReads)
+
+                    focusPage()
                     refresh.performClick().assertIsOn()
                     ui.waitUntil(5_000) { engine.logReads >= 3 }
                     ui.waitUntil(5_000) { ui.onNodeWithText(lastMatch.title).isDisplayed() }
@@ -220,6 +251,7 @@ class DockerContainerLogsRoboTest {
         } finally {
             owner.pause().stop().destroy()
             connection.close()
+            if (vault.beginClose(vaultTicket)) vault.closed(vaultTicket)
         }
     }
 }

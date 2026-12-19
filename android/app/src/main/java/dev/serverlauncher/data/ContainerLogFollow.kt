@@ -20,3 +20,7 @@ internal data class ContainerLogFollow(
 
     fun refresh() = copy(held = null)
 }
+
+/** Freeze exactly the already filtered rows; do not export an unfiltered or more recent reading. */
+internal fun displayedContainerLog(rows: List<PanelRow>): String =
+    rows.joinToString("\n") { "${it.subtitle} [${it.state}] ${readableOutput(it.title)}" }
