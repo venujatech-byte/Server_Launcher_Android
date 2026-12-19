@@ -40,7 +40,10 @@ private val keys = listOf(
 )
 
 @Composable
-internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label: String, account: String, review: (() -> Unit)? = null) {
+internal fun ColumnScope.ViewerDisplay(
+    run: ViewerRun, frame: ViewerFrame, label: String, account: String, review: (() -> Unit)? = null,
+    activeCanvas: () -> Boolean, expand: (() -> Unit)? = null,
+) {
     var zoom by remember { mutableIntStateOf(1) }
     var typing by remember(run,frame) { mutableStateOf(false) }
     val clip = rememberViewerClipboard(run,frame)
@@ -74,16 +77,16 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
     // Ordinary taps/keys can still help a user copy text remotely while an
     // approved clipboard request waits. They never outlive the current canvas focus.
     fun basicInputAllowed() = admittedVisit.admits {
-        run.interactive && !run.inputBusy && keyReview == null && !typing && clip?.showing != true &&
+        activeCanvas() && run.interactive && !run.inputBusy && keyReview == null && !typing && clip?.showing != true &&
             images?.reviewing != true && images?.bitmap == null && view.isAttachedToWindow &&
             view.hasWindowFocus() && window.isWindowFocused &&
             lifecycle.currentState == Lifecycle.State.RESUMED && run.owns(frame)
     }
     val blocked by rememberUpdatedState(transferring)
-    fun keysAllowed() = run.interactive && !typing && !run.inputBusy && run.owns(frame) &&
+    fun keysAllowed() = activeCanvas() && run.interactive && !typing && !run.inputBusy && run.owns(frame) &&
         clip?.busy != true && clip?.showing != true && images?.busy != true && images?.reviewing != true &&
         images?.bitmap == null && view.hasWindowFocus() && lifecycle.currentState == Lifecycle.State.RESUMED
-    fun wheelAllowed() = run.interactive && !blocked && !run.inputBusy && view.hasWindowFocus() &&
+    fun wheelAllowed() = activeCanvas() && run.interactive && !blocked && !run.inputBusy && view.hasWindowFocus() &&
         lifecycle.currentState == Lifecycle.State.RESUMED && run.owns(frame)
     if (run.interactive) {
         DisposableEffect(scroll,view) {
@@ -132,6 +135,18 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
         TextButton({ scroll.clear(); zoom = if (zoom == 4) 1 else zoom * 2 }) {
             Text(if (zoom == 4) s(R.string.vnc_fit) else s(R.string.vnc_zoom,zoom * 2))
         }
+        if (expand != null) TextButton({
+            if (activeCanvas() && !run.inputBusy && !typing && !transferring &&
+                clip?.showing != true && images?.reviewing != true && images?.bitmap == null &&
+                keyReview == null && view.isAttachedToWindow && view.hasWindowFocus() &&
+                window.isWindowFocused && lifecycle.currentState == Lifecycle.State.RESUMED && run.owns(frame)) {
+                admittedVisit.retire()
+                scroll.clear()
+                expand()
+            }
+        },enabled = !run.inputBusy && window.isWindowFocused && !transferring) {
+            Text(s(R.string.viewer_expand_display))
+        }
     }
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
@@ -159,11 +174,7 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
                         }
                         detectTapGestures(onTap = { at(it,1u) },onLongPress = { at(it,3u) })
                     }
-                Canvas(Modifier.size(with(density) { w.toDp() },with(density) { h.toDp() })
-                    .semantics { contentDescription = label }.then(pointer)) {
-                    if (frame.revision != 0) drawImage(frame.image,
-                        dstSize = IntSize(size.width.roundToInt(),size.height.roundToInt()))
-                }
+                ViewerFramebuffer(frame,label,Modifier.size(with(density) { w.toDp() },with(density) { h.toDp() }),pointer)
             }
         }
         if (scroll.choosing) Text(s(R.string.viewer_scroll_hint),Modifier.align(Alignment.TopCenter)
@@ -193,7 +204,7 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
             if (images != null) TextButton({ clip?.discard(); images.openReview() },enabled = !run.inputBusy && !transferring) {
                 Text(s(R.string.rdp_image_button))
             }
-            if (run.typingAvailable) TextButton({ typing = true },enabled = !run.inputBusy && !transferring) {
+            if (run.typingAvailable) TextButton({ if (activeCanvas()) typing = true },enabled = !run.inputBusy && !transferring) {
                 Text(s(R.string.viewer_type))
             }
             for ((label,key) in keys) TextButton({ if (basicInputAllowed()) run.key(key) },
@@ -211,4 +222,27 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
             }
         }
     } else Text(s(R.string.vnc_readonly_hint),Modifier.padding(vertical = 8.dp),style = Body,color = Muted)
+}
+
+/** This is the already-open remote frame, not a new connection or an Android full-screen request. */
+@Composable
+internal fun ColumnScope.ExpandedViewerDisplay(frame: ViewerFrame, label: String) {
+    val description = s(R.string.viewer_expanded_display_label,label)
+    val density = LocalDensity.current
+    BoxWithConstraints(
+        Modifier.weight(1f).fillMaxWidth().background(Color.Black),contentAlignment = Alignment.Center,
+    ) {
+        val fit = fitViewerFrame(constraints.maxWidth,constraints.maxHeight,frame.width,frame.height)
+        if (fit != null) ViewerFramebuffer(frame,description,Modifier.size(
+            with(density) { fit.width.toDp() },with(density) { fit.height.toDp() },
+        ))
+    }
+}
+
+@Composable
+private fun ViewerFramebuffer(frame: ViewerFrame, label: String, bounds: Modifier, pointer: Modifier = Modifier) {
+    Canvas(bounds.semantics { contentDescription = label }.then(pointer)) {
+        if (frame.revision != 0) drawImage(frame.image,
+            dstSize = IntSize(size.width.roundToInt(),size.height.roundToInt()))
+    }
 }

@@ -28,4 +28,7 @@
     <string name="viewer_keys_paste_warning">Sends paste keys only. The remote app decides which clipboard text to paste. This does not read the phone clipboard again.</string>
     <string name="viewer_keys_cancel">Cancel</string>
     <string name="viewer_changed">The viewer is no longer available. Choose an app again.</string>
+    <string name="viewer_expand_display">Expand (view only)</string>
+    <string name="viewer_exit_expanded">Exit expanded view</string>
+    <string name="viewer_expanded_display_label">%1$s · Expanded, view only</string>
 </resources>

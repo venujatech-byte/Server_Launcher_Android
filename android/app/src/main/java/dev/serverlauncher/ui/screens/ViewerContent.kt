@@ -26,6 +26,7 @@ import kotlinx.coroutines.*
 @Composable
 internal fun ColumnScope.ViewerContent(
     run: ViewerRun, frame: ViewerFrame, label: String, account: String, sshPin: String,
+    activeCanvas: () -> Boolean, expand: (() -> Unit)?,
 ) {
     val file = run.destination
     if (file == null) {
@@ -33,7 +34,7 @@ internal fun ColumnScope.ViewerContent(
         if (offer?.reviewing == true) ViewerImageOfferReview(offer,account,sshPin,run.port)
         else {
             if (offer != null) ViewerImageOfferControls(offer)
-            ViewerDisplay(run,frame,label,account)
+            ViewerDisplay(run,frame,label,account,activeCanvas = activeCanvas,expand = expand)
         }
         return
     }
@@ -54,7 +55,7 @@ internal fun ColumnScope.ViewerContent(
                 catch (_: OutOfMemoryError) { null }
             notice = if (frozen == null) R.string.png_unavailable else 0
         }
-        ViewerDisplay(run,frame,label,account,if (consumed) null else ::review)
+        ViewerDisplay(run,frame,label,account,if (consumed) null else ::review,activeCanvas)
         return
     }
 
