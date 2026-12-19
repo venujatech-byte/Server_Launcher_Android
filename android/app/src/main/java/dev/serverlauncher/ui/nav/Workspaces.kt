@@ -1,42 +1,42 @@
 package dev.serverlauncher.ui.nav
 
-import android.os.SystemClock
-import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
-import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
-import uniffi.server_launcher_core.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource as s
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
+import dev.serverlauncher.data.readableOutput
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.screens.formatRemoteUptime
 import dev.serverlauncher.ui.screens.verifiedSession
 import dev.serverlauncher.ui.theme.*
 
-private data class Probe(val at: Long, val key: HostKey?)
+/** Reachability describes the selected endpoint, never SSH login, identity, or trust. */
+enum class WorkspaceReachability { Unknown, Checking, Reachable, Unreachable }
 
 @Composable
 fun Workspaces(open: Boolean, hosts: List<Host>, active: String?, linked: Boolean, devices: List<Pair<String,String>>, openDevice: () -> Unit, close: () -> Unit,
-               add: () -> Unit, choose: (String) -> Unit) {
+               add: () -> Unit, reachability: (Host) -> WorkspaceReachability = { WorkspaceReachability.Unknown },
+               choose: (String) -> Unit) {
     var query by remember { mutableStateOf("") }
     val filtered by remember(hosts) { derivedStateOf {
         hosts.filter { it.name.contains(query,true) || it.os.contains(query,true) }
     } }
-    val cache = remember { mutableStateMapOf<HostConfig, Probe>() }
-    val limit = remember { Semaphore(4) }
-    val state = rememberLazyListState()
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    ScreenScaffold(s(R.string.workspaces), s(R.string.choose), close, scroll = false) {
-        LazyColumn(state = state) {
+    ScreenScaffold(s(R.string.workspaces),s(R.string.choose),close,scroll = false) {
+        LazyColumn {
             item("local") {
                 SearchField(query, s(R.string.search_workspaces), { query = it })
                 Spacer(Modifier.height(18.dp))
@@ -52,47 +52,12 @@ fun Workspaces(open: Boolean, hosts: List<Host>, active: String?, linked: Boolea
                 SectionHeader(s(R.string.hosts), s(R.string.add_host), add)
             }
             itemsIndexed(filtered, key = { _, host -> host.id }) { index, host ->
-                val config = host.config
-                val visible by remember(host.id) { derivedStateOf {
-                    state.layoutInfo.visibleItemsInfo.any { it.key == host.id }
-                } }
-                LaunchedEffect(config, visible, open, lifecycle, host.online, host.info?.fingerprint) {
-                    if (!open || !visible || config == null || host.online) return@LaunchedEffect
-                    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                        limit.withPermit {
-                            val cached = cache[config]
-                            if (cached != null && SystemClock.elapsedRealtime() - cached.at < 30_000 &&
-                                (cached.key == null || cached.key.previous.orEmpty() == host.info?.fingerprint.orEmpty())) return@withPermit
-                            try {
-                                val key = inspectHost(config)?.use { it.keyInfo() }
-                                cache[config] = Probe(SystemClock.elapsedRealtime(), key)
-                            } catch (_: VaultException) { cache.remove(config) }
-                        }
-                    }
-                }
-                val probe = if (config == null || host.online) null else cache[config]
-                val key = probe?.key
-                val changed = key?.previous != null && key.previous != key.fingerprint
-                val online = host.online || key != null && !changed
-                val tone = if (changed) Tone.Danger else if (online) Tone.Good else Tone.Quiet
-                val detail = when {
-                    changed -> s(R.string.key_changed)
-                    key != null -> s(R.string.latency_ms,key.latencyMs.toLong())
-                    else -> host.detail
-                }
+                val status = if (open && !host.online) reachability(host) else WorkspaceReachability.Unknown
                 val top = if (index == 0) 24.dp else 0.dp
                 val bottom = if (index == filtered.lastIndex) 24.dp else 0.dp
                 Box(Modifier.clip(RoundedCornerShape(top,top,bottom,bottom)).background(SurfaceColor)
-                    .padding(top = top / 6, bottom = bottom / 6)) {
-                    ListRow(if (online) R.drawable.ic_server else R.drawable.ic_monitor, host.name,
-                        if (detail == "–") host.os else host.os + "  ·  " + detail, tone, { choose(host.id) }) {
-                        when {
-                            changed -> Glyph(R.drawable.ic_triangle_alert,Red)
-                            host.id == active -> Glyph(R.drawable.ic_check, Green)
-                            probe != null -> StatusChip(s(if (online) R.string.online else R.string.offline),tone)
-                            else -> HostStatus(host)
-                        }
-                    }
+                    .padding(top = top / 6,bottom = bottom / 6)) {
+                    WorkspaceHostRow(host,host.id == active,status) { choose(host.id) }
                 }
             }
             item("devices") {
@@ -106,6 +71,41 @@ fun Workspaces(open: Boolean, hosts: List<Host>, active: String?, linked: Boolea
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceHostRow(host: Host, active: Boolean, status: WorkspaceReachability, choose: () -> Unit) {
+    val address = host.config?.address ?: host.info?.address
+    val detail = remember(address,host.os,host.detail) {
+        listOf(host.os,host.detail).filter { it.isNotBlank() && it != "–" && it != address }.joinToString(" · ")
+    }
+    val tone = when {
+        host.online || status == WorkspaceReachability.Reachable -> Tone.Good
+        status == WorkspaceReachability.Unreachable -> Tone.Danger
+        else -> Tone.Quiet
+    }
+    val spoken = s(if (host.online) R.string.workspace_ssh_connected else when (status) {
+        WorkspaceReachability.Unknown -> R.string.not_checked
+        WorkspaceReachability.Checking -> R.string.workspace_ssh_checking
+        WorkspaceReachability.Reachable -> R.string.workspace_ssh_reachable
+        WorkspaceReachability.Unreachable -> R.string.workspace_ssh_unreachable
+    })
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).tap(choose)
+        .semantics { selected = active; stateDescription = spoken }.padding(horizontal = 12.dp,vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),verticalAlignment = Alignment.CenterVertically) {
+        Badge(if (host.online) R.drawable.ic_server else R.drawable.ic_monitor,tone)
+        Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(readableOutput(host.name),style = Label,color = Ink,maxLines = 2,overflow = TextOverflow.Ellipsis)
+            if (!address.isNullOrBlank()) Text(readableOutput(address),style = Body,color = Dim,
+                maxLines = 1,softWrap = false,overflow = TextOverflow.Ellipsis)
+            if (detail.isNotBlank()) Text(readableOutput(detail),style = Body,color = Dim,
+                maxLines = 2,overflow = TextOverflow.Ellipsis)
+        }
+        Box(Modifier.size(24.dp)) {
+            if (active) Box(Modifier.align(Alignment.CenterStart)) { Glyph(R.drawable.ic_check,Blue,15) }
+            Box(Modifier.align(Alignment.CenterEnd).size(7.dp).background(tone.fg,CircleShape))
         }
     }
 }

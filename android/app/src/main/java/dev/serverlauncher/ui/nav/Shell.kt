@@ -110,6 +110,10 @@ internal fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = nu
         }
     }
     var busy by remember { mutableStateOf(false) }
+    val startupSnapshot = data
+    val startupReachability = startupWorkspaceReachability(startupSnapshot, preferences.checkHosts) {
+        data === startupSnapshot && preferences.checkHosts
+    }
     suspend fun refreshAfter(change: () -> Unit) {
         data = withContext(Dispatchers.IO) { change(); workspaces() }
     }
@@ -201,7 +205,10 @@ internal fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = nu
             ModalDrawerSheet(drawerState = drawer, modifier = Modifier.fillMaxWidth(PANEL_WIDTH_FRACTION),
                 drawerContainerColor = Background, drawerShape = androidx.compose.ui.graphics.RectangleShape,
                 windowInsets = WindowInsets(0)) {
-                Workspaces(preferences.checkHosts && drawer.isOpen && drawer.targetValue == DrawerValue.Open, hosts.map { if (it.id == active && host != null) host else it }, active, isLinked, samples?.devices.orEmpty(), { go(Page.Devices) }, close, { go(Page.Add) }) { id ->
+                Workspaces(drawer.isOpen && drawer.targetValue == DrawerValue.Open,
+                    hosts.map { if (it.id == active && host != null) host else it }, active, isLinked,
+                    samples?.devices.orEmpty(), { go(Page.Devices) }, close, { go(Page.Add) },
+                    reachability = startupReachability) { id ->
                     fun selected() {
                         val page = when (id) {
                             "termux" -> if (isLinked) Page.Termux else Page.Setup

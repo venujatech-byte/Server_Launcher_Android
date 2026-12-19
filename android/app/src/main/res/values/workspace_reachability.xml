@@ -1,0 +1,6 @@
+<resources>
+    <string name="workspace_ssh_connected">SSH connected</string>
+    <string name="workspace_ssh_checking">Checking SSH port</string>
+    <string name="workspace_ssh_reachable">SSH port reachable. Not signed in.</string>
+    <string name="workspace_ssh_unreachable">SSH port not reachable</string>
+</resources>
