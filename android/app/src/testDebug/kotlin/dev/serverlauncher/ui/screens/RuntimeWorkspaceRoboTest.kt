@@ -96,6 +96,30 @@ class RuntimeWorkspaceRoboTest {
         ui.runOnIdle { assertEquals(book[12].address, chosen?.address) }
     }
 
+    @Test fun savedHttpRowsGroupRealStatusAndFilterByMethod() {
+        val a = actions("phone")
+        val checked = HttpTemplate("API health", "GET", "https://service.example/health")
+        val draft = HttpTemplate("New order", "POST", "https://service.example/orders")
+        var chosen: HttpDraft? = null
+        owner.get().setContent {
+            LauncherTheme {
+                ScreenScaffold("HTTP requests", "This phone", {}, scroll = false) {
+                    HttpRoutes(a, listOf(checked, draft), mapOf(checked to HttpStatus(204, 37)), loaded = true) {
+                        chosen = it
+                    }
+                }
+            }
+        }
+        val checkedRow = hasText(checked.name) and hasClickAction()
+        ui.onNode(checkedRow and hasText("204")).assertIsDisplayed()
+        ui.onNode(hasText(draft.name) and hasClickAction() and hasText("No status")).assertIsDisplayed()
+        ui.onNodeWithContentDescription("Filter by method: All methods").performClick()
+        ui.onNodeWithText("POST").performClick()
+        ui.onNode(checkedRow).assertDoesNotExist()
+        ui.onNode(hasText(draft.name) and hasClickAction()).performClick()
+        ui.runOnIdle { assertEquals(draft.draft(), chosen) }
+    }
+
     @Test fun deviceCheckRequiresATapAndStopsWhenSwitchingTabs() {
         val sensors = shadowOf(owner.get().application.getSystemService(SensorManager::class.java))
         val light = ShadowSensor.newInstance(Sensor.TYPE_LIGHT)

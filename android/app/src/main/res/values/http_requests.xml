@@ -1,0 +1,26 @@
+<resources>
+    <string name="http_requests_title">HTTP requests</string>
+    <string name="http_edit_request">Edit request</string>
+    <string name="http_phone_subtitle">%1$s / From this phone</string>
+    <string name="http_search_requests">Search saved requests</string>
+    <string name="http_filter_method">Filter by method: %1$s</string>
+    <string name="http_all_methods">All methods</string>
+    <string name="http_saved_requests">Saved requests</string>
+    <string name="http_new_request">New request</string>
+    <string name="http_open_last">Open request</string>
+    <string name="http_empty_requests">Save a route to use it again.</string>
+    <string name="http_no_matches">No matching requests.</string>
+    <string name="http_not_loaded">No requests loaded.</string>
+    <string name="http_no_status">No status</string>
+    <string name="http_latest_saved_response">Last saved-route response</string>
+    <string name="http_response_time">%1$d ms</string>
+    <string name="http_review_request">Review request</string>
+    <string name="http_save_route">Save route</string>
+    <string name="http_headers_title">Request headers</string>
+    <string name="http_headers_hint">One header per line: Name: value</string>
+    <string name="http_body_title">Request body</string>
+    <string name="http_body_hint">UTF-8 request body</string>
+    <string name="http_direct_title">Direct connection</string>
+    <string name="http_direct_note">Requests leave this phone, not an SSH host. Localhost means this phone. Other apps can listen there. Redirects are not followed.</string>
+    <string name="http_route_save_note">Only the name, method and non-secret route can be saved. Headers, input and responses are temporary.</string>
+</resources>

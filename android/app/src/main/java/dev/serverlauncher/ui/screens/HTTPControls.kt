@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
 import dev.serverlauncher.data.*
@@ -31,13 +32,14 @@ internal fun HttpEditor(draft: HttpDraft, change: (HttpDraft) -> Unit) {
         }
         FieldRow("Endpoint · HTTPS or local HTTP", draft.address, true, onValue = {
             if (it.length <= 4096) change(draft.copy(address = it))
-        })
+        }) { Glyph(R.drawable.ic_globe, Blue) }
     }
 }
 
 @Composable
-internal fun HttpInput(value: String, hint: String, limit: Int, change: (String) -> Unit) {
+internal fun HttpInput(title: String, value: String, hint: String, limit: Int, change: (String) -> Unit) {
     Card(color = Inset) {
+        Text(title, Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp), style = Label, color = Ink)
         BasicTextField(value, { if (it.length <= limit) change(it) },
             Modifier.fillMaxWidth().heightIn(min = 150.dp, max = 300.dp).padding(16.dp),
             textStyle = Mono.copy(color = Ink), cursorBrush = SolidColor(Accent),
@@ -45,6 +47,10 @@ internal fun HttpInput(value: String, hint: String, limit: Int, change: (String)
             decorationBox = { input -> Box { if (value.isEmpty()) Text(hint, style = Body, color = Dim); input() } })
     }
 }
+
+@Composable
+internal fun HttpDirectNotice() = InfoBanner(Tone.Info, s(R.string.http_direct_title), s(R.string.http_direct_note),
+    icon = R.drawable.ic_globe)
 
 @Composable
 internal fun HttpResponse(reply: HttpReply?, running: Boolean) {

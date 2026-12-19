@@ -1,15 +1,20 @@
 package dev.serverlauncher.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
 import dev.serverlauncher.data.*
@@ -19,44 +24,80 @@ import dev.serverlauncher.ui.theme.*
 
 internal class HttpStatus(val code: Int, val elapsedMs: Long)
 
+internal fun HttpTemplate.draft() = HttpDraft(name, method, address)
+
 @Composable
 internal fun HttpRoutes(a: Actions, saved: List<HttpTemplate>, statuses: Map<HttpTemplate, HttpStatus>,
-                        loaded: Boolean, change: (HttpDraft) -> Unit) {
+                        loaded: Boolean, newRequest: (() -> Unit)? = null, change: (HttpDraft) -> Unit) {
     var filter by remember { mutableStateOf("") }
-    SearchField(filter, "Search saved requests", { filter = it.take(128) })
-    val shown = remember(saved, filter) {
-        if (filter.isEmpty()) saved else saved.filter {
-            it.name.contains(filter, true) || it.address.contains(filter, true)
+    var method by remember { mutableStateOf<String?>(null) }
+    var menu by remember { mutableStateOf(false) }
+    val allMethods = s(R.string.http_all_methods)
+    SearchField(filter, s(R.string.http_search_requests), { filter = it.take(128) }) {
+        Box {
+            IconButton({ menu = true }) {
+                Glyph(R.drawable.ic_sliders_horizontal, if (method == null) Dim else Blue,
+                    description = s(R.string.http_filter_method, method ?: allMethods))
+            }
+            DropdownMenu(menu, { menu = false }) {
+                DropdownMenuItem({ Text(allMethods) }, { method = null; menu = false })
+                httpMethods.forEach { choice ->
+                    DropdownMenuItem({ Text(choice) }, { method = choice; menu = false })
+                }
+            }
         }
     }
-    val state = remember(filter) { LazyListState() }
-    LazyColumn(Modifier.fillMaxSize(), state = state, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val shown = remember(saved, filter, method) {
+        val query = filter.trim()
+        saved.filter {
+            (method == null || it.method == method) &&
+                (it.name.contains(query, true) || it.address.contains(query, true) || it.method.contains(query, true))
+        }
+    }
+    val state = remember(filter, method) { LazyListState() }
+    val recent = statuses.entries.lastOrNull()?.takeIf { it.key in saved }
+    LazyColumn(Modifier.fillMaxSize(), state = state) {
         item {
             if (!a.preview && a.deviceWorkspace && a.servers.isNotEmpty()) LocalEndpoint(a, change)
-            SectionHeader("Saved routes")
-            if (shown.isEmpty()) Text(if (loaded && saved.isEmpty()) "Save a route to use it again."
-                else if (loaded) "No matching requests." else "No requests loaded.", style = Body, color = Muted)
+            SectionHeader(s(R.string.http_saved_requests), s(R.string.http_new_request), newRequest)
+            if (shown.isEmpty()) {
+                val message = if (loaded && saved.isEmpty()) R.string.http_empty_requests
+                    else if (loaded) R.string.http_no_matches else R.string.http_not_loaded
+                Text(s(message), Modifier.padding(vertical = 8.dp), style = Body, color = Muted)
+            }
         }
-        items(shown) { entry ->
-            Card {
-                ListRow(R.drawable.ic_globe, entry.name, entry.method + "  " + entry.address, Tone.Info, {
-                    change(HttpDraft(entry.name, entry.method, entry.address))
+        itemsIndexed(shown, key = { _, entry -> entry.name }) { index, entry ->
+            val top = if (index == 0) 20.dp else 0.dp
+            val bottom = if (index == shown.lastIndex) 20.dp else 0.dp
+            val status = statuses[entry]
+            val tone = status?.tone ?: Tone.Info
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(top, top, bottom, bottom)).background(SurfaceColor)) {
+                ListRow(R.drawable.ic_globe, entry.name, entry.method + "  " + entry.address, tone, {
+                    change(entry.draft())
                 }) {
-                    val status = statuses[entry]
-                    if (status == null) Glyph(R.drawable.ic_chevron_right, Dim, 16)
-                    else Column {
-                        StatusChip(status.code.toString(), if (status.code in 200..299) Tone.Good else Tone.Warn)
-                        Text(status.elapsedMs.toString() + " ms", style = Small, color = Muted)
-                    }
+                    if (status == null) StatusChip(s(R.string.http_no_status), Tone.Quiet, dot = false)
+                    else StatusChip(status.code.toString(), tone, dot = false)
+                }
+            }
+        }
+        if (recent != null) item {
+            Spacer(Modifier.height(8.dp))
+            SectionHeader(s(R.string.http_latest_saved_response))
+            Card(color = Inset) {
+                ListRow(R.drawable.ic_globe, recent.key.name, s(R.string.http_response_time, recent.value.elapsedMs),
+                    recent.value.tone) {
+                    StatusChip(recent.value.code.toString(), recent.value.tone, dot = false)
                 }
             }
         }
         item {
-            Spacer(Modifier.height(10.dp))
-            InfoBanner(Tone.Info, "Direct connection", "Requests leave this phone, not an SSH host. Localhost means this phone. Other apps can listen there. Redirects are not followed.")
+            Spacer(Modifier.height(12.dp))
+            HttpDirectNotice()
         }
     }
 }
+
+private val HttpStatus.tone get() = if (code in 200..299) Tone.Good else Tone.Warn
 
 @Composable
 private fun LocalEndpoint(a: Actions, change: (HttpDraft) -> Unit) {

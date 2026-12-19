@@ -13,6 +13,12 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.fragment.app.FragmentActivity
 import dev.serverlauncher.data.HttpReply
+import dev.serverlauncher.ui.nav.Actions
+import dev.serverlauncher.ui.nav.Destination
+import dev.serverlauncher.ui.nav.LauncherPreferences
+import dev.serverlauncher.ui.nav.Page
+import dev.serverlauncher.ui.nav.Route
+import java.io.File
 import dev.serverlauncher.ui.theme.LauncherTheme
 import org.junit.*
 import org.junit.Assert.assertEquals
@@ -71,6 +77,40 @@ class HttpRoboTest {
         ui.runOnIdle { stale(); cancel(); current() }
         assertEquals(0, submitted)
         assertEquals(1, dismissed)
+    }
+
+    @Test fun httpPageOpensAndReviewsDraftWithoutSendingIt() {
+        // The real destination reads the route notebook. An unlocked vault is not required
+        // to edit or review a temporary request. No request is confirmed by this fixture.
+        val native = System.getenv("LAUNCHER_HOST_CORE")
+        Assume.assumeTrue("Optional host library for notebook read", !native.isNullOrBlank())
+        val library = File(requireNotNull(native))
+        require(library.isAbsolute && library.isFile && library.name == System.mapLibraryName("server_launcher_core"))
+        val key = "uniffi.component.server_launcher_core.libraryOverride"
+        val previous = System.getProperty(key)
+        System.setProperty(key, library.absolutePath)
+        val a = Actions(go = {}, back = {}, panel = {}, review = {}, workspace = "phone",
+            save = { error("Unexpected save") }, delete = { error("Unexpected delete") },
+            unlock = {}, trust = { _, _, _ -> error("Unexpected trust") }, preview = false,
+            identity = {}, connection = null, covered = false, recent = emptyList(),
+            record = {}, integration = null, servers = emptyList(), saveServer = { _, _, _ -> error("Unexpected save") },
+            openServer = {}, preferences = LauncherPreferences(null), lock = {}, canRestore = false, restored = {})
+        try {
+            owner.get().setContent { LauncherTheme { Destination(Route(Page.Http, Page.Home), a, null, false, 0, null) } }
+            ui.onNodeWithText("HTTP requests").assertIsDisplayed()
+            ui.onNodeWithText("New request").performClick()
+            ui.onNodeWithText("Edit request").assertIsDisplayed()
+            ui.onNodeWithContentDescription("Endpoint · HTTPS or local HTTP")
+                .performScrollTo().performTextReplacement("https://http-fixture.invalid/health")
+            ui.onNodeWithText("Review request").assertIsDisplayed().performClick()
+            ui.onNodeWithText("Send from this phone?").assertIsDisplayed()
+            ui.onNodeWithText("Send once").assertIsDisplayed()
+            ui.onNodeWithText("Cancel").performClick()
+            ui.onNodeWithText("Send once").assertDoesNotExist()
+            ui.onNodeWithText("Edit request").assertIsDisplayed()
+        } finally {
+            if (previous == null) System.clearProperty(key) else System.setProperty(key, previous)
+        }
     }
 
     @Test fun responseDrawsBoundedScrollablePartsInsteadOfOneTallTextNode() {
