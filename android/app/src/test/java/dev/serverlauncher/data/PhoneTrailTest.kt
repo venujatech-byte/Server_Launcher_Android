@@ -4,6 +4,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PhoneTrailTest {
+    @Test fun goingBackUsesTheRecordedOpaqueParentRatherThanSplittingProviderIds() {
+        val treeRoot = "documents:entry/1"
+        val recordedParent = "virtual:reports/has/slashes"
+        val child = "elsewhere:does/not/share/a/path/prefix"
+        val first = PhoneTrail.root(treeRoot).enter(PhoneItem(recordedParent,"Folder",true))!!
+        val second = first.enter(PhoneItem(child,"Child",true))!!
+        val after = second.parent!!
+        assertEquals(recordedParent,after.current.id)
+        assertEquals(treeRoot,after.parent?.current?.id)
+        assertNull(after.parent?.parent)
+        assertEquals(child,second.current.id)
+        val otherProviderTrail = PhoneTrail.root(child)
+        assertNull(otherProviderTrail.parent)
+    }
+
     @Test fun cannotGoAboveGrantedRootOrFollowAProviderCycle() {
         val root = PhoneTrail.root("primary:Documents/one")
         assertNull(root.parent)

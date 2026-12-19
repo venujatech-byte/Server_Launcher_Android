@@ -18,10 +18,12 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.core.app.ActivityOptionsCompat
 import androidx.fragment.app.FragmentActivity
+import dev.serverlauncher.R
 import dev.serverlauncher.data.Connection
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.LauncherTheme
@@ -49,18 +51,31 @@ class PhoneFileEntryRoboTest {
 
     class TreeProvider : ContentProvider() {
         @Volatile var denyListing = false
+        @Volatile var nestedFolders = false
         @Volatile var reportType: () -> String? = { "text/plain" }
         val queries = AtomicInteger()
         override fun onCreate() = true
         override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
             selectionArgs: Array<out String>?, sortOrder: String?): MatrixCursor {
-            assertEquals(DocumentsContract.buildChildDocumentsUriUsingTree(tree,"owned"),uri)
+            val root = DocumentsContract.buildChildDocumentsUriUsingTree(tree,"owned")
+            val child = DocumentsContract.buildChildDocumentsUriUsingTree(tree,childId)
+            val deep = DocumentsContract.buildChildDocumentsUriUsingTree(tree,deepId)
+            assertTrue(uri == root || nestedFolders && (uri == child || uri == deep))
             queries.incrementAndGet()
             if (denyListing) throw SecurityException("fixture-only-folder-provider-details")
             return MatrixCursor(arrayOf(
                 Document.COLUMN_DOCUMENT_ID,Document.COLUMN_DISPLAY_NAME,Document.COLUMN_MIME_TYPE,
                 Document.COLUMN_FLAGS,Document.COLUMN_SIZE,
-            )).apply { addRow(arrayOf<Any>("file","notes.txt","text/plain",0,24L)) }
+            )).apply {
+                when (uri) {
+                    root -> {
+                        addRow(arrayOf<Any>("file","notes.txt","text/plain",0,24L))
+                        if (nestedFolders) addRow(arrayOf(childId,"Provider child folder",Document.MIME_TYPE_DIR,0,null))
+                    }
+                    child -> addRow(arrayOf(deepId,"Provider grandchild",Document.MIME_TYPE_DIR,0,null))
+                    deep -> addRow(arrayOf<Any>("only-deep","grandchild-note.txt","text/plain",0,17L))
+                }
+            }
         }
         override fun getType(uri: Uri): String? {
             assertEquals(document,uri)
@@ -76,6 +91,7 @@ class PhoneFileEntryRoboTest {
     @Test fun revokedGrantAndMissingViewerHaveVisibleLocalFailures() = entry(failViewer = true)
     @Test fun refusedFolderShowsHowToReselectAndDoesNotRetryOnResume() = entry(denyFolder = true)
     @Test fun selectedFileShowsGrantLossDuringTypeLookupWithoutOpeningAViewer() = entry(checkType = true)
+    @Test fun headerAndSystemBackUseOnlyTheCurrentPhoneTreesRecordedParents() = entry(backNavigation = true)
 
     @Test fun chooserRefusesUnknownMimeDirectoriesPackagesAndNonContent() {
         assertNull(phoneDocumentChooser(document,null))
@@ -97,11 +113,15 @@ class PhoneFileEntryRoboTest {
         Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true)
     }
 
-    private fun entry(failViewer: Boolean = false, denyFolder: Boolean = false, checkType: Boolean = false) {
+    private fun entry(
+        failViewer: Boolean = false, denyFolder: Boolean = false, checkType: Boolean = false,
+        backNavigation: Boolean = false,
+    ) {
         val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val activity = controller.get()
         val provider = Robolectric.setupContentProvider(TreeProvider::class.java,authority)
         provider.denyListing = denyFolder
+        provider.nestedFolders = backNavigation
         var page by mutableStateOf(Page.Devices)
         val readsAllowed = AtomicBoolean(true)
         var noViewer = false
@@ -132,7 +152,8 @@ class PhoneFileEntryRoboTest {
         val cfg = HostConfig("demo","Demo","demo.test",22u,"demo","",false,false,30u,false)
         val remote = Host(cfg.id,cfg.name,"","",false,config = cfg)
         val connection = Connection(remote)
-        val a = Actions(go = { page = it },back = {},panel = {},review = {},workspace = cfg.id,
+        val a = Actions(go = { page = it },back = { if (backNavigation) page = Page.Devices },
+            panel = {},review = {},workspace = cfg.id,
             save = {},delete = {},unlock = {},trust = { _,_,_ -> },preview = false,identity = {},
             connection = connection,covered = false,recent = emptyList(),record = {},integration = null,
             servers = emptyList(),saveServer = { _,_,_ -> },openServer = {},
@@ -178,6 +199,62 @@ class PhoneFileEntryRoboTest {
             if (denyFolder) {
                 ui.onNodeWithText(denial).assertDoesNotExist()
                 assertEquals(2,provider.queries.get())
+                assertTrue(opened.isEmpty())
+                return
+            }
+
+            if (backNavigation) {
+                fun focusActivity() = ui.runOnIdle {
+                    val root = checkNotNull(activity.window.decorView.parent)
+                    Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true)
+                }
+                fun waitForFile(text: String) {
+                    ui.waitUntil(10_000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+                }
+                fun systemBack() {
+                    ui.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
+                    ui.waitForIdle()
+                }
+                val topBack = ui.onNode(hasContentDescription(activity.getString(R.string.back)) and hasClickAction())
+                focusActivity()
+                action("notes.txt").performClick()
+                waitForOpen()
+                focusDialog()
+                @Suppress("DEPRECATION")
+                fun backFromDialog() = ui.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog()).onBackPressed() }
+                backFromDialog()
+                ui.onNodeWithText("Open this phone file?").assertDoesNotExist()
+                focusActivity()
+                action("Provider child folder").assertIsDisplayed().performClick()
+                waitForFile("Provider grandchild")
+                action("Provider grandchild").performClick()
+                waitForFile("grandchild-note.txt")
+                systemBack()
+                waitForFile("Provider grandchild")
+                ui.onNodeWithText("grandchild-note.txt").assertDoesNotExist()
+
+                action("Choose folder").performClick()
+                ui.waitForIdle()
+                assertEquals(2,launches)
+                ui.runOnIdle { assertTrue(registry.dispatchResult(code,Activity.RESULT_CANCELED,null)) }
+                waitForFile("Provider grandchild")
+                focusActivity()
+                val oldHeader = topBack.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+                val oldUp = action(activity.getString(R.string.file_up)).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+                topBack.performClick()
+                waitForFile("notes.txt")
+                action("Close folder").performClick()
+                chooseFolder(3)
+                waitForFile("notes.txt")
+                action("Provider child folder").performClick()
+                waitForFile("Provider grandchild")
+                ui.runOnIdle { oldHeader(); oldUp() }
+                action("Provider grandchild").assertIsDisplayed()
+                topBack.performClick()
+                waitForFile("notes.txt")
+                topBack.performClick()
+                ui.waitForIdle()
+                assertEquals(Page.Devices,page)
                 assertTrue(opened.isEmpty())
                 return
             }
@@ -259,6 +336,8 @@ class PhoneFileEntryRoboTest {
 
     private companion object {
         const val authority = "phone-files.test"
+        const val childId = "provider:table/subtree"
+        const val deepId = "virtual:an/unrelated/opaque/identifier"
         val tree: Uri = DocumentsContract.buildTreeDocumentUri(authority,"owned")
         val document: Uri = DocumentsContract.buildDocumentUriUsingTree(tree,"file")
     }

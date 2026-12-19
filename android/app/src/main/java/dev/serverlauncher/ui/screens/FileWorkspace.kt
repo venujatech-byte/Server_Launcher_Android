@@ -153,6 +153,13 @@ internal class FileWorkspace(
     fun ownsPhoneGrant(grant: PhoneGrant) = phone === grant && tab == 1 && !busy &&
         !retired && scope.isActive && !actions.preview && foreground() && FileScope.current(actions) == route
 
+    fun moveToPhoneParent(grant: PhoneGrant) {
+        if (!ownsPhoneGrant(grant)) return
+        val parent = grant.trail.parent ?: return
+        // Reuse only the current document tree and its proven parent ID.
+        phone = grant.copy(trail = parent)
+    }
+
     fun clearHistory() { history = emptyList() }
 
     fun clearFileClipboard() { fileClipboard = null }

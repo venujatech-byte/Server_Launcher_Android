@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -12,6 +13,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -61,7 +63,7 @@ private class PhoneSelection(
 
 @Composable
 internal fun PhoneFiles(
-    state: FileWorkspace, preview: Boolean, session: Session?,
+    state: FileWorkspace, preview: Boolean, session: Session?, chooserPending: Boolean,
     pick: () -> Unit, choose: () -> Unit, deviceFiles: () -> Unit,
 ) {
     val resolver = LocalContext.current.contentResolver
@@ -80,6 +82,19 @@ internal fun PhoneFiles(
     var listing by remember(grant) { mutableStateOf<Pair<List<PhoneItem>,Boolean>?>(null) }
     var failed by remember(grant) { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val view = LocalView.current
+    val choosing by rememberUpdatedState(chooserPending)
+    val hasParent = remember(grant) { grant.trail.parent != null }
+    fun canNavigate() = !choosing && view.isAttachedToWindow && view.hasWindowFocus() && state.ownsPhoneGrant(grant)
+    fun goUp() {
+        if (canNavigate() && selection == null) state.moveToPhoneParent(grant)
+    }
+    BackHandler(enabled = selection != null || hasParent) {
+        if (canNavigate()) {
+            if (selection != null) selection = null
+            else goUp()
+        }
+    }
     LaunchedEffect(grant,lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             failed = false
@@ -116,10 +131,10 @@ internal fun PhoneFiles(
     SectionHeader(grant.trail.current.label.ifEmpty { s(R.string.file_granted_folder) },s(R.string.file_choose_folder),choose)
     SearchField(query,s(R.string.file_search),{ query = it })
     Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceBetween) {
-        grant.trail.parent?.let { parent ->
-            TextButton({ state.phone = grant.copy(trail = parent) }) { Text(s(R.string.file_up)) }
+        if (hasParent) TextButton(::goUp,enabled = !choosing && !state.busy) { Text(s(R.string.file_up)) }
+        TextButton({ if (canNavigate() && selection == null) state.phone = null },enabled = !choosing && !state.busy) {
+            Text(s(R.string.file_close_folder))
         }
-        TextButton({ state.phone = null }) { Text(s(R.string.file_close_folder)) }
     }
     if (failed) Text(s(R.string.file_provider_error),color = Red,style = Body)
     else if (shown == null) Text(s(R.string.file_busy),color = Muted,style = Body)

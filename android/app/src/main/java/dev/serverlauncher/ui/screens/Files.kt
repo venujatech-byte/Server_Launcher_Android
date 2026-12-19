@@ -79,20 +79,24 @@ fun Files(
     }
     val download: (ReviewedFile) -> Unit = { pick(FileChoice.Download(it)) }
     val session = a.verifiedSession?.takeUnless { a.covered || a.preview }
-    val remoteBack = session != null && state.tab == 0
+    val shownTab = state.tab
+    val shownGrant = state.phone
+    val choosing by rememberUpdatedState(pick.choosing)
+    val remoteBack = session != null && shownTab == 0
+    val phoneBack = shownGrant != null && shownTab == 1
     val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val view = LocalView.current
     fun canGoBack() = sameVisit() && latest.connection === a.connection && FileScope.current(latest) == route &&
-        !latest.covered && lifecycle.currentState == Lifecycle.State.RESUMED &&
-        view.isAttachedToWindow && view.hasWindowFocus()
+        !latest.covered && !choosing && state.tab == shownTab && lifecycle.currentState == Lifecycle.State.RESUMED &&
+        view.isAttachedToWindow && view.hasWindowFocus() &&
+        (!remoteBack || latest.verifiedSession === session) && (!phoneBack || state.phone === shownGrant)
     fun leave() { if (canGoBack()) latest.back() }
-    // Register the destination fallback before the remote pane registers selection, history
-    // and sort handlers. The same dispatch order then applies to Android Back and the header.
-    BackHandler(enabled = remoteBack,onBack = ::leave)
+    // Register the destination fallback before the current pane's overlay, selection and history
+    // handlers so Android Back and the header share the same dispatch order.
+    BackHandler(enabled = remoteBack || phoneBack,onBack = ::leave)
     fun headerBack() {
         if (!canGoBack()) return
-        if (remoteBack && state.tab == 0 && latest.verifiedSession === session &&
-            dispatcher?.hasEnabledCallbacks() == true) dispatcher.onBackPressed()
+        if ((remoteBack || phoneBack) && dispatcher?.hasEnabledCallbacks() == true) dispatcher.onBackPressed()
         else leave()
     }
     val vault by VaultLease.owners.state.collectAsState()
@@ -146,7 +150,7 @@ fun Files(
                 session == null -> Unit
                 else -> RemoteFiles(state,session,config.directory,upload,download)
             }
-            1 -> PhoneFiles(state,a.preview,session,upload,{ pick(FileChoice.Folder) },{ a.go(Page.Devices) })
+            1 -> PhoneFiles(state,a.preview,session,pick.choosing,upload,{ pick(FileChoice.Folder) },{ a.go(Page.Devices) })
             else -> Transfers(state)
         }
     }
