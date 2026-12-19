@@ -1,6 +1,8 @@
+<!-- Lucide battery, from the approved Sensors reference. See assets/Lucide-LICENSE.txt. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="@android:color/transparent" android:strokeColor="@android:color/white"
-        android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M4.5,7 H17.5 Q19,7 19,8.5 V15.5 Q19,17 17.5,17 H4.5 Q3,17 3,15.5 V8.5 Q3,7 4.5,7 Z M22,10 V14" />
+    android:width="24dp" android:height="24dp" android:viewportWidth="1000" android:viewportHeight="1000">
+    <group android:pivotY="500" android:scaleY="-1">
+        <path android:fillColor="@android:color/white"
+            android:pathData="M141 789Q101 780 74.5 750.5Q48 721 43 680Q41 669 41.0 500.0Q41 331 43 320Q45 298 55 278Q66 255 86.5 238.0Q107 221 133 213L144 209L651 210Q690 210 696 212Q731 222 754.5 245.5Q778 269 788 304Q790 310 790 338L791 500L790 662Q790 690 788 696Q779 731 755.5 754.5Q732 778 698 788L688 791H189Q149 790 141 789ZM683 705Q698 698 705 683L708 676V324L705 317Q695 297 674 293Q667 291 417.0 291.0Q167 291 159.5 292.5Q152 294 147.0 296.5Q142 299 137.0 304.5Q132 310 129 316L126 323V677L129 684Q133 693 141.0 699.5Q149 706 159 707Q166 709 421 708H676ZM907 624Q897 621 888.5 613.0Q880 605 877 595Q875 588 875.0 499.5Q875 411 877 405Q881 390 893.5 382.0Q906 374 920.5 375.5Q935 377 946 388Q955 397 957 409Q959 417 959.0 500.0Q959 583 957 591Q955 603 946 612Q939 620 928.0 623.0Q917 626 907 624Z" />
+    </group>
 </vector>

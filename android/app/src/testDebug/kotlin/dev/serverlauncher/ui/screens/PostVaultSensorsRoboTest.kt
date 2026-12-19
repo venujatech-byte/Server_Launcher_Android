@@ -335,6 +335,29 @@ class PostVaultSensorsRoboTest {
                     SemanticsMatcher.expectValue(SemanticsProperties.Role,Role.Tab)).assertIsDisplayed()
                 ui.onNodeWithText(scene.text(R.string.monitor_ram_tile)).assertIsDisplayed()
                 ui.onNodeWithText(scene.text(R.string.monitor_gpu_tile)).assertIsDisplayed()
+                val sensorIcons = listOf(
+                    R.drawable.ic_sensor_layers,R.drawable.ic_sensor_cpu,R.drawable.ic_sensor_ram,
+                    R.drawable.ic_sensor_storage,R.drawable.ic_sensor_wifi,R.drawable.ic_sensor_data,
+                    R.drawable.ic_sensor_battery,R.drawable.ic_sensor_bluetooth,R.drawable.ic_sensor_thermometer,
+                )
+                for (icon in sensorIcons) {
+                    val drawable = scene.activity.getDrawable(icon)!!
+                    check(drawable.intrinsicWidth > 0)
+                    assertEquals(drawable.intrinsicWidth,drawable.intrinsicHeight)
+                }
+                fun tile(id: Int) = ui.onNode(hasText(scene.text(id)) and hasClickAction())
+                    .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                val topApps = tile(R.string.monitor_top)
+                val cpu = tile(R.string.monitor_cpu)
+                val ram = tile(R.string.monitor_ram_tile)
+                val gpu = tile(R.string.monitor_gpu_tile)
+                val storage = tile(R.string.monitor_storage)
+                val wifi = tile(R.string.monitor_wifi)
+                check(topApps.left < cpu.left && cpu.left < ram.left)
+                check(gpu.left < storage.left && storage.left < wifi.left)
+                check(topApps.center.y < gpu.center.y)
+                val observedTemperature = ui.onNodeWithText("52.0 °C").fetchSemanticsNode().boundsInRoot
+                check(observedTemperature.bottom < topApps.top)
                 val interval = ui.onNodeWithText(scene.text(R.string.monitor_interval))
                 val refresh = ui.onNodeWithContentDescription(scene.text(R.string.refresh)).assertIsDisplayed()
                 val overflow = ui.onNodeWithContentDescription(scene.text(R.string.monitor_sensor_options)).assertIsDisplayed()

@@ -1,6 +1,8 @@
+<!-- Lucide bluetooth, from the approved Sensors reference. See assets/Lucide-LICENSE.txt. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="@android:color/transparent" android:strokeColor="@android:color/white"
-        android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M7,7 L17,17 L12,22 V2 L17,7 L7,17" />
+    android:width="24dp" android:height="24dp" android:viewportWidth="1000" android:viewportHeight="1000">
+    <group android:pivotY="500" android:scaleY="-1">
+        <path android:fillColor="@android:color/white"
+            android:pathData="M493 957Q486 956 480.5 953.5Q475 951 469.5 944.5Q464 938 461.5 932.5Q459 927 459 905V601L388 672Q343 717 328.5 730.5Q314 744 310 745Q296 752 281.5 748.0Q267 744 258.0 732.5Q249 721 250 706V704Q251 696 254 691Q259 683 278 664L441 500L349 408Q288 347 272.5 330.5Q257 314 254 309Q246 292 253.0 276.0Q260 260 276.0 253.0Q292 246 309 254Q314 256 327.0 268.5Q340 281 388 328L459 399V95Q459 73 461.5 67.0Q464 61 470.0 55.0Q476 49 483.5 45.5Q491 42 500 42H503Q511 42 516 45Q524 50 545 70L631 155Q739 263 743 268Q749 277 750.0 288.0Q751 299 746 309Q743 314 727.5 330.5Q712 347 651 408L559 500L651 592Q712 653 727.5 669.5Q743 686 746 691Q751 701 750.0 712.0Q749 723 743 732Q738 738 631.0 844.5Q524 951 519.0 953.5Q514 956 502 958Q499 958 493 957ZM596 762 649 709 541 601V708Q541 815 542.0 815.0Q543 815 596 762ZM596 238Q543 185 542.0 185.0Q541 185 541 292V399L649 291Z" />
+    </group>
 </vector>

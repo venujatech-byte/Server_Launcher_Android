@@ -1,6 +1,8 @@
+<!-- Lucide arrow-up-down, from the approved Sensors reference. See assets/Lucide-LICENSE.txt. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="@android:color/transparent" android:strokeColor="@android:color/white"
-        android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M7,20 V4 M3.5,7.5 L7,4 L10.5,7.5 M17,4 V20 M13.5,16.5 L17,20 L20.5,16.5" />
+    android:width="24dp" android:height="24dp" android:viewportWidth="1000" android:viewportHeight="1000">
+    <group android:pivotY="500" android:scaleY="-1">
+        <path android:fillColor="@android:color/white"
+            android:pathData="M276 872Q272 871 256.5 856.5Q241 842 179 780Q115 716 101.5 701.5Q88 687 86 682Q81 667 87.0 651.5Q93 636 107 629Q114 626 124 626H126Q135 626 140.0 628.0Q145 630 157 641Q165 648 193 677L250 733V223Q251 173 252 159Q253 149 256 145L258 143Q269 127 288.0 125.5Q307 124 321 138Q330 147 332 159Q334 167 334 449V732L383 682Q416 650 426.0 640.5Q436 631 441 629Q458 621 474.0 628.0Q490 635 497.0 651.0Q504 667 496 684Q494 689 479.0 705.0Q464 721 404 780Q316 868 309.5 871.0Q303 874 293.0 874.5Q283 875 276 872ZM698 874Q688 871 679.0 862.5Q670 854 668 841Q666 835 666 552V268L617 318Q586 349 575.0 359.0Q564 369 560 370Q546 377 531.5 373.0Q517 369 508.0 357.5Q499 346 500 331V329Q501 321 504 316Q509 308 527 289L596 220Q684 132 690.5 129.0Q697 126 708 126H711Q719 125 725 128Q732 133 750 150Q763 162 808 208L822 222Q885 285 898.5 299.0Q912 313 914 318Q919 333 913.5 348.0Q908 363 893 371Q886 374 876 374H874Q865 374 860.0 372.0Q855 370 843 359Q835 352 807 323L750 267V777Q749 827 748 841Q747 851 744 855L743 857Q736 867 723.0 872.0Q710 877 698 874Z" />
+    </group>
 </vector>

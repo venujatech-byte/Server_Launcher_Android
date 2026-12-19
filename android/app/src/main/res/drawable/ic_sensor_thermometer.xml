@@ -1,6 +1,8 @@
+<!-- Lucide thermometer, from the approved Sensors reference. See assets/Lucide-LICENSE.txt. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="@android:color/transparent" android:strokeColor="@android:color/white"
-        android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M10,13.7 V5 Q10,3 12,3 Q14,3 14,5 V13.7 A4,4 0 1,1 10,13.7 Z M12,10 V17" />
+    android:width="24dp" android:height="24dp" android:viewportWidth="1000" android:viewportHeight="1000">
+    <group android:pivotY="500" android:scaleY="-1">
+        <path android:fillColor="@android:color/white"
+            android:pathData="M488 957Q452 954 423.0 931.0Q394 908 382 873L381 871Q378 862 377 851Q376 837 375 794V416L367 410Q322 374 302 314Q281 250 303 184Q317 139 352 104Q407 49 483 42Q527 38 569.0 53.0Q611 68 644 100Q699 153 708 232Q711 267 700.0 306.0Q689 345 667 375Q661 383 650.5 393.5Q640 404 633 410L625 416V794Q624 837 623 851Q622 862 619 871L618 873Q607 907 578.0 930.5Q549 954 515 957L503 958Q500 958 488 957ZM519 870Q525 867 530.5 861.0Q536 855 538.5 849.0Q541 843 541 813V437Q542 398 543 386Q544 378 548 373L550 370Q554 364 567 355Q590 340 602 322Q627 285 624.5 243.5Q622 202 597.5 171.5Q573 141 535.5 130.0Q498 119 459 132Q435 140 415.5 158.0Q396 176 386 198Q379 214 376.5 233.5Q374 253 377 270Q386 324 431 354L444 363Q453 370 456 383Q458 388 458 420L459 813Q459 843 461 848Q465 857 473.0 864.5Q481 872 490 874Q497 875 505.0 874.0Q513 873 519 870Z" />
+    </group>
 </vector>
