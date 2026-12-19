@@ -142,13 +142,16 @@ internal fun DockerJobDetails(
     // a canceled native parse cannot replace another snapshot or show old counts.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val epoch = dockerStepsEpoch(lifecycle, owner, live)
-    val steps = if (build && (tab == 0 || !raw) && output.isNotBlank()) {
-        key(job, live, owner, lifecycle, parseSteps) {
+    val stepTranscript = if (build && (tab == 0 || !raw)) remember(job, live) {
+        job.buildStepTranscript(live)
+    } else ""
+    val steps = if (stepTranscript.isNotBlank()) {
+        key(stepTranscript, live, owner, lifecycle, parseSteps) {
             produceState<ForegroundDockerSteps?>(null) {
                 lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                     val started = epoch.value
                     try {
-                        val rows = withContext(Dispatchers.Default) { parseSteps(output, !live) }
+                        val rows = withContext(Dispatchers.Default) { parseSteps(stepTranscript, !live) }
                         if (epoch.value === started && lifecycle.currentState == Lifecycle.State.RESUMED)
                             value = ForegroundDockerSteps(started, rows)
                         awaitCancellation()

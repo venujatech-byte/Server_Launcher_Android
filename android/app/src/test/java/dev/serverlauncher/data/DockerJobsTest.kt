@@ -17,6 +17,38 @@ class DockerJobsTest {
         assertEquals(0, counts.failed)
         assertEquals(StepCounts(0, 0, 0, 0), summarizeSteps(listOf(step("Skipped"), step("Log"))))
     }
+    @Test fun onlyActualNewlinesCanFrameStepRecordsAcrossLiveStreamUpdates() {
+        val result = ExecutionOutput("#71 DONE 0.1s", "#1 [stage 1/2] FROM base\r\n#1 CACHED\n#2 [st")
+        val job = EngineJob(EngineChange.Build, 1L, result)
+        assertEquals("#1 [stage 1/2] FROM base\r\n#1 CACHED\n", job.buildStepTranscript(live = true))
+        assertEquals("#71 DONE 0.1s\n#1 [stage 1/2] FROM base\r\n#1 CACHED\n#2 [st", job.combined())
+        val next = job.copy(result = result.copy(stderr = result.stderr + "age 2/2] RUN test\n#2 DONE 0.1s\n"))
+        assertEquals("#1 [stage 1/2] FROM base\r\n#1 CACHED\n#2 [stage 2/2] RUN test\n#2 DONE 0.1s\n",
+            next.buildStepTranscript(live = true))
+    }
+
+    @Test fun truncatedWatchAndItsUncertainReceiptNeverPromoteClippedFirstLines() {
+        val stdout = "#70 CACHED\n#1 [a 1/2] FROM base\n#1 CACHED\n"
+        val stderr = "#71 DONE 0.1s\n#2 [b 1/2] FROM base\n#2 CANCELED\n#3 ER"
+        val retained = watchedDockerOutput(DockerProgress(8uL, stdout, stderr, true), ownsObservation = true)
+        val job = EngineJob(EngineChange.Build, 1L, retained)
+        val trustworthy = "#1 [a 1/2] FROM base\n#1 CACHED\n#2 [b 1/2] FROM base\n#2 CANCELED\n"
+        assertEquals(trustworthy, job.buildStepTranscript(live = true))
+        assertEquals(trustworthy, job.buildStepTranscript(live = false))
+        assertEquals(stdout + stderr, job.combined())
+        assertNull(job.result.exitCode)
+        val fragments = job.copy(result = ExecutionOutput("#71 DONE 0.1s\n", "#72 CACHED", truncated = true))
+        assertEquals("", fragments.buildStepTranscript(live = true))
+    }
+
+    @Test fun finalHeadCaptureKeepsTheFirstCompleteRecordButNotAnUnterminatedLastOne() {
+        val final = EngineJob(EngineChange.Build, 1L,
+            ExecutionOutput(stderr = "#1 [internal] load build definition\n#1 DONE 0.2s\n#2 CACHED",
+                exitCode = 0, truncated = true))
+        assertEquals("#1 [internal] load build definition\n#1 DONE 0.2s\n", final.buildStepTranscript(live = false))
+        assertTrue(final.combined().endsWith("#2 CACHED"))
+    }
+
     @Test fun retainsBothCapturedStreamsAndCapsHistory() {
         val job = EngineJob(EngineChange.Build, 1L, ExecutionOutput("one", "two"))
         assertEquals("one\ntwo", job.combined())

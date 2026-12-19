@@ -21,6 +21,21 @@ internal data class EngineJob(
     }
 }
 
+/** Parse only records whose line boundaries were actually captured. Raw and export keep the fragments. */
+internal fun EngineJob.buildStepTranscript(live: Boolean): String = buildString {
+    // The watch retains tails; the finished native execution retains prefixes.
+    // An uncertain receipt may be a retained watch, and the shared truncation
+    // bit cannot tell us which stream lost its start. Prefer undercounting.
+    val mayStartMidLine = result.truncated && (live || result.exitCode == null)
+    fun appendCompleteLines(stream: String) {
+        val end = stream.lastIndexOf('\n')
+        val start = if (mayStartMidLine) stream.indexOf('\n') + 1 else 0
+        if (end >= start) append(stream, start, end + 1)
+    }
+    appendCompleteLines(result.stdout)
+    appendCompleteLines(result.stderr)
+}
+
 /**
  * Reconciliation only knows explicit tags; never infer :latest or pass an image ID to the inspector.
  * The native plan and native inspector still independently validate the exact repository grammar.

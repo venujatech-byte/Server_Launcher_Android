@@ -95,7 +95,7 @@ class DockerRawStepsRoboTest {
 
     @Test fun rawRevisionsDoNotParseAndOnlyTheCurrentVisibleSnapshotCanReturn() {
         val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
-        fun snapshot(id: String) = EngineJob(EngineChange.Build,1L,ExecutionOutput("stdout $id","stderr $id"))
+        fun snapshot(id: String) = EngineJob(EngineChange.Build,1L,ExecutionOutput("stdout $id\n","stderr $id\n"))
         val job = mutableStateOf(snapshot("seed"))
         val live = mutableStateOf(true)
         val calls = ConcurrentLinkedQueue<Pair<String,Boolean>>()

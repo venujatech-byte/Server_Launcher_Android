@@ -11,6 +11,7 @@ import dev.serverlauncher.R
 import dev.serverlauncher.data.EngineChange
 import dev.serverlauncher.data.EngineJob
 import dev.serverlauncher.data.ExecutionOutput
+import dev.serverlauncher.data.buildStepTranscript
 import dev.serverlauncher.ui.theme.LauncherTheme
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.CompletableDeferred
@@ -37,7 +38,11 @@ class DockerLiveStepsRoboTest {
         val activity = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val identity = Any()
         val live = mutableStateOf(true)
-        fun snapshot(label: String) = EngineJob(EngineChange.Build,1L,ExecutionOutput(label,"",truncated = label == "first"))
+        fun snapshot(label: String): EngineJob {
+            val clipped = label == "first"
+            return EngineJob(EngineChange.Build, 1L,
+                ExecutionOutput(if (clipped) "unknown prefix\n$label\n" else "$label\n", truncated = clipped))
+        }
         val current = mutableStateOf(snapshot("first"))
         fun rows(label: String) = (1..16).map { number ->
             val child = when {
@@ -54,9 +59,10 @@ class DockerLiveStepsRoboTest {
         val completed = ConcurrentLinkedQueue<String>()
         val parser: suspend (String, Boolean) -> List<DockerStep> = { text, finished ->
             calls.add(text to finished)
-            val delayed = if (finished) null else delays[text]
-            if (delayed == null) rows(if (finished) "final" else text)
-            else withContext(NonCancellable) { delayed.await().also { completed.add(text) } }
+            val label = text.removeSuffix("\n")
+            val delayed = if (finished) null else delays[label]
+            if (delayed == null) rows(if (finished) "final" else label)
+            else withContext(NonCancellable) { delayed.await().also { completed.add(label) } }
         }
         val updating = "Showing previous steps while updating…"
         val pending = "Reading reported build steps…"
@@ -75,7 +81,7 @@ class DockerLiveStepsRoboTest {
             ui.waitForIdle()
         }
         fun waitForParse(label: String, finished: Boolean = false) {
-            val expected = snapshot(label).combined() to finished
+            val expected = snapshot(label).buildStepTranscript(live = !finished) to finished
             try {
                 ui.waitUntil(8_000) {
                     // The real parser is dispatched from a Compose effect. Drive
@@ -181,7 +187,7 @@ class DockerLiveStepsRoboTest {
             tap("Raw")
             val rawStart = calls.size
             change("raw latest")
-            see("raw latest")
+            see("raw latest\n")
             releaseLate("before raw")
             assertEquals(rawStart, calls.size)
             tap("Steps")

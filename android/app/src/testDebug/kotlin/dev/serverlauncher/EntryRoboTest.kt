@@ -91,9 +91,27 @@ class EntryRoboTest {
         connection.close()
     }
 
+    @Test fun partialBuildRecordsRemainInRawButDoNotCountAsSteps() {
+        val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val stream = "#70 DONE 0.1s\n#1 [1/2] FROM base\n#1 CACHED\n#71 [2/2] RUN incom"
+        val job = EngineJob(EngineChange.Build, 1L, ExecutionOutput(stderr = stream, truncated = true))
+        try {
+            owner.get().setContent { LauncherTheme { DockerJobDetails("Fixture", job, live = true) {} } }
+            val reported = hasText("1 of 1 reported build steps completed")
+            ui.waitUntil(5_000) { ui.onAllNodes(reported).fetchSemanticsNodes().isNotEmpty() }
+            press("Logs")
+            val confirmed = hasText("FROM base", substring = true) and hasClickAction()
+            ui.waitUntil(5_000) { ui.onAllNodes(confirmed).fetchSemanticsNodes().isNotEmpty() }
+            ui.onNode(confirmed).assertExists()
+            ui.onNode(hasText("RUN incom", substring = true)).assertDoesNotExist()
+            press("Raw")
+            ui.onNode(hasText(stream)).assertExists()
+        } finally { owner.pause().stop().destroy() }
+    }
+
     @Test fun buildOutputIsCollapsedUntilItsStepIsChosen() {
         val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
-        val stream = "#1 [internal] load Dockerfile\n#1 DONE 0.1s\n#2 [builder 2/4] RUN npm ci\n#2 0.5 downloading\n#2 CACHED"
+        val stream = "#1 [internal] load Dockerfile\n#1 DONE 0.1s\n#2 [builder 2/4] RUN npm ci\n#2 0.5 downloading\n#2 CACHED\n"
         val job = EngineJob(EngineChange.Build, 1L, ExecutionOutput(stream, exitCode = 0))
         try {
             owner.get().setContent { LauncherTheme { DockerJobDetails("Fixture", job) {} } }
