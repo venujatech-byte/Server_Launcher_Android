@@ -451,6 +451,9 @@ private fun MonitorPanel(
             if (bluetoothPage) {
                 if (radios.isNotEmpty()) item { SectionHeader(s(R.string.monitor_bt_switches)) }
                 items(radios,key = { "radio:" + it.id }) { radio -> BluetoothRadioCard(radio) }
+                if (!local && session != null) item {
+                    BluetoothControllerDetails(session,visit,active,current)
+                }
                 item { BluetoothUnmeasured() }
             }
             if (wifiPage && (wifi.interfaces.size > 1 || wifi.selected == null) && wifi.interfaces.isNotEmpty()) {

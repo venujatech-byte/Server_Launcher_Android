@@ -2,6 +2,8 @@
 //! active workspace, time and stdout limits as the other resource panels.
 //! No remote daemon, Bluetooth discovery, SSID lookup, process arguments,
 //! descriptor contents or memory addresses are needed for these readings.
+mod bluetooth;
+
 use super::{PanelRow, machine, rates::Counters, row};
 use crate::{
     metrics,
@@ -19,6 +21,8 @@ pub enum MonitorSource {
     ProcessMemory,
     ProcessIo,
     Descriptors,
+    // Reserved for a deliberate one-shot read, never a MonitorPage source.
+    BluetoothLinks,
 }
 use MonitorSource::*;
 
@@ -76,6 +80,7 @@ fn query(source: MonitorSource, target: &str) -> Option<String> {
         Graphics => Some(GRAPHICS.into()),
         Wireless => Some("if [ -r /proc/net/wireless ]; then cat /proc/net/wireless; fi".into()),
         Bluetooth => Some(BLUETOOTH.into()),
+        BluetoothLinks => Some(bluetooth::query()),
         DiskCounters => Some(Counters::Disk.query()),
     }
 }
@@ -182,11 +187,14 @@ fn counter(source: MonitorSource, line: &str) -> Option<PanelRow> {
             };
             Some(row(n.to_string(), format!("FD {n}"), what, "", ""))
         }
-        Highlights | DiskCounters => None,
+        Highlights | DiskCounters | BluetoothLinks => None,
     }
 }
 
 fn parse(source: MonitorSource, text: &str) -> Result<Vec<PanelRow>, RemoteError> {
+    if source == BluetoothLinks {
+        return bluetooth::parse(text).ok_or(RemoteError::Failed);
+    }
     if source == DiskCounters {
         return Counters::Disk.parse(text);
     }
@@ -264,6 +272,18 @@ mod tests {
             counter(Bluetooth, "rfkill1\t1\t0").unwrap().subtitle,
             "Software blocked"
         );
+    }
+
+    #[test]
+    fn ordinary_bluetooth_poll_retains_only_its_existing_rfkill_read() {
+        assert_eq!(query(Bluetooth, "").as_deref(), Some(BLUETOOTH));
+        assert!(!BLUETOOTH.contains("python"));
+        assert!(
+            query(BluetoothLinks, "")
+                .unwrap()
+                .contains("/usr/bin/python3 -I -S")
+        );
+        assert!(query(BluetoothLinks, "hci0").is_none());
     }
 
     #[test]

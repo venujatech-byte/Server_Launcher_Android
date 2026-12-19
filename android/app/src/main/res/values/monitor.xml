@@ -133,8 +133,22 @@
     <string name="monitor_bt_empty">No readable Bluetooth radio switches reported</string>
     <string name="monitor_bt_switches">Reported radio switches</string>
     <string name="monitor_bt_counts">%1$d unblocked · %2$d blocked</string>
-    <string name="monitor_bt_not_reported">Device details unavailable</string>
-    <string name="monitor_bt_unmeasured">This source does not report connections, paired or nearby devices, battery, discoverability, or traffic. No discovery is started.</string>
+    <string name="monitor_bt_controllers">Controller details</string>
+    <string name="monitor_bt_read_links">Check controller links</string>
+    <string name="monitor_bt_refresh_links">Refresh controller links</string>
+    <string name="monitor_bt_controllers_unavailable">No readable controller sample</string>
+    <string name="monitor_bt_links_unavailable">Registered link count unavailable</string>
+    <string name="monitor_bt_link_scope">One-time sample of registered kernel link objects, not unique connected devices.</string>
+    <plurals name="monitor_bt_controller_count">
+        <item quantity="one">%1$d controller reported</item>
+        <item quantity="other">%1$d controllers reported</item>
+    </plurals>
+    <plurals name="monitor_bt_link_count">
+        <item quantity="one">%1$d registered kernel link object</item>
+        <item quantity="other">%1$d registered kernel link objects</item>
+    </plurals>
+    <string name="monitor_bt_not_reported">Peer and traffic details unavailable</string>
+    <string name="monitor_bt_unmeasured">No pairing, nearby devices, battery, discoverability, or traffic data is collected. No discovery is started.</string>
     <string name="monitor_host_gpu">Only graphics drivers that publish GPU load or video memory counters appear here.</string>
     <string name="monitor_host_processes">CPU is the average over each process lifetime. A multi-core process can exceed 100%.</string>
     <string name="monitor_host_files">Descriptor numbers only. This view does not read file contents or resolve paths.</string>
