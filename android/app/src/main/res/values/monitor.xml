@@ -95,7 +95,15 @@
     <string name="monitor_local_temp">The battery sensor measures the battery, not CPU or room temperature.</string>
     <string name="monitor_host_data">Interface totals and rates over a short sample. VPN traffic can also appear on its underlying interface.</string>
     <string name="monitor_host_disk">Device totals and recent read/write speeds. Partitions and parent devices can overlap.</string>
-    <string name="monitor_host_wifi">Local driver readings only. Some devices do not expose wireless metrics. No scan runs.</string>
+    <string name="monitor_host_wifi">Host driver readings only. Channel, band, network name, and receive and transmit link speeds are not reported. No scan runs.</string>
+    <string name="monitor_wifi_signal">Signal strength</string>
+    <string name="monitor_wifi_quality">Link quality</string>
+    <string name="monitor_wifi_noise">Noise</string>
+    <string name="monitor_wifi_driver_value">%1$d driver units</string>
+    <string name="monitor_wifi_history">%1$d readings · observed range %2$d to %3$d</string>
+    <string name="monitor_wifi_wait_history">Refresh or set a refresh interval to build a signal history.</string>
+    <string name="monitor_wifi_pick_other">The selected interface did not report a reading. Choose another interface below.</string>
+    <string name="monitor_wifi_interfaces">Wireless interfaces</string>
     <string name="monitor_host_bt">Linux Bluetooth radio switches only. No nearby devices are scanned or paired.</string>
     <string name="monitor_host_gpu">Only graphics drivers that publish GPU load or video memory counters appear here.</string>
     <string name="monitor_host_processes">CPU is the average over each process lifetime. A multi-core process can exceed 100%.</string>

@@ -632,6 +632,57 @@ class PostVaultSensorsRoboTest {
         }
     }
 
+    @Test fun wifiShowsOnlyDriverReadingsAndASelectedInterfaceHistory() {
+        val reads = AtomicInteger()
+        val peer = object : Peer() {
+            override suspend fun monitor(source: MonitorSource,target: String): List<PanelRow> {
+                assertEquals("",target)
+                if (source == MonitorSource.HIGHLIGHTS) return sample("24.0%","39.0%")
+                assertEquals(MonitorSource.WIRELESS,source)
+                fun wifi(name: String,signal: Int) =
+                    PanelRow(name,name,"Signal $signal","Quality 55 · Noise -256 · Driver units","")
+                return when (reads.incrementAndGet()) {
+                    1 -> emptyList()
+                    2 -> listOf(wifi("wlan0",-53),wifi("wlan1",194))
+                    3 -> listOf(wifi("wlan0",-49),wifi("wlan1",195))
+                    4 -> listOf(wifi("wlan0",-44))
+                    else -> error("Unexpected Wi-Fi read")
+                }
+            }
+        }
+        Scene(peer).use { scene ->
+            scene.waitFor("24.0%")
+            scene.click(scene.text(R.string.monitor_wifi))
+            val unavailable = scene.text(R.string.monitor_metric_unavailable)
+            scene.waitFor(unavailable)
+            val list = ui.onNode(hasScrollToIndexAction())
+            fun show(label: String) { list.performScrollToNode(hasText(label)); scene.waitFor(label) }
+            fun refresh(expected: Int) {
+                ui.onNodeWithContentDescription(scene.text(R.string.refresh)).assertIsEnabled().performClick()
+                ui.waitUntil(5_000) { reads.get() == expected }
+                scene.settle()
+            }
+            val chart = scene.activity.getString(R.string.monitor_wifi_history,2,-53,-49)
+            refresh(2)
+            show("-53 driver units")
+            show("55 driver units")
+            show("-256 driver units")
+            show(scene.text(R.string.monitor_host_wifi))
+            ui.onNodeWithText(chart).assertDoesNotExist()
+            refresh(3)
+            show(chart)
+            val choice = hasText("wlan1") and SemanticsMatcher.expectValue(SemanticsProperties.Role,Role.RadioButton)
+            list.performScrollToNode(choice)
+            ui.onNode(choice).performClick().assertIsSelected()
+            show("195 driver units")
+            ui.onNodeWithText(chart).assertDoesNotExist()
+            refresh(4)
+            show(unavailable)
+            show(scene.text(R.string.monitor_wifi_pick_other))
+            assertEquals(4,reads.get())
+        }
+    }
+
     @Test fun cpuAndMemoryChartsUseOnlyTheExistingDedicatedSamples() {
         val cpuReads = AtomicInteger()
         val ramReads = AtomicInteger()
