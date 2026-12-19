@@ -182,7 +182,12 @@ impl Session {
 #[uniffi::export]
 impl SshTerminal {
     pub async fn next_output(self: Arc<Self>) -> Result<Option<String>> {
-        Ok(self.next_display().await?.map(|frame| frame.text))
+        Ok(self.next_display().await?.map(|mut frame| {
+            // The text-only API remains a static transcript; only the display
+            // consumer interprets the bounded active-line carriage return.
+            frame.text.retain(|ch| ch != '\r');
+            frame.text
+        }))
     }
 
     pub async fn next_display(self: Arc<Self>) -> Result<Option<TerminalDisplay>> {

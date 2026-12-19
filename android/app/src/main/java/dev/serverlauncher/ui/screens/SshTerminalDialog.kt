@@ -209,9 +209,10 @@ private fun TerminalOutput(run: SshTerminalRun, list: LazyListState, focused: Bo
             }
             items(rows.asReversed(),key = { it.key }) { row ->
                 Text(remember(row) {
+                    val rendered = row.render()
                     buildAnnotatedString {
-                        append(row.display())
-                        for (range in row.colors()) addStyle(
+                        append(rendered.text)
+                        for (range in rendered.colors) addStyle(
                             SpanStyle(color = terminalForegrounds[range.palette - 1]),range.start,range.end,
                         )
                     }

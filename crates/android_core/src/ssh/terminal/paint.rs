@@ -1,5 +1,5 @@
-//! Strict, display-only SSH PTY text decoding. Never produces control
-//! bytes, clipboard events, terminal replies, or hyperlinks.
+//! Strict, display-only SSH PTY text decoding. Only plain-line whitespace
+//! and carriage returns cross the display boundary; no links, replies or events.
 use super::CHUNK;
 
 const MAX_SPANS: usize = 64;
@@ -157,7 +157,7 @@ impl Display {
                     osc: false,
                     esc: false,
                 },
-                (Plain, '\n' | '\t') => {
+                (Plain, '\n' | '\t' | '\r') => {
                     output.push(ch, self.color);
                     Plain
                 }
@@ -205,7 +205,7 @@ mod tests {
             .chunks(1)
             .map(|chunk| display.decode(chunk).text)
             .collect();
-        assert_eq!(text, "A東京BCD\n");
+        assert_eq!(text, "A東京BCD\r\n");
         assert_eq!(display.decode(b"ok\xffmore\x00").text, "okmore");
     }
 
@@ -239,6 +239,17 @@ mod tests {
         }
         assert_eq!(seen, "ABCD");
         assert_eq!(styles, [15]);
+    }
+
+    #[test]
+    fn only_plain_state_carriage_returns_survive_packet_splits() {
+        let source = b"42%\r\x1b]52;c;hidden\rtail\x07\x1bPfoo\rbar\x1b\\58%\r\n";
+        for split in 0..=source.len() {
+            let mut decoder = Display::default();
+            let mut seen = decoder.decode(&source[..split]).text;
+            seen.push_str(&decoder.decode(&source[split..]).text);
+            assert_eq!(seen, "42%\r58%\r\n");
+        }
     }
 
     #[test]

@@ -22,8 +22,17 @@ internal fun checkedTerminalColors(text: String, colors: List<TerminalPaintRange
 }
 
 /** An LF-aligned display block. Copies text only when composed, never the whole retained stream. */
-internal data class TerminalRow(val key: Long, private val slices: List<TerminalSlice>) {
-    fun display(): String {
+internal data class TerminalRow(
+    val key: Long, private val slices: List<TerminalSlice>, private val firstLineComplete: Boolean,
+) {
+    fun render(): RenderedTerminalRow {
+        val text = text()
+        val colors = colors()
+        return if ('\r' in text) terminalCarriageReturns(text,colors,firstLineComplete)
+        else RenderedTerminalRow(text,colors)
+    }
+
+    private fun text(): String {
         val single = slices.singleOrNull()
         if (single != null) return single.source.substring(single.start,single.end)
         return buildString(slices.sumOf { it.end - it.start }) {
@@ -31,7 +40,7 @@ internal data class TerminalRow(val key: Long, private val slices: List<Terminal
         }
     }
 
-    fun colors(): List<TerminalPaintRange> = buildList {
+    private fun colors(): List<TerminalPaintRange> = buildList {
         var offset = 0
         for (slice in slices) {
             for (color in slice.colors) {
@@ -57,6 +66,9 @@ internal data class TerminalSlice(val source: String, val start: Int, val end: I
 internal fun terminalRows(chunks: List<TerminalChunk>): List<TerminalRow> = buildList {
     var slices = mutableListOf<TerminalSlice>()
     var key = 0L
+    // After packet eviction (or Clear), the front of the first row can be missing.
+    // Its last visible substring is not proof of where the host's column zero was.
+    var firstLineComplete = chunks.firstOrNull()?.index == 0L
     fun span(keyHint: Long, chunk: TerminalChunk, start: Int, end: Int) {
         if (slices.isEmpty()) key = keyHint
         slices.add(TerminalSlice(chunk.text,start,end,chunk.colors))
@@ -69,10 +81,11 @@ internal fun terminalRows(chunks: List<TerminalChunk>): List<TerminalRow> = buil
             span(index * 2,chunk,0,text.length)
         } else {
             span(index * 2,chunk,0,newline)
-            add(TerminalRow(key,slices))
+            add(TerminalRow(key,slices,firstLineComplete))
+            firstLineComplete = true
             slices = mutableListOf()
             if (newline + 1 < text.length) span(index * 2 + 1,chunk,newline + 1,text.length)
         }
     }
-    if (slices.isNotEmpty()) add(TerminalRow(key,slices))
+    if (slices.isNotEmpty()) add(TerminalRow(key,slices,firstLineComplete))
 }
