@@ -6,13 +6,11 @@ import dev.serverlauncher.R
 import kotlinx.coroutines.*
 import uniffi.server_launcher_core.*
 
-internal enum class TailscaleStep { Review, Connecting, Verify, Browser, Continue, Failed }
-
 /** One explicit SSH check. Never publish a session or issue a command while the browser owns focus. */
 internal class TailscaleSignIn(
     private val scope: CoroutineScope,
     private val sameOwner: () -> Boolean,
-    private val foreground: () -> Boolean,
+    private val foreground: (TailscaleStep) -> Boolean,
     private val relock: () -> Boolean,
     private val devicePrompt: () -> Boolean,
     private val open: suspend (HostConfig,String,TailscaleCheck) -> Session,
@@ -34,7 +32,7 @@ internal class TailscaleSignIn(
     val browserHandoff get() = openedBrowser && !retired && !relock() && sameOwner() &&
         running?.isActive == true && ticket?.current == true
 
-    fun ready() = !retired && scope.isActive && sameOwner() && foreground()
+    fun ready() = !retired && scope.isActive && sameOwner() && foreground(step)
 
     // The callback can run on a Rust worker. Do not expose the token as Compose state or log text.
     override fun requireLogin(token: String) {

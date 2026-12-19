@@ -68,13 +68,18 @@ internal fun TailscaleSsh(
     var modal by remember(owner,config,pin) { mutableStateOf<TailscaleDialogAttempt?>(null) }
     var authWindow by remember(owner,config,pin) { mutableStateOf<WindowInfo?>(null) }
     var authView by remember(owner,config,pin) { mutableStateOf<View?>(null) }
+    fun pageFocused() = pageView.isAttachedToWindow && pageView.hasWindowFocus() && pageWindow.isWindowFocused
     fun review(ownsTap: (() -> Boolean)? = null) = TailscaleDialogAttempt(
         TailscaleSignIn(scope,{ current() && ownsTap?.invoke() != false },
-            { lifecycle.currentState == Lifecycle.State.RESUMED &&
-                if (automatic != null || ownsTap != null) {
-                    activity?.lifecycle?.currentState == Lifecycle.State.RESUMED && authWindow?.isWindowFocused == true &&
+            { step ->
+                lifecycle.currentState == Lifecycle.State.RESUMED && when {
+                    automatic == null && ownsTap == null -> true
+                    activity?.lifecycle?.currentState != Lifecycle.State.RESUMED -> false
+                    step.showsInlineCheck(ownsTap != null) -> pageFocused()
+                    else -> authWindow?.isWindowFocused == true &&
                         (ownsTap == null || authView?.let { it.isAttachedToWindow && it.hasWindowFocus() } == true)
-                } else true },
+                }
+            },
             { latest.preferences.requiresLock },{ config.unlock && device?.challenge?.current == true },open),
         oneTap = ownsTap != null,
     )
@@ -87,8 +92,7 @@ internal fun TailscaleSsh(
         fun ownsTap() = current() && autoBrowser && !config.unlock && !latest.preferences.requiresLock &&
             source != null && navigator?.currentBackStackEntry === source && VaultLease.current(ticket)
         val oneTap = ownsTap() && activity?.lifecycle?.currentState == Lifecycle.State.RESUMED &&
-            lifecycle.currentState == Lifecycle.State.RESUMED && pageView.isAttachedToWindow &&
-            pageView.hasWindowFocus() && pageWindow.isWindowFocused
+            lifecycle.currentState == Lifecycle.State.RESUMED && pageFocused()
         authWindow = null
         authView = null
         modal = review(if (oneTap) ::ownsTap else null)
@@ -110,7 +114,6 @@ internal fun TailscaleSsh(
 
     val attempt = modal ?: return
     val check = attempt.check
-    val startsOnDialogFocus = automatic != null || attempt.oneTap
     val unlock = rememberHostUnlock(a)
     DisposableEffect(check) { onDispose { check.stop() } }
     fun close() { check.stop(); modal = null }
@@ -120,18 +123,28 @@ internal fun TailscaleSsh(
     }
     val context = LocalContext.current
     val stage = check.step
-    val confirm = when (stage) {
-        TailscaleStep.Review -> if (startsOnDialogFocus) null else R.string.tail_connect
-        TailscaleStep.Continue -> R.string.tail_continue
-        TailscaleStep.Failed -> R.string.tail_retry
-        else -> null
-    }
     fun beginLogin() {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             if (modal !== attempt || check.step != TailscaleStep.Review || !check.ready()) return@launch
             try { owner.signInTailscale(check) }
             finally { if (modal === attempt && check.error == 0) modal = null }
         }
+    }
+    if (stage.showsInlineCheck(attempt.oneTap)) {
+        val focused = pageWindow.isWindowFocused
+        val resumed = lifecycle.currentStateAsState().value == Lifecycle.State.RESUMED
+        LaunchedEffect(attempt,stage,focused,resumed) {
+            if (stage == TailscaleStep.Review && focused && resumed && check.ready()) beginLogin()
+        }
+        // Overview already displays the connection status. Only the pending check can be cancelled here.
+        TextButton(::close) { Text(s(R.string.cancel_run)) }
+        return
+    }
+    val confirm = when (stage) {
+        TailscaleStep.Review -> if (automatic != null) null else R.string.tail_connect
+        TailscaleStep.Continue -> R.string.tail_continue
+        TailscaleStep.Failed -> R.string.tail_retry
+        else -> null
     }
     fun confirmStep() {
         if (modal !== attempt || stage != check.step) return
@@ -146,7 +159,7 @@ internal fun TailscaleSsh(
         }
         if (!check.ready()) return
         when (stage) {
-            TailscaleStep.Review -> if (!startsOnDialogFocus) gated(::beginLogin)
+            TailscaleStep.Review -> if (automatic == null) gated(::beginLogin)
             TailscaleStep.Continue -> gated(check::approve)
             else -> Unit
         }
@@ -159,7 +172,7 @@ internal fun TailscaleSsh(
                 Text(accountEndpoint(config.address,22,config.user),style = Mono,color = Ink)
                 Text(pin,style = Mono,color = Muted)
                 val message = when (stage) {
-                    TailscaleStep.Review -> if (startsOnDialogFocus) R.string.tail_wait else R.string.tail_review
+                    TailscaleStep.Review -> if (automatic != null) R.string.tail_wait else R.string.tail_review
                     TailscaleStep.Connecting -> R.string.tail_wait
                     TailscaleStep.Verify -> R.string.tail_verify
                     TailscaleStep.Browser -> R.string.tail_browser
@@ -179,21 +192,21 @@ internal fun TailscaleSsh(
             }
         },
         confirmButton = {
-            // The security dialog owns focus after admission, not the underlying host screen.
+            // Only this focused dialog can authorize the browser or Continue after a challenge.
             val window = LocalWindowInfo.current
-            if (startsOnDialogFocus) {
-                val view = LocalView.current
-                val focused = window.isWindowFocused
+            val view = LocalView.current
+            val focused = window.isWindowFocused
+            val attached = authWindow === window && (!attempt.oneTap || authView === view)
+            if (automatic != null || attempt.oneTap) SideEffect { authWindow = window; authView = view }
+            if (automatic != null) {
                 val resumed = lifecycle.currentStateAsState().value == Lifecycle.State.RESUMED
-                val attached = authWindow === window && (!attempt.oneTap || authView === view)
-                SideEffect { authWindow = window; authView = view }
                 LaunchedEffect(attempt,stage,window,focused,resumed,attached) {
                     if (stage == TailscaleStep.Review && focused && resumed && attached && check.ready()) beginLogin()
                 }
             }
             if (stage == TailscaleStep.Verify) {
                 fun browser(automatic: Boolean) {
-                    if (modal !== attempt || !window.isWindowFocused) return
+                    if (modal !== attempt || !window.isWindowFocused || attempt.oneTap && !attached) return
                     check.launchBrowser(automatic) { url ->
                         context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url))
                             .addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS))
@@ -201,12 +214,13 @@ internal fun TailscaleSsh(
                 }
                 if (autoBrowser && !a.preferences.requiresLock) {
                     val resumed = lifecycle.currentStateAsState().value == Lifecycle.State.RESUMED
-                    val focused = window.isWindowFocused
-                    LaunchedEffect(check,window,resumed,focused) {
+                    LaunchedEffect(check,window,resumed,focused,attached) {
                         if (resumed && focused) browser(true)
                     }
                 }
-                TextButton({ browser(false) },enabled = window.isWindowFocused) { Text(s(R.string.tail_open)) }
+                TextButton({ browser(false) },enabled = focused && (!attempt.oneTap || attached)) {
+                    Text(s(R.string.tail_open))
+                }
             } else if (confirm != null) {
                 TextButton(::confirmStep,enabled = stage != TailscaleStep.Failed || !owner.busy) { Text(s(confirm)) }
             }
