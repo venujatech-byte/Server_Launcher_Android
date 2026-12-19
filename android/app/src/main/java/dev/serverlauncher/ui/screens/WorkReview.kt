@@ -133,10 +133,14 @@ internal fun WorkReview(
     }
     val currentRoute = valid()
     LaunchedEffect(currentRoute) { if (!currentRoute) retire() }
-    val cancel: () -> Unit = {
+    fun stopWaiting(observed: DockerProgress? = null, watchOwner: PreparedWork? = null) {
+        val result = if (running) watchedDockerOutput(observed,
+            ownsObservation = watchOwner != null && ready === watchOwner && valid() && focused() &&
+                lifecycle.currentState == Lifecycle.State.RESUMED) else null
         retire()
-        if (gate.finish()) finish(if (running) ExecutionOutput() else null)
+        if (gate.finish()) finish(result)
     }
+    val cancel: () -> Unit = { stopWaiting() }
     BackHandler { cancel() }
     val run = {
         val work = ready
@@ -180,7 +184,7 @@ internal fun WorkReview(
     val chunks = remember(prepared) { prepared?.let { outputChunks(it.preview) }.orEmpty() }
     val follow = prepared?.progress
     if (running && currentRoute && docker != null && follow != null)
-        return RunningDockerJob(name, docker, follow, cancel)
+        return RunningDockerJob(name, docker, follow) { captured -> stopWaiting(captured, prepared) }
 
     ScreenScaffold(s(R.string.review_command), name, cancel, scroll = false, actions = {
         BottomActions(s(if (running) R.string.execution_waiting else R.string.once), run,

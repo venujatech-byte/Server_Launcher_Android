@@ -1,5 +1,6 @@
 package dev.serverlauncher.data
 
+import uniffi.server_launcher_core.DockerProgress
 import uniffi.server_launcher_core.DockerStep
 
 internal data class EngineJob(
@@ -13,6 +14,12 @@ internal data class EngineJob(
         result.stdout.endsWith('\n') -> result.stdout + result.stderr
         else -> result.stdout + "\n" + result.stderr
     }
+}
+
+/** A progress snapshot can become a partial receipt, never proof of exit or cancellation. */
+internal fun watchedDockerOutput(snapshot: DockerProgress?, ownsObservation: Boolean): ExecutionOutput {
+    if (!ownsObservation || snapshot == null || snapshot.revision == 0uL) return ExecutionOutput()
+    return ExecutionOutput(snapshot.stdout, snapshot.stderr, truncated = snapshot.truncated)
 }
 
 internal fun List<EngineJob>.addResult(job: EngineJob): List<EngineJob> = buildList {

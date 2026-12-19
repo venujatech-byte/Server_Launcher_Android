@@ -156,23 +156,31 @@ internal fun DockerJobDetails(
         confirmButton = { TextButton({ copy = null; context.copyJobLog(snapshot) }) { Text(s(R.string.engine_copy)) } },
         dismissButton = { TextButton({ copy = null }) { Text(s(R.string.back)) } })
     ScreenScaffold(s(job.action.label), name, back, scroll = false) {
+        if (live) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatusChip(s(R.string.engine_job_waiting), Tone.Info)
+                Spacer(Modifier.weight(1f))
+                TextButton(back) { Text(s(R.string.execution_leave)) }
+            }
+            Text(s(R.string.engine_stop_watching_hint), style = Small, color = Muted,
+                modifier = Modifier.padding(bottom = 8.dp))
+        }
         SegmentedTabs(listOf(s(R.string.engine_job_summary), s(R.string.engine_job_logs)), tab) { tab = it }
         if (tab == 0) {
             LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(vertical = 14.dp)) {
-                item {
+                if (!live) item {
                     val outcome = job.result.exitCode
-                    if (live) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatusChip(s(R.string.engine_job_running), Tone.Info)
-                            TextButton(back) { Text(s(R.string.execution_leave)) }
-                        }
-                        Text(s(R.string.execution_wait_hint), style = Body, color = Muted)
-                    } else StatusChip(s(job.status()), when (outcome) {
+                    StatusChip(s(job.status()), when (outcome) {
                         null -> Tone.Warn; 0L -> Tone.Good; else -> Tone.Danger
                     })
-                    if (!live && outcome == null) Text(s(R.string.engine_retry_safely), Modifier.padding(vertical = 10.dp),
-                        style = Body, color = Orange)
+                    if (outcome == null) {
+                        Text(s(R.string.engine_retry_safely), Modifier.padding(vertical = 10.dp),
+                            style = Body, color = Orange)
+                        if (job.length > 0) TextButton({ raw = true; tab = 1 }) {
+                            Text(s(R.string.engine_open_partial_log))
+                        }
+                    }
                 }
                 if (!live && job.uncertainBuildTag != null && reconciliation != null) item { reconciliation() }
                 if (build) item {
@@ -194,7 +202,8 @@ internal fun DockerJobDetails(
                     }
                 }
                 if (!live) item {
-                    KeyValueCard(s(R.string.engine_job_end) to DateFormat.getDateTimeInstance().format(Date(job.finished)),
+                    val time = if (job.result.exitCode == null) R.string.engine_receipt_time else R.string.engine_job_end
+                    KeyValueCard(s(time) to DateFormat.getDateTimeInstance().format(Date(job.finished)),
                         s(R.string.engine_outcome) to (job.result.exitCode?.let { s(R.string.execution_exit, it) }
                             ?: s(R.string.execution_unknown)))
                 }

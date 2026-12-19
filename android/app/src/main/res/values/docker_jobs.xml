@@ -28,7 +28,10 @@
     <string name="engine_reported">Captured output</string>
     <string name="engine_job_unknown">Outcome unknown</string>
     <string name="engine_retry_safely">The remote command may still be running. Check before retrying. The app waits up to 30 minutes for image builds or transfers, and 2 minutes for other jobs. A disconnect can end the wait sooner.</string>
-    <string name="engine_job_running">Running</string>
+    <string name="engine_job_waiting">Waiting for Docker</string>
+    <string name="engine_stop_watching_hint">Stops waiting on this phone. Docker may keep running. Captured output stays in this SSH session.</string>
+    <string name="engine_receipt_time">Receipt recorded</string>
+    <string name="engine_open_partial_log">Open captured output</string>
     <string name="engine_waiting_output">Waiting for reported output…</string>
     <string name="engine_build_recheck_tag">Image tag · %1$s</string>
     <string name="engine_build_recheck_note">Check what this tag points to now. A match does not confirm that this build created it.</string>

@@ -17,6 +17,8 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import dev.serverlauncher.data.ActivityKind
 import dev.serverlauncher.data.Connection
+import dev.serverlauncher.data.EngineChange
+import dev.serverlauncher.data.EngineJob
 import dev.serverlauncher.data.ExecutionOutput
 import dev.serverlauncher.data.ProjectBook
 import dev.serverlauncher.data.ProjectLink
@@ -48,6 +50,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowViewRootImpl
+import uniffi.server_launcher_core.DockerProgress
 import uniffi.server_launcher_core.HostConfig
 import uniffi.server_launcher_core.InstalledUnit
 import uniffi.server_launcher_core.NoHandle
@@ -596,6 +599,64 @@ class LauncherUiRoboTest {
     @Test fun returningFromBackgroundRequiresFreshReview() = checkReview(interrupted = true)
     @Test fun stoppingWaitDoesNotReleaseInFlightTaskOrAcceptItsLateReply() =
         checkReview(interrupted = false, stop = true)
+
+    @Test fun stoppingADockerWatchFromLogsKeepsCapturedOutputWithoutClaimingCancellation() {
+        val reply = CompletableDeferred<Unit>()
+        val capture = DockerProgress(2uL, "Docker output already captured", "warning already captured", true)
+        val capturedText = capture.stdout + "\n" + capture.stderr
+        var released = 0
+        var invoked = 0
+        var delivered = 0
+        var completed by mutableStateOf<ExecutionOutput?>(null)
+        val request = WorkRequest("fixture", ActivityKind.Docker, R.string.project_warning, { true }) {
+            PreparedWork("Synthetic Docker preview", { released++ },
+                progress = { revision -> capture.takeIf { it.revision > revision } }) {
+                invoked++
+                withContext(NonCancellable) { reply.await() }
+                ExecutionOutput("A later successful reply", exitCode = 0L)
+            }
+        }
+        val actions = reviewActions()
+        host.setContent {
+            LauncherTheme {
+                val result = completed
+                if (result == null) WorkReview(actions, "Test", request, docker = EngineChange.Pull) {
+                    delivered++
+                    completed = it
+                } else DockerJobDetails("Test", EngineJob(EngineChange.Pull,1,result)) {}
+            }
+        }
+        try {
+            ui.waitUntil(15_000) {
+                shadowOf(Looper.getMainLooper()).idleFor(16, TimeUnit.MILLISECONDS)
+                ui.onAllNodesWithText("Synthetic Docker preview").fetchSemanticsNodes().isNotEmpty()
+            }
+            press("Run once")
+            press("Logs")
+            ui.waitUntil(15_000) {
+                shadowOf(Looper.getMainLooper()).idleFor(800, TimeUnit.MILLISECONDS)
+                ui.onAllNodesWithText(capturedText).fetchSemanticsNodes().isNotEmpty()
+            }
+            ui.onNodeWithText("Cancel job").assertDoesNotExist()
+            val stop = button("Stop waiting").assertIsDisplayed().fetchSemanticsNode()
+                .config[SemanticsActions.OnClick].action!!
+            ui.runOnIdle { stop(); stop() }
+            expect("Outcome unknown")
+            expect("Receipt recorded")
+            ui.onNodeWithText("Finished").assertDoesNotExist()
+            press("Open captured output")
+            expect(capturedText)
+            check(completed == ExecutionOutput(capture.stdout,capture.stderr,truncated = true))
+            check(released == 0 && invoked == 1 && delivered == 1)
+        } finally { reply.complete(Unit) }
+        ui.waitUntil(15_000) {
+            shadowOf(Looper.getMainLooper()).idleFor(16, TimeUnit.MILLISECONDS)
+            released == 1
+        }
+        check(released == 1 && invoked == 1 && delivered == 1 && completed?.exitCode == null)
+        expect(capturedText)
+        ui.onNodeWithText("A later successful reply").assertDoesNotExist()
+    }
 
     private fun checkReview(interrupted: Boolean, stop: Boolean = false) {
         var released = 0
