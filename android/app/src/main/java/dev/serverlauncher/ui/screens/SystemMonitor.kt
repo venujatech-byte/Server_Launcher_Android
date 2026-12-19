@@ -149,6 +149,7 @@ internal class MonitorObservation(firstRead: Boolean) {
     var traffic by mutableStateOf(NetworkTrafficDetails())
     var power by mutableStateOf(PowerDetails())
     var wifi by mutableStateOf(WifiDetails())
+    var disk by mutableStateOf(DiskIoDetails())
     var busy by mutableStateOf(firstRead)
     var updated by mutableStateOf("")
     var seconds by mutableIntStateOf(0)
@@ -221,6 +222,7 @@ internal fun observeMonitor(local: Boolean, session: Session?, page: MonitorPage
                 else if (page == MonitorPage.Traffic && !local) state.traffic = state.traffic.observe(result.rows)
                 else if (page == MonitorPage.Power) state.power = state.power.observe(result.rows,local)
                 else if (page == MonitorPage.Wifi) state.wifi = state.wifi.observe(result.rows)
+                else if (page == MonitorPage.Disk) state.disk = state.disk.observe(result.rows)
                 else if (page != MonitorPage.Sensors || local)
                     state.chart = result.highlights.firstOrNull()?.let(state.chart::append) ?: MonitorLine("")
                 state.updated = DateFormat.getTimeFormat(context).format(Date())
@@ -236,6 +238,7 @@ internal fun observeMonitor(local: Boolean, session: Session?, page: MonitorPage
                 state.traffic = state.traffic.unavailable()
                 state.power = state.power.unavailable()
                 state.wifi = state.wifi.unavailable()
+                state.disk = state.disk.unavailable()
                 state.updated = ""
                 state.error = when {
                     page.processDetail -> R.string.monitor_process_error
@@ -287,7 +290,9 @@ private fun MonitorPanel(
     val volumes = snapshot?.storageVolumes.orEmpty()
     val bluetoothPage = page == MonitorPage.Bluetooth
     val radios = remember(bluetoothPage,rows) { if (bluetoothPage) bluetoothRadios(rows) else emptyList() }
-    val customDetail = thermalPage || trafficPage || powerPage || wifiPage || storagePage || bluetoothPage
+    val diskPage = page == MonitorPage.Disk
+    val disk = state.disk
+    val customDetail = thermalPage || trafficPage || powerPage || wifiPage || storagePage || bluetoothPage || diskPage
     val visible = if (customDetail) emptyList() else key(state,rows,query,sort,alerts) {
         produceState(emptyList<PanelRow>()) {
             value = withContext(Dispatchers.Default) { filterMonitor(page,rows,query,sort,alerts) }
@@ -367,6 +372,8 @@ private fun MonitorPanel(
                 StorageHero(summary,local,waiting = state.busy && snapshot == null && state.error == 0)
             } else if (bluetoothPage) item {
                 BluetoothRadioSummary(radios,waiting = state.busy && snapshot == null && state.error == 0)
+            } else if (diskPage) item {
+                DiskIoHero(disk,waiting = state.busy && snapshot == null && state.error == 0)
             } else if (!top && readings.isNotEmpty()) item { MonitorHighlights(readings,state.chart) }
             if (dashboard) {
                 item {
@@ -451,6 +458,14 @@ private fun MonitorPanel(
                 items(wifi.interfaces,key = { "wireless:" + it.name }) { reading ->
                     WifiInterfaceRow(reading,selected = reading.name == wifi.selectedName,enabled = active) {
                         if (current() && state.wifi === wifi) state.wifi = wifi.select(reading.name)
+                    }
+                }
+            }
+            if (diskPage && (disk.devices.size > 1 || disk.selected == null) && disk.devices.isNotEmpty()) {
+                item { SectionHeader(s(R.string.monitor_disk_devices)) }
+                items(disk.devices,key = { it.device.name }) { reading ->
+                    DiskIoDeviceRow(reading.device,selected = reading.device == disk.selectedDevice,enabled = active) {
+                        if (current() && state.disk === disk) state.disk = disk.select(reading.device)
                     }
                 }
             }

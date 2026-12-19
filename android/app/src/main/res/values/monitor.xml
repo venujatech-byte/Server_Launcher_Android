@@ -26,6 +26,14 @@
     <string name="monitor_storage_fraction_missing">No positive capacity reported for a usage bar.</string>
     <string name="monitor_storage_scope">Available space can exclude reserved blocks. Filesystem type and inode counts are not reported. Disk I/O is measured separately by device.</string>
     <string name="monitor_disk_io">Block I/O</string>
+    <string name="monitor_disk_devices">Reported block devices</string>
+    <string name="monitor_disk_read">Read throughput</string>
+    <string name="monitor_disk_write">Write throughput</string>
+    <string name="monitor_disk_pair_elapsed">Sampled over %1$.2f s</string>
+    <string name="monitor_disk_rate">%1$s/s</string>
+    <string name="monitor_disk_trend">Read trend · %1$d readings across %2$.2f s · peak %3$s</string>
+    <string name="monitor_disk_pair_missing">Matching disk counters are not yet available.</string>
+    <string name="monitor_disk_identity">Device %1$d:%2$d</string>
     <string name="monitor_whole_disks">Reported whole disks</string>
     <string name="monitor_whole_disks_hint">Device capacities, which may be virtual. This is separate from mounted usage.</string>
     <string name="monitor_whole_disks_partial">Some devices could not be read or the 64-device limit was reached.</string>

@@ -828,6 +828,60 @@ class PostVaultSensorsRoboTest {
         }
     }
 
+    @Test fun blockIoUsesPairedDeviceCountersAndClearsItsTrendAfterIdentityChanges() {
+        val diskReads = AtomicInteger()
+        val filesystemReads = AtomicInteger()
+        val peer = object : Peer() {
+            override suspend fun panel(panel: RemotePanel,target: String): List<PanelRow> {
+                assertEquals(RemotePanel.STORAGE,panel)
+                assertEquals("",target)
+                filesystemReads.incrementAndGet()
+                return listOf(PanelRow("/","/","0 1024 1024","fixture",""))
+            }
+            override suspend fun monitor(source: MonitorSource,target: String): List<PanelRow> {
+                assertEquals("",target)
+                if (source == MonitorSource.HIGHLIGHTS) return sample("24.0%","39.0%")
+                assertEquals(MonitorSource.DISK_COUNTERS,source)
+                fun data(name: String,value: String) = PanelRow(name,name,"","",value)
+                return when (diskReads.incrementAndGet()) {
+                    1 -> listOf(data("sda","disk-io/1 8 0 200 10240 20480 100 9216 18432 1024 2048"))
+                    2 -> listOf(data("sda","disk-io/1 8 0 500 20480 40960 300 16384 32768 2048 4096"))
+                    3 -> listOf(data("sda","disk-io/1 9 0 600 40960 81920 500 39936 79872 1024 2048"))
+                    else -> error("Unexpected disk read")
+                }
+            }
+        }
+        Scene(peer).use { scene ->
+            scene.waitFor("24.0%")
+            scene.click(scene.text(R.string.monitor_storage))
+            val list = ui.onNode(hasScrollToIndexAction())
+            fun show(value: String) { list.performScrollToNode(hasText(value)); scene.waitFor(value) }
+            val disk = scene.text(R.string.monitor_disk_io)
+            show(disk)
+            scene.click(disk)
+            show("1.0 KiB/s")
+            val trend = scene.activity.getString(R.string.monitor_disk_trend,2,3.0,"2.0 KiB/s")
+            ui.onNodeWithText(trend).assertDoesNotExist()
+            fun refresh(expected: Int) {
+                ui.onNodeWithContentDescription(scene.text(R.string.refresh)).assertIsEnabled().performClick()
+                ui.waitUntil(5_000) { diskReads.get() == expected }
+                scene.settle()
+            }
+            refresh(2)
+            show(trend)
+            refresh(3)
+            show(scene.text(R.string.monitor_metric_unavailable))
+            ui.onNodeWithText(trend).assertDoesNotExist()
+            val alternative = hasText("Device 9:0") and SemanticsMatcher.expectValue(SemanticsProperties.Role,Role.RadioButton)
+            list.performScrollToNode(alternative)
+            ui.onNode(alternative).performClick().assertIsSelected()
+            show("1.0 KiB/s")
+            ui.onNodeWithText(trend).assertDoesNotExist()
+            assertEquals(1,filesystemReads.get())
+            assertEquals(3,diskReads.get())
+        }
+    }
+
     @Test fun cpuAndMemoryChartsUseOnlyTheExistingDedicatedSamples() {
         val cpuReads = AtomicInteger()
         val ramReads = AtomicInteger()

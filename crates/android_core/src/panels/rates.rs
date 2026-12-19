@@ -11,6 +11,18 @@ pub(super) enum Counters {
     Disk,
 }
 
+#[derive(Clone, Copy)]
+struct Counter {
+    bytes: (u64, u64),
+    device: Option<(u32, u32)>,
+}
+
+fn bytes_per_second(after: u64, before: u64, elapsed: u64) -> Option<u64> {
+    (u128::from(after.checked_sub(before)?) * 100 / u128::from(elapsed))
+        .try_into()
+        .ok()
+}
+
 impl Counters {
     pub(super) fn query(self) -> String {
         let path = match self {
@@ -27,7 +39,7 @@ snapshot && sleep 1 && snapshot"#
         )
     }
 
-    fn counter(self, line: &str) -> Option<(&str, (u64, u64))> {
+    fn counter(self, line: &str) -> Option<(&str, Counter)> {
         match self {
             Self::Network => {
                 let (name, raw) = line.rsplit_once(':')?;
@@ -35,15 +47,29 @@ snapshot && sleep 1 && snapshot"#
                 let mut fields = raw.split_ascii_whitespace();
                 let rx = fields.next()?.parse().ok()?;
                 let tx = fields.nth(7)?.parse().ok()?;
-                (!name.is_empty()).then_some((name, (rx, tx)))
+                (!name.is_empty()).then_some((
+                    name,
+                    Counter {
+                        bytes: (rx, tx),
+                        device: None,
+                    },
+                ))
             }
             Self::Disk => {
                 let mut fields = line.split_ascii_whitespace();
-                let name = fields.nth(2)?;
+                let major = fields.next()?.parse::<u32>().ok()?;
+                let minor = fields.next()?.parse::<u32>().ok()?;
+                let name = fields.next()?;
                 // Linux reports 512-byte sectors even on 4 KiB devices.
                 let read = fields.nth(2)?.parse::<u64>().ok()?.checked_mul(512)?;
                 let written = fields.nth(3)?.parse::<u64>().ok()?.checked_mul(512)?;
-                Some((name, (read, written)))
+                Some((
+                    name,
+                    Counter {
+                        bytes: (read, written),
+                        device: Some((major, minor)),
+                    },
+                ))
             }
         }
     }
@@ -91,25 +117,42 @@ snapshot && sleep 1 && snapshot"#
         };
         Ok(current
             .into_iter()
-            .map(|(name, (left, right))| {
-                let speed = previous.get(name).and_then(|&(old_left, old_right)| {
-                    let rate = |after: u64, before| -> Option<String> {
-                        let delta = u128::from(after.checked_sub(before)?);
-                        let per_second = delta * 100 / u128::from(elapsed?);
-                        Some(bytes(per_second.try_into().ok()?))
-                    };
-                    Some(format!(
-                        "{a} {}/s · {b} {}/s",
-                        rate(left, old_left)?,
-                        rate(right, old_right)?
+            .map(|(name, reading)| {
+                let (left, right) = reading.bytes;
+                let paired = previous.get(name).and_then(|old| {
+                    if old.device != reading.device {
+                        return None;
+                    }
+                    let (old_left, old_right) = old.bytes;
+                    Some((
+                        old,
+                        bytes_per_second(left, old_left, elapsed?)?,
+                        bytes_per_second(right, old_right, elapsed?)?,
                     ))
+                });
+                let speed =
+                    paired.map(|(_, l, r)| format!("{a} {}/s · {b} {}/s", bytes(l), bytes(r)));
+                // Disk-only closed wire contract: device identity and exact end tick/bytes,
+                // optionally followed by the exact baseline and byte rates for a proven pair.
+                // Network rows continue to use only the existing display fields.
+                let state = reading.device.map_or_else(String::new, |(major, minor)| {
+                    let end = ticks[1];
+                    let start = ticks[0];
+                    let observed = format!("disk-io/1 {major} {minor} {end} {left} {right}");
+                    match paired {
+                        Some((old, l, r)) => {
+                            let (old_l, old_r) = old.bytes;
+                            format!("{observed} {start} {old_l} {old_r} {l} {r}")
+                        }
+                        None => format!("{observed} -"),
+                    }
                 });
                 row(
                     name,
                     name,
                     format!("{a} {} · {b} {}", bytes(left), bytes(right)),
                     speed.unwrap_or_else(|| "Rate unavailable".to_owned()),
-                    "",
+                    state,
                 )
             })
             .collect())
@@ -128,7 +171,30 @@ mod tests {
         assert_eq!(rows[0].subtitle, "↓ 2.0 KiB · ↑ 612 B");
         assert_eq!(rows[0].detail, "↓ 1.0 KiB/s · ↑ 256 B/s");
         assert_eq!(rows[1].detail, "↓ 0 B/s · ↑ 0 B/s");
+        assert!(rows.iter().all(|row| row.state.is_empty()));
         assert!(Network.parse("@1.00\n@2.00\nx: 1 2").is_err());
+    }
+
+    #[test]
+    fn disk_pair_requires_the_same_kernel_device_and_uses_exact_elapsed_time() {
+        let snapshot = "@5.00\n8 16 sdb 0 0 10 0 0 0 50\n@7.50\n8 16 sdb 0 0 20 0 0 0 55\n";
+        let row = Disk.parse(snapshot).unwrap().remove(0);
+        assert_eq!(
+            row.state,
+            "disk-io/1 8 16 750 10240 28160 500 5120 25600 2048 1024"
+        );
+        for missing_pair in [
+            snapshot.replace("8 16 sdb 0 0 20", "9 16 sdb 0 0 20"),
+            snapshot.replace("8 16 sdb 0 0 20", "8 17 sdb 0 0 20"),
+            snapshot.replace("sdb 0 0 20", "sdc 0 0 20"),
+            snapshot.replace("sdb 0 0 20", "sdb 0 0 9"),
+            snapshot.replace("0 0 55", "0 0 48"),
+            snapshot.replace("@7.50", "@4.50"),
+        ] {
+            let unavailable = Disk.parse(&missing_pair).unwrap().remove(0);
+            assert_eq!(unavailable.detail, "Rate unavailable");
+            assert!(unavailable.state.ends_with(" -"));
+        }
     }
 
     #[test]
@@ -138,6 +204,11 @@ mod tests {
         assert_eq!(rows[0].subtitle, "Read 6.0 KiB · Written 4.0 KiB");
         assert_eq!(rows[0].detail, "Read 1.0 KiB/s · Written 2.0 KiB/s");
         assert_eq!(rows[1].detail, "Rate unavailable");
+        assert_eq!(
+            rows[0].state,
+            "disk-io/1 8 0 250 6144 4096 150 5120 2048 1024 2048"
+        );
+        assert_eq!(rows[1].state, "disk-io/1 8 1 250 1024 512 -");
         for bad in [disk.replace("2.50", "1.50"), disk.replace(" 12 ", " 3 ")] {
             assert_eq!(Disk.parse(&bad).unwrap()[0].detail, "Rate unavailable");
         }
