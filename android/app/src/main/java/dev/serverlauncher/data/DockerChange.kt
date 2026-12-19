@@ -22,6 +22,8 @@ internal enum class EngineChange(
     NewVolume(R.string.engine_create_volume, plan = DockerPlan.CREATE_VOLUME, first = R.string.engine_name),
     NewContainer(R.string.engine_create_container, plan = DockerPlan.CREATE_CONTAINER, first = R.string.engine_image_name,
         second = R.string.engine_name, note = R.string.engine_container_note),
+    NewContainerFromImage(R.string.engine_create_from_image, plan = DockerPlan.CREATE_CONTAINER_FROM_IMAGE,
+        second = R.string.engine_name, note = R.string.engine_create_from_image_note),
     Tag(R.string.engine_tag, plan = DockerPlan.TAG, second = R.string.engine_tag_name),
     Build(R.string.engine_build, plan = DockerPlan.BUILD, first = R.string.engine_directory,
         second = R.string.engine_tag_name, note = R.string.engine_build_note),
@@ -43,6 +45,7 @@ internal enum class EngineChange(
     RemoveVolume(R.string.engine_rm_volume, plan = DockerPlan.REMOVE_VOLUME, note = R.string.engine_remove_note),
     Shell(R.string.engine_exec, plan = DockerPlan.EXEC, second = R.string.engine_shell_script, note = R.string.engine_exec_note);
 
+    val containerCreate get() = this == NewContainer || this == NewContainerFromImage
     val compose get() = first == R.string.engine_yaml
     val destructive get() = when (this) {
         RemoveContainer, RemoveImage, RemoveNetwork, RemoveVolume, Down -> true
@@ -61,7 +64,7 @@ internal fun EnginePage.changes(): List<EngineChange> = run {
             EngineChange.ProjectLogs, EngineChange.Down)
         EnginePage.Container -> listOf(EngineChange.Start, EngineChange.Stop, EngineChange.Restart, EngineChange.Pause,
             EngineChange.Resume, EngineChange.Rename, EngineChange.Shell, EngineChange.RemoveContainer)
-        EnginePage.Image -> listOf(EngineChange.Tag, EngineChange.Save, EngineChange.RemoveImage)
+        EnginePage.Image -> listOf(EngineChange.NewContainerFromImage, EngineChange.Tag, EngineChange.Save, EngineChange.RemoveImage)
         EnginePage.Network -> listOf(EngineChange.RemoveNetwork)
         EnginePage.Volume -> listOf(EngineChange.RemoveVolume)
         else -> emptyList()
@@ -70,6 +73,15 @@ internal fun EnginePage.changes(): List<EngineChange> = run {
 
 private val containerName = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 private val containerId = Regex("[a-f0-9]{64}")
+private val exactImageId = Regex("sha256:[a-f0-9]{64}")
+
+internal fun EngineLocation.canCreateFromImage() = page == EnginePage.Image && id.matches(exactImageId)
+
+// Only the canonical Docker CLI success line acknowledges this create. No
+// silent repeat follows a missing acknowledgement or unrecognized response.
+internal fun confirmedContainerCreate(stdout: String, stderr: String, exit: Long, truncated: Boolean): Boolean =
+    exit == 0L && !truncated && stderr.isEmpty() && stdout.endsWith('\n') &&
+        stdout.dropLast(1).matches(containerId)
 private val renameStates = setOf("running", "paused", "created", "exited")
 
 internal data class EngineInput(
@@ -77,12 +89,13 @@ internal data class EngineInput(
     val first: String = "", val second: String = "", val ports: String = "",
     val resources: ContainerLimits = ContainerLimits()
 ) {
-    private val creating get() = operation == EngineChange.NewContainer
+    private val creating get() = operation.containerCreate
     val target get() = if (operation.first == null) location.id else first
     private val validRename get() = operation != EngineChange.Rename || target.matches(containerId) &&
         location.state in renameStates && location.label.matches(containerName) &&
         second.matches(containerName) && second != location.label
     val ready get() = operation in location.page.changes() && target.isNotBlank() && validRename &&
+        (operation != EngineChange.NewContainerFromImage || location.canCreateFromImage() && second.matches(containerName)) &&
         (operation.second == null || second.isNotBlank()) &&
         if (creating) resources.valid else ports.isEmpty() && resources == ContainerLimits()
 

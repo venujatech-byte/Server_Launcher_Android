@@ -30,6 +30,29 @@ class DockerChangeTest {
             first = "demo:stable", resources = limits).ready)
     }
 
+    @Test fun selectedImageCreateCannotSwitchToATagOrAnotherRoute() {
+        val image = EngineLocation(EnginePage.Image, "sha256:" + "a".repeat(64), "mutable:latest")
+        val create = EngineInput(EngineChange.NewContainerFromImage, image,
+            first = "other:latest", second = "app", ports = "8080:80")
+        assertTrue(create.ready)
+        assertEquals(image.id, create.target)
+        assertFalse(create.copy(second = "--privileged").ready)
+        assertFalse(create.copy(location = image.copy(id = "mutable:latest")).ready)
+        assertFalse(create.copy(location = image.copy(id = "sha256:" + "a".repeat(12))).ready)
+        assertFalse(create.copy(location = image.copy(page = EnginePage.History)).ready)
+        assertTrue(EngineChange.NewContainerFromImage in EnginePage.Image.changes())
+    }
+
+    @Test fun imageCreateNeedsExactlyOneAcknowledgedFullContainerId() {
+        val id = "b".repeat(64)
+        assertTrue(confirmedContainerCreate("$id\n", "", 0, false))
+        for (unexpected in listOf(id, "${id.take(12)}\n", "$id\n$id\n", " $id\n", "$id\r\n"))
+            assertFalse(confirmedContainerCreate(unexpected, "", 0, false))
+        assertFalse(confirmedContainerCreate("$id\n", "unexpected", 0, false))
+        assertFalse(confirmedContainerCreate("$id\n", "", 1, false))
+        assertFalse(confirmedContainerCreate("$id\n", "", 0, true))
+    }
+
     @Test fun identityIsNotReplacedByAnEditedLabel() {
         val current = EngineLocation(EnginePage.Container, "abc123", "display-name")
         val input = EngineInput(EngineChange.Stop, current, first = "other-id")

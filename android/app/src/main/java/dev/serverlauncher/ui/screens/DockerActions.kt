@@ -48,6 +48,34 @@ internal fun DockerBuildForm(
 ) = DockerForm(a, name, EngineLocation(), EngineChange.Build, back, {}, finished)
 
 @Composable
+internal fun DockerImageContainerForm(
+    a: Actions, name: String, current: EngineLocation, back: () -> Unit,
+    finished: (EngineChange, ExecutionOutput, String?) -> Unit,
+) = DockerForm(a, name, current, EngineChange.NewContainerFromImage, back, {}, finished)
+
+private fun selectedImageCreate(a: Actions, form: EngineInput): WorkRequest? {
+    val owner = a.verifiedSession ?: return null
+    val workspace = a.workspace
+    val ticket = VaultLease.owners.state.value.id
+    return WorkRequest(workspace, ActivityKind.Docker, form.operation.note, {
+        !it.preview && !it.covered && !it.deviceWorkspace && it.verifiedSession === owner &&
+            it.workspace == workspace && VaultLease.current(ticket)
+    }) {
+        val task = form.prepare(owner) ?: return@WorkRequest null
+        try {
+            PreparedWork(task.preview(), task::close) {
+                val wire = task.run()
+                val confirmed = confirmedContainerCreate(wire.stdout, wire.stderr, wire.exitCode.toLong(), wire.truncated)
+                ExecutionOutput(wire.stdout, wire.stderr, if (confirmed) 0L else null, wire.truncated)
+            }
+        } catch (failure: Exception) {
+            task.close()
+            throw failure
+        }
+    }
+}
+
+@Composable
 private fun DockerForm(
     a: Actions, name: String, current: EngineLocation, action: EngineChange, close: () -> Unit,
     inspect: (EngineLocation) -> Unit, finished: (EngineChange, ExecutionOutput, String?) -> Unit
@@ -70,7 +98,9 @@ private fun DockerForm(
         if (action != EngineChange.Inspect) BottomActions(s(R.string.engine_review), {
             val approved = draft
             val approvedTag = approved.second.takeIf { approved.operation == EngineChange.Build }
-            request = remoteRequest(a, ActivityKind.Docker, action.note, approved::prepare) to approvedTag
+            val next = if (action == EngineChange.NewContainerFromImage) selectedImageCreate(a, approved)
+                else remoteRequest(a, ActivityKind.Docker, action.note, approved::prepare)
+            if (next != null) request = next to approvedTag
         }, enabled = eligible, danger = action.destructive)
     }) {
         if (action.first == null) {
@@ -93,11 +123,11 @@ private fun DockerForm(
                         cursorBrush = SolidColor(Blue))
                 }
             } else action.second?.let { id ->
-                FieldRow(s(id), draft.second, last = action != EngineChange.NewContainer, onValue = {
+                FieldRow(s(id), draft.second, last = !action.containerCreate, onValue = {
                     if (it.length <= 512) { draft = draft.copy(second = it); trusted = false; confirm = false }
                 })
             }
-            if (action == EngineChange.NewContainer) {
+            if (action.containerCreate) {
                 val limits = draft.resources
                 FieldRow(s(R.string.engine_ports), draft.ports, onValue = { if (it.length <= 11) draft = draft.copy(ports = it) })
                 FieldRow(s(R.string.engine_cpu), limits.cpu, onValue = {

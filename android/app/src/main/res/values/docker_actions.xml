@@ -13,6 +13,9 @@
     <string name="engine_create_network">Create bridge network</string>
     <string name="engine_create_volume">Create volume</string>
     <string name="engine_create_container">Create stopped container</string>
+    <string name="engine_create_from_image">Create container from this image</string>
+    <string name="engine_create_from_image_hint">Use this local image without pulling or starting</string>
+    <string name="engine_create_from_image_note">Review this exact image ID and container name. This creates a stopped container without pulling an image. Optional TCP ports bind only to loopback on the remote machine. If the result is not confirmed, check Containers before trying again.</string>
     <string name="engine_tag">Tag image</string>
     <string name="engine_build">Build image</string>
     <string name="engine_push">Push image</string>

@@ -32,6 +32,7 @@ pub enum DockerPlan {
     RemoveNetwork,
     RemoveVolume,
     Exec,
+    CreateContainerFromImage,
 }
 
 pub(super) fn resource(name: &str) -> bool {
@@ -136,7 +137,7 @@ fn plan(
     options: Option<ContainerOptions>,
 ) -> Option<String> {
     use DockerPlan::*;
-    if options.is_some() && !matches!(action, CreateContainer) {
+    if options.is_some() && !matches!(action, CreateContainer | CreateContainerFromImage) {
         return None;
     }
     let suffix = match action {
@@ -146,12 +147,29 @@ fn plan(
         CreateVolume if resource(target) && value.is_empty() => {
             format!("volume create -- {}", literal(target))
         }
-        CreateContainer if reference(target) && resource(value) => format!(
-            "container create --pull=never --name {}{} -- {}",
-            literal(value),
-            options.unwrap_or_default().flags()?,
-            literal(target)
-        ),
+        CreateContainer | CreateContainerFromImage
+            if (if matches!(action, CreateContainerFromImage) {
+                image_id(target)
+            } else {
+                reference(target)
+            }) && resource(value) =>
+        {
+            let id = literal(target);
+            let create = format!(
+                "{ENGINE} container create --pull=never --name {}{} -- {id}",
+                literal(value),
+                options.unwrap_or_default().flags()?,
+            );
+            if matches!(action, CreateContainerFromImage) {
+                // Recheck the exact local ID on the same cleared, fixed socket.
+                // Moby's full sha256 reference resolves by digest, not by tag.
+                return Some(format!(
+                    "actual=$({ENGINE} image inspect --format '{{{{.Id}}}}' -- {id}) || exit 75\n\
+                     [ \"$actual\" = {id} ] || exit 75\n{create}"
+                ));
+            }
+            return Some(create);
+        }
         Tag if image_id(target) && tagged(value) => {
             format!("image tag -- {} {}", literal(target), literal(value))
         }
@@ -217,7 +235,12 @@ impl Session {
     ) -> Option<Arc<ReviewedTask>> {
         let command = plan(action, &target, &value, options)?;
         let source = matches!(action, DockerPlan::Exec).then_some(value);
-        self.review_docker(command, source, job_timeout(action))
+        if matches!(action, DockerPlan::CreateContainerFromImage) {
+            // Only a complete verified SSH reply can acknowledge this create.
+            self.review_complete_stderr(command)
+        } else {
+            self.review_docker(command, source, job_timeout(action))
+        }
     }
 }
 
@@ -230,8 +253,71 @@ mod tests {
         for action in [Build, Push, Save, Load] {
             assert_eq!(job_timeout(action).as_secs(), 1800);
         }
-        for action in [Exec, RemoveImage, Tag, ComposeUp, CreateContainer] {
+        for action in [
+            Exec,
+            RemoveImage,
+            Tag,
+            ComposeUp,
+            CreateContainer,
+            CreateContainerFromImage,
+        ] {
             assert_eq!(job_timeout(action).as_secs(), 120);
+        }
+    }
+
+    #[test]
+    fn selected_image_create_has_a_fixed_digest_preflight_and_no_publish_or_pull_fallback() {
+        let id = format!("sha256:{}", "a".repeat(64));
+        let script = plan(CreateContainerFromImage, &id, "demo", None).unwrap();
+        assert!(script.contains(&format!("image inspect --format '{{{{.Id}}}}' -- '{id}'")));
+        assert!(script.contains(&format!("[ \"$actual\" = '{id}' ] || exit 75")));
+        assert!(script.ends_with(&format!("-- '{id}'")));
+        assert_eq!(script.matches("container create --pull=never").count(), 1);
+        assert!(!script.contains("container start"));
+        for wrong in [
+            "alpine:3.20",
+            "aaaaaa",
+            "sha256:abc",
+            "--privileged",
+            "alpine@sha256:abc",
+        ] {
+            assert!(plan(CreateContainerFromImage, wrong, "demo", None).is_none());
+        }
+        assert!(plan(CreateContainerFromImage, &id, "-wrong", None).is_none());
+        assert!(plan(CreateContainer, "alpine:3.20", "demo", None).is_some());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn image_selection_mismatch_never_reaches_container_create() {
+        use std::process::Command;
+        let id = format!("sha256:{}", "a".repeat(64));
+        let script = plan(CreateContainerFromImage, &id, "demo", None)
+            .unwrap()
+            .replace(ENGINE, "fixture_engine");
+        assert!(!script.contains("docker --host"));
+        let fixture = r#"
+observed=$1
+fixture_engine() {
+    case "$1:$2" in
+        image:inspect) printf '%s\n' "$observed" ;;
+        container:create) printf '%s\n' 'fixture create' ;;
+        *) exit 90 ;;
+    esac
+}
+"#;
+        for (observed, expected, stdout) in [
+            (id.as_str(), 0, "fixture create\n"),
+            ("sha256:different", 75, ""),
+            ("", 75, ""),
+        ] {
+            let result = Command::new("/bin/sh")
+                .args(["-c", &format!("{fixture}\n{script}"), "fixture", observed])
+                .env_clear()
+                .output()
+                .unwrap();
+            assert_eq!(result.status.code(), Some(expected));
+            assert_eq!(result.stdout, stdout.as_bytes());
         }
     }
 

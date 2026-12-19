@@ -110,10 +110,12 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?, builds:
     val jobs = if (tracked) a.connection?.dockerJobs.orEmpty() else emptyList()
     var history by remember { mutableStateOf(false) }
     var buildForm by remember { mutableStateOf(false) }
+    var imageForm by remember(current) { mutableStateOf(false) }
     var showing by remember { mutableStateOf<EngineJob?>(null) }
     LaunchedEffect(tracked) {
         if (!tracked) {
             buildForm = false
+            imageForm = false
             showing = null
         }
     }
@@ -125,6 +127,7 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?, builds:
     fun finishJob(operation: EngineChange, output: ExecutionOutput, approvedTag: String?) {
         actions = false
         buildForm = false
+        imageForm = false
         val job = EngineJob(operation, System.currentTimeMillis(), output, approvedTag)
         if (a.connection?.updateDockerJobs(session, job) == true) openReceipt(job)
     }
@@ -143,6 +146,7 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?, builds:
         { if (tracked && a.verifiedSession === session) buildForm = true }, { recipe = true },
         { showBuilds(false); a.go(Page.Servers) }, { showBuilds(false) })
     if (page == EnginePage.Disk) return DockerDiskUsage(a, name, ::back)
+    if (imageForm && tracked) return DockerImageContainerForm(a, name, current, { imageForm = false }, ::finishJob)
     if (actions) return DockerActions(a, name, current, { actions = false },
         { actions = false; visit(it) }, ::finishJob)
     if (page == EnginePage.Logs) SecureWindow()
@@ -266,6 +270,11 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?, builds:
                         Rows {
                             for (target in details) ListRow(target.icon, s(target.title), current.label,
                                 onClick = { visit(current.copy(page = target)) })
+                            if (tracked && status.error == 0 && status.value != null && current.canCreateFromImage())
+                                ListRow(R.drawable.ic_box, s(R.string.engine_create_from_image),
+                                    s(R.string.engine_create_from_image_hint), onClick = {
+                                        if (a.verifiedSession === session && path.lastOrNull() === current) imageForm = true
+                                    })
                         }
                     }
                     current.attachments()?.let { target ->
