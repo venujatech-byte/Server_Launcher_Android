@@ -20,6 +20,8 @@ An imported file fills a draft for review. Export writes only these four fields:
 
 Use **Actions → Project settings** to group projects or add HTTPS links. Groups help you browse; they never launch multiple projects. Links open on the phone after confirmation. **Folder actions** are commands shared by projects with the same folder in this workspace. Keep secrets out of links, commands and scripts.
 
+On an already connected SSH workspace, **Actions → Review command → Run once** opens the live output view for that saved command. It shows standard output and errors and then the confirmed exit result when available. This is not the **Console** tab’s managed-service journal or an interactive terminal. Leaving, switching projects or locking discards the view; it does not guarantee the command stopped on the server.
+
 ## Run and stop
 
 - **Local:** review the Termux or PRoot target, then choose **Open Termux**. View and stop interactive sessions there; a launch request does not confirm a start.

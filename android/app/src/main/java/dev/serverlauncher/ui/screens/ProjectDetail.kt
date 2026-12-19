@@ -85,7 +85,12 @@ internal fun ProjectDetail(a: Actions, subtitle: String, server: SavedServer, ba
     }
     val connected = session != null
     val canRun = if (local) a.integration?.linked == true else connected
-    fun runAction(item: Snippet) { review = snippetRequest(a, item, ActivityKind.Command) }
+    val commands = projectLiveCommands(a,server,subtitle) { refresh++ }
+    if (commands?.showing == true) return
+    fun runAction(item: Snippet) {
+        if (local) review = snippetRequest(a, item, ActivityKind.Command)
+        else commands?.review?.invoke(item)
+    }
     draft?.let { (book, item) ->
         SnippetEditor(a, if (local) s(R.string.termux) else subtitle, book, "commands", false, item,
             0, canRun, { draft = book to it }, { saved ->
