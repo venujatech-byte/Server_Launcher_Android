@@ -44,6 +44,7 @@ jobs:
           rustup target add aarch64-linux-android x86_64-linux-android
           cargo install cargo-ndk --version '=4.1.2' --locked
       - name: Boot and test the untouched Android image
+        id: device
         run: |
           set -euo pipefail
           export ANDROID_AVD_HOME="$RUNNER_TEMP/server-launcher-local-console-avd"
@@ -73,6 +74,15 @@ jobs:
           ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx3072m :app:connectedDebugAndroidTest \
             -Pandroid.testInstrumentationRunnerArguments.disposableLocalConsole=true \
             -Pandroid.testInstrumentationRunnerArguments.class=dev.serverlauncher.LocalConsoleDeviceTest || status=$?
-          # This test tag writes only API level and fixed capability statuses; no command output.
-          adb logcat -d -s LocalConsoleDeviceTest:I '*:S' | grep -F 'Android API ' || true
+          # Keep only the test tag in this ephemeral runner; the summary parser accepts fixed statuses.
+          adb logcat -d -v raw -s LocalConsoleDeviceTest:I '*:S' > "$RUNNER_TEMP/local-console-receipt.log" \
+            || : > "$RUNNER_TEMP/local-console-receipt.log"
           exit "$status"
+      - name: Summarize the observed capabilities
+        if: ${{ always() && inputs.disposable_probe }}
+        env:
+          DEVICE_OUTCOME: ${{ steps.device.outcome }}
+        run: |
+          set -euo pipefail
+          python3 -B scripts/local_console_receipt.py "$ANDROID_API" "$DEVICE_OUTCOME" \
+            "$RUNNER_TEMP/local-console-receipt.log" >> "$GITHUB_STEP_SUMMARY"

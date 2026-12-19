@@ -35,17 +35,33 @@ class LocalConsoleDeviceTest {
             File(context.noBackupFilesDir,"vault").exists() ||
                 File(context.applicationInfo.dataDir,"shared_prefs/launcher.options.xml").exists())
 
+        val receipt = linkedMapOf("startup" to "not-run", "uid" to "not-run",
+            "pty" to "not-run", "pipe" to "not-run")
+        try {
+            checkProductionPath(receipt)
+        } finally {
+            val result = receipt.entries.joinToString(" ") { (key, value) -> "$key=$value" }
+            Log.i("LocalConsoleDeviceTest", "local-console-v1 api=${Build.VERSION.SDK_INT} $result")
+        }
+    }
+
+    private fun checkProductionPath(receipt: MutableMap<String, String>) {
+        receipt["startup"] = "flow-interrupted"
         ActivityScenario.launch(MainActivity::class.java).use {
             val phone = hasText(text(R.string.phone)) and hasClickAction()
             val vaultBlocked = hasText(text(R.string.storage_error)) or
                 hasText(text(R.string.startup_component_unavailable)) or hasText(text(R.string.vault_locked))
             ui.waitUntil(30_000) { exists(phone) || exists(vaultBlocked) }
-            assertFalse("The stock image could not open the production vault. Local diagnostics were not run.",
-                exists(vaultBlocked))
+            if (exists(vaultBlocked)) {
+                receipt["startup"] = "vault-blocked"
+                throw AssertionError("The stock image could not open the production vault. Local diagnostics were not run.")
+            }
             ui.onNode(phone).assertIsDisplayed().performClick()
             ui.onNode(hasText(text(R.string.local_console_title)) and hasClickAction())
                 .performScrollTo().assertIsDisplayed().performClick()
             val field = ui.onNodeWithContentDescription(text(R.string.local_console_input))
+            field.assertIsDisplayed()
+            receipt["startup"] = "ready"
             val review = ui.onNode(dialogButton(R.string.review))
             val approve = ui.onNode(dialogButton(R.string.once))
             val stdout = hasText(text(R.string.local_console_output)) and hasAnyAncestor(isDialog())
@@ -95,16 +111,17 @@ class LocalConsoleDeviceTest {
                 assertFalse("Diagnostic output was not cleared",exists(stdout))
                 return status
             }
-            val observations = linkedMapOf(
-                "isolated UID" to checkProbe("id",peerUid),
-                "two-way PTY without a child" to checkProbe("pty-check",hasText(
-                    "The isolated process sent bytes through the PTY in both directions. No shell or package runtime was started.")),
-                "fixed stock child with pipes only" to checkProbe("pipe-check",hasText(
-                    "The isolated Android shell received two test inputs and returned the expected response over pipes. No interactive shell was opened.")),
-            )
-            val receipt = "Android API ${Build.VERSION.SDK_INT}: $observations"
-            Log.i("LocalConsoleDeviceTest",receipt)
-            assertTrue(receipt,observations.values.all { it == "passed" })
+            fun record(capability: String, command: String, exact: SemanticsMatcher) {
+                receipt[capability] = "flow-interrupted"
+                receipt[capability] = checkProbe(command, exact)
+            }
+            record("uid", "id", peerUid)
+            record("pty", "pty-check", hasText(
+                "The isolated process sent bytes through the PTY in both directions. No shell or package runtime was started."))
+            record("pipe", "pipe-check", hasText(
+                "The isolated Android shell received two test inputs and returned the expected response over pipes. No interactive shell was opened."))
+            assertTrue("Local console smoke test did not pass: $receipt",
+                listOf("uid", "pty", "pipe").all { receipt[it] == "passed" })
         }
     }
 }
