@@ -2,6 +2,7 @@
 //! Mirrors materaudit's shared/systemd service rows and user/system scope.
 mod create;
 mod installed;
+mod main_file;
 mod preview;
 mod readiness;
 

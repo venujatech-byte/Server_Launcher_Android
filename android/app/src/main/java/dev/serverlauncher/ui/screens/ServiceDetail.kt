@@ -39,6 +39,7 @@ internal fun UnitDetail(a: Actions, target: String, user: Boolean, unit: String,
     var leaving by remember { mutableStateOf(false) }
     fun close() { leaving = true; back() }
     BackHandler(onBack = ::close)
+    var filesVisit by remember(user,unit) { mutableStateOf(Any()) }
     val view = UnitView.entries[tab]
     val scope = s(if (user) R.string.service_user else R.string.service_system)
     val owner = a.verifiedSession
@@ -77,7 +78,10 @@ internal fun UnitDetail(a: Actions, target: String, user: Boolean, unit: String,
         IconButton({ refresh++ }) { Glyph(R.drawable.ic_refresh_cw,description = s(R.string.refresh)) }
     }) {
         SegmentedTabs(listOf(s(R.string.service_status),s(R.string.service_files),
-            s(R.string.service_links),s(R.string.service_journal)),tab) { tab = it }
+            s(R.string.service_links),s(R.string.service_journal)),tab) {
+                if (tab != it) filesVisit = Any()
+                tab = it
+            }
         Spacer(Modifier.height(10.dp))
         when (view) {
             UnitView.JOURNAL -> ServiceJournal(a,user,unit,revision,systemd = true)
@@ -89,7 +93,13 @@ internal fun UnitDetail(a: Actions, target: String, user: Boolean, unit: String,
                     RemoteReadStatus(a,state)
                     if (state.value != null) {
                         if (view == UnitView.STATUS) UnitStatus(unit,user,scope,canonical,startup,fields,::request)
-                        else UnitFiles(fields)
+                        else {
+                            val visit = filesVisit
+                            UnitFiles(fields)
+                            UnitMainFilePreview(a,user,unit,fields["FragmentPath"],visit,revision) {
+                                !leaving && tab == UnitView.FILES.ordinal && filesVisit === visit && refresh == revision
+                            }
+                        }
                     }
                 }
             } else Unit
@@ -163,5 +173,4 @@ private fun UnitFiles(fields: Map<String,String>) {
     if (paths.isEmpty()) Text(s(R.string.service_no_paths),style = Body,color = Muted)
     else KeyValueCard(*paths.toTypedArray())
     Spacer(Modifier.height(12.dp))
-    WorkspaceNotice(s(R.string.service_path_preview),s(R.string.service_path_hint))
 }

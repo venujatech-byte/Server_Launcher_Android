@@ -33,8 +33,13 @@
     <string name="service_fragment_path">Main unit file</string>
     <string name="service_source_path">Source file</string>
     <string name="service_drop_ins">Drop-ins</string>
-    <string name="service_path_preview">Read-only paths</string>
-    <string name="service_path_hint">Paths only. Unit contents can contain secrets.</string>
+    <string name="service_main_preview">Main unit preview</string>
+    <string name="service_preview_open">Read main unit file</string>
+    <string name="service_preview_hide">Hide preview</string>
+    <string name="service_preview_scope">Read-only through your current SSH account. Contents may include secrets; they aren’t saved or copied. Only the main system unit is read, not its drop-ins.</string>
+    <string name="service_preview_unsupported">Preview is limited to exact main unit files under the standard system directories. User units, custom paths, symlinks and drop-ins aren’t supported.</string>
+    <string name="service_preview_unavailable">Couldn’t safely read this file. Check its location or permissions. The preview also requires Python 3 on the host.</string>
+    <string name="service_preview_empty">The unit file is empty.</string>
     <string name="service_no_paths">No unit files were reported.</string>
     <string name="service_links_hint">Stopping a dependency may affect related units.</string>
     <string name="service_no_links">No dependencies were reported.</string>
