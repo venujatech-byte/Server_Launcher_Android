@@ -29,6 +29,7 @@ internal class PreparedWork(
     val preview: String,
     val release: () -> Unit = {},
     val progress: ((ULong) -> DockerProgress?)? = null,
+    val console: ConsoleLiveTail? = null,
     val execute: suspend () -> ExecutionOutput
 )
 
@@ -74,7 +75,7 @@ internal fun WorkReview(
     val current by rememberUpdatedState(a)
     val finish by rememberUpdatedState(done)
     fun valid() = !current.preview && !current.covered && current.workspace == request.workspace && request.matches(current)
-    fun retire() {
+    fun expireAdmission() {
         gate.retire()
         if (!running) {
             ready?.release?.invoke()
@@ -82,8 +83,14 @@ internal fun WorkReview(
             if (error == 0) error = R.string.execution_expired
         }
     }
-    val confirmation = if (requireWindowFocus) reviewWindowFocus(request) { if (!running) retire() }
-        else null
+    fun retire() {
+        // An admitted command may still finish on the host. Drop only its Console follow lease.
+        if (running) ready?.console?.retire()
+        expireAdmission()
+    }
+    val confirmation = if (requireWindowFocus) reviewWindowFocus(request) {
+        if (!running || ready?.console != null) retire()
+    } else null
     fun focused() = confirmation?.invoke() != false
 
     DisposableEffect(request, lifecycle) {
@@ -94,6 +101,7 @@ internal fun WorkReview(
             gate.finish()
             // Once admitted, the coroutine owns the prepared task until execute() returns.
             if (!running) ready?.release?.invoke()
+            else ready?.console?.retire()
             ready = null
         }
     }
@@ -113,7 +121,8 @@ internal fun WorkReview(
             ready = staged
             staged = null
             delay(ReviewGate.WINDOW)
-            retire()
+            // The expiry bounds admission, not the attention to a still-valid admitted command.
+            expireAdmission()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -163,6 +172,11 @@ internal fun WorkReview(
     // Use one snapshot in the scaffold, its action bar and the lazy list. A quick
     // native review can complete between their separate subcompositions.
     val prepared = ready
+    val console = prepared?.console
+    if (running && console != null) {
+        if (currentRoute) RunningConsoleCommand(name,console,::valid,cancel)
+        return
+    }
     val chunks = remember(prepared) { prepared?.let { outputChunks(it.preview) }.orEmpty() }
     val follow = prepared?.progress
     if (running && currentRoute && docker != null && follow != null)

@@ -1,5 +1,6 @@
 //! The only native entry point for a reviewed SSH command. A preview holds
 //! immutable input and a weak reference, never a reusable shell or identity.
+pub(crate) mod console;
 mod progress;
 use crate::ssh::{
     RemoteError::{self, Failed, Offline, Permission, Trust},
@@ -22,6 +23,19 @@ pub(crate) const COMMAND_TIMEOUT: Duration = Duration::from_secs(120);
 pub(crate) const IMAGE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const STREAM_LIMIT: usize = 1024 * 1024;
 const SCRIPT_LIMIT: usize = 32 * 1024;
+const SSH_STDERR: u32 = 1;
+
+#[derive(Clone, Copy)]
+enum ExtendedDataPolicy {
+    Legacy,
+    StderrOnly,
+}
+
+impl ExtendedDataPolicy {
+    fn accepts(self, kind: u32) -> bool {
+        matches!(self, Self::Legacy) || kind == SSH_STDERR
+    }
+}
 
 #[derive(uniffi::Record)]
 pub struct TaskResult {
@@ -116,6 +130,7 @@ pub struct ReviewedTask {
     session: Weak<Session>,
     progress: Option<Arc<progress::Follow>>,
     timeout: Duration,
+    extended_data: ExtendedDataPolicy,
     approval: Approval,
     route: String,
     command: String,
@@ -176,7 +191,13 @@ impl Session {
         command: String,
         source: Option<String>,
     ) -> Option<Arc<ReviewedTask>> {
-        self.review_inner(command, source, None, COMMAND_TIMEOUT)
+        self.review_inner(
+            command,
+            source,
+            None,
+            COMMAND_TIMEOUT,
+            ExtendedDataPolicy::Legacy,
+        )
     }
 
     pub(crate) fn review_docker(
@@ -185,7 +206,13 @@ impl Session {
         source: Option<String>,
         timeout: Duration,
     ) -> Option<Arc<ReviewedTask>> {
-        self.review_inner(command, source, Some(Arc::default()), timeout)
+        self.review_inner(
+            command,
+            source,
+            Some(Arc::default()),
+            timeout,
+            ExtendedDataPolicy::Legacy,
+        )
     }
 
     fn review_inner(
@@ -194,6 +221,7 @@ impl Session {
         source: Option<String>,
         progress: Option<Arc<progress::Follow>>,
         timeout: Duration,
+        extended_data: ExtendedDataPolicy,
     ) -> Option<Arc<ReviewedTask>> {
         if !self.connected() || self.route.lines().any(|s| s.contains(hidden)) {
             return None;
@@ -202,6 +230,7 @@ impl Session {
             session: Arc::downgrade(self),
             progress,
             timeout,
+            extended_data,
             route: self.route.clone(),
             approval: Approval {
                 issued: Instant::now(),
@@ -263,7 +292,11 @@ impl Session {
                         follow.append(false, &data);
                     }
                 }
-                ChannelMsg::ExtendedData { data, .. } => {
+                ChannelMsg::ExtendedData { ext, data } => {
+                    // The Console exposes actual stderr, not unassigned extension data.
+                    if approval.is_some_and(|task| !task.extended_data.accepts(ext)) {
+                        continue;
+                    }
                     captured.append(true, &data);
                     if let Some(follow) = progress {
                         follow.append(true, &data);

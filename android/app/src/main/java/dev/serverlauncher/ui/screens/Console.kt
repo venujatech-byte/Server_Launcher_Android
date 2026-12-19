@@ -66,12 +66,16 @@ fun Console(a: Actions, name: String, initialTab: Int = 0) {
     val current by rememberUpdatedState(a)
     val vault by VaultLease.owners.state.collectAsState()
     var visit by remember(owner) { mutableStateOf(Any()) }
+    val windowFocus = if (remote) reviewWindowFocus(owner) {
+        review = null
+        output = null
+    } else null
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
         visit = Any()
+        if (remote) review = null
         output = null
     }
-    // A bounded one-shot result has no detach/resume handle. Retire only its presentation,
-    // not the admitted operation, on a genuine pause or owner change.
+    // No detach/resume: never keep a reviewed command's output across a lost visit.
     fun resultOwner(): ConsoleResultOwner {
         val reviewedVisit = visit
         val ticket = vault.id
@@ -91,7 +95,8 @@ fun Console(a: Actions, name: String, initialTab: Int = 0) {
 
         return ConsoleResultOwner(raw = {
             sameVisit() && if (remote) {
-                session != null && current.verifiedSession === session && FileScope.current(current) == route
+                windowFocus?.invoke() == true && session != null && current.verifiedSession === session &&
+                    FileScope.current(current) == route
             } else {
                 sameTermux() && app != null && app.linked && app.serviceState == installation &&
                     (guest == null || guest in app.profiles)
@@ -123,7 +128,11 @@ fun Console(a: Actions, name: String, initialTab: Int = 0) {
                 1 -> ActivityKind.Command
                 else -> ActivityKind.Script
             }
-            review = ConsoleReview(snippetRequest(a, item, kind, profile, termuxDenial?.capture()),resultOwner())
+            val approvedOwner = resultOwner()
+            if (remote && !approvedOwner.raw()) return
+            val work = if (remote) consoleLiveRequest(a,item,kind,approvedOwner.raw)
+                else snippetRequest(a,item,kind,profile,termuxDenial?.capture())
+            review = ConsoleReview(work,approvedOwner)
         }
     }
     val captured = output
@@ -133,8 +142,13 @@ fun Console(a: Actions, name: String, initialTab: Int = 0) {
         ExecutionResult(label, visible.output) { if (output === visible) output = null }
         return
     }
-    review?.let { pending ->
-        WorkReview(a, label, pending.work, requireWindowFocus = !remote) { result ->
+    val pending = review
+    if (pending != null) {
+        if (remote && !pending.owner.raw()) {
+            LaunchedEffect(pending) { if (review === pending) review = null }
+            return
+        }
+        WorkReview(a, label, pending.work, requireWindowFocus = true) { result ->
             if (review === pending) {
                 termuxDenial?.finishReview()
                 output = when {

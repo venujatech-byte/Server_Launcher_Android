@@ -1,4 +1,4 @@
-//! Optional in-memory Docker job tail. Previewing a task never starts a
+//! Optional in-memory tail for explicitly admitted work. Previewing never starts a
 //! reader, a timer or another SSH channel. Only the admitted run owns a lease.
 use super::ReviewedTask;
 use std::{
@@ -74,12 +74,12 @@ impl Drop for Lease {
     fn drop(&mut self) {
         // Retire the tails even if the Kotlin future is abandoned, or the
         // underlying SSH task has not yet observed its cancellation.
-        *self.0.0.lock().unwrap_or_else(|e| e.into_inner()) = Phase::Closed;
+        self.0.retire();
     }
 }
 
 impl Follow {
-    fn arm(&self, used: &AtomicBool) -> bool {
+    pub(super) fn arm(&self, used: &AtomicBool) -> bool {
         let Ok(mut state) = self.0.lock() else {
             return false;
         };
@@ -116,7 +116,11 @@ impl Follow {
         }
     }
 
-    fn poll(&self, after: u64) -> Option<DockerProgress> {
+    pub(super) fn retire(&self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Phase::Closed;
+    }
+
+    pub(super) fn poll(&self, after: u64) -> Option<DockerProgress> {
         let mut state = self.0.lock().ok()?;
         let Phase::Live(window) = &mut *state else {
             return None;

@@ -1,5 +1,6 @@
 package dev.serverlauncher.ui.screens
 
+import android.os.Looper
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -20,7 +21,10 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowViewRootImpl
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import uniffi.server_launcher_core.*
 
 /** Real Console/WorkReview UI with an inert, held native result. No command or host is used. */
@@ -56,13 +60,17 @@ class ConsoleResultScopeRoboTest {
             override fun connected() = live
             override fun retire() { live = false }
             override suspend fun summary() = Summary("Test",null,null,null,1uL)
-            override fun prepareScriptAt(source: String, directory: String): ReviewedTask {
+            override fun prepareConsoleCommand(interpreter: ConsoleInterpreter, source: String,
+                                               directory: String): PreparedConsoleCommand {
                 check(initial)
+                assertEquals(ConsoleInterpreter.SHELL,interpreter)
                 assertEquals("echo fixture",source)
                 assertEquals("",directory)
-                return object : ReviewedTask(NoHandle) {
+                return object : PreparedConsoleCommand(NoHandle) {
                     override fun preview() = "Synthetic command review"
-                    override suspend fun run(): TaskResult {
+                    override fun progress(afterRevision: ULong): ConsoleCommandProgress? = null
+                    override fun retire() = Unit
+                    override suspend fun runOnce(): TaskResult {
                         starts++
                         entered.complete(Unit)
                         return withContext(NonCancellable) { reply.await() }
@@ -92,6 +100,11 @@ class ConsoleResultScopeRoboTest {
         try {
             runBlocking { route.load { _,_ -> initial } }
             activity.setContent { LauncherTheme { Console(a,config.name) } }
+            ui.waitForIdle()
+            val root = checkNotNull(activity.window.decorView.parent)
+            Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true)
+            shadowOf(Looper.getMainLooper()).idle()
+            ui.waitForIdle()
             ui.onNode(hasContentDescription(label(R.string.command)) and hasSetTextAction())
                 .performScrollTo().performTextInput(source)
             action(R.string.review_command).assertIsEnabled().performClick()
