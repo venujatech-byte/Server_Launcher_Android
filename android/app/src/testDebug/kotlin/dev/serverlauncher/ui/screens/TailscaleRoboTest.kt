@@ -14,6 +14,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
 import androidx.compose.ui.platform.LocalContext
 import dev.serverlauncher.R
 import dev.serverlauncher.data.Connection
@@ -21,6 +24,7 @@ import dev.serverlauncher.data.Challenge
 import dev.serverlauncher.data.DeviceAccess
 import dev.serverlauncher.data.LocalAccess
 import dev.serverlauncher.data.TAILSCALE_WAIT_MS
+import dev.serverlauncher.data.VaultLease
 import dev.serverlauncher.data.rememberConnection
 import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.LauncherTheme
@@ -35,6 +39,8 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowSystemClock
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowViewRootImpl
 import java.time.Duration
 import uniffi.server_launcher_core.*
 
@@ -59,6 +65,7 @@ class TailscaleRoboTest {
     private var picker by mutableStateOf(false)
     private var nextPage: Page? = null
     private var calls = 0
+    private var overviewVault = 0L
     private var summaries = 0
     private var retired = false
     private val peer = object : Session(NoHandle) {
@@ -71,12 +78,31 @@ class TailscaleRoboTest {
     }
 
     @Before fun setup() { activity = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible() }
-    @After fun close() { activity.pause().stop().destroy() }
+    @After fun close() {
+        try { activity.pause().stop().destroy() }
+        finally {
+            val vault = VaultLease.owners
+            if (vault.beginClose(overviewVault)) vault.closed(overviewVault)
+        }
+    }
+
+    private fun overviewFocus(focused: Boolean) {
+        ui.runOnIdle {
+            val root = checkNotNull(activity.get().window.decorView.parent)
+            Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(focused)
+        }
+        ui.waitForIdle()
+    }
 
     private fun show(target: Remote = info, check: String? = "0123456789ab",
                      protected: Boolean = false, password: Boolean = false,
                      beforeCheck: CompletableDeferred<Unit>? = null,
-                     startBrowser: ((Intent) -> Unit)? = null) {
+                     startBrowser: ((Intent) -> Unit)? = null, overviewNavigation: Boolean = false) {
+        if (overviewNavigation) {
+            val owners = VaultLease.owners
+            overviewVault = owners.claim(owners.state.value)
+            kotlin.check(overviewVault != 0L)
+        }
         val profile = cfg.copy(port = target.port.toUShort(),unlock = protected,passwordAuth = password)
         if (protected) destination.lifecycle.currentState = Lifecycle.State.RESUMED
         val host = Host(profile.id,profile.name,"Linux","",false,target,profile)
@@ -91,8 +117,7 @@ class TailscaleRoboTest {
                 recent = emptyList(),record = {},integration = null,servers = emptyList(),
                 saveServer = { _,_,_ -> },openServer = {},preferences = prefs,lock = {},canRestore = false,restored = {})
             val page = if (protected) destination else LocalLifecycleOwner.current
-            CompositionLocalProvider(LocalLifecycleOwner provides page,LocalAccess provides device,
-                LocalContext provides context) {
+            val content: @Composable () -> Unit = {
                 val connect: suspend (HostConfig,String,TailscaleCheck) -> Session = { config, pin, login ->
                     assertEquals(profile,config)
                     assertEquals(info.fingerprint,pin)
@@ -105,7 +130,18 @@ class TailscaleRoboTest {
                 }
                 if (picker) FrameReconnect(a,tailscale = connect) else Overview(a,host,target,connect)
             }
+            CompositionLocalProvider(LocalAccess provides device,LocalContext provides context) {
+                if (overviewNavigation) {
+                    val nav = rememberNavController()
+                    NavHost(nav,Route(Page.Overview,Page.Overview)) {
+                        composable<Route> {
+                            CompositionLocalProvider(LocalPickerNavigation provides nav,content = content)
+                        }
+                    }
+                } else CompositionLocalProvider(LocalLifecycleOwner provides page,content = content)
+            }
         } }
+        if (overviewNavigation) ui.mainClock.advanceTimeBy(800)
         ui.waitForIdle()
         assertNull(route.host.identity)
     }
@@ -211,6 +247,47 @@ class TailscaleRoboTest {
         assertEquals(1,calls) // Retry opens a fresh review, never another request by itself.
         press("Cancel")
         noBrowser()
+    }
+
+    @Test fun oneOverviewTapStartsOnlyOneVerifiedBrowserFlowAndStillRequiresContinue() {
+        show(overviewNavigation = true)
+        overviewFocus(true)
+        assertEquals(0,calls)
+        press("Use Tailscale SSH")
+        ui.onNodeWithText("Connect with Tailscale").assertDoesNotExist()
+        viewerWindowFocus(true)
+        browserOpened()
+        assertEquals(1,calls)
+        assertNull(route.session)
+        activity.pause().stop()
+        pending.complete(Unit)
+        returned()
+        viewerWindowFocus(true)
+        assertNull(route.session)
+        assertEquals(0,summaries)
+        noBrowser()
+        press("Continue")
+        assertSame(peer,route.session)
+        assertEquals(1,calls)
+        assertEquals(1,summaries)
+    }
+
+    @Test fun retiringVaultAfterAnOverviewTapPreventsItsDelayedChallengeFromOpeningBrowser() {
+        val held = CompletableDeferred<Unit>()
+        show(beforeCheck = held,overviewNavigation = true)
+        overviewFocus(true)
+        press("Use Tailscale SSH")
+        viewerWindowFocus(true)
+        assertEquals(1,calls)
+        viewerWindowFocus(false)
+        ui.runOnIdle { assertTrue(VaultLease.owners.beginClose(overviewVault)) }
+        held.complete(Unit)
+        viewerWindowFocus(true)
+        noBrowser()
+        assertNull(route.session)
+        assertEquals(0,summaries)
+        assertEquals(1,calls)
+        ui.runOnIdle { assertTrue(VaultLease.owners.closed(overviewVault)) }
     }
 
     @Test fun checkedOverviewLaunchesOneBrowserAndLoadsOnlyAfterConfirmation() {
