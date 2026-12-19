@@ -1,0 +1,7 @@
+<resources>
+    <string name="service_startup_links">Persistent startup links</string>
+    <string name="service_startup_links_hint">Read-only list of links systemd reports Disable would remove now. It can include related units. Nothing is changed or reloaded.</string>
+    <string name="service_startup_links_check">Preview startup links</string>
+    <string name="service_startup_links_unavailable">Startup-link preview unavailable on this host.</string>
+    <string name="service_startup_links_empty">The host reported no persistent links in this preview.</string>
+</resources>

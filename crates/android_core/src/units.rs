@@ -9,6 +9,7 @@ mod project_cpu;
 mod readiness;
 mod reload_sudo;
 mod service_sudo;
+mod startup_links;
 
 use crate::{
     panels::{MAX_ROWS, bounded_lines},

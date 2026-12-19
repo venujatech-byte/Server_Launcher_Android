@@ -130,6 +130,10 @@ internal fun UnitDetail(a: Actions, target: String, user: Boolean, unit: String,
                         if (view == UnitView.STATUS) {
                             UnitStatus(unit,user,scope,canonical,startup,fields,::request,
                                 if (owner != null && !a.preview && !a.covered) ::reloadManager else null)
+                            if (!user && canonical && fields["Transient"] == "no") {
+                                Spacer(Modifier.height(10.dp))
+                                UnitStartupLinks(a,unit,revision,::ownsStatus)
+                            }
                         } else {
                             val visit = filesVisit
                             val path = fields["FragmentPath"]
