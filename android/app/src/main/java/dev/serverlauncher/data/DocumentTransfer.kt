@@ -50,26 +50,6 @@ internal sealed interface DocumentTransfer {
     }
 }
 
-internal enum class RemotePublishOutcome { NotAttempted, Unconfirmed, Acknowledged, Rejected }
-
-/** One item only. The IO pump records the final ACK before returning to its waiting UI. */
-internal class RemotePublishReceipt {
-    @Volatile var outcome = RemotePublishOutcome.NotAttempted
-        private set
-
-    suspend fun acknowledge(request: suspend () -> Unit) {
-        outcome = RemotePublishOutcome.Unconfirmed
-        try {
-            request()
-            outcome = RemotePublishOutcome.Acknowledged
-        } catch (e: RemoteFileException) {
-            if (e !is RemoteFileException.TimedOut && e !is RemoteFileException.Unavailable &&
-                e !is RemoteFileException.Failed) outcome = RemotePublishOutcome.Rejected
-            throw e
-        }
-    }
-}
-
 private suspend fun DocumentTransfer.publish(
     session: Session, receipt: RemotePublishReceipt, expectedSize: ULong? = expected,
     write: suspend (RemoteTransfer) -> ULong,
@@ -81,8 +61,10 @@ private suspend fun DocumentTransfer.publish(
             val total = write(transfer)
             currentCoroutineContext().ensureActive()
             // Never retry an ambiguous final ACK or reconnect automatically for cleanup.
-            publishing = true
-            receipt.acknowledge { transfer.endUpload(true) }
+            receipt.acknowledge {
+                publishing = true
+                transfer.endUpload(true)
+            }
             total
         } finally {
             if (!publishing) withContext(NonCancellable) {

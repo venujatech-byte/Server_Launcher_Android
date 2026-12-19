@@ -533,12 +533,7 @@ internal class FileWorkspace(
         // distinguish a lost final ACK even when the very same SSH session still looks live.
         fun transferOutcome(): ActivityResultCode? {
             if (transfer == null) return null
-            if (transferCurrent?.invoke() == false) return ActivityResultCode.Warning
-            return when (publication?.invoke()) {
-                RemotePublishOutcome.Unconfirmed -> ActivityResultCode.Warning
-                RemotePublishOutcome.Acknowledged -> ActivityResultCode.Success
-                else -> null
-            }
+            return publication?.invoke().whenWaitStops { transferCurrent?.invoke() != false }
         }
         if (busy || !current()) return
         pending = scope.launch {
@@ -563,7 +558,7 @@ internal class FileWorkspace(
                 }
                 throw e
             } catch (_: TransferUnconfirmed) {
-                status = ActivityResultCode.Warning
+                status = transferOutcome() ?: ActivityResultCode.Warning
             } catch (e: Exception) {
                 val outcome = transferOutcome()
                 if (outcome != null) status = outcome

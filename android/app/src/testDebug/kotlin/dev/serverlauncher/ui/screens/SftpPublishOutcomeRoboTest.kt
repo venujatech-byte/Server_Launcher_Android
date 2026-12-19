@@ -50,7 +50,9 @@ class SftpPublishOutcomeRoboTest {
     @Test fun stoppingBeforePublishRemainsCancelledAndUsesExistingCleanup() = upload(End.BeforePublish)
     @Test fun stoppingWhileAwaitingFinalAckIsUnconfirmedAndDoesNotCleanUp() = upload(End.AfterPublish)
 
-    private enum class End { LostAck, Rejected, BeforePublish, AfterPublish }
+    @Test fun confirmedSecondItemIsNotRelabeledWhenOwnerLeavesBeforeResultDisplay() = upload(End.ConfirmedThenLeft)
+
+    private enum class End { LostAck, Rejected, BeforePublish, AfterPublish, ConfirmedThenLeft }
 
     private open class Peer : Session(NoHandle) {
         private var retired = false
@@ -128,6 +130,10 @@ class SftpPublishOutcomeRoboTest {
                             End.LostAck -> { reply.await(); throw RemoteFileException.TimedOut() }
                             End.Rejected -> { reply.await(); throw RemoteFileException.Exists() }
                             End.AfterPublish -> awaitCancellation()
+                            End.ConfirmedThenLeft -> {
+                                reply.await()
+                                withContext(Dispatchers.Main.immediate) { checkNotNull(connection).close() }
+                            }
                             End.BeforePublish -> error("Publish before the write finished")
                         }
                     }
@@ -231,20 +237,32 @@ class SftpPublishOutcomeRoboTest {
                 End.LostAck, End.AfterPublish -> R.string.file_unconfirmed
                 End.Rejected -> R.string.file_failed
                 End.BeforePublish -> R.string.file_cancelled
+                End.ConfirmedThenLeft -> R.string.file_finished
             }
             // Wait for the active card to retire, then explicitly reveal each history row.
             ui.waitUntil(7_000) { !sees(R.string.file_transfer_active) && sees(R.string.file_history) }
             settle()
-            assertSame(peer,connection?.session)
-            assertTrue(peer.connected())
+            if (end == End.ConfirmedThenLeft) {
+                assertNull(connection?.session)
+                assertFalse(peer.connected())
+            } else {
+                assertSame(peer,connection?.session)
+                assertTrue(peer.connected())
+            }
             list.performScrollToIndex(0)
-            retained(docs[1],outcome)
+            if (end == End.ConfirmedThenLeft) reveal(hasText(docs[1]))
+            else retained(docs[1],outcome)
             val warning = hasText(label(R.string.file_unconfirmed_help))
             if (end == End.LostAck || end == End.AfterPublish) reveal(warning)
             else ui.onNode(warning).assertDoesNotExist()
             retained(docs[2],R.string.file_skipped)
-            retained(docs[0],R.string.file_finished)
-            ui.onAllNodesWithText(label(R.string.file_finished)).assertCountEquals(1)
+            if (end == End.ConfirmedThenLeft) {
+                reveal(hasText(docs[0]))
+                ui.onAllNodesWithText(label(R.string.file_finished)).assertCountEquals(2)
+            } else {
+                retained(docs[0],R.string.file_finished)
+                ui.onAllNodesWithText(label(R.string.file_finished)).assertCountEquals(1)
+            }
             assertEquals(docs.take(2),opened.toList())
             assertEquals(docs.take(if (end == End.BeforePublish) 1 else 2),attempted.toList())
             assertEquals(if (end == End.BeforePublish) listOf("second.txt") else emptyList<String>(),aborted.toList())
