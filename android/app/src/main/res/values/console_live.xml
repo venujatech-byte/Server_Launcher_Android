@@ -4,5 +4,10 @@
     <string name="console_live_title">Command output</string>
     <string name="console_live_no_input">This reviewed command has no interactive input.</string>
     <string name="console_live_pending">Waiting for output</string>
+    <string name="console_live_all">All</string>
+    <string name="console_live_stdout">Output</string>
+    <string name="console_live_stderr">Errors</string>
+    <string name="console_live_stdout_pending">No standard output yet</string>
+    <string name="console_live_stderr_pending">No standard error yet</string>
     <string name="console_live_tail_limit">Only the newest output is shown while the command runs.</string>
 </resources>

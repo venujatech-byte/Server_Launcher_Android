@@ -20,6 +20,7 @@ import dev.serverlauncher.data.readableOutput
 import dev.serverlauncher.ui.kit.BottomActions
 import dev.serverlauncher.ui.kit.ScreenScaffold
 import dev.serverlauncher.ui.kit.SectionHeader
+import dev.serverlauncher.ui.kit.SegmentedTabs
 import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.theme.*
 import java.util.concurrent.atomic.AtomicBoolean
@@ -64,6 +65,7 @@ internal class ConsoleLiveTail(private val task: PreparedConsoleCommand) {
 @Composable
 internal fun RunningConsoleCommand(name: String, tail: ConsoleLiveTail, owns: () -> Boolean, leave: () -> Unit) {
     val current by rememberUpdatedState(owns)
+    var stream by remember(tail) { mutableStateOf(ConsoleLiveStream.All) }
     var snapshot by remember(tail) { mutableStateOf<ConsoleCommandProgress?>(null) }
     LaunchedEffect(tail) {
         var revision = 0uL
@@ -84,29 +86,41 @@ internal fun RunningConsoleCommand(name: String, tail: ConsoleLiveTail, owns: ()
         }
     }
     val currentSnapshot = snapshot?.takeIf { current() }
-    val output = currentSnapshot?.stdout.orEmpty()
-    val errors = currentSnapshot?.stderr.orEmpty()
-    val stdout = remember(output) { outputChunks(output) }
-    val stderr = remember(errors) { outputChunks(errors) }
+    val visible = selectConsoleLiveStreams(currentSnapshot?.stdout.orEmpty(),currentSnapshot?.stderr.orEmpty(),stream)
+    val stdout = remember(visible.stdout) { outputChunks(visible.stdout) }
+    val stderr = remember(visible.stderr) { outputChunks(visible.stderr) }
     ScreenScaffold(s(R.string.console_live_title),name,leave,scroll = false,actions = {
         BottomActions(s(R.string.execution_leave),leave)
     }) {
         Text(s(R.string.console_live_no_input),style = Body,color = Muted)
         Spacer(Modifier.height(8.dp))
-        LazyColumn(Modifier.fillMaxSize()) {
-            if (currentSnapshot?.truncated == true) item {
-                WorkspaceNotice(s(R.string.execution_limit),s(R.string.console_live_tail_limit))
-            }
-            if (stdout.isEmpty() && stderr.isEmpty()) item {
-                WorkspaceNotice(s(R.string.console_live_pending),s(R.string.console_live_leave_hint))
-            }
-            if (stdout.isNotEmpty()) {
-                item { SectionHeader(s(R.string.execution_stdout)) }
-                consoleTailChunks(stdout)
-            }
-            if (stderr.isNotEmpty()) {
-                item { SectionHeader(s(R.string.execution_stderr)) }
-                consoleTailChunks(stderr,error = true)
+        SegmentedTabs(
+            listOf(s(R.string.console_live_all),s(R.string.console_live_stdout),s(R.string.console_live_stderr)),
+            stream.ordinal,
+        ) { index -> if (current()) stream = ConsoleLiveStream.entries[index] }
+        Spacer(Modifier.height(8.dp))
+        key(stream) {
+            LazyColumn(Modifier.fillMaxSize()) {
+                if (currentSnapshot?.truncated == true) item {
+                    WorkspaceNotice(s(R.string.execution_limit),s(R.string.console_live_tail_limit))
+                }
+                visible.empty?.let { blank ->
+                    item {
+                        WorkspaceNotice(s(when (blank) {
+                            ConsoleLiveEmpty.Waiting -> R.string.console_live_pending
+                            ConsoleLiveEmpty.NoStdout -> R.string.console_live_stdout_pending
+                            ConsoleLiveEmpty.NoStderr -> R.string.console_live_stderr_pending
+                        }),s(R.string.console_live_leave_hint))
+                    }
+                }
+                if (stdout.isNotEmpty()) {
+                    item { SectionHeader(s(R.string.execution_stdout)) }
+                    consoleTailChunks(stdout)
+                }
+                if (stderr.isNotEmpty()) {
+                    item { SectionHeader(s(R.string.execution_stderr)) }
+                    consoleTailChunks(stderr,error = true)
+                }
             }
         }
     }
