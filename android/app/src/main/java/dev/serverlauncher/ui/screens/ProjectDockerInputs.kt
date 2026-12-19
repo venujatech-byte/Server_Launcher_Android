@@ -30,18 +30,30 @@ import uniffi.server_launcher_core.DockerBuildInput
 import uniffi.server_launcher_core.DockerBuildInputState
 import uniffi.server_launcher_core.DockerBuildInputs
 import uniffi.server_launcher_core.SavedServer
+import uniffi.server_launcher_core.Session
 
 /** Explicit private read. No output goes through command history, copy or export. */
 @Composable
 internal fun ProjectDockerInputs(a: Actions, server: SavedServer, close: () -> Unit) {
-    val owner = a.verifiedSession ?: return
+    val selected = remember(server) { server.copy() }
+    DockerInputsPreview(a, selected.name, selected.cwd, selected, close,
+        ownsInput = { next -> next.servers.firstOrNull { it.port == selected.port } == selected },
+        load = { it.previewSavedDockerInputs(selected) })
+}
+
+@Composable
+internal fun DockerInputsPreview(
+    a: Actions, name: String, folder: String, identity: Any, close: () -> Unit,
+    ownsInput: (Actions) -> Boolean, load: suspend (Session) -> DockerBuildInputs,
+) {
+    val owner = a.verifiedSession
     val workspace = a.workspace
     val ticket = VaultLease.owners.state.collectAsState().value.id
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
-    val selected = remember(server) { server.copy() }
-    val view = remember(workspace, owner, ticket, selected, lifecycle) { Any() }
+    val view = remember(workspace, owner, ticket, identity, lifecycle) { Any() }
     val current by rememberUpdatedState(a)
+    val currentInput by rememberUpdatedState(ownsInput)
     var pending by remember(view) { mutableStateOf<Job?>(null) }
     var response by remember(view) { mutableStateOf<DockerBuildInputs?>(null) }
     var failed by remember(view) { mutableStateOf(false) }
@@ -52,9 +64,9 @@ internal fun ProjectDockerInputs(a: Actions, server: SavedServer, close: () -> U
         response = null
         failed = false
     }
-    fun owns() = !current.preview && !current.covered && current.workspace == workspace &&
+    fun owns() = owner != null && !current.preview && !current.covered && current.workspace == workspace &&
         current.verifiedSession === owner && VaultLease.current(ticket) &&
-        current.servers.firstOrNull { it.port == selected.port } == selected
+        currentInput(current)
     val focused = reviewWindowFocus(view, ::retire)
     fun foreground() = owns() && lifecycle.currentState == Lifecycle.State.RESUMED && focused()
     val visible = owns()
@@ -70,6 +82,7 @@ internal fun ProjectDockerInputs(a: Actions, server: SavedServer, close: () -> U
         }
     }
     fun read() {
+        val session = owner ?: return
         if (pending != null || !foreground()) return
         response = null
         failed = false
@@ -77,7 +90,7 @@ internal fun ProjectDockerInputs(a: Actions, server: SavedServer, close: () -> U
             val running = coroutineContext[Job]
             try {
                 if (foreground()) {
-                    val observed = owner.previewSavedDockerInputs(selected)
+                    val observed = load(session)
                     if (isActive && pending === running && foreground()) response = observed
                 }
             } catch (e: CancellationException) {
@@ -96,12 +109,14 @@ internal fun ProjectDockerInputs(a: Actions, server: SavedServer, close: () -> U
     SecureWindow()
     // Hide the body in the first ineligible frame, even before its coroutine is retired.
     val snapshot = response.takeIf { visible && foreground() }
-    ScreenScaffold(s(R.string.project_build_inputs), readableOutput(selected.name), back, scroll = false, actions = {
+    ScreenScaffold(s(R.string.project_build_inputs), if (visible) readableOutput(name) else "", back, scroll = false, actions = {
         BottomActions(s(if (pending != null) R.string.project_build_inputs_loading else R.string.project_build_inputs_read),
             ::read, icon = R.drawable.ic_file_text, enabled = visible && pending == null)
     }) {
-        KeyValueCard(s(R.string.engine_directory) to readableOutput(selected.cwd))
-        Spacer(Modifier.height(8.dp))
+        if (visible) {
+            KeyValueCard(s(R.string.engine_directory) to readableOutput(folder))
+            Spacer(Modifier.height(8.dp))
+        }
         if (snapshot != null) SegmentedTabs(listOf(s(R.string.project_build_inputs_dockerfile),
             s(R.string.project_build_inputs_ignore), s(R.string.project_build_inputs_context)), tab) { tab = it }
         val dockerfileTitle = s(R.string.project_build_inputs_dockerfile)

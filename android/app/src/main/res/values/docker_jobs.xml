@@ -68,12 +68,15 @@
     <string name="engine_build_failed">Failed</string>
     <string name="engine_build_unknown">Unknown</string>
     <string name="project_build_inputs">Review build inputs</string>
+    <string name="engine_review_build_files">Review files</string>
+    <string name="engine_review_build_files_path">Enter a folder below your SSH home, such as projects/web.</string>
+    <string name="engine_review_build_files_note">Preview the Dockerfile and ignore rules before reviewing the build command.</string>
     <string name="project_build_inputs_entry">Preview this project’s Dockerfile and ignore rules</string>
     <string name="project_build_inputs_read">Read build files</string>
     <string name="project_build_inputs_loading">Reading build files…</string>
     <string name="project_build_inputs_notice">Read-only preview from this saved SSH folder. It can contain secrets. The app does not copy, save or log the contents.</string>
     <string name="project_build_inputs_read_failed">The preview requires an ordinary folder under a non-root SSH user’s home on Linux, Python 3, and a live verified connection.</string>
-    <string name="project_build_inputs_unavailable">This saved project or SSH session is no longer current.</string>
+    <string name="project_build_inputs_unavailable">This folder selection or SSH session is no longer current.</string>
     <string name="project_build_inputs_dockerfile">Dockerfile</string>
     <string name="project_build_inputs_ignore">Ignore rules</string>
     <string name="project_build_inputs_context">Context</string>

@@ -1,4 +1,4 @@
-//! Read a sealed snapshot of fixed text inputs inside the exact saved SSH project.
+//! Read a sealed snapshot of fixed text inputs inside the explicitly selected SSH build folder.
 use crate::{
     ssh::{RemoteError, RemoteError::Failed, Session},
     store::{self, SavedServer},
@@ -84,6 +84,23 @@ fn parse(text: &str) -> Result<DockerBuildInputs, RemoteError> {
 
 #[uniffi::export]
 impl Session {
+    /// Inspect fixed build files under the explicitly selected SSH home-relative draft.
+    /// This neither approves a Build nor runs Docker.
+    pub async fn preview_draft_docker_inputs(
+        self: Arc<Self>,
+        folder: String,
+    ) -> Result<DockerBuildInputs, RemoteError> {
+        let command = command(&folder).ok_or(Failed)?;
+        if !self.connected() {
+            return Err(Failed);
+        }
+        let output = self.clone().exec(command).await?;
+        if !self.connected() {
+            return Err(Failed);
+        }
+        parse(&output)
+    }
+
     pub async fn preview_saved_docker_inputs(
         self: Arc<Self>,
         project: SavedServer,

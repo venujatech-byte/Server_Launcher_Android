@@ -84,6 +84,15 @@ private fun DockerForm(
     var confirm by remember { mutableStateOf(false) }
     var trusted by remember { mutableStateOf(false) }
     var request by remember { mutableStateOf<Pair<WorkRequest, String?>?>(null) }
+    var filesVisit by remember { mutableStateOf<DockerBuildInputVisit?>(null) }
+    val filePreview = filesVisit
+    if (filePreview != null) {
+        return DockerInputsPreview(a, name, filePreview.folder, filePreview, { filesVisit = null },
+            ownsInput = { next ->
+                filesVisit === filePreview && filePreview.owns(draft, next.workspace, next.verifiedSession,
+                    VaultLease.current(filePreview.lease))
+            }, load = { it.previewDraftDockerInputs(filePreview.folder) })
+    }
     val review = request
     if (review != null) {
         WorkReview(a,name,review.first,action,requireWindowFocus = true) { result ->
@@ -144,6 +153,28 @@ private fun DockerForm(
                     s(R.string.engine_restart_hint), limits.restart) {
                     draft = draft.copy(resources = draft.resources.copy(restart = it))
                 }
+            }
+        }
+        if (action == EngineChange.Build) {
+            val folder = remember(draft.first) { buildFilesFolder(draft.first) }
+            val vault = VaultLease.owners.state.collectAsState().value
+            val session = a.verifiedSession
+            val canReview = folder != null && session != null && !a.covered && !a.preview &&
+                VaultLease.current(vault.id)
+            val openFiles: (() -> Unit)? = if (canReview) {
+                {
+                    if (a.verifiedSession === session && VaultLease.current(vault.id) && request == null &&
+                        draft.first == folder && filesVisit == null) {
+                        filesVisit = DockerBuildInputVisit(checkNotNull(folder), draft, a.workspace,
+                            checkNotNull(session), vault.id)
+                    }
+                }
+            } else null
+            Spacer(Modifier.height(8.dp))
+            Rows {
+                ListRow(R.drawable.ic_file_text, s(R.string.engine_review_build_files),
+                    s(if (folder == null) R.string.engine_review_build_files_path else R.string.engine_review_build_files_note),
+                    Tone.Info, onClick = openFiles)
             }
         }
         if (!draft.resources.valid) Text(s(R.string.engine_limits_hint), color = Orange, style = Body)
