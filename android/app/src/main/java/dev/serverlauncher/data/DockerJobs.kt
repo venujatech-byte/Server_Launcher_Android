@@ -9,9 +9,12 @@ internal data class EngineJob(
 ) {
     val uncertainImageTag get() = if (result.exitCode != null) null else when (action) {
         EngineChange.Build -> reviewedBuildTag
-        EngineChange.Pull -> reviewedPullTag?.let(::explicitReviewedPullTag)
+        EngineChange.Pull -> reviewedPullTag?.let(::explicitReviewedImageTag)
         else -> null
     }
+    val successfulBuildImageTag get() = if (action == EngineChange.Build && result.exitCode == 0L &&
+        result.issue == null && !result.truncated) reviewedBuildTag?.let(::explicitReviewedImageTag) else null
+
     val length get() = result.stdout.length + result.stderr.length
     fun combined(): String = when {
         result.stdout.isEmpty() -> result.stderr
@@ -40,7 +43,7 @@ internal fun EngineJob.buildStepTranscript(live: Boolean): String = buildString 
  * Reconciliation only knows explicit tags; never infer :latest or pass an image ID to the inspector.
  * The native plan and native inspector still independently validate the exact repository grammar.
  */
-internal fun explicitReviewedPullTag(text: String): String? {
+internal fun explicitReviewedImageTag(text: String): String? {
     if (text.length !in 3..384 || text.startsWith('/') || "//" in text ||
         text.any { !(it.isAsciiLetterOrDigit() || it in "./_:-") }) return null
     val nameAndTag = text.substringAfterLast('/')

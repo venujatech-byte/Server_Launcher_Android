@@ -204,7 +204,7 @@ internal fun DockerJobDetails(
                         }
                     }
                 }
-                if (!live && job.uncertainImageTag != null && reconciliation != null) item { reconciliation() }
+                if (!live && reconciliation != null) item { reconciliation() }
                 if (build) item {
                     val total = counts
                     when {

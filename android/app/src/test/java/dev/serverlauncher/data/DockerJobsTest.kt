@@ -67,6 +67,19 @@ class DockerJobsTest {
         assertNull(job.copy(reviewedBuildTag = null).uncertainImageTag)
     }
 
+    @Test fun onlySuccessfulReviewedBuildsCanOpenACheckedImage() {
+        val tag = "registry.example:5000/team/demo:next"
+        val build = EngineJob(EngineChange.Build, 1L, ExecutionOutput(exitCode = 0), reviewedBuildTag = tag)
+        assertEquals(tag, build.successfulBuildImageTag)
+        for (result in listOf(ExecutionOutput(), ExecutionOutput(exitCode = 1),
+            ExecutionOutput(exitCode = 0, issue = "unknown receipt"), ExecutionOutput(exitCode = 0, truncated = true)))
+            assertNull(build.copy(result = result).successfulBuildImageTag)
+        for (tagWithoutProof in listOf(null, "demo", "registry.example:5000/team/demo", "demo::tag",
+            "demo@sha256:" + "a".repeat(64), "sha256:" + "a".repeat(64)))
+            assertNull(build.copy(reviewedBuildTag = tagWithoutProof).successfulBuildImageTag)
+        assertNull(build.copy(action = EngineChange.Pull).successfulBuildImageTag)
+    }
+
     @Test fun unknownPullKeepsOnlyTheExactExplicitTagChosenInReview() {
         val selected = "registry.example:5000/team/demo:next"
         val pull = EngineJob(EngineChange.Pull, 1L, ExecutionOutput(), reviewedPullTag = selected)
@@ -74,10 +87,10 @@ class DockerJobsTest {
         assertNull(pull.copy(result = ExecutionOutput(exitCode = 0)).uncertainImageTag)
         assertNull(pull.copy(result = ExecutionOutput(exitCode = 1)).uncertainImageTag)
         assertNull(pull.copy(action = EngineChange.Load).uncertainImageTag)
-        assertEquals("alpine:3.20", explicitReviewedPullTag("alpine:3.20"))
+        assertEquals("alpine:3.20", explicitReviewedImageTag("alpine:3.20"))
         for (notReviewed in listOf("alpine","registry.example:5000/team/demo","alpine:",
             "repo@sha256:" + "a".repeat(64),"sha256:" + "a".repeat(64),"repo:bad tag","repo::tag","/demo:1\n"))
-            assertNull(explicitReviewedPullTag(notReviewed))
+            assertNull(explicitReviewedImageTag(notReviewed))
         assertNull(pull.copy(reviewedPullTag = "alpine").uncertainImageTag)
     }
 

@@ -27,6 +27,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowViewRootImpl
 import uniffi.server_launcher_core.NoHandle
+import uniffi.server_launcher_core.PanelRow
 import uniffi.server_launcher_core.Session
 
 @RunWith(RobolectricTestRunner::class)
@@ -34,6 +35,86 @@ import uniffi.server_launcher_core.Session
 @Config(sdk = [36])
 class DockerPullImageRecheckRoboTest {
     @get:Rule val ui = createEmptyComposeRule()
+
+    @Test fun successfulBuildOpensOnlyTheLatestCheckedIdAndRetiresLateImageDetails() {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
+        val activity = controller.get()
+        val tag = "registry.example:5000/team/demo:release"
+        val receipt = EngineJob(EngineChange.Build, 1L, ExecutionOutput(exitCode = 0), reviewedBuildTag = tag)
+        val originalId = "sha256:" + "a".repeat(64)
+        val movedId = "sha256:" + "b".repeat(64)
+        val receiptOwner = mutableStateOf(true)
+        val held = CompletableDeferred<Unit>()
+        var tagReads = 0
+        val ids = mutableListOf<String>()
+        fun row(name: String, value: String) = PanelRow(name, name, value, "", "")
+        val owner = object : Session(NoHandle) {
+            override suspend fun checkDockerBuildImage(tag: String): String {
+                assertEquals(receipt.successfulBuildImageTag, tag)
+                return if (++tagReads == 1) originalId else movedId
+            }
+
+            override suspend fun inspectCheckedBuildImage(target: String): List<PanelRow> {
+                ids += target
+                return when (ids.size) {
+                    1 -> listOf(row("Id", movedId), row("Size", "wrong image size"))
+                    2 -> listOf(row("Id", originalId), row("Size", "12345"), row("Env", "not allowed"))
+                    3 -> withContext(NonCancellable) {
+                        held.await()
+                        listOf(row("Id", movedId), row("Size", "late image size"))
+                    }
+                    else -> error("Unexpected detail read or retry")
+                }
+            }
+        }
+        fun s(res: Int) = activity.getString(res)
+        val check = ui.onNode(hasText(s(R.string.engine_check_current_build_tag)) and hasClickAction())
+        val view = ui.onNode(hasText(s(R.string.engine_view_current_build_image)) and hasClickAction())
+        try {
+            activity.setContent {
+                LauncherTheme {
+                    Column {
+                        DockerImageTagCheck(checkNotNull(receipt.successfulBuildImageTag), owner,
+                            pull = false, successfulBuild = true) { receiptOwner.value }
+                    }
+                }
+            }
+            ui.runOnIdle {
+                val root = checkNotNull(activity.window.decorView.parent)
+                Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true)
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(0, tagReads)
+            view.assertDoesNotExist()
+            ui.onNodeWithText(s(R.string.engine_successful_build_image_note)).assertIsDisplayed()
+            check.performClick()
+            ui.waitUntil(5_000) { ui.onNodeWithText(originalId).isDisplayed() }
+            assertTrue(ids.isEmpty())
+
+            view.performClick()
+            ui.waitUntil(5_000) { ui.onNodeWithText(s(R.string.engine_current_build_image_unavailable)).isDisplayed() }
+            ui.onNodeWithText("wrong image size").assertDoesNotExist()
+            view.performClick()
+            ui.waitUntil(5_000) { ui.onNodeWithText("12345").isDisplayed() }
+            ui.onNodeWithText("not allowed").assertDoesNotExist()
+
+            check.performClick()
+            ui.waitUntil(5_000) { ui.onNodeWithText(movedId).isDisplayed() }
+            ui.onNodeWithText("12345").assertDoesNotExist()
+            view.performClick()
+            ui.waitUntil(5_000) { ids.size == 3 }
+            assertEquals(listOf(originalId, originalId, movedId), ids)
+            ui.runOnIdle { receiptOwner.value = false }
+            held.complete(Unit)
+            ui.waitForIdle()
+            ui.onNodeWithText("late image size").assertDoesNotExist()
+            view.assertDoesNotExist()
+            assertEquals(0L, receipt.result.exitCode ?: -1L)
+        } finally {
+            held.complete(Unit)
+            controller.pause().stop().destroy()
+        }
+    }
 
     @Test fun exactPullTagIsObservedOnItsOriginalEngineButCannotChangeTheOutcome() {
         val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()

@@ -99,7 +99,7 @@ private fun DockerForm(
             val approved = draft
             val approvedTag = when (approved.operation) {
                 EngineChange.Build -> approved.second
-                EngineChange.Pull -> explicitReviewedPullTag(approved.first)
+                EngineChange.Pull -> explicitReviewedImageTag(approved.first)
                 else -> null
             }
             val next = if (action == EngineChange.NewContainerFromImage) selectedImageCreate(a, approved)

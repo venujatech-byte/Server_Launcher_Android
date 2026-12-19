@@ -121,6 +121,7 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?, builds:
     }
     fun openReceipt(receipt: EngineJob) {
         if (tracked && a.verifiedSession === session && a.connection?.dockerJobs.orEmpty().any { it === receipt }) {
+            pageVisit++
             showing = receipt
         }
     }
@@ -134,13 +135,22 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?, builds:
         if (a.connection?.updateDockerJobs(session, job) == true) openReceipt(job)
     }
     val receipt = showing?.takeIf { selected -> jobs.any { it === selected } }
-    if (receipt != null) return DockerJobDetails(name, receipt, reconciliation = {
-        val tag = receipt.uncertainImageTag
-        if (tag != null && session != null) DockerImageTagCheck(tag, session, receipt.action == EngineChange.Pull) {
-            !a.preview && !a.covered && a.verifiedSession === session && showing === receipt &&
-                a.connection?.dockerJobs.orEmpty().any { it === receipt }
+    if (receipt != null) {
+        val successfulTag = receipt.successfulBuildImageTag
+        val tag = successfulTag ?: receipt.uncertainImageTag
+        val visit = pageVisit
+        val imageCheck: (@Composable () -> Unit)? = if (tag == null || session == null) null else {
+            {
+                key(visit) {
+                    DockerImageTagCheck(tag, session, receipt.action == EngineChange.Pull, successfulTag != null) {
+                        pageVisit == visit && !a.preview && !a.covered && a.verifiedSession === session &&
+                            showing === receipt && a.connection?.dockerJobs.orEmpty().any { it === receipt }
+                    }
+                }
+            }
         }
-    }) { showing = null }
+        return DockerJobDetails(name, receipt, reconciliation = imageCheck) { showing = null }
+    }
     if (history) return DockerJobHistory(name, jobs, ::openReceipt,
         { if (tracked) a.connection?.updateDockerJobs(session, null) }) { history = false }
     if (buildForm && tracked) return DockerBuildForm(a, name, { buildForm = false }, ::finishJob)

@@ -37,6 +37,12 @@
     <string name="engine_build_recheck_note">Check what this tag points to now. A match does not confirm that this build created it.</string>
     <string name="engine_pull_recheck_note">Check this tag on the same engine. Finding a local image does not prove that this pull finished or stopped.</string>
     <string name="engine_build_recheck">Recheck engine state</string>
+    <string name="engine_successful_build_image_note">Check what this tag points to now. It may have moved since the build.</string>
+    <string name="engine_check_current_build_tag">Check current tag</string>
+    <string name="engine_view_current_build_image">View checked image</string>
+    <string name="engine_check_current_image_wait">Reading checked image…</string>
+    <string name="engine_current_build_image_details">Checked image details</string>
+    <string name="engine_current_build_image_unavailable">This image is no longer available on this engine, or its details could not be read.</string>
     <string name="engine_build_recheck_wait">Checking engine…</string>
     <string name="engine_build_recheck_id">Current local image ID</string>
     <string name="engine_build_recheck_unavailable">The engine did not confirm a local image for this tag.</string>

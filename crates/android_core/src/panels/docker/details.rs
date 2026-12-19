@@ -10,6 +10,7 @@ use crate::ssh::{
     RemoteError::{self, Failed},
     Session,
 };
+use crate::tasks::TaskResult;
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -149,8 +150,44 @@ fn parse(view: DockerView, target: &str, output: &str) -> Result<Vec<PanelRow>, 
     Ok(rows)
 }
 
+fn checked_build_image_details(
+    target: &str,
+    output: TaskResult,
+) -> Result<Vec<PanelRow>, RemoteError> {
+    if !image_id(target)
+        || output.exit_code != 0
+        || output.truncated
+        || !output.stderr.is_empty()
+        || output.stdout.len() > 8192
+    {
+        return Err(Failed);
+    }
+    let rows = parse(ImageInfo, target, &output.stdout)?;
+    if rows.len() <= 1 {
+        return Err(Failed);
+    }
+    Ok(rows)
+}
+
 #[uniffi::export]
 impl Session {
+    /// Read the exact image ID from the approved build's ordinary Engine path,
+    /// never a moving tag or the remembered elevated inventory preference.
+    pub async fn inspect_checked_build_image(
+        self: Arc<Self>,
+        target: String,
+    ) -> Result<Vec<PanelRow>, RemoteError> {
+        let command = query(ImageInfo, &target, "").ok_or(Failed)?;
+        if !self.connected() {
+            return Err(Failed);
+        }
+        let output = self.clone().read_streams_status(command).await?;
+        if !self.connected() {
+            return Err(RemoteError::Offline);
+        }
+        checked_build_image_details(&target, output)
+    }
+
     pub async fn docker_detail(
         self: Arc<Self>,
         view: DockerView,
@@ -203,6 +240,38 @@ mod tests {
         let rows = parse(VolumeInfo, "cache", volume).unwrap();
         assert_eq!(rows.len(), 2);
         assert!(rows.iter().all(|r| !r.subtitle.contains("private")));
+    }
+
+    #[test]
+    fn checked_build_image_is_an_exact_clean_ordinary_read() {
+        let id = format!("sha256:{}", "a".repeat(64));
+        let different = format!("sha256:{}", "b".repeat(64));
+        let command = query(ImageInfo, &id, "").unwrap();
+        assert!(command.starts_with(ENGINE));
+        assert!(command.ends_with(&format!(" -- '{id}'")));
+        assert!(!command.contains("sudo") && !command.contains("Env"));
+        assert!(query(ImageInfo, "project:latest", "").is_none());
+        let details = serde_json::json!({"Id": id, "Size": 12345, "Architecture": "amd64", "Env": "unrequested"});
+        let answer = |doc: &Value| TaskResult {
+            exit_code: 0,
+            truncated: false,
+            stdout: doc.to_string(),
+            stderr: String::new(),
+        };
+        let rows = checked_build_image_details(&id, answer(&details)).unwrap();
+        assert!(rows.iter().any(|r| r.id == "Size" && r.subtitle == "12345"));
+        assert!(!rows.iter().any(|r| r.id == "Env"));
+        assert!(checked_build_image_details(&different, answer(&details)).is_err());
+        assert!(checked_build_image_details(&id, answer(&serde_json::json!({"Id": id}))).is_err());
+        let mut bad = answer(&details);
+        bad.stderr = "command diagnostic".into();
+        assert!(checked_build_image_details(&id, bad).is_err());
+        let mut bad = answer(&details);
+        bad.truncated = true;
+        assert!(checked_build_image_details(&id, bad).is_err());
+        let mut bad = answer(&details);
+        bad.exit_code = 1;
+        assert!(checked_build_image_details(&id, bad).is_err());
     }
 
     #[test]
