@@ -329,6 +329,42 @@ class PostVaultLocalConsoleRoboTest {
         verifyNoShareOrFallback()
     }
 
+    @Test fun oldStopCannotCancelANewerRunInTheSameFocusedConsole() {
+        openConsole()
+        start()
+        val stop = activity.getString(R.string.local_console_stop)
+        val staleStop = dialogAction(stop).assertIsDisplayed().assertIsEnabled()
+            .fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        ui.runOnIdle { finish(0,"first fixture result") }
+        settle()
+        marker("first fixture result").assertIsDisplayed()
+
+        val second = approveAction()
+        ui.runOnIdle {
+            second()
+            // Deliver the old action after admission but before recomposition.
+            staleStop()
+        }
+        settle()
+        marker("Waiting for the isolated command").assertIsDisplayed()
+        ui.runOnIdle { staleStop() }
+        settle()
+        marker("Waiting for the isolated command").assertIsDisplayed()
+        marker("Stopped waiting. Cleanup was requested.").assertDoesNotExist()
+        ui.runOnIdle { finish(1,output) }
+        settle()
+        marker(output).assertIsDisplayed()
+
+        start()
+        tapDialog(stop)
+        marker("Stopped waiting. Cleanup was requested.").assertIsDisplayed()
+        ui.runOnIdle { finish(2,staleOutput) }
+        settle()
+        marker(staleOutput).assertDoesNotExist()
+        assertEquals(listOf("id","id","id"),lines)
+        verifyNoShareOrFallback()
+    }
+
     @Test fun losingWindowFocusRouteOrVaultOwnerRejectsLateResults() {
         openConsole()
         val focusedApproval = start()

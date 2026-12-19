@@ -145,9 +145,8 @@ private fun LocalCommandConsole(
             draft.forgetSecret()
             draft.setTextAndPlaceCursorAtEnd(tool.line)
         }
-        fun stop() {
-            if (!eligible()) return
-            val waiting = task ?: return
+        fun stop(waiting: Job) {
+            if (!eligible() || task !== waiting) return
             task = null
             waiting.cancel()
             result = ShellResult(ShellState.Stopped)
@@ -176,7 +175,8 @@ private fun LocalCommandConsole(
         }
 
         val reviewed = review
-        val running = task != null
+        val waiting = task
+        val running = waiting != null
         val valid = validLocalConsoleCommand(draft.text.toString())
         // Keep review and editor in the same Android window; do not lose focus to our own confirmation.
         Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
@@ -193,16 +193,19 @@ private fun LocalCommandConsole(
                             if (!valid && draft.text.isNotEmpty())
                                 Text(s(R.string.local_console_invalid),style = Small,color = Orange)
                         }
-                        BottomActions(s(if (running) R.string.local_console_running else R.string.review),{
-                            val value = draft.text.toString()
-                            if (eligible() && review == null && task == null && validLocalConsoleCommand(value)) {
-                                focus.clearFocus()
-                                keyboard?.hide()
-                                review = LocalLine(value)
-                            }
-                        },s(if (running) R.string.local_console_stop else R.string.local_console_close),
-                            if (running) ::stop else leave,
-                            enabled = focused && valid && !running)
+                        // A queued action from a prior run must never stop the next job.
+                        key(waiting) {
+                            BottomActions(s(if (running) R.string.local_console_running else R.string.review),{
+                                val value = draft.text.toString()
+                                if (eligible() && review == null && task == null && validLocalConsoleCommand(value)) {
+                                    focus.clearFocus()
+                                    keyboard?.hide()
+                                    review = LocalLine(value)
+                                }
+                            },s(if (running) R.string.local_console_stop else R.string.local_console_close),
+                                if (waiting != null) ({ stop(waiting) }) else leave,
+                                enabled = focused && valid && !running)
+                        }
                     }
                 }) {
                 val outcome = result
