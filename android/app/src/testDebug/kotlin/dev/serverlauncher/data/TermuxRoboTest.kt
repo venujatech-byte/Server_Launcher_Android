@@ -232,12 +232,23 @@ internal class TermuxRoboTest : TermuxFixture() {
         val malformed = run(TermuxRequest("echo"))
         deliver(data().apply { putInt("stdout_original_length", 6) })
         assertFalse(malformed.await().successful)
-        val blocked = run(TermuxRequest("echo"))
-        deliver(Bundle().apply { putInt("err", 1); putString("errmsg", "allow-external-apps: PRIVATE") })
-        val error = blocked.await()
-        assertFalse(error.successful)
-        assertTrue(error.message.orEmpty().contains("termux-reload-settings"))
+        val missing = run(TermuxRequest("allow-external-apps"))
+        deliver(refusal().apply {
+            putInt("err", 150)
+            putString("errmsg", "Missing executable: PRIVATE/allow-external-apps")
+        })
+        val error = missing.await()
+        assertFalse(error.successful || error.policyDenied)
+        assertTrue(error.fileMissing)
+        assertTrue(error.message.orEmpty().startsWith("Termux error 150."))
         assertFalse(error.message.orEmpty().contains("PRIVATE"))
+        assertTrue(integration.linked)
+        val blocked = run(TermuxRequest("echo"))
+        deliver(refusal())
+        val denial = blocked.await()
+        assertTrue(denial.policyDenied)
+        assertTrue(denial.message.orEmpty().contains("termux-reload-settings"))
+        assertFalse(integration.linked)
     }
 
     @Test fun confirmedPolicyDenialRetiresOnlyTheActiveLinkWithoutRetry() = runBlocking {

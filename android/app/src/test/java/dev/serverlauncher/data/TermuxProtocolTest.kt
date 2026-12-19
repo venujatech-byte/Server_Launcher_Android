@@ -119,16 +119,21 @@ class TermuxProtocolTest {
         assertFalse(decodeTermuxResult(150, null, "", "", null, "0").fileMissing)
     }
 
-    @Test fun policyFailureIsActionableWithoutLeakingPluginOutput() {
-        val blocked = decodeTermuxResult(1, null, "private", "", "7", "0", "private allow-external-apps trace")
+    @Test fun onlyThePolicyFailureIsDescribedAsBlockedExternalCommands() {
+        val policy = "RunCommandService requires `allow-external-apps` property to be set to `true` in `~/.termux/termux.properties` file."
+        val blocked = decodeTermuxResult(2, null, "", "", "0", "0", policy)
         assertFalse(blocked.successful)
+        assertTrue(blocked.policyDenied)
         assertTrue(blocked.message.orEmpty().contains("termux-reload-settings"))
-        assertFalse(blocked.message.orEmpty().contains("private"))
-        assertEquals("", blocked.stdout)
-        val other = decodeTermuxResult(1, 0, "launcher-ok", "", "11", "0", "private runtime error")
-        assertFalse(other.verifiesLink())
-        assertFalse(other.message.orEmpty().contains("private"))
-        assertFalse(other.message.orEmpty().contains("allow-external-apps"))
+        assertFalse(blocked.message.orEmpty().contains("RunCommandService"))
+        for (code in listOf(1, 2, 150)) {
+            val other = decodeTermuxResult(code, null, "", "", "0", "0", "Missing private executable: allow-external-apps")
+            assertFalse(other.successful || other.policyDenied)
+            assertEquals(code == 150, other.fileMissing)
+            assertTrue(other.message.orEmpty().startsWith("Termux error $code."))
+            assertFalse(other.message.orEmpty().contains("allow-external-apps"))
+            assertFalse(other.message.orEmpty().contains("private"))
+        }
     }
 
     @Test fun commandFailuresKeepBothStreamsButNotAFalseSuccess() {
