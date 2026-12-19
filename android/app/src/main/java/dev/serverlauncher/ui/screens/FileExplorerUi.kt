@@ -366,10 +366,8 @@ private fun FileEntryMenu(entry: RemoteEntry,enabled: Boolean,details: (RemoteEn
 
 @Composable
 internal fun FileExplorerTransfer(task: TransferRow, open: () -> Unit) {
-    val finalizingZip = task.finalizingZip
-    val progress = task.expected?.takeUnless { it == 0uL || finalizingZip }?.let {
-        (task.done.toDouble() / it.toDouble()).toFloat().coerceIn(0f,1f)
-    }
+    val display = task.activeDisplay
+    val progress = display.fraction
     Card(Modifier.padding(top = 8.dp).clickable(role = Role.Button,onClick = open),radius = 14) {
         Row(Modifier.fillMaxWidth().padding(12.dp),horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -381,7 +379,7 @@ internal fun FileExplorerTransfer(task: TransferRow, open: () -> Unit) {
             },Blue,20)
             Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-                    val phase = s(if (finalizingZip) R.string.file_compress_finalizing else task.type.progress)
+                    val phase = s(transferPhaseLabel(task.type,display.phase))
                     Text(s(R.string.explorer_transfer_title,phase,readableOutput(task.name)),
                         Modifier.weight(1f),style = Body,color = Ink,maxLines = 1,overflow = TextOverflow.Ellipsis)
                     if (progress != null) Text(s(R.string.explorer_percent,(progress * 100).toInt()),

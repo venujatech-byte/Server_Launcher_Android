@@ -11,24 +11,24 @@ import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
+import dev.serverlauncher.data.TransferCardPhase
 import dev.serverlauncher.data.readableOutput
 import dev.serverlauncher.ui.kit.*
 import dev.serverlauncher.ui.theme.*
 
+internal fun transferPhaseLabel(type: TransferType, phase: TransferCardPhase): Int = when (phase) {
+    TransferCardPhase.Moving -> type.progress
+    TransferCardPhase.Confirming -> R.string.file_transfer_confirming
+    TransferCardPhase.FinalizingArchive -> R.string.file_compress_finalizing
+    TransferCardPhase.Stopping -> R.string.file_transfer_stopping
+}
+
 @Composable
 internal fun ActiveTransfer(task: TransferRow, cancel: () -> Unit) {
     val total = task.expected
-    val finalizingZip = task.finalizingZip
-    // Receiving the final byte is not proof that the destination acknowledged the operation.
-    val confirming = !finalizingZip && total != null && total > 0uL && task.done == total
-    val progress = total?.takeIf { it > 0uL && task.done < it && !finalizingZip }?.let {
-        (task.done.toDouble() / it.toDouble()).toFloat().coerceIn(0f,.999f)
-    }
-    val phase = s(when {
-        finalizingZip -> R.string.file_compress_finalizing
-        confirming -> R.string.file_transfer_confirming
-        else -> task.type.progress
-    })
+    val display = task.activeDisplay
+    val progress = display.fraction
+    val phase = s(transferPhaseLabel(task.type,display.phase))
     val direction = when (task.type) {
         TransferType.Upload -> s(R.string.file_transfer_direction,s(R.string.phone),s(R.string.file_remote))
         TransferType.Download -> s(R.string.file_transfer_direction,s(R.string.file_remote),s(R.string.phone))
@@ -51,7 +51,7 @@ internal fun ActiveTransfer(task: TransferRow, cancel: () -> Unit) {
         }
         Column(Modifier.padding(start = 16.dp,end = 16.dp,top = 6.dp,bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val speed = task.speed?.takeUnless { finalizingZip || confirming }
+            val speed = task.speed?.takeIf { display.phase == TransferCardPhase.Moving }
             if (progress != null || total == null || speed != null) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -76,7 +76,8 @@ internal fun ActiveTransfer(task: TransferRow, cancel: () -> Unit) {
         }
     }
     Spacer(Modifier.height(14.dp))
-    BottomActions(s(R.string.file_transfer_cancel),cancel,danger = true,icon = R.drawable.ic_x)
+    BottomActions(s(R.string.file_transfer_cancel),cancel,danger = true,icon = R.drawable.ic_x,
+        enabled = display.phase != TransferCardPhase.Stopping)
     Spacer(Modifier.height(14.dp))
     InfoBanner(Tone.Info,s(R.string.file_transfer_keep_open),s(R.string.file_transfer_interrupted),R.drawable.ic_info)
 }

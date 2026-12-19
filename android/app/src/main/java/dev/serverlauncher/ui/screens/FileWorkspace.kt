@@ -25,12 +25,11 @@ internal enum class TransferType(val label: Int, val progress: Int, val icon: In
 internal data class TransferRow(
     val name: String, val type: TransferType, val expected: ULong?,
     val done: ULong = 0uL, val status: ActivityResultCode = ActivityResultCode.Started,
-    val speed: ULong? = null, val skipped: Boolean = false,
+    val speed: ULong? = null, val skipped: Boolean = false, val stopRequested: Boolean = false,
     // Progress copies belong to one item; a same-name successor gets a new identity.
     val item: Any = Any(),
 ) {
-    val finalizingZip get() = type == TransferType.Compress && status == ActivityResultCode.Started &&
-        expected?.let { it > 0uL && done == it } == true
+    val activeDisplay get() = measuredTransferCard(done,expected,type == TransferType.Compress,stopRequested)
 }
 
 private fun DocumentTransfer.row() = TransferRow(if (this is DocumentTransfer.Download) destination.displayName else name,when (this) {
@@ -200,10 +199,14 @@ internal class FileWorkspace(
         else copy(DocumentTransfer.Copy(file.folder,file.entry,review.folder,name))
         return true
     }
-    fun cancel() { pending?.cancel() }
+    fun cancel() {
+        val running = pending?.takeIf { it.isActive } ?: return
+        transfer?.let { transfer = it.copy(stopRequested = true) }
+        running.cancel()
+    }
 
     fun cancelTransfer(shown: TransferRow) {
-        if (!retired && tab == 2 && transfer?.item === shown.item) cancel()
+        if (!retired && tab == 2 && transfer?.let { it.item === shown.item && !it.stopRequested } == true) cancel()
     }
     private fun unlockedTicket() = VaultLease.owners.state.value.id.takeIf(VaultLease::current)
 

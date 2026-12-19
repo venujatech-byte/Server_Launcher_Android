@@ -3,6 +3,7 @@
     <string name="file_transfer_direction">%1$s → %2$s</string>
     <string name="file_transfer_on_host">Destination on the SSH host</string>
     <string name="file_transfer_confirming">Awaiting confirmation</string>
+    <string name="file_transfer_stopping">Stopping…</string>
     <string name="file_transfer_bytes">%1$s transferred</string>
     <string name="file_transfer_bytes_of">%1$s of %2$s</string>
     <string name="file_transfer_cancel">Cancel transfer</string>
