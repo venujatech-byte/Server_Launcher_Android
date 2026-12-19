@@ -81,6 +81,7 @@ pub(crate) enum Controls {
 
 pub(crate) enum Input {
     Click { x: u16, y: u16, button: u8 },
+    MovePointer { x: u16, y: u16 },
     Press(u32),
     SwitchWindows,
     TerminalShortcut,
@@ -394,6 +395,14 @@ impl DesktopViewer {
             return Err(Failed);
         }
         self.send_input(Input::Click { x, y, button }).await
+    }
+
+    /// Move only: no buttons, wheel, keyboard event, or fallbacks.
+    pub async fn move_pointer(self: Arc<Self>, x: u16, y: u16) -> Result<()> {
+        if x >= self.width() || y >= self.height() {
+            return Err(Failed);
+        }
+        self.send_input(Input::MovePointer { x, y }).await
     }
 
     pub async fn press(self: Arc<Self>, keysym: u32) -> Result<()> {

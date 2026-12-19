@@ -227,6 +227,10 @@ fn input_uses_one_paired_message_and_rejects_unknown_keys() {
             Event::KeyboardEvent(Key::RELEASE, 0x1d),
         ]
     );
+    assert!(
+        matches!(events(Input::MovePointer { x: 7, y: 2 }).input_events(), [Event::MouseEvent(m)]
+        if m.flags == Mouse::MOVE && m.x_position == 7 && m.y_position == 2 && m.number_of_wheel_rotation_units == 0)
+    );
     let mouse = |button| events(Input::Click { x: 7, y: 2, button });
     assert!(
         matches!(mouse(3).input_events(), [Event::MouseEvent(m), Event::MouseEvent(d), Event::MouseEvent(u)]
@@ -294,6 +298,9 @@ async fn actual_bitmap_decode_preserves_stride_colour_and_input_during_a_pending
         expected.extend(input::encode(Input::SwitchWindows).unwrap());
         viewer.clone().send_terminal_shortcut().await.unwrap();
         expected.extend(input::encode(Input::TerminalShortcut).unwrap());
+        assert!(viewer.clone().move_pointer(8, 0).await.is_err());
+        viewer.clone().move_pointer(7, 2).await.unwrap();
+        expected.extend(input::encode(Input::MovePointer { x: 7, y: 2 }).unwrap());
         let mut recv = vec![0; expected.len()];
         peer.read_exact(&mut recv).await.unwrap();
         assert_eq!(recv, expected);
@@ -317,6 +324,10 @@ async fn view_only_idle_partial_and_retirement_never_send_input() {
     let (viewer, mut peer, retire) = viewer(false);
     assert!(matches!(
         viewer.clone().click(0, 0, 1).await,
+        Err(Permission)
+    ));
+    assert!(matches!(
+        viewer.clone().move_pointer(0, 0).await,
         Err(Permission)
     ));
     assert!(matches!(viewer.clone().press(65).await, Err(Permission)));

@@ -251,7 +251,12 @@ internal class ViewerRun(
         }
     }
 
-    fun click(x: UShort, y: UShort, button: UByte) { send { this.click(x,y,button) } }
+    fun click(x: UShort, y: UShort, button: UByte) = send { this.click(x,y,button) } != null
+
+    fun movePointer(display: ViewerFrame, point: ViewerPointerPoint): Boolean {
+        if (frame !== display || point.x.toInt() >= display.width || point.y.toInt() >= display.height) return false
+        return send { this.movePointer(point.x,point.y) } != null
+    }
     fun key(symbol: UInt) { send { press(symbol) } }
 
     fun switchWindows(display: ViewerFrame) {

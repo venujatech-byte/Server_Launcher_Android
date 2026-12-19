@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -70,24 +71,29 @@ internal fun ColumnScope.ViewerDisplay(
     val scroll = remember(run,frame,view,lifecycle,zoom) { ViewerScroll(frame) }
     var basicVisit by remember(scroll,view) { mutableStateOf(ViewerBasicInputVisit()) }
     val admittedVisit = basicVisit
+    val motion = remember(run,frame) { ViewerTrackpadMotion(frame.width,frame.height) }
+    var trackpadOpen by remember(run,frame) { mutableStateOf(false) }
+    var requestedPoint by remember(run,frame) { mutableStateOf<ViewerPointerPoint?>(null) }
     fun retireBasicVisit() {
         basicVisit.retire()
+        motion.end()
+        requestedPoint = null
         basicVisit = ViewerBasicInputVisit()
     }
     // Ordinary taps/keys can still help a user copy text remotely while an
     // approved clipboard request waits. They never outlive the current canvas focus.
-    fun basicInputAllowed() = admittedVisit.admits {
-        activeCanvas() && run.interactive && !run.inputBusy && keyReview == null && !typing && clip?.showing != true &&
+    fun foregroundControl() = admittedVisit.admits {
+        activeCanvas() && run.interactive && keyReview == null && !typing && clip?.showing != true &&
             images?.reviewing != true && images?.bitmap == null && view.isAttachedToWindow &&
             view.hasWindowFocus() && window.isWindowFocused &&
             lifecycle.currentState == Lifecycle.State.RESUMED && run.owns(frame)
     }
+    fun basicInputAllowed() = !trackpadOpen && !run.inputBusy && foregroundControl()
+    fun padAllowed() = trackpadOpen && foregroundControl() && clip?.busy != true && images?.busy != true
     val blocked by rememberUpdatedState(transferring)
-    fun keysAllowed() = activeCanvas() && run.interactive && !typing && !run.inputBusy && run.owns(frame) &&
-        clip?.busy != true && clip?.showing != true && images?.busy != true && images?.reviewing != true &&
-        images?.bitmap == null && view.hasWindowFocus() && lifecycle.currentState == Lifecycle.State.RESUMED
-    fun wheelAllowed() = activeCanvas() && run.interactive && !blocked && !run.inputBusy && view.hasWindowFocus() &&
-        lifecycle.currentState == Lifecycle.State.RESUMED && run.owns(frame)
+    fun keysAllowed() = !trackpadOpen && !run.inputBusy && foregroundControl() &&
+        clip?.busy != true && images?.busy != true
+    fun wheelAllowed() = !trackpadOpen && !blocked && !run.inputBusy && foregroundControl()
     if (run.interactive) {
         DisposableEffect(scroll,view) {
             val observer = view.viewTreeObserver
@@ -95,12 +101,15 @@ internal fun ColumnScope.ViewerDisplay(
                 if (!focused) {
                     retireBasicVisit()
                     scroll.clear()
+                    trackpadOpen = false
                     keyReview = null
                 }
             }
             observer.addOnWindowFocusChangeListener(listener)
             onDispose {
                 basicVisit.retire()
+                motion.end()
+                trackpadOpen = false
                 keyReview = null
                 scroll.clear()
                 if (observer.isAlive) observer.removeOnWindowFocusChangeListener(listener)
@@ -131,12 +140,16 @@ internal fun ColumnScope.ViewerDisplay(
         val mode = s(if (run.interactive) R.string.vnc_control else R.string.vnc_view_only)
         Text(s(R.string.vnc_resolution,mode,frame.width,frame.height),
             Modifier.weight(1f),style = Small,color = if (run.interactive) Orange else Green)
-        if (review != null) TextButton(review,enabled = !transferring) { Text(s(R.string.png_review)) }
-        TextButton({ scroll.clear(); zoom = if (zoom == 4) 1 else zoom * 2 }) {
+        if (review != null) TextButton({ if (!trackpadOpen) review() },enabled = !trackpadOpen && !transferring) {
+            Text(s(R.string.png_review))
+        }
+        TextButton({
+            if (!trackpadOpen) { scroll.clear(); zoom = if (zoom == 4) 1 else zoom * 2 }
+        },enabled = !trackpadOpen) {
             Text(if (zoom == 4) s(R.string.vnc_fit) else s(R.string.vnc_zoom,zoom * 2))
         }
         if (expand != null) TextButton({
-            if (activeCanvas() && !run.inputBusy && !typing && !transferring &&
+            if (!trackpadOpen && activeCanvas() && !run.inputBusy && !typing && !transferring &&
                 clip?.showing != true && images?.reviewing != true && images?.bitmap == null &&
                 keyReview == null && view.isAttachedToWindow && view.hasWindowFocus() &&
                 window.isWindowFocused && lifecycle.currentState == Lifecycle.State.RESUMED && run.owns(frame)) {
@@ -144,7 +157,7 @@ internal fun ColumnScope.ViewerDisplay(
                 scroll.clear()
                 expand()
             }
-        },enabled = !run.inputBusy && window.isWindowFocused && !transferring) {
+        },enabled = !trackpadOpen && !run.inputBusy && window.isWindowFocused && !transferring) {
             Text(s(R.string.viewer_expand_display))
         }
     }
@@ -158,7 +171,7 @@ internal fun ColumnScope.ViewerDisplay(
             Box(Modifier.fillMaxSize().horizontalScroll(horizontal).verticalScroll(vertical),
                 contentAlignment = Alignment.Center) {
                 val choosing = scroll.choosing
-                val pointer = if (!run.interactive || !window.isWindowFocused) Modifier else Modifier
+                val pointer = if (!run.interactive || !window.isWindowFocused || trackpadOpen) Modifier else Modifier
                     .onGloballyPositioned { scroll.layout(it.size,it.positionInWindow()) }
                     .pointerInput(run,frame,scroll,choosing,admittedVisit) {
                         fun at(point: Offset, button: UByte) {
@@ -170,15 +183,28 @@ internal fun ColumnScope.ViewerDisplay(
                             if (choosing || scroll.choosing) {
                                 if (choosing && button.toInt() == 1 && wheelAllowed())
                                     scroll.place(x,y,size,horizontal.value,vertical.value)
-                            } else run.click(x,y,button)
+                            } else if (run.click(x,y,button)) motion.aim(ViewerPointerPoint(x,y))
                         }
                         detectTapGestures(onTap = { at(it,1u) },onLongPress = { at(it,3u) })
                     }
-                ViewerFramebuffer(frame,label,Modifier.size(with(density) { w.toDp() },with(density) { h.toDp() }),pointer)
+                ViewerFramebuffer(frame,label,Modifier.size(with(density) { w.toDp() },with(density) { h.toDp() }),
+                    pointer,requestedPoint.takeIf { trackpadOpen })
             }
         }
         if (scroll.choosing) Text(s(R.string.viewer_scroll_hint),Modifier.align(Alignment.TopCenter)
             .padding(6.dp).background(Background).padding(6.dp),style = Small,color = Ink)
+    }
+    if (run.interactive && trackpadOpen) {
+        TextButton({
+            if (admittedVisit.admits { trackpadOpen }) {
+                retireBasicVisit()
+                trackpadOpen = false
+            }
+        }) { Text(s(R.string.viewer_trackpad_close)) }
+        ViewerTrackpad(motion,admittedVisit,::padAllowed,{ point ->
+            padAllowed() && run.movePointer(frame,point)
+        }) { point -> if (padAllowed()) requestedPoint = point }
+        return
     }
     if (run.interactive) {
         val notice = images?.message?.takeIf { it != 0 } ?: clip?.message ?: 0
@@ -186,6 +212,16 @@ internal fun ColumnScope.ViewerDisplay(
         else Row(verticalAlignment = Alignment.CenterVertically) {
             Text(s(if (notice == 0) R.string.vnc_input_hint else notice),Modifier.weight(1f),style = Body,
                 color = if (notice == 0) Muted else Ink)
+            TextButton({
+                if (foregroundControl() && !trackpadOpen && !run.inputBusy &&
+                    clip?.busy != true && images?.busy != true) {
+                    retireBasicVisit()
+                    scroll.clear()
+                    trackpadOpen = true
+                }
+            },enabled = window.isWindowFocused && !transferring && !run.inputBusy) {
+                Text(s(R.string.viewer_trackpad))
+            }
             TextButton({
                 if (keyReview == null && keysAllowed()) {
                     retireBasicVisit()
@@ -198,13 +234,17 @@ internal fun ColumnScope.ViewerDisplay(
             }
         }
         Row(Modifier.horizontalScroll(rememberScrollState())) {
-            if (clip != null) TextButton({ images?.discard(); clip.open() },enabled = !run.inputBusy && !transferring) {
+            if (clip != null) TextButton({
+                if (!trackpadOpen) { images?.discard(); clip.open() }
+            },enabled = !run.inputBusy && !transferring) {
                 Text(s(R.string.clip_button))
             }
-            if (images != null) TextButton({ clip?.discard(); images.openReview() },enabled = !run.inputBusy && !transferring) {
+            if (images != null) TextButton({
+                if (!trackpadOpen) { clip?.discard(); images.openReview() }
+            },enabled = !run.inputBusy && !transferring) {
                 Text(s(R.string.rdp_image_button))
             }
-            if (run.typingAvailable) TextButton({ if (activeCanvas()) typing = true },enabled = !run.inputBusy && !transferring) {
+            if (run.typingAvailable) TextButton({ if (!trackpadOpen && activeCanvas()) typing = true },enabled = !run.inputBusy && !transferring) {
                 Text(s(R.string.viewer_type))
             }
             for ((label,key) in keys) TextButton({ if (basicInputAllowed()) run.key(key) },
@@ -240,9 +280,19 @@ internal fun ColumnScope.ExpandedViewerDisplay(frame: ViewerFrame, label: String
 }
 
 @Composable
-private fun ViewerFramebuffer(frame: ViewerFrame, label: String, bounds: Modifier, pointer: Modifier = Modifier) {
+private fun ViewerFramebuffer(
+    frame: ViewerFrame, label: String, bounds: Modifier, pointer: Modifier = Modifier, requested: ViewerPointerPoint? = null,
+) {
     Canvas(bounds.semantics { contentDescription = label }.then(pointer)) {
-        if (frame.revision != 0) drawImage(frame.image,
-            dstSize = IntSize(size.width.roundToInt(),size.height.roundToInt()))
+        if (frame.revision != 0) {
+            drawImage(frame.image,dstSize = IntSize(size.width.roundToInt(),size.height.roundToInt()))
+            // A local guide to the last requested position, not a server cursor acknowledgement.
+            if (requested != null) clipRect {
+                val point = Offset((requested.x.toFloat() + 0.5f) * size.width / frame.width,
+                    (requested.y.toFloat() + 0.5f) * size.height / frame.height)
+                drawCircle(Color.Black,5.dp.toPx(),point)
+                drawCircle(Color.White,3.dp.toPx(),point)
+            }
+        }
     }
 }

@@ -206,6 +206,11 @@ impl Input {
                 let [c, d] = y.to_be_bytes();
                 vec![5, 1 << (button - 1), a, b, c, d, 5, 0, a, b, c, d]
             }
+            Self::MovePointer { x, y } => {
+                let [a, b] = x.to_be_bytes();
+                let [c, d] = y.to_be_bytes();
+                vec![5, 0, a, b, c, d]
+            }
             Self::Press(keysym) => key(keysym).to_vec(),
             Self::SwitchWindows => vec![
                 4, 1, 0, 0, 0, 0, 0xff, 0xe9, // Left Alt make.

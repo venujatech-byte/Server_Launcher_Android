@@ -39,6 +39,12 @@ pub(super) fn encode(input: Input) -> Result<Vec<u8>> {
                 _ => return Err(Failed),
             }
         }
+        Input::MovePointer { x, y } => vec![Event::MouseEvent(MousePdu {
+            flags: Mouse::MOVE,
+            x_position: x,
+            y_position: y,
+            number_of_wheel_rotation_units: 0,
+        })],
         Input::SwitchWindows => vec![
             Event::KeyboardEvent(Key::empty(), 0x38),
             Event::KeyboardEvent(Key::empty(), 0x0f),
