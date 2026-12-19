@@ -32,12 +32,13 @@ internal fun fileSize(size: ULong?): String =
 
 /** Marks are display-only and disappear when this exact listing visit is retired. */
 private class FileMarks {
-    private class Visit(val directory: RemoteDirectory,val ticket: Long)
+    class Visit(val directory: RemoteDirectory,val ticket: Long)
     private var visit by mutableStateOf<Visit?>(null)
     private val entries = mutableStateMapOf<String,RemoteEntry>()
-    fun active(directory: RemoteDirectory,ticket: Long) = visit?.let {
+    fun activeVisit(directory: RemoteDirectory,ticket: Long) = visit?.takeIf {
         it.directory === directory && it.ticket == ticket
-    } == true
+    }
+    fun active(directory: RemoteDirectory,ticket: Long) = activeVisit(directory,ticket) != null
     fun count(directory: RemoteDirectory,ticket: Long): Int? = entries.size.takeIf { active(directory,ticket) }
     fun names(directory: RemoteDirectory,ticket: Long): Set<String> =
         if (active(directory,ticket)) entries.keys else emptySet()
@@ -49,6 +50,10 @@ private class FileMarks {
     }
     fun toggle(entry: RemoteEntry) {
         if (entries.remove(entry.name) == null) entries[entry.name] = entry
+    }
+    fun markShown(shownVisit: Visit,shownRows: List<RemoteEntry>) {
+        if (visit !== shownVisit) return
+        shownRows.forEach { entries[it.name] = it }
     }
     fun retireOtherTicket(ticket: Long) { if (visit?.ticket != ticket) clear() }
     fun clear() { visit = null; entries.clear() }
@@ -244,12 +249,16 @@ internal fun ColumnScope.RemoteFiles(
     }
     Spacer(Modifier.height(8.dp))
     key(owner,folder.path) {
+        val shownVisit = marks.activeVisit(folder,ticket)
         FileExplorerFilters(sort,ascending,hidden,grid,count,focused && !state.busy,
             { option -> if (sort != option) { sort = option; ascending = true } },
             { ascending = !ascending },{ marks.clear(); hidden = !hidden },{ grid = !grid },
-            if (canSelect()) ({
+            select = if (canSelect()) ({
                 if (marks.active(folder,ticket)) marks.clear()
                 else if (canSelect()) marks.start(folder,ticket)
+            }) else null,
+            selectShown = if (shownVisit != null && count != null && count < rows.size) ({
+                if (canSelect()) marks.markShown(shownVisit,rows)
             }) else null)
     }
     val clipboard = if (focused && !state.busy) state.preparePaste(owner) else null

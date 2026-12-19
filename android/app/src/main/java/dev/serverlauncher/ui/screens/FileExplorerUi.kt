@@ -170,11 +170,12 @@ internal fun FileExplorerToolbar(can: (ExplorerAction) -> Boolean,activate: (Exp
 @Composable
 internal fun FileExplorerFilters(
     sort: ExplorerSort, ascending: Boolean, hidden: Boolean, grid: Boolean, count: Int?, enabled: Boolean,
-    sortBy: (ExplorerSort) -> Unit, reverse: () -> Unit, showHidden: () -> Unit, changeView: () -> Unit, select: (() -> Unit)?,
+    sortBy: (ExplorerSort) -> Unit, reverse: () -> Unit, showHidden: () -> Unit, changeView: () -> Unit,
+    select: (() -> Unit)?, selectShown: (() -> Unit)?,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val open = expanded && enabled
-    LaunchedEffect(enabled) { if (!enabled) expanded = false }
+    val open = expanded && enabled && count == null
+    LaunchedEffect(enabled,count != null) { if (!enabled || count != null) expanded = false }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { expanded = false }
     BackHandler(enabled = open) { expanded = false }
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(SurfaceColor),
@@ -204,7 +205,13 @@ internal fun FileExplorerFilters(
             }
         } else {
             Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment = Alignment.CenterVertically) {
+                if (count != null) {
+                    Box(Modifier.weight(1f).padding(start = 4.dp)) {
+                        TextButton({ selectShown?.invoke() },enabled = enabled && selectShown != null) {
+                            Text(s(R.string.explorer_select_shown),style = Body,maxLines = 1,overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                } else Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment = Alignment.CenterVertically) {
                     TextButton({ expanded = true },enabled = enabled,contentPadding = PaddingValues(horizontal = 8.dp)) {
                         Text(s(if (ascending) R.string.explorer_ascending else R.string.explorer_descending,s(sort.label)),
                             style = Body,color = Ink)

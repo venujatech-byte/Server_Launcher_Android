@@ -27,6 +27,7 @@
     <string name="explorer_grid">Show grid</string>
     <string name="explorer_list">Show list</string>
     <string name="explorer_select">Select</string>
+    <string name="explorer_select_shown">Select all shown</string>
     <string name="explorer_long_press_select">Select this item</string>
     <string name="explorer_done">Done</string>
     <string name="explorer_selected_count">%1$d selected</string>

@@ -125,6 +125,7 @@ class SftpFolderHistoryRoboTest {
                 "/srv/demo/inside" -> RemoteDirectory(path,listOf(
                     RemoteEntry("inside-" + requests.count { it == path },EntryKind.FILE,12uL,null,null,null,null),
                     RemoteEntry("tiny.txt",EntryKind.FILE,1uL,null,null,null,null),
+                    RemoteEntry(".tiny-hidden",EntryKind.FILE,1uL,null,null,null,null),
                 ),false)
                 "/srv/demo" -> {
                     val held = slow
@@ -254,16 +255,46 @@ class SftpFolderHistoryRoboTest {
             action("inside-1").assertIsSelected()
             selectedCount(1).assertIsDisplayed()
             edge(R.string.explorer_copy).assertIsEnabled()
-            click(action("tiny.txt"))
+            val select = action(activity.getString(R.string.explorer_select))
+            val selectShown = action(activity.getString(R.string.explorer_select_shown))
+            val previousSelectShown = requireNotNull(selectShown.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+            click(selectShown)
             selectedCount(2).assertIsDisplayed()
+            selectShown.assertIsNotEnabled()
+            action("tiny.txt").assertIsSelected()
+            ui.onNodeWithText(".tiny-hidden").assertDoesNotExist()
             edge(R.string.explorer_copy).assertIsNotEnabled()
+            edge(R.string.explorer_cut).assertIsNotEnabled()
+            edge(R.string.explorer_rename).assertIsNotEnabled()
             ui.onAllNodes(isDialog()).assertCountEquals(0)
             systemBack()
             done.assertDoesNotExist()
+            selectShown.assertDoesNotExist()
             selectedCount(2).assertDoesNotExist()
             edge(R.string.explorer_paste).assertIsNotEnabled()
-            assertEquals(listOf("","/srv/demo/inside"),peer.requests)
+
+            click(select)
+            ui.runOnIdle { previousSelectShown() }
+            settle()
+            selectedCount(0).assertIsDisplayed()
+            click(done)
+
+            val search = ui.onNode(hasSetTextAction())
+            search.performTextReplacement("tiny")
+            settle()
+            click(select)
+            click(selectShown)
+            action("tiny.txt").assertIsSelected()
+            selectedCount(1).assertIsDisplayed()
+            ui.onNodeWithText("inside-1").assertDoesNotExist()
+            ui.onNodeWithText(".tiny-hidden").assertDoesNotExist()
             click(edge(R.string.explorer_list))
+            action("tiny.txt").assertIsSelected()
+            search.performTextClearance()
+            settle()
+            done.assertDoesNotExist()
+            action("inside-1").assertIsDisplayed()
+            assertEquals(listOf("","/srv/demo/inside"),peer.requests)
             forward.assertIsNotEnabled()
 
             fun sortLabel(label: Int, ascending: Boolean) =
