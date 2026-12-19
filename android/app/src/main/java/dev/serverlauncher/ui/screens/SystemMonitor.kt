@@ -146,6 +146,7 @@ internal class MonitorObservation(firstRead: Boolean) {
     var snapshot by mutableStateOf<MonitorSnapshot?>(null)
     var chart by mutableStateOf(MonitorLine(""))
     var temperature by mutableStateOf(TemperatureDetails())
+    var traffic by mutableStateOf(NetworkTrafficDetails())
     var busy by mutableStateOf(firstRead)
     var updated by mutableStateOf("")
     var seconds by mutableIntStateOf(0)
@@ -187,6 +188,7 @@ internal fun observeMonitor(local: Boolean, session: Session?, page: MonitorPage
                 if (!owns() || version != state.revision) throw CancellationException()
                 state.snapshot = result
                 if (page == MonitorPage.Temperature) state.temperature = state.temperature.observe(result.rows)
+                else if (page == MonitorPage.Traffic && !local) state.traffic = state.traffic.observe(result.rows)
                 else if (page != MonitorPage.Sensors || local)
                     state.chart = result.highlights.firstOrNull()?.let(state.chart::append) ?: MonitorLine("")
                 state.updated = DateFormat.getTimeFormat(context).format(Date())
@@ -199,6 +201,7 @@ internal fun observeMonitor(local: Boolean, session: Session?, page: MonitorPage
                 state.snapshot = null
                 state.chart = MonitorLine("")
                 state.temperature = state.temperature.unavailable()
+                state.traffic = state.traffic.unavailable()
                 state.updated = ""
                 state.error = when {
                     page.processDetail -> R.string.monitor_process_error
@@ -243,7 +246,9 @@ private fun MonitorPanel(
     val alerts = filters.alertsOnly
     val thermalPage = page == MonitorPage.Temperature
     val thermal = state.temperature
-    val visible = if (thermalPage) emptyList() else key(state,rows,query,sort,alerts) {
+    val trafficPage = page == MonitorPage.Traffic
+    val traffic = state.traffic
+    val visible = if (thermalPage || trafficPage) emptyList() else key(state,rows,query,sort,alerts) {
         produceState(emptyList<PanelRow>()) {
             value = withContext(Dispatchers.Default) { filterMonitor(page,rows,query,sort,alerts) }
         }.value
@@ -310,6 +315,9 @@ private fun MonitorPanel(
                 item { MonitorUsageCard(page == MonitorPage.Cpu,readings,state.chart) }
             } else if (thermalPage) item {
                 TemperatureHero(thermal,waiting = state.busy && snapshot == null && state.error == 0)
+            } else if (trafficPage) item {
+                if (local) AppTrafficTotals(rows)
+                else NetworkTrafficHero(traffic,waiting = state.busy && snapshot == null && state.error == 0)
             } else if (!top && readings.isNotEmpty()) item { MonitorHighlights(readings,state.chart) }
             if (dashboard) {
                 item {
@@ -356,11 +364,19 @@ private fun MonitorPanel(
                 if (thermal.fans.isNotEmpty()) item { SectionHeader(s(R.string.monitor_temperature_fans)) }
                 items(thermal.fans,key = { "fan:" + it.source.id }) { reading -> TemperatureFanRow(reading) }
             }
-            if (!thermalPage && state.snapshot != null && rows.isEmpty() && readings.isEmpty()) item {
+            if (trafficPage && !local && traffic.interfaces.isNotEmpty()) {
+                item { SectionHeader(s(R.string.monitor_traffic_interfaces)) }
+                items(traffic.interfaces,key = { "interface:" + it.name }) { value ->
+                    NetworkInterfaceRow(value,selected = value.name == traffic.selectedName,enabled = active) {
+                        if (current() && state.traffic === traffic) state.traffic = traffic.select(value.name)
+                    }
+                }
+            }
+            if (!thermalPage && !trafficPage && state.snapshot != null && rows.isEmpty() && readings.isEmpty()) item {
                 val detail = if (page == MonitorPage.WholeDisks) R.string.monitor_whole_disks_empty else R.string.monitor_no_data
                 InfoBanner(Tone.Quiet, s(R.string.monitor_empty), s(detail), R.drawable.ic_info)
             }
-            if (!thermalPage && rows.isNotEmpty()) {
+            if (!thermalPage && !trafficPage && rows.isNotEmpty()) {
                 if (!top && (page.processList || page == MonitorPage.Journal)) item {
                     if (page.processList) SegmentedTabs(
                         listOf(s(R.string.monitor_cpu), s(R.string.memory), s(R.string.monitor_pid)),

@@ -23,6 +23,14 @@
     <string name="monitor_whole_disks_unavailable">The host did not provide readable whole-disk metadata.</string>
     <string name="monitor_wifi">Wi-Fi</string>
     <string name="monitor_data">Data usage</string>
+    <string name="monitor_traffic_interface">Selected interface</string>
+    <string name="monitor_traffic_interfaces">Reported interfaces</string>
+    <string name="monitor_traffic_download">Download rate</string>
+    <string name="monitor_traffic_upload">Upload rate</string>
+    <string name="monitor_traffic_interface_amounts">Received %1$s · Sent %2$s</string>
+    <string name="monitor_traffic_rate_history">Download · %1$d recent samples · peak %2$s</string>
+    <string name="monitor_traffic_rate_missing">No comparable rate sample. Interface totals are still reported.</string>
+    <string name="monitor_traffic_pick_other">This interface did not report a reading. Select another interface below.</string>
     <string name="monitor_power">Power</string>
     <string name="monitor_bluetooth">Bluetooth</string>
     <string name="monitor_temp">Temperature</string>

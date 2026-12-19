@@ -373,7 +373,7 @@ class PostVaultSensorsRoboTest {
                 assertEquals("",target)
                 reads += panel.name
                 return when (panel) {
-                    RemotePanel.NETWORK_IO -> listOf(PanelRow("eth0","eth0","10 B received","4 B sent",""))
+                    RemotePanel.NETWORK_IO -> listOf(PanelRow("eth0","eth0","↓ 10 B · ↑ 4 B","↓ 2 B/s · ↑ 1 B/s",""))
                     RemotePanel.BATTERY -> listOf(PanelRow("BAT0","BAT0","86%","12.50 W","Discharging"))
                     RemotePanel.TEMPERATURES -> listOf(PanelRow("cpu_temp","cpu_temp","52.0 °C","/sys/sensor",""))
                     else -> error("Unexpected panel")
@@ -428,6 +428,59 @@ class PostVaultSensorsRoboTest {
                 heading.assertIsDisplayed()
                 back()
             }
+        }
+    }
+
+    @Test fun dataUsageShowsOnlySelectedInterfaceRatesAndRealBoundedObservedSamples() {
+        val reads = AtomicInteger()
+        val peer = object : Peer() {
+            override suspend fun monitor(source: MonitorSource,target: String): List<PanelRow> {
+                assertEquals(MonitorSource.HIGHLIGHTS,source)
+                assertEquals("",target)
+                return sample("24.0%","39.0%")
+            }
+            override suspend fun panel(panel: RemotePanel,target: String): List<PanelRow> {
+                assertEquals(RemotePanel.NETWORK_IO,panel)
+                assertEquals("",target)
+                val tunnel = PanelRow("tun0","tun0","↓ 512 B · ↑ 128 B","Rate unavailable","")
+                return when (reads.incrementAndGet()) {
+                    1 -> listOf(PanelRow("eth0","eth0","↓ 2.0 KiB · ↑ 612 B","↓ 1.0 KiB/s · ↑ 256 B/s",""),tunnel)
+                    2 -> listOf(tunnel,PanelRow("eth0","eth0","↓ 4.0 KiB · ↑ 740 B","↓ 2.0 KiB/s · ↑ 128 B/s",""))
+                    3 -> listOf(tunnel)
+                    else -> error("Unexpected Data usage read")
+                }
+            }
+        }
+        Scene(peer).use { scene ->
+            scene.waitFor("24.0%")
+            scene.click(scene.text(R.string.monitor_data_tile))
+            scene.waitFor("1.0 KiB/s")
+            scene.waitFor("256 B/s")
+            val list = ui.onNode(hasScrollToIndexAction())
+            val caption = scene.activity.getString(R.string.monitor_traffic_rate_history,2,"2.0 KiB/s")
+            fun select(name: String) = hasText(name) and SemanticsMatcher.expectValue(SemanticsProperties.Role,Role.RadioButton)
+            fun refresh(expected: Int) {
+                ui.onNodeWithContentDescription(scene.text(R.string.refresh)).assertIsEnabled().performClick()
+                ui.waitUntil(5_000) { reads.get() == expected }
+                scene.settle()
+            }
+            ui.onNodeWithText(caption).assertDoesNotExist()
+            refresh(2)
+            list.performScrollToNode(hasText(caption))
+            scene.waitFor(caption)
+            list.performScrollToNode(select("tun0"))
+            ui.onNode(select("tun0")).performClick().assertIsSelected()
+            scene.settle()
+            val unavailable = scene.text(R.string.monitor_traffic_rate_missing)
+            list.performScrollToNode(hasText(unavailable))
+            scene.waitFor(unavailable)
+            ui.onNodeWithText(caption).assertDoesNotExist()
+            list.performScrollToNode(hasText("512 B"))
+            scene.waitFor("512 B")
+            refresh(3)
+            list.performScrollToNode(hasText(unavailable))
+            scene.waitFor(unavailable)
+            assertEquals(3,reads.get())
         }
     }
 
