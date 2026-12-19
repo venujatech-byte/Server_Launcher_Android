@@ -2,4 +2,20 @@
     <string name="project_http_preview">Private HTTP preview</string>
     <string name="project_http_target">Review GET / on host loopback · port %1$d</string>
     <string name="project_http_notice">Confirm this is your HTTP service. Even a managed project does not prove who owns the port. Runs curl on the verified SSH host once, without credentials or redirects. Text only, up to 64 KiB. The exit code belongs to curl, not the app.</string>
+    <string name="project_http_loopback">Host loopback · port %1$d</string>
+    <string name="project_http_private">Private</string>
+    <string name="project_http_snapshot">Response snapshot</string>
+    <string name="project_http_status">HTTP %1$d</string>
+    <string name="project_http_unconfirmed">No response confirmed</string>
+    <string name="project_http_empty">The response body is empty.</string>
+    <string name="project_http_body">Response body · plain text</string>
+    <string name="project_http_scope_title">One reviewed SSH request</string>
+    <string name="project_http_scope_detail">Read from host loopback over verified SSH. No browser or active tunnel.</string>
+    <string name="project_http_limit">The response exceeded the 64 KiB preview limit.</string>
+    <string name="project_http_timeout">The HTTP request timed out. The host may have received it.</string>
+    <string name="project_http_tools">The host needs Bash, head and curl 7.76 or newer.</string>
+    <string name="project_http_transfer">The host could not finish the response.</string>
+    <string name="project_http_not_text">Not a UTF-8 text response.</string>
+    <string name="project_http_missing_status">No complete HTTP response. Check the project and host tools.</string>
+    <string name="project_http_redirect">Redirects are not followed.</string>
 </resources>
