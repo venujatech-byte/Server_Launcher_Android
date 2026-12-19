@@ -41,7 +41,7 @@ const POWER: &str = r#"for device in /sys/class/power_supply/*; do
     read -r capacity < "$device/capacity" || continue
     read -r status < "$device/status" || continue
     printf '%s\t%s\t%s' "${device##*/}" "$capacity" "$status"
-    for key in power_now voltage_now cycle_count energy_full energy_full_design; do
+    for key in power_now voltage_now cycle_count energy_full energy_full_design charge_full charge_full_design; do
         [ -r "$device/$key" ] && read -r n < "$device/$key" || continue
         printf '\t%s=%s' "$key" "$n"
     done
@@ -178,7 +178,6 @@ pub(super) fn temperature(line: &str) -> Option<(&str, &str, i32)> {
 fn power_detail<'a>(status: &str, fields: impl Iterator<Item = &'a str>) -> String {
     let fields: Vec<_> = fields.filter_map(|f| f.split_once('=')).collect();
     let mut details = Vec::new();
-    let (mut full, mut design) = (None, None);
     for &(key, value) in &fields {
         let Ok(value) = value.parse::<u64>() else {
             continue;
@@ -188,22 +187,33 @@ fn power_detail<'a>(status: &str, fields: impl Iterator<Item = &'a str>) -> Stri
             "voltage_now" if value > 0 => details.push(format!("{:.2} V", value as f64 / 1e6)),
             // Generic sysfs-class-power ABI: zero means cycle count information is absent.
             "cycle_count" if value > 0 => details.push(format!("{value} cycles")),
-            "energy_full" if value > 0 => full = Some(value),
-            "energy_full_design" if value > 0 => design = Some(value),
             _ => {}
         }
-    }
-    if let (Some(full), Some(design)) = (full, design) {
-        details.push(format!(
-            "Full/design {:.1}%",
-            100.0 * full as f64 / design as f64
-        ));
     }
     let single = |key| {
         let mut matches = fields.iter().filter_map(|&(k, v)| (k == key).then_some(v));
         let value = matches.next()?;
         matches.next().is_none().then_some(value)
     };
+    // Drivers may report either pair (µWh or µAh). Do not convert between the
+    // two or combine fields from different measures; preserve a valid >100%.
+    let pair = |full, design| {
+        let positive = |key| {
+            let text = single(key)?;
+            text.parse::<u64>()
+                .ok()
+                .filter(|n| *n > 0 && n.to_string() == text)
+        };
+        Some((positive(full)?, positive(design)?))
+    };
+    if let Some((full, design)) = pair("energy_full", "energy_full_design")
+        .or_else(|| pair("charge_full", "charge_full_design"))
+    {
+        details.push(format!(
+            "Full/design {:.1}%",
+            100.0 * full as f64 / design as f64
+        ));
+    }
     // This is a driver-averaged time in seconds, not an estimate derived from watts.
     // https://docs.kernel.org/power/power_supply_class.html
     if status == "Discharging"
@@ -415,6 +425,34 @@ mod tests {
         assert!(missing.detail.is_empty());
         assert!(parse(Journal, &"{}\n".repeat(301)).is_err());
         assert!(parse(Cpu, &"x\t1\n".repeat(16_385)).is_err());
+    }
+
+    #[test]
+    fn design_capacity_uses_one_positive_pair_from_one_supply() {
+        let detail = |line: &str| power_detail("Full", line.split('\t'));
+        for (line, expected) in [
+            (
+                "charge_full=4080\tcharge_full_design=4000",
+                "Full/design 102.0%",
+            ),
+            (
+                "energy_full=30\tenergy_full_design=40\tcharge_full=3\tcharge_full_design=5",
+                "Full/design 75.0%",
+            ),
+            (
+                "energy_full=30\tcharge_full=3\tcharge_full_design=5",
+                "Full/design 60.0%",
+            ),
+            ("energy_full=30\tcharge_full_design=40", ""),
+            ("charge_full=30\tenergy_full_design=40", ""),
+            ("charge_full=30\tcharge_full=31\tcharge_full_design=40", ""),
+            ("charge_full=30\tcharge_full_design=-40", ""),
+            ("charge_full=30\tcharge_full_design=0", ""),
+            ("charge_full=+30\tcharge_full_design=40", ""),
+            ("capacity=75\tcharge_now=30\tcharge_full_design=40", ""),
+        ] {
+            assert_eq!(detail(line), expected, "{line}");
+        }
     }
 
     #[test]
