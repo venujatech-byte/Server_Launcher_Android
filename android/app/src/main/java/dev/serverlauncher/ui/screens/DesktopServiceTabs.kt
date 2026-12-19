@@ -127,7 +127,7 @@ internal fun DesktopManagerStatus(
             }
         }
     }
-    DesktopPrerequisites(target,status,includePackage = false)
+    DesktopPrerequisites(target,status)
     ManagerCard(s(R.string.manager_setup_method)) {
         BottomActions(s(R.string.manager_setup),setup,s(R.string.manager_manual_steps),manual)
     }
@@ -145,19 +145,12 @@ private fun SummaryFact(label: Int, value: Int, tone: Tone, modifier: Modifier) 
 }
 
 @Composable
-private fun DesktopPrerequisites(
-    target: DesktopServiceTarget, status: DesktopServiceStatus?, includePackage: Boolean = true,
-) =
+private fun DesktopPrerequisites(target: DesktopServiceTarget, status: DesktopServiceStatus?) =
     ManagerCard(s(R.string.manager_prerequisites)) {
         Fact(R.string.manager_xfce_entry,s(observed(status?.xfce?.entryVisible)))
         Fact(R.string.manager_xfce_launcher,s(observed(status?.xfce?.launcherExecutable)))
         Fact(if (target.rdp) R.string.manager_xrdp else R.string.manager_tigervnc,
             s(observed(status?.serverExecutable)))
-        if (!target.rdp && includePackage) Fact(R.string.manager_vnc_dpkg,s(when (status?.vncDpkgInstalledRecord) {
-            true -> R.string.manager_vnc_dpkg_installed
-            false -> R.string.manager_vnc_dpkg_unknown
-            null -> R.string.not_checked
-        }))
         Fact(R.string.manager_session_tool,s(observed(status?.sessionToolExecutable)))
         if (target.rdp) Fact(R.string.manager_xrdp_session_unit,s(unit(status?.sessionService)),
             unitTone(status?.sessionService))

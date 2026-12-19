@@ -252,14 +252,14 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
                                 ManagerTab.Host -> DesktopManagerHost(config,pin,visible,os,uptime,connected)
                                 ManagerTab.Setup -> {
                                     DesktopManagerSetup(target,visible,os) { selectTab(ManagerTab.Manual) }
-                                    if (ready && work == null) {
-                                        val visit = setupVisit
-                                        fun currentSetup() = setupVisit === visit && tab == ManagerTab.Setup && work == null &&
-                                            foreground() && view.isAttachedToWindow && window.isWindowFocused
-                                        key(visit) {
-                                            if (target.rdp) XrdpUnitOverrideCheck(a,::currentSetup)
-                                            else VncSystemUnitCheck(a,::currentSetup)
-                                        }
+                                    val visit = setupVisit
+                                    fun currentSetup() = setupVisit === visit && tab == ManagerTab.Setup && work == null &&
+                                        foreground() && view.isAttachedToWindow && window.isWindowFocused
+                                    key(visit) {
+                                        if (target.rdp) {
+                                            if (ready && work == null) XrdpUnitOverrideCheck(a,::currentSetup)
+                                        } else VncRemovalEvidence(a,visible?.vncDpkgInstalledRecord,
+                                            canCheckUnits = ready && work == null,currentScope = ::currentSetup)
                                     }
                                 }
                                 ManagerTab.Manual -> DesktopManagerManual(target)

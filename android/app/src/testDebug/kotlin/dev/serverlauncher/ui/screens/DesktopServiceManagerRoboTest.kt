@@ -375,6 +375,18 @@ class DesktopServiceManagerRoboTest {
                 val none = text(R.string.manager_vnc_units_none)
                 ui.onNodeWithText(check).assertDoesNotExist()
                 tab(R.string.manager_setup)
+                val removal = text(R.string.manager_vnc_removal_evidence)
+                val installed = text(R.string.manager_vnc_dpkg_installed)
+                val unavailable = text(R.string.manager_vnc_removal_unavailable)
+                ui.onNodeWithText(removal).performScrollTo().assertIsDisplayed()
+                ui.onNodeWithText(installed).assertDoesNotExist()
+                ui.onNodeWithContentDescription(text(R.string.manager_refresh)).assertIsEnabled().performClick()
+                ui.waitUntil(5_000) { ui.onAllNodesWithText(installed).fetchSemanticsNodes().isNotEmpty() }
+                ui.onNodeWithText(installed).performScrollTo().assertIsDisplayed()
+                ui.onAllNodesWithText(installed).assertCountEquals(1)
+                ui.onNodeWithText(unavailable).performScrollTo().assertIsDisplayed()
+                ui.onNodeWithText("Run simulation").assertDoesNotExist()
+                ui.onNodeWithText("Uninstall").assertDoesNotExist()
                 assertEquals(0,vncUnitReads)
                 ui.onNodeWithText(active).assertDoesNotExist()
                 press(check)
@@ -392,7 +404,9 @@ class DesktopServiceManagerRoboTest {
                 ui.onNodeWithText(none).assertDoesNotExist()
                 ui.onNodeWithText(active).assertDoesNotExist()
                 assertEquals(2,vncUnitReads)
-                assertEquals(0,reads)
+                assertEquals(1,reads)
+                assertEquals(0,preparations.get())
+                ui.onNodeWithText(unavailable).performScrollTo().assertIsDisplayed()
                 return
             }
             if (setupOverrides) {
