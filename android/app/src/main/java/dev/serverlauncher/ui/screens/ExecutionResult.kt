@@ -69,7 +69,11 @@ internal fun ExecutionResultWithActions(
         LazyColumn(Modifier.fillMaxSize()) {
             item {
                 val exit = result.exitCode
-                val status = if (exit != null) s(R.string.execution_exit, exit) else s(R.string.execution_unknown)
+                val status = when {
+                    result.systemServiceQueued -> s(R.string.service_unit_job_queued_label)
+                    exit != null -> s(R.string.execution_exit, exit)
+                    else -> s(R.string.execution_unknown)
+                }
                 val tone = when (result.outcome) {
                     ActivityResultCode.Success -> Tone.Good
                     ActivityResultCode.Failed -> Tone.Danger
@@ -77,10 +81,12 @@ internal fun ExecutionResultWithActions(
                 }
                 StatusChip(status, tone)
                 Spacer(Modifier.height(12.dp))
-                if (result.issue != null || result.exitCode == null)
+                if (result.systemServiceQueued)
+                    Text(s(R.string.service_unit_job_queued), style = Body, color = Muted)
+                else if (result.issue != null || result.exitCode == null)
                     WorkspaceNotice(s(R.string.execution_unknown), result.issue ?: s(R.string.execution_unknown_detail), true)
                 if (result.truncated) WorkspaceNotice(s(R.string.execution_limit), s(R.string.execution_limit_detail))
-                if (empty) Text(s(R.string.execution_empty), style = Body, color = Dim)
+                if (empty && !result.systemServiceQueued) Text(s(R.string.execution_empty), style = Body, color = Dim)
             }
             if (!empty) stickyHeader {
                 Column(Modifier.fillMaxWidth().background(Background).padding(vertical = 6.dp)) {

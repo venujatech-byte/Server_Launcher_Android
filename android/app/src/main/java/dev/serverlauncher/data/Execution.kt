@@ -3,9 +3,14 @@ package dev.serverlauncher.data
 import java.util.concurrent.atomic.AtomicInteger
 import uniffi.server_launcher_core.Session
 import uniffi.server_launcher_core.SystemManagerReloadSudo
+import uniffi.server_launcher_core.SystemUnitSudo
 
 internal class SystemReloadApproval(
     val owner: Session, val workspace: String, val ticket: Long, val receipt: SystemManagerReloadSudo,
+)
+
+internal class SystemServiceApproval(
+    val owner: Session, val workspace: String, val ticket: Long, val unit: String, val receipt: SystemUnitSudo,
 )
 
 internal data class ExecutionOutput(
@@ -14,7 +19,9 @@ internal data class ExecutionOutput(
     val exitCode: Long? = null,
     val truncated: Boolean = false,
     val issue: String? = null,
-    val systemReloadApproval: SystemReloadApproval? = null
+    val systemReloadApproval: SystemReloadApproval? = null,
+    val systemServiceApproval: SystemServiceApproval? = null,
+    val systemServiceQueued: Boolean = false,
 ) {
     val outcome: ActivityResultCode get() = when {
         exitCode == null || issue != null -> ActivityResultCode.Warning

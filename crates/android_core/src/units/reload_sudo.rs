@@ -14,7 +14,7 @@ use std::{
 };
 
 const GDBUS_ATTEMPT: &str = "systemd-reload/1 gdbus\n";
-const AUTH_REQUIRED: &str = "Error: GDBus.Error:org.freedesktop.DBus.Error.InteractiveAuthorizationRequired: Interactive authentication required.\n";
+pub(super) const AUTH_REQUIRED: &str = "Error: GDBus.Error:org.freedesktop.DBus.Error.InteractiveAuthorizationRequired: Interactive authentication required.\n";
 const ELEVATED: &str = "exec /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C SYSTEMD_COLORS=0 /usr/bin/sudo -n -- /usr/bin/systemctl --system --no-pager --no-ask-password daemon-reload";
 const NORMAL: &str = r#"if [ -x /usr/bin/gdbus ]; then
     printf '%s\n' 'systemd-reload/1 gdbus'
@@ -32,24 +32,32 @@ fn explicit_refusal(result: &TaskResult) -> bool {
         && result.stderr == AUTH_REQUIRED
 }
 
-struct Offer {
+pub(super) struct Offer {
     created: Instant,
     epoch: u64,
     consumed: AtomicBool,
 }
 
 impl Offer {
+    pub(super) fn new(epoch: u64) -> Self {
+        Self {
+            created: Instant::now(),
+            epoch,
+            consumed: AtomicBool::new(false),
+        }
+    }
+
     fn available(&self, epoch: u64) -> bool {
         !self.consumed.load(Ordering::Acquire)
             && self.epoch == epoch
             && self.created.elapsed() < Duration::from_secs(60)
     }
 
-    fn claim(&self, epoch: u64) -> bool {
+    pub(super) fn claim(&self, epoch: u64) -> bool {
         self.available(epoch) && !self.consumed.swap(true, Ordering::AcqRel)
     }
 
-    fn retire(&self) {
+    pub(super) fn retire(&self) {
         self.consumed.store(true, Ordering::Release);
     }
 }
@@ -105,11 +113,7 @@ impl ReviewedSystemManagerReload {
             .map(|session| {
                 Arc::new(SystemManagerReloadSudo {
                     session: Arc::downgrade(&session),
-                    offer: Offer {
-                        created: Instant::now(),
-                        epoch: self.epoch,
-                        consumed: AtomicBool::new(false),
-                    },
+                    offer: Offer::new(self.epoch),
                 })
             });
         if let Some(raw) = output.stdout.strip_prefix(GDBUS_ATTEMPT) {

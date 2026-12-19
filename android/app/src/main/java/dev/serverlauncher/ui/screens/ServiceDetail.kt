@@ -21,7 +21,7 @@ import dev.serverlauncher.ui.theme.*
 import uniffi.server_launcher_core.*
 
 private class UnitReview(
-    val request: WorkRequest, val managerWide: Boolean = false, val sudoHandoff: SystemdSudoHandoff? = null,
+    val request: WorkRequest, val requireFocus: Boolean = false, val discardUnused: (() -> Unit)? = null,
 )
 
 @Composable
@@ -35,19 +35,27 @@ internal fun UnitDetail(a: Actions, target: String, user: Boolean, unit: String,
     val result = output
     if (result != null) {
         val backToStatus = { output = null; refresh++; Unit }
-        val approval = result.systemReloadApproval
-        if (!user && approval != null) {
-            SystemdReloadOutput(a,destination,result,approval,backToStatus) { next ->
-                output = null
-                review = UnitReview(next.request,managerWide = true,sudoHandoff = next)
-            }
-        } else ExecutionResult(destination,result,backToStatus)
+        val reloadApproval = result.systemReloadApproval
+        val serviceApproval = result.systemServiceApproval
+        when {
+            !user && reloadApproval != null ->
+                SystemdReloadOutput(a,destination,result,reloadApproval,backToStatus) { next ->
+                    output = null
+                    review = UnitReview(next.request,requireFocus = true,discardUnused = next::discardUnused)
+                }
+            !user && serviceApproval != null ->
+                SystemdServiceDenied(a,destination,unit,result,serviceApproval,backToStatus) { next ->
+                    output = null
+                    review = UnitReview(next.request,requireFocus = true,discardUnused = next::discardUnused)
+                }
+            else -> ExecutionResult(destination,result,backToStatus)
+        }
         return
     }
     val pending = review
     if (pending != null) {
-        DisposableEffect(pending) { onDispose { pending.sudoHandoff?.discardUnused() } }
-        WorkReview(a,destination,pending.request,requireWindowFocus = pending.managerWide) {
+        DisposableEffect(pending) { onDispose { pending.discardUnused?.invoke() } }
+        WorkReview(a,destination,pending.request,requireWindowFocus = pending.requireFocus) {
             output = it
             review = null
         }
@@ -78,9 +86,10 @@ internal fun UnitDetail(a: Actions, target: String, user: Boolean, unit: String,
         val changingStartup = action == UnitAction.ENABLE || action == UnitAction.DISABLE
         if (changingStartup && action != startup) return
         val notice = if (changingStartup) R.string.service_startup_review else R.string.execution_unit_warning
-        review = UnitReview(remoteRequest(latest,ActivityKind.Service,notice) {
-            it.prepareUnit(user,unit,action)
-        })
+        val scoped = !user && (action == UnitAction.STOP || action == UnitAction.RESTART)
+        val request = if (scoped) systemServiceRequest(latest,unit,action,notice) ?: return
+        else remoteRequest(latest,ActivityKind.Service,notice) { it.prepareUnit(user,unit,action) }
+        review = UnitReview(request,requireFocus = scoped)
     }
     fun reloadManager() {
         if (review != null || !ownsStatus()) return
@@ -88,7 +97,7 @@ internal fun UnitDetail(a: Actions, target: String, user: Boolean, unit: String,
         val request = if (user) remoteRequest(latest,ActivityKind.Service,notice) {
             it.prepareUnitManagerReload(true)
         } else systemManagerReloadRequest(latest,notice) ?: return
-        review = UnitReview(request,managerWide = true)
+        review = UnitReview(request,requireFocus = true)
     }
     ScreenScaffold(unit,destination,::close,scroll = false,actions = {
         if (canonical) {

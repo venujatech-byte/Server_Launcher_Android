@@ -107,4 +107,9 @@
     <string name="service_journal_copied">Shown journal copied.</string>
     <string name="service_journal_not_copied">Could not copy the shown journal. Use Save visible journal instead.</string>
     <string name="service_journal_privacy">Save a plain-text snapshot of the matching entries? Raw entries can contain secrets and hidden control characters.</string>
+    <string name="service_unit_sudo_notice">Review the same service action with passwordless sudo. The app rechecks the active instance before sending it. It does not use cached authentication or send a password.</string>
+    <string name="service_unit_sudo_expired">This sudo review is no longer available. Check the service status first.</string>
+    <string name="service_unit_sudo_denied">systemd rejected authorization before starting this service action. If the host already permits passwordless sudo for it, you can review one attempt.</string>
+    <string name="service_unit_job_queued_label">Job queued</string>
+    <string name="service_unit_job_queued">systemd accepted the job. The service change is not confirmed yet. Go back to refresh Status.</string>
 </resources>

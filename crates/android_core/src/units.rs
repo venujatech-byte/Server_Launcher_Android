@@ -6,6 +6,7 @@ mod main_file;
 mod preview;
 mod readiness;
 mod reload_sudo;
+mod service_sudo;
 
 use crate::{
     panels::{MAX_ROWS, bounded_lines},
