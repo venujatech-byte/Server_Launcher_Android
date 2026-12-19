@@ -21,6 +21,7 @@
     <string name="rdp_offer_not_ready">Image offer unavailable. The RDP server did not confirm the exact signed-in desktop account. Viewing still works. If you used a bare name, start a fresh connection with the exact MACHINE\\name or DOMAIN\\name.</string>
     <string name="rdp_offer_sending">Offering the reviewed image…</string>
     <string name="rdp_offer_ack">The server accepted the image format. Paste was not confirmed.</string>
+    <string name="rdp_offer_response_written">Phone → remote · %1$d image bytes written to the RDP connection. Paste not confirmed.</string>
     <string name="rdp_offer_refused">Image offer was not acknowledged. No retry was sent.</string>
     <string name="rdp_offer_failed">The image offer could not be confirmed. No retry was sent.</string>
 </resources>

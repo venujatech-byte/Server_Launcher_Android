@@ -93,10 +93,15 @@ async fn unsupported(peer: &mut DuplexStream) {
         Pdu::FormatDataResponse(pdu) if pdu.is_error()));
 }
 
-async fn received_image(peer: &mut DuplexStream, expected: &[u8]) {
+async fn received_image(viewer: &DesktopViewer, peer: &mut DuplexStream, expected: &[u8]) {
     let mut payload = Vec::new();
     loop {
         let chunk = receive_chunk(peer).await;
+        if payload.is_empty() {
+            // The remaining DIB alone cannot fit in the fixture's 8 KiB pipe.
+            assert!(expected.len() - chunk.len() > 8192);
+            assert_eq!(viewer.clipboard_image_response_written_bytes(), None);
+        }
         assert_eq!(
             usize::try_from(u32::from_le_bytes(chunk[..4].try_into().unwrap())).unwrap(),
             expected.len() + 8
@@ -164,15 +169,22 @@ async fn authenticated_view_only_offers_one_exact_dib_after_its_own_ack() {
             assert!(matches!(parse::<Pdu>(&announcement).unwrap(),
                 Pdu::FormatList(f) if f.get_formats(true).unwrap() == [ClipboardFormat::new(DIB)]));
 
+            assert_eq!(viewer.clipboard_image_response_written_bytes(), None);
             request(&mut peer, DIB).await; // Not the initialization ACK or the mere ad.
             unsupported(&mut peer).await;
+            assert_eq!(viewer.clipboard_image_response_written_bytes(), None);
             send(&mut peer, Pdu::FormatListResponse(FormatListResponse::Ok)).await;
             request(&mut peer, TEXT).await;
             unsupported(&mut peer).await;
+            assert_eq!(viewer.clipboard_image_response_written_bytes(), None);
             request(&mut peer, DIB).await;
-            received_image(&mut peer, &dib).await;
+            received_image(&viewer, &mut peer, &dib).await;
             request(&mut peer, DIB).await;
             unsupported(&mut peer).await;
+            assert_eq!(
+                viewer.clipboard_image_response_written_bytes(),
+                Some(dib.len() as u32) // Excludes protocol headers and is not a paste receipt.
+            );
             completed.store(true, Ordering::Release);
         };
         tokio::join!(biased; caller, pump, wire);
@@ -185,6 +197,7 @@ async fn authenticated_view_only_offers_one_exact_dib_after_its_own_ack() {
         );
         viewer.disconnect();
         assert!(!viewer.image_offer_available());
+        assert_eq!(viewer.clipboard_image_response_written_bytes(), None);
     })
     .await
     .unwrap();

@@ -34,6 +34,8 @@ internal class ViewerImageOffer(
         private set
     var notice by mutableIntStateOf(0)
         private set
+    var responseBytes by mutableIntStateOf(0)
+        private set
     val user get() = selected.plan.user
     val certificate get() = selected.plan.certificate
     val preview get() = selected.image.preview
@@ -41,6 +43,7 @@ internal class ViewerImageOffer(
     private var used = false
     private var closed = false
     private var task: Job? = null
+    private var observation: Job? = null
     private var sending: RdpOutgoingBgra? = null
 
     private fun eligible() = !closed && scope.isActive && current() && selected.available(ssh)
@@ -78,8 +81,10 @@ internal class ViewerImageOffer(
                             if (isActive && eligible()) notice = R.string.rdp_offer_failed
                             return@launch
                         }
-                        if (isActive && eligible())
+                        if (isActive && eligible()) {
                             notice = if (accepted) R.string.rdp_offer_ack else R.string.rdp_offer_refused
+                            if (accepted) observeResponse()
+                        }
                     }
                 } finally { packet?.close(); sending = null }
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -88,7 +93,29 @@ internal class ViewerImageOffer(
         }
     }
 
+    private fun observeResponse() {
+        observation = scope.launch {
+            withTimeoutOrNull(30_000L) {
+                // A read-only native receipt contains a byte count, never image/clipboard data.
+                while (isActive && !closed && current()) {
+                    val bytes = try { peer.clipboardImageResponseWrittenBytes() }
+                        catch (_: IllegalStateException) { return@withTimeoutOrNull }
+                    if (bytes != null) {
+                        if (bytes in 44u..1_048_568u && bytes % 4u == 0u && current() && !closed) {
+                            responseBytes = bytes.toInt()
+                        }
+                        return@withTimeoutOrNull
+                    }
+                    delay(250L)
+                }
+            }
+        }
+    }
+
     fun discard(message: Int = 0) {
+        observation?.cancel()
+        observation = null
+        responseBytes = 0
         reviewing = false
         used = true
         selected.close()
@@ -139,5 +166,7 @@ internal fun ViewerImageOfferReview(offer: ViewerImageOffer, account: String, ss
 @Composable
 internal fun ViewerImageOfferControls(offer: ViewerImageOffer) {
     if (offer.canReview) TextButton(offer::review) { Text(s(R.string.rdp_offer_review)) }
-    if (offer.notice != 0) Text(s(offer.notice), style = Body, color = if (offer.notice == R.string.rdp_offer_ack) Green else Muted)
+    if (offer.responseBytes > 0) {
+        Text(s(R.string.rdp_offer_response_written,offer.responseBytes), style = Body, color = Ink)
+    } else if (offer.notice != 0) Text(s(offer.notice), style = Body, color = Muted)
 }

@@ -281,7 +281,12 @@ fn advertised(formats: &[ClipboardFormat], format: ClipboardFormatId) -> bool {
     matches.next().is_some_and(|f| f.name.is_none()) && matches.next().is_none()
 }
 
-pub(super) fn next(stage: &mut ActiveStage) -> Result<Option<Zeroizing<Vec<u8>>>> {
+pub(super) struct ClipboardWrite {
+    pub(super) wire: Zeroizing<Vec<u8>>,
+    pub(super) image_response_bytes: Option<u32>,
+}
+
+pub(super) fn next(stage: &mut ActiveStage) -> Result<Option<ClipboardWrite>> {
     // The legacy text processor is unchanged when images were not approved.
     let images = stage
         .get_svc_processor::<image_channel::Channel>()
@@ -308,6 +313,7 @@ pub(super) fn next(stage: &mut ActiveStage) -> Result<Option<Zeroizing<Vec<u8>>>
     {
         let _ = tx.send(false);
     }
+    let mut image_response_bytes = None;
     let messages = if std::mem::take(&mut state.initialize) {
         // The required initial advertisement contains zero local formats.
         if let Some(setup) = &mut state.image_setup {
@@ -322,7 +328,10 @@ pub(super) fn next(stage: &mut ActiveStage) -> Result<Option<Zeroizing<Vec<u8>>>
     } else if let Some(reply) = state.reply.take() {
         match reply {
             Reply::Pdu(pdu) => channel.submit_format_data(pdu),
-            Reply::Image(dib) if image_verified => Ok(vec![offer::response(dib)].into()),
+            Reply::Image(dib) if image_verified => {
+                image_response_bytes = Some(u32::try_from(dib.len()).map_err(|_| Failed)?);
+                Ok(vec![offer::response(dib)].into())
+            }
             Reply::Image(_) => channel.submit_format_data(OwnedFormatDataResponse::new_error()),
         }
     } else {
@@ -390,5 +399,8 @@ pub(super) fn next(stage: &mut ActiveStage) -> Result<Option<Zeroizing<Vec<u8>>>
         stage.process_svc_processor_messages(messages)
     }
     .map_err(|_| Failed)?;
-    Ok(Some(Zeroizing::new(bytes)))
+    Ok(Some(ClipboardWrite {
+        wire: Zeroizing::new(bytes),
+        image_response_bytes,
+    }))
 }

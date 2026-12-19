@@ -111,8 +111,8 @@ async fn update<R: AsyncRead + Send + Sync + Unpin, W: AsyncWrite + Send + Sync 
 ) -> Result<Vec<DesktopRect>> {
     let mut damage = Damage::Empty;
     let deadline = Instant::now() + Duration::from_secs(1);
-    if clipboard.is_some() {
-        flush_clipboard(stage, writer).await?;
+    if let Some(clipboard) = clipboard {
+        flush_clipboard(stage, writer, clipboard).await?;
     }
     for _ in 0..32 {
         if !matches!(damage, Damage::Empty)
@@ -196,8 +196,10 @@ async fn update<R: AsyncRead + Send + Sync + Unpin, W: AsyncWrite + Send + Sync 
                 _ => {}
             }
         }
-        if clipboard.is_some() && action == ironrdp::pdu::Action::X224 {
-            flush_clipboard(stage, writer).await?;
+        if let Some(clipboard) = clipboard
+            && action == ironrdp::pdu::Action::X224
+        {
+            flush_clipboard(stage, writer, clipboard).await?;
         }
     }
     bounds.check_time()?;
@@ -207,14 +209,18 @@ async fn update<R: AsyncRead + Send + Sync + Unpin, W: AsyncWrite + Send + Sync 
 async fn flush_clipboard<W: AsyncWrite + Send + Sync + Unpin>(
     stage: &mut ActiveStage,
     writer: &Mutex<TokioFramed<W>>,
+    clipboard: &Clipboard,
 ) -> Result<()> {
-    if let Some(bytes) = super::clipboard::next(stage)? {
+    if let Some(packet) = super::clipboard::next(stage)? {
         writer
             .lock()
             .await
-            .write_all(&bytes)
+            .write_all(&packet.wire)
             .await
             .map_err(|_| Offline)?;
+        if let Some(bytes) = packet.image_response_bytes {
+            clipboard.record_image_response_write(bytes);
+        }
     }
     Ok(())
 }

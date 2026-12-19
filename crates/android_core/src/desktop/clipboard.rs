@@ -6,7 +6,7 @@ use super::{
 use std::{
     sync::{
         Arc, Mutex as Slot,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     time::Duration,
 };
@@ -72,6 +72,7 @@ pub(crate) struct Clipboard {
 struct OfferAdmission {
     verified: AtomicBool,
     used: AtomicBool,
+    image_response_written_bytes: AtomicU32,
 }
 
 #[derive(Clone, Copy)]
@@ -118,6 +119,21 @@ impl Clipboard {
     pub(crate) fn set_image_offer_verified(&self, allowed: bool) {
         if let Some(permit) = &self.offer {
             permit.verified.store(allowed, Ordering::Release);
+        }
+    }
+
+    pub(crate) fn record_image_response_write(&self, bytes: u32) {
+        if let Some(offer) = &self.offer
+            && offer.verified.load(Ordering::Acquire)
+            && offer.used.load(Ordering::Acquire)
+        {
+            // Only the already-approved response can reach the writer, at most once.
+            let _ = offer.image_response_written_bytes.compare_exchange(
+                0,
+                bytes,
+                Ordering::Release,
+                Ordering::Relaxed,
+            );
         }
     }
 
@@ -230,6 +246,21 @@ impl DesktopViewer {
 
     pub fn image_offer_available(&self) -> bool {
         self.clipboard_allowed(Action::OfferImage)
+    }
+
+    /// Exact DIB payload bytes written for the single reviewed RDP image offer.
+    /// This is not a remote delivery or paste acknowledgement.
+    pub fn clipboard_image_response_written_bytes(&self) -> Option<u32> {
+        let clipboard = self.clipboard.as_ref()?;
+        let offer = clipboard.offer.as_ref()?;
+        if !self.connected()
+            || !clipboard.ready.load(Ordering::Acquire)
+            || !offer.verified.load(Ordering::Acquire)
+        {
+            return None;
+        }
+        let bytes = offer.image_response_written_bytes.load(Ordering::Acquire);
+        (bytes > 0).then_some(bytes)
     }
 
     // Input is a reviewed opaque BGRA pixel snapshot, never an encoded document.

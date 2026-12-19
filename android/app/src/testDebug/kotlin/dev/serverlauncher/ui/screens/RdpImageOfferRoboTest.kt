@@ -17,6 +17,7 @@ import dev.serverlauncher.data.RdpSize
 import dev.serverlauncher.data.RdpOutgoingImage
 import dev.serverlauncher.data.groupedFingerprint
 import dev.serverlauncher.ui.theme.LauncherTheme
+import java.time.Duration
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Rule
@@ -43,6 +44,7 @@ class RdpImageOfferRoboTest {
         var ready = true
         var outOfMemory = false
         var offers = 0
+        var imageResponseBytes: UInt? = null
         var bytes: ByteArray? = null
         val response = CompletableDeferred<Boolean>()
         override fun width(): UShort = 8u
@@ -50,6 +52,7 @@ class RdpImageOfferRoboTest {
         override fun connected() = alive
         override fun disconnect() { alive = false }
         override fun imageOfferAvailable() = alive && ready
+        override fun clipboardImageResponseWrittenBytes() = imageResponseBytes
         override suspend fun nextFrame(): List<DesktopRect> {
             if (!first) awaitCancellation()
             first = false
@@ -185,7 +188,14 @@ class RdpImageOfferRoboTest {
                 peer.response.complete(true)
                 await { checkNotNull(peer.bytes).all { it == 0.toByte() } }
                 ui.onNodeWithText("The server accepted the image format. Paste was not confirmed.").assertExists()
+                ui.onNodeWithText("image bytes written",substring = true).assertDoesNotExist()
+                ui.runOnIdle { peer.imageResponseBytes = 48u }
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(251))
+                ui.onNodeWithText("48 image bytes written",substring = true).assertExists()
+                ui.onNodeWithText("Paste not confirmed.",substring = true).assertExists()
                 ui.onNodeWithText("Review selected phone image").assertDoesNotExist()
+                viewerWindowFocus(false)
+                ui.onNodeWithText("48 image bytes written",substring = true).assertDoesNotExist()
             }
             assertEquals(1,peer.offers)
             assertNull(decoded.preview)
