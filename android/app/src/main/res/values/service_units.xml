@@ -63,7 +63,9 @@
     <string name="service_startup_review">This changes startup settings, not whether the service is running now. No password is sent. The SSH account must already have permission.</string>
     <string name="service_startup_unavailable">Startup changes require a unit reported as enabled or disabled.</string>
     <string name="service_reload_manager">Reload daemon</string>
-    <string name="service_reload_manager_unavailable">Not available in the app for the selected manager (%1$s). Refresh only reads the service status.</string>
+    <string name="service_reload_manager_hint">Reread unit files for the %1$s manager, without restarting this service.</string>
+    <string name="service_reload_review_system">Reload the host’s system manager. This rereads all of its unit files and reruns its generators. It does not restart this service. The SSH account must already have permission; no sudo or password prompt is used.</string>
+    <string name="service_reload_review_user">Reload the SSH account’s user manager. This rereads all of its unit files and reruns its generators. It does not restart this service. No sudo or password prompt is used.</string>
     <string name="service_restart">Restart service</string>
     <string name="service_stop">Stop service</string>
     <string name="service_start">Start service</string>

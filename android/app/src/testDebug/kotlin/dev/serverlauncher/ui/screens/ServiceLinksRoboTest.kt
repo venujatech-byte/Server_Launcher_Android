@@ -45,10 +45,12 @@ private const val KEEP_LINE = "2026-12-05T01:30:00+02:00 box systemd[1]: keep th
 class ServiceLinksRoboTest {
     @get:Rule val ui = createEmptyComposeRule()
 
-    private class Peer(private val allowStartup: Boolean = false) : Session(NoHandle) {
+    private class Peer(private val allowStartup: Boolean = false, private val allowReload: Boolean = false) : Session(NoHandle) {
         val status = mutableListOf<Boolean>()
         val prepared = CopyOnWriteArrayList<Pair<Boolean,UnitAction>>()
         val ran = CopyOnWriteArrayList<Pair<Boolean,UnitAction>>()
+        val managerPrepared = CopyOnWriteArrayList<Boolean>()
+        val managerReloads = CopyOnWriteArrayList<Boolean>()
         @Volatile var fileState = "disabled"
         private var pending: Continuation<String>? = null
         override fun connected() = !uniffiIsDestroyed
@@ -87,6 +89,19 @@ class ServiceLinksRoboTest {
             }
         }
 
+        override fun prepareUnitManagerReload(user: Boolean): ReviewedTask {
+            check(allowReload)
+            managerPrepared += user
+            return object : ReviewedTask(NoHandle) {
+                override fun preview() = "Fixture reviews ${if (user) "user" else "system"} manager reload"
+                override suspend fun run(): TaskResult {
+                    managerReloads += user
+                    return if (user) TaskResult("","",0u,false)
+                    else TaskResult("","Failed to reload daemon: Interactive authentication required.",1u,false)
+                }
+            }
+        }
+
         fun finish(name: String = "backend.service", substate: String = "running") {
             val reply = checkNotNull(pending)
             pending = null
@@ -102,7 +117,7 @@ class ServiceLinksRoboTest {
         fun discard() { if (pending != null) finish() }
     }
 
-    private inner class Scene(allowStartup: Boolean = false) : Closeable {
+    private inner class Scene(allowStartup: Boolean = false, allowReload: Boolean = false) : Closeable {
         private val host = HostConfig("service-links", "Fixture host", "service.invalid", 22u, "tester", "",
             true, false, 30u, true)
         private val info = Remote(host.address, 22, host.user, "", "", "", true, "", "SHA256:" + "A".repeat(43))
@@ -110,7 +125,7 @@ class ServiceLinksRoboTest {
             runBlocking { it.load(refresh = true) { _, _ -> peer } }
         }
         val ticket = VaultLease.owners.claim(VaultLease.owners.state.value).also { check(it != 0L) }
-        val first = Peer(allowStartup)
+        val first = Peer(allowStartup,allowReload)
         val second = Peer()
         val original = route(first)
         val replacement = route(second)
@@ -206,11 +221,8 @@ class ServiceLinksRoboTest {
         awaitText("Reload daemon")
         ui.onNodeWithText("Stop service").assertIsDisplayed()
         ui.onNodeWithText("Restart service").assertIsDisplayed()
-        ui.onNodeWithText("Reload daemon").performScrollTo().assertIsDisplayed().assertHasNoClickAction()
+        ui.onNode(hasText("Reload daemon") and hasClickAction()).performScrollTo().assertIsDisplayed()
         ui.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role,Role.Switch)).assertDoesNotExist()
-        ui.onNodeWithText("Not available in the app for the selected manager (User).",substring = true)
-            .performScrollTo().assertIsDisplayed().assertHasNoClickAction()
-
         fun startup(label: String) = ui.onNode(hasText(label) and hasClickAction())
         fun review(label: String, action: UnitAction) {
             awaitText(label)
@@ -247,6 +259,40 @@ class ServiceLinksRoboTest {
         ui.onNodeWithText("Enable").assertDoesNotExist()
         ui.onNodeWithText("Disable").assertDoesNotExist()
         assertEquals(3,scene.first.prepared.size)
+    }
+
+    @Test fun managerReloadIsSeparateFromServiceActionsAndNeverRetriesARefusal() = Scene(allowReload = true).use { scene ->
+        fun review(manager: String) {
+            scene.press("Reload daemon")
+            ui.waitUntil(5_000) { ui.onNodeWithText("Fixture reviews $manager manager reload").isDisplayed() }
+            ui.onNodeWithText("reruns its generators",substring = true).assertIsDisplayed()
+        }
+
+        scene.press("app.service")
+        review("system")
+        assertTrue(scene.first.managerReloads.isEmpty())
+        scene.focus(false)
+        scene.focus(true)
+        ui.onNodeWithText("Run once").assertIsNotEnabled()
+        scene.press("Cancel")
+        assertTrue(scene.first.managerReloads.isEmpty())
+
+        review("system")
+        scene.press("Run once")
+        ui.waitUntil(5_000) { ui.onNodeWithText("Exit code 1").isDisplayed() }
+        ui.onNodeWithText("Interactive authentication required.",substring = true).assertIsDisplayed()
+        assertEquals(listOf(false),scene.first.managerReloads)
+        scene.back()
+        scene.back()
+
+        scene.press("User")
+        scene.press("app.service")
+        review("user")
+        scene.press("Run once")
+        ui.waitUntil(5_000) { ui.onNodeWithText("Exit code 0").isDisplayed() }
+        assertEquals(listOf(false,false,true),scene.first.managerPrepared)
+        assertEquals(listOf(false,true),scene.first.managerReloads)
+        assertTrue(scene.first.prepared.isEmpty() && scene.first.ran.isEmpty())
     }
 
     @Test fun journalCopyUsesOnlyMatchingOutputAndRequiresAStillCurrentReview() = Scene().use { scene ->

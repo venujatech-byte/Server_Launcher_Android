@@ -20,20 +20,27 @@ import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
 import uniffi.server_launcher_core.*
 
+private class UnitReview(val request: WorkRequest, val managerWide: Boolean = false)
+
 @Composable
 internal fun UnitDetail(a: Actions, target: String, user: Boolean, unit: String, back: () -> Unit) {
     var tab by rememberSaveable(user,unit) { mutableIntStateOf(0) }
     var refresh by remember { mutableIntStateOf(0) }
-    var review by remember { mutableStateOf<WorkRequest?>(null) }
-    var output by remember { mutableStateOf<ExecutionOutput?>(null) }
+    var review by remember(a.workspace,user,unit) { mutableStateOf<UnitReview?>(null) }
+    var output by remember(a.workspace,user,unit) { mutableStateOf<ExecutionOutput?>(null) }
+    val scope = s(if (user) R.string.service_user else R.string.service_system)
+    val destination = "$target · $scope"
     val result = output
     if (result != null) {
-        ExecutionResult(target,result) { output = null; refresh++ }
+        ExecutionResult(destination,result) { output = null; refresh++ }
         return
     }
     val pending = review
     if (pending != null) {
-        WorkReview(a,target,pending) { output = it; review = null }
+        WorkReview(a,destination,pending.request,requireWindowFocus = pending.managerWide) {
+            output = it
+            review = null
+        }
         return
     }
     var leaving by remember { mutableStateOf(false) }
@@ -41,7 +48,6 @@ internal fun UnitDetail(a: Actions, target: String, user: Boolean, unit: String,
     BackHandler(onBack = ::close)
     var filesVisit by remember(user,unit) { mutableStateOf(Any()) }
     val view = UnitView.entries[tab]
-    val scope = s(if (user) R.string.service_user else R.string.service_system)
     val owner = a.verifiedSession
     val latest by rememberUpdatedState(a)
     val revision = refresh
@@ -54,17 +60,26 @@ internal fun UnitDetail(a: Actions, target: String, user: Boolean, unit: String,
         "disabled" -> UnitAction.ENABLE
         else -> null
     } else null
+    fun ownsStatus() = !leaving && tab == UnitView.STATUS.ordinal && refresh == revision &&
+        owner != null && latest.workspace == a.workspace && !latest.preview && !latest.covered &&
+        latest.verifiedSession === owner
     fun request(action: UnitAction) {
-        if (review != null || leaving || !canonical || tab != UnitView.STATUS.ordinal || refresh != revision ||
-            owner == null || latest.covered || latest.verifiedSession !== owner) return
+        if (review != null || !canonical || !ownsStatus()) return
         val changingStartup = action == UnitAction.ENABLE || action == UnitAction.DISABLE
         if (changingStartup && action != startup) return
         val notice = if (changingStartup) R.string.service_startup_review else R.string.execution_unit_warning
-        review = remoteRequest(latest,ActivityKind.Service,notice) {
+        review = UnitReview(remoteRequest(latest,ActivityKind.Service,notice) {
             it.prepareUnit(user,unit,action)
-        }
+        })
     }
-    ScreenScaffold(unit,"$target · $scope",::close,scroll = false,actions = {
+    fun reloadManager() {
+        if (review != null || !ownsStatus()) return
+        val notice = if (user) R.string.service_reload_review_user else R.string.service_reload_review_system
+        review = UnitReview(remoteRequest(latest,ActivityKind.Service,notice) {
+            it.prepareUnitManagerReload(user)
+        },managerWide = true)
+    }
+    ScreenScaffold(unit,destination,::close,scroll = false,actions = {
         if (canonical) {
             when (fields["ActiveState"]) {
                 "active" -> BottomActions(s(R.string.service_restart),{ request(UnitAction.RESTART) },
@@ -92,8 +107,10 @@ internal fun UnitDetail(a: Actions, target: String, user: Boolean, unit: String,
                 item {
                     RemoteReadStatus(a,state)
                     if (state.value != null) {
-                        if (view == UnitView.STATUS) UnitStatus(unit,user,scope,canonical,startup,fields,::request)
-                        else {
+                        if (view == UnitView.STATUS) {
+                            UnitStatus(unit,user,scope,canonical,startup,fields,::request,
+                                if (owner != null && !a.preview && !a.covered) ::reloadManager else null)
+                        } else {
                             val visit = filesVisit
                             UnitFiles(fields)
                             UnitMainFilePreview(a,user,unit,fields["FragmentPath"],visit,revision) {
@@ -109,7 +126,7 @@ internal fun UnitDetail(a: Actions, target: String, user: Boolean, unit: String,
 
 @Composable
 private fun UnitStatus(unit: String, user: Boolean, scope: String, canonical: Boolean, startup: UnitAction?,
-                       fields: Map<String,String>, request: (UnitAction) -> Unit) {
+                       fields: Map<String,String>, request: (UnitAction) -> Unit, reloadManager: (() -> Unit)?) {
     val active = fields["ActiveState"].orEmpty()
     val fileState = fields["UnitFileState"].orEmpty()
     val tone = serviceTone(active)
@@ -160,7 +177,9 @@ private fun UnitStatus(unit: String, user: Boolean, scope: String, canonical: Bo
     Spacer(Modifier.height(10.dp))
     Card {
         ListRow(R.drawable.ic_refresh_cw,s(R.string.service_reload_manager),
-            s(R.string.service_reload_manager_unavailable,scope),tone = Tone.Quiet)
+            s(R.string.service_reload_manager_hint,scope),
+            tone = if (reloadManager == null) Tone.Quiet else Tone.Info,
+            onClick = reloadManager)
     }
 }
 

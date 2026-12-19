@@ -98,6 +98,10 @@ fn systemctl(user: bool) -> &'static str {
     }
 }
 
+fn daemon_reload_command(user: bool) -> String {
+    format!("{} daemon-reload", systemctl(user))
+}
+
 fn details(user: bool, name: &str, view: UnitView) -> Option<String> {
     if !valid_unit(name) {
         return None;
@@ -237,6 +241,12 @@ impl Session {
         self.review(action_command(user, &name, action)?, None)
     }
 
+    /// Reload only the selected manager, with its existing SSH user's permissions.
+    /// No unit name, credential, shell input or fallback is accepted in this review.
+    pub fn prepare_unit_manager_reload(self: Arc<Self>, user: bool) -> Option<Arc<ReviewedTask>> {
+        self.review(daemon_reload_command(user), None)
+    }
+
     pub fn prepare_project(self: Arc<Self>, server: SavedServer) -> Option<Arc<ReviewedTask>> {
         self.prepare_project_action(server, UnitAction::Start)
     }
@@ -303,6 +313,18 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manager_reload_command_has_only_scope_and_the_fixed_verb() {
+        assert_eq!(
+            daemon_reload_command(false),
+            "systemctl --system --no-pager --no-ask-password daemon-reload"
+        );
+        assert_eq!(
+            daemon_reload_command(true),
+            "systemctl --user --no-pager --no-ask-password daemon-reload"
+        );
+    }
 
     #[test]
     fn systemd_rows_keep_scope_description_and_substate() {
