@@ -55,7 +55,9 @@
     <string name="engine_all_containers">All containers</string>
     <string name="engine_running">%1$d running · %2$d total</string>
     <string name="engine_log_export">Save shown logs</string>
-    <string name="engine_log_auto_refresh">Auto-refresh</string>
+    <string name="engine_log_auto_refresh">Follow output</string>
+    <string name="engine_log_follow_hint">Refreshes recent snapshots. Scroll up to pause.</string>
+    <string name="engine_log_follow_paused">Paused at this snapshot</string>
     <string name="engine_full_id">Full identifier</string>
     <string name="engine_client">Check that Docker is installed on the selected host and that this SSH account can access its socket.</string>
     <string name="engine_check_requirements">Check Docker prerequisites</string>

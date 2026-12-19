@@ -27,6 +27,7 @@ import dev.serverlauncher.ui.nav.LauncherPreferences
 import dev.serverlauncher.ui.theme.LauncherTheme
 import java.io.File
 import kotlin.math.abs
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -51,6 +52,8 @@ class DockerContainerLogsRoboTest {
             PanelRow("stderr-$index","warning $index " + "fixture detail ".repeat(8),time,"","stderr")
         }
         var logReads = 0
+        var nextLogs: CompletableDeferred<List<PanelRow>>? = null
+        var currentLogs = listOf(PanelRow("stdout","excluded fixture stdout","time 0","","stdout")) + warning
         override fun connected() = !uniffiIsDestroyed
         override fun retire() = Unit
         override suspend fun summary() = Summary("Test",0uL,null,null,1uL)
@@ -61,7 +64,7 @@ class DockerContainerLogsRoboTest {
             RemotePanel.CONTAINER_LOGS -> {
                 assertEquals(id,target)
                 logReads++
-                listOf(PanelRow("stdout","excluded fixture stdout","time 0","","stdout")) + warning
+                nextLogs?.await() ?: currentLogs
             }
             else -> error("Unexpected Docker panel")
         }
@@ -93,7 +96,11 @@ class DockerContainerLogsRoboTest {
     @Config(qualifiers = "en-rUS-w800dp-h640dp-land-mdpi")
     fun wideCollapsedLogCentersTheTimeAndMessageButExpansionRestoresTheFullRow() = exercise(wide = true)
 
-    private fun exercise(wide: Boolean) {
+    @Test
+    @Config(qualifiers = "en-rUS-w390dp-h820dp-port-mdpi")
+    fun followsLatestMatchingRowAndUpwardBrowsingHoldsSnapshotUntilResumed() = exercise(wide = false,follow = true)
+
+    private fun exercise(wide: Boolean, follow: Boolean = false) {
         val owner = Robolectric.buildActivity(FragmentActivity::class.java).setup().visible()
         val activity = owner.get()
         val engine = Engine()
@@ -146,6 +153,35 @@ class DockerContainerLogsRoboTest {
                 SemanticsMatcher.expectValue(SemanticsProperties.Role,Role.Switch))
             ui.onNode(hasText(s(R.string.engine_stderr)) and hasClickAction()).performClick()
             ui.waitForIdle()
+            if (follow) {
+                val delayed = CompletableDeferred<List<PanelRow>>()
+                val lastMatch = PanelRow("later-warning","later warning matching fixture","time 1","","stderr")
+                val nonmatch = PanelRow("later-output","later excluded stdout fixture","time 2","","stdout")
+                ui.runOnIdle { engine.nextLogs = delayed }
+                try {
+                    refresh.performClick().assertIsOn()
+                    ui.waitUntil(5_000) { engine.logReads == 2 }
+                    ui.onNodeWithText(engine.warning.last().title).assertIsDisplayed()
+                    list.performTouchInput { swipeDown() }
+                    refresh.assertIsOff()
+                    ui.onNodeWithText(s(R.string.engine_log_follow_paused)).assertIsDisplayed()
+                    ui.runOnIdle {
+                        engine.currentLogs = engine.currentLogs + lastMatch + nonmatch
+                        engine.nextLogs = null
+                        delayed.complete(engine.currentLogs)
+                    }
+                    ui.waitForIdle()
+                    list.performScrollToNode(hasText(engine.warning.last().title))
+                    ui.onNodeWithText(engine.warning.last().title).assertIsDisplayed()
+                    ui.onNodeWithText(lastMatch.title).assertDoesNotExist()
+                    refresh.performClick().assertIsOn()
+                    ui.waitUntil(5_000) { engine.logReads >= 3 }
+                    ui.waitUntil(5_000) { ui.onNodeWithText(lastMatch.title).isDisplayed() }
+                    ui.onNodeWithText(nonmatch.title).assertDoesNotExist()
+                    assertNull(code)
+                    return
+                } finally { delayed.complete(emptyList()) }
+            }
             val row = engine.warning[20]
             list.performScrollToNode(hasText(row.title))
             val time = ui.onNodeWithText(row.subtitle,useUnmergedTree = true)

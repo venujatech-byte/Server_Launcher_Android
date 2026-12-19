@@ -8,6 +8,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -15,6 +16,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.semantics.Role
@@ -23,6 +28,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.serverlauncher.R
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
@@ -108,8 +115,13 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
         var follow by remember { mutableStateOf(false) }
         var query by remember { mutableStateOf("") }
         var filtered by remember { mutableStateOf(false) }
+        val logs = page == EnginePage.Logs
+        var logFollow by remember(a.covered,a.preview) { mutableStateOf(ContainerLogFollow()) }
+        if (logs) LifecycleEventEffect(Lifecycle.Event.ON_STOP) { logFollow = ContainerLogFollow() }
         val stats = if (page == EnginePage.Statistics) containerStats(a,current,session,refresh,follow) else null
-        val status = stats?.status ?: remoteRead(a,current,refresh,follow) { current.read(it) }
+        val reading = stats?.status ?: remoteRead(a,current,refresh,logs && logFollow.enabled) { current.read(it) }
+        // A completed periodic read (even an error) must not move or replace the paused view.
+        val status = if (logs && logFollow.paused) RemoteRead(value = logFollow.shown(reading.value)) else reading
         val readRevision = refresh
         val activeVisit = pageVisit
         val rows = status.value.orEmpty()
@@ -125,7 +137,10 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
                     if (page.changes().isNotEmpty()) IconButton({ actions = true }) {
                         Glyph(R.drawable.ic_ellipsis, description = s(R.string.engine_actions))
                     }
-                    IconButton({ refresh++ }) { Glyph(R.drawable.ic_refresh_cw, description = s(R.string.engine_refresh)) }
+                    IconButton({
+                        if (logs) logFollow = logFollow.refresh()
+                        refresh++
+                    }) { Glyph(R.drawable.ic_refresh_cw, description = s(R.string.engine_refresh)) }
                 }
             }) {
             if (!online) {
@@ -146,7 +161,10 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
                 else listOf(s(R.string.engine_all_containers), s(R.string.engine_active))
                 SegmentedTabs(labels, if (filtered) 1 else 0) { filtered = it == 1 }
             }
-            if (page == EnginePage.Logs) ContainerLogControls(follow,{ follow = it },visible.isNotEmpty()) {
+            if (logs) ContainerLogControls(logFollow.enabled,logFollow.paused,{ on ->
+                logFollow = if (on) logFollow.resume() else logFollow.pause(status.value)
+                if (on && reading.error != 0) refresh++ // explicit resume also retries a failed snapshot
+            },visible.isNotEmpty()) {
                 save(visible.joinToString("\n") { "${it.subtitle} [${it.state}] ${readableOutput(it.title)}" })
             }
             val readStatus: @Composable () -> Unit = {
@@ -238,14 +256,33 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
                     }
                 }
             }
+            val listState = rememberLazyListState()
+            if (logs) LaunchedEffect(logFollow.enabled,visible,listState) {
+                if (logFollow.enabled && visible.isNotEmpty()) {
+                    // The list has one header item. Only the latest matching row is a target.
+                    listState.scrollToItem(visible.size)
+                }
+            }
             val list: @Composable (Boolean) -> Unit = { inlineLogs ->
-                LazyColumn(Modifier.fillMaxSize(),verticalArrangement = Arrangement.spacedBy(6.dp),
+                LazyColumn(Modifier.fillMaxSize(),state = listState,verticalArrangement = Arrangement.spacedBy(6.dp),
                     contentPadding = PaddingValues(vertical = 8.dp)) { listContent(this,inlineLogs) }
             }
-            if (page == EnginePage.Logs) BoxWithConstraints(Modifier.fillMaxSize()) {
-                // Leave space for the stream badge, a Docker timestamp and a useful message preview.
-                val inlineWidth = 560.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
-                list(constraints.hasBoundedWidth && maxWidth >= inlineWidth)
+            if (logs) {
+                val pause by rememberUpdatedState({ logFollow = logFollow.pause(status.value) })
+                val gestures = remember {
+                    object : NestedScrollConnection {
+                        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                            // Scroll toward older rows; programmatic following must not pause itself.
+                            if (source == NestedScrollSource.UserInput && available.y > 0f) pause()
+                            return Offset.Zero
+                        }
+                    }
+                }
+                BoxWithConstraints(Modifier.fillMaxSize().nestedScroll(gestures)) {
+                    // Leave space for the stream badge, a Docker timestamp and a useful message preview.
+                    val inlineWidth = 560.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+                    list(constraints.hasBoundedWidth && maxWidth >= inlineWidth)
+                }
             } else list(false)
         }
     }
@@ -277,7 +314,7 @@ internal fun EngineRow(page: EnginePage, row: PanelRow, select: (() -> Unit)?) {
 }
 
 @Composable
-private fun ContainerLogControls(follow: Boolean, change: (Boolean) -> Unit, canSave: Boolean, save: () -> Unit) {
+private fun ContainerLogControls(follow: Boolean, paused: Boolean, change: (Boolean) -> Unit, canSave: Boolean, save: () -> Unit) {
     Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).heightIn(min = 48.dp).toggleable(follow,role = Role.Switch,onValueChange = change),
@@ -289,6 +326,8 @@ private fun ContainerLogControls(follow: Boolean, change: (Boolean) -> Unit, can
             Text(s(R.string.engine_log_export),style = Small,color = if (canSave) Blue else Dim,textAlign = TextAlign.Center)
         }
     }
+    if (follow || paused) Text(s(if (follow) R.string.engine_log_follow_hint else R.string.engine_log_follow_paused),
+        style = Small,color = Muted)
 }
 
 @Composable
