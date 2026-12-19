@@ -18,6 +18,7 @@ internal enum class EnginePage(val panel: RemotePanel? = null, val view: DockerV
     Statistics(RemotePanel.CONTAINER_STATS),
     Logs(RemotePanel.CONTAINER_LOGS),
     Image(view = DockerView.IMAGE_INFO),
+    ImageMetadata(view = DockerView.IMAGE_METADATA),
     Layers(view = DockerView.IMAGE_LAYERS),
     History(RemotePanel.IMAGE_HISTORY),
     Network(view = DockerView.NETWORK_INFO),
@@ -56,6 +57,11 @@ internal data class EngineLocation(
         }
         return EngineLocation(next, row.id, row.title, state = row.state)
     }
+
+    fun imageMetadata(): EngineLocation? =
+        if (page == EnginePage.Image && project.isEmpty() && id.startsWith("sha256:") && id.length == 71 &&
+            id.drop(7).all { it in '0'..'9' || it in 'a'..'f' }) copy(page = EnginePage.ImageMetadata)
+        else null
 
     fun attachments(): EngineLocation? =
         if (page == EnginePage.Network && project.isEmpty() && id.length == 64 &&

@@ -39,4 +39,20 @@ class DockerBrowseTest {
         assertNull(net.copy(project = "other").attachments())
         assertNull(net.copy(page = EnginePage.Image).attachments())
     }
+
+    @Test fun localImageMetadataRequiresAnImmutableImageAndHasNoActionRoute() {
+        val id = "sha256:" + "b".repeat(64)
+        val image = EngineLocation(EnginePage.Image,id,"frontend:dev")
+        val meta = checkNotNull(image.imageMetadata())
+        assertEquals(EnginePage.ImageMetadata,meta.page)
+        assertEquals(id,meta.id)
+        assertEquals("frontend:dev",meta.label)
+        assertNull(image.copy(id = "frontend:dev").imageMetadata())
+        assertNull(image.copy(id = id.take(19)).imageMetadata())
+        assertNull(image.copy(id = id.replace('b','B')).imageMetadata())
+        assertNull(image.copy(project = "different").imageMetadata())
+        assertNull(image.copy(page = EnginePage.Layers).imageMetadata())
+        assertNull(meta.imageMetadata())
+        assertTrue(meta.page.changes().isEmpty())
+    }
 }

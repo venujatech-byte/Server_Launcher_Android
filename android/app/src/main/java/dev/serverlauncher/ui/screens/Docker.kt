@@ -54,6 +54,7 @@ internal val EnginePage.title: Int get() = when (this) {
     EnginePage.Statistics -> R.string.engine_stats
     EnginePage.Logs -> R.string.engine_container_logs
     EnginePage.Image -> R.string.engine_image
+    EnginePage.ImageMetadata -> R.string.engine_image_metadata
     EnginePage.Layers -> R.string.engine_layers
     EnginePage.History -> R.string.engine_history
     EnginePage.Network -> R.string.engine_network
@@ -229,6 +230,8 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?, builds:
                         WorkspaceNotice(s(R.string.engine_socket_access),s(status.error),true)
                     else -> if (page == EnginePage.Statistics && status.error == R.string.remote_failed) {
                         WorkspaceNotice(s(R.string.engine_stats_unavailable), s(R.string.engine_stats_refresh), true)
+                    } else if (page == EnginePage.ImageMetadata && status.error == R.string.remote_failed) {
+                        WorkspaceNotice(s(R.string.engine_image_metadata_unavailable), s(R.string.engine_image_metadata_scope), true)
                     } else {
                         RemoteReadStatus(a,status)
                         if (status.error != 0) Text(s(R.string.engine_client),style = Body,color = Dim)
@@ -280,6 +283,13 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?, builds:
                                     })
                         }
                     }
+                    current.imageMetadata()?.let { target ->
+                        Rows {
+                            ListRow(target.icon,s(target.title),s(R.string.engine_image_metadata_short),
+                                onClick = { visit(target) })
+                        }
+                    }
+                    if (page == EnginePage.ImageMetadata) Text(s(R.string.engine_image_metadata_scope),style = Body,color = Dim)
                     current.attachments()?.let { target ->
                         Rows { ListRow(R.drawable.ic_network,s(R.string.engine_view_attachments),
                             s(R.string.engine_attachments_scope),onClick = { visit(target) }) }

@@ -32,6 +32,10 @@
     <string name="engine_trend_values">Latest %1$.2f%% · Low %2$.2f%% · High %3$.2f%% · Readings: %4$d</string>
     <string name="engine_trend_note">Each point is one reading, not a time interval. CPU can exceed 100% across multiple cores.</string>
     <string name="engine_container_logs">Container logs</string>
+    <string name="engine_image_metadata">Local image metadata</string>
+    <string name="engine_image_metadata_short">Declared ports and local repository records</string>
+    <string name="engine_image_metadata_scope">Only records on this Docker Engine. Registry state is not checked. Image-declared ports are not necessarily published or listening.</string>
+    <string name="engine_image_metadata_unavailable">Local image metadata unavailable</string>
     <string name="engine_image">Image details</string>
     <string name="engine_layers">Layers</string>
     <string name="engine_history">Layer history</string>

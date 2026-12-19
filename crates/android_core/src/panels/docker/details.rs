@@ -1,5 +1,6 @@
 mod attachments;
 mod compose_state;
+mod image_metadata;
 
 use super::{
     ENGINE, PanelRow, full_id, image_id, literal, plans, reference, row, scalar, template,
@@ -23,6 +24,7 @@ pub enum DockerView {
     ComposeVolumes,
     NetworkAttachments,
     ComposeProjectContainers,
+    ImageMetadata,
 }
 use DockerView::*;
 
@@ -68,12 +70,13 @@ fn query(view: DockerView, target: &str, project: &str) -> Option<String> {
         return None;
     }
     let kind = match view {
-        ImageInfo | ImageLayers if image_id(target) => "image",
+        ImageInfo | ImageLayers | ImageMetadata if image_id(target) => "image",
         NetworkInfo | NetworkAttachments if full_id(target) => "network",
         VolumeInfo if plans::resource(target) => "volume",
         _ => return None,
     };
     let format = match view {
+        ImageMetadata => literal(image_metadata::FORMAT),
         ImageLayers => "'{{json .RootFS.Layers}}'".to_owned(),
         NetworkAttachments => literal(&attachments::projection(target)),
         _ => template(properties(view)),
@@ -158,15 +161,21 @@ impl Session {
         // Compose config reads selected project files and follows includes; never elevate it.
         let elevated_read = matches!(
             view,
-            ImageInfo | ImageLayers | VolumeInfo | NetworkInfo | NetworkAttachments
+            ImageInfo | ImageLayers | ImageMetadata | VolumeInfo | NetworkInfo | NetworkAttachments
         );
         let output = super::access::read(self.clone(), command, elevated_read).await?;
-        let rows = if view == ComposeProjectContainers {
+        let rows = if view == ImageMetadata {
+            image_metadata::parse(&target, output)?
+        } else if view == ComposeProjectContainers {
             compose_state::parse(&output.stdout, &output.stderr)?
         } else {
             parse(view, &target, &output.stdout)?
         };
-        if matches!(view, NetworkAttachments | ComposeProjectContainers) && !self.connected() {
+        if matches!(
+            view,
+            NetworkAttachments | ComposeProjectContainers | ImageMetadata
+        ) && !self.connected()
+        {
             return Err(RemoteError::Offline);
         }
         Ok(rows)
