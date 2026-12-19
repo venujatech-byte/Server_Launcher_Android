@@ -109,6 +109,7 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
         }
     }) { showing = null }
     if (history) return DockerJobHistory(name, jobs, { showing = it }, { a.connection?.updateDockerJobs(session, null) }) { history = false }
+    if (page == EnginePage.Disk) return DockerDiskUsage(a, name, ::back)
     if (actions) return DockerActions(a, name, current, { actions = false },
         { actions = false; visit(it) }, { operation, output, approvedTag ->
             actions = false
@@ -158,7 +159,7 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
                 }
                 return@ScreenScaffold
             }
-            if (!top && page != EnginePage.Disk) {
+            if (!top) {
                 ProjectSearch(query, s(R.string.engine_filter)) { query = it }
                 Spacer(Modifier.height(8.dp))
             }
@@ -238,7 +239,6 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
                         Text(s(R.string.engine_log_scope), Modifier.padding(vertical = 8.dp), style = Body, color = Dim)
                         if (visible.isNotEmpty()) SectionHeader(s(R.string.logs))
                     }
-                    if (page == EnginePage.Disk) WorkspaceNotice(s(page.title), s(R.string.engine_disk_note))
                     if (page == EnginePage.NetworkAttachments) {
                         Text(s(R.string.engine_attachments_scope),style = Body,color = Dim)
                         if (status.error == 0) RemoteReadStatus(a,status)
@@ -313,8 +313,7 @@ internal fun EngineRow(page: EnginePage, row: PanelRow, select: (() -> Unit)?) {
             if (labelMatch || page == EnginePage.NetworkAttachments) SelectionContainer {
                 Text(readableOutput(row.id),color = Dim,style = Mono)
             }
-            if (page == EnginePage.Disk) Text(s(R.string.engine_own, row.state), color = Orange, style = Small)
-            else if (row.state.isNotBlank()) StatusChip(readableOutput(row.state), tone)
+            if (row.state.isNotBlank()) StatusChip(readableOutput(row.state), tone)
         }
     }
 }

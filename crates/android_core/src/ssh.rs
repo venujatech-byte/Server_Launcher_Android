@@ -171,6 +171,8 @@ pub enum RemoteError {
     RdpNegotiation,
     #[error("Non-interactive Docker sudo requires a password")]
     DockerSudoPasswordRequired,
+    #[error("Docker disk usage timed out")]
+    DockerDiskDeadline,
 }
 use RemoteError::*;
 mod login;

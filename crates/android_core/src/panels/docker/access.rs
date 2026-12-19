@@ -2,7 +2,7 @@
 //! Scope is the live, pinned SSH session and its encrypted vault entry.
 mod sudo_prompt;
 mod version_receipt;
-use super::{ENGINE, Engine, parse, query};
+use super::{ENGINE, Engine, disk_usage, parse, query};
 use crate::{
     ssh::{RemoteError, Session},
     store::{VaultError, docker_access},
@@ -71,13 +71,28 @@ fn check_noninteractive(output: TaskResult) -> Result<TaskResult, RemoteError> {
     output.checked()
 }
 
+async fn read_status(
+    session: Arc<Session>,
+    command: String,
+    original: &str,
+) -> Result<TaskResult, RemoteError> {
+    match disk_usage::deadline(original) {
+        Some(deadline) => {
+            session
+                .read_streams_with_deadline(command, deadline, RemoteError::DockerDiskDeadline)
+                .await
+        }
+        None => session.read_streams_status(command).await,
+    }
+}
+
 async fn read_noninteractive(
     session: Arc<Session>,
     command: &str,
 ) -> Result<TaskResult, RemoteError> {
     // Only called after the direct read has proved the exact socket denial.
     let sudo = elevated(command).ok_or(RemoteError::Failed)?;
-    check_noninteractive(session.read_streams_status(sudo).await?)
+    check_noninteractive(read_status(session, sudo, command).await?)
 }
 
 fn owner_error(error: VaultError) -> RemoteError {
@@ -96,7 +111,7 @@ pub(in crate::panels) async fn read(
     if !allow_sudo {
         return session.read_streams(command).await;
     }
-    let direct = session.clone().read_streams_status(command.clone()).await?;
+    let direct = read_status(session.clone(), command.clone(), &command).await?;
     if !socket_denied(&direct) {
         return direct.checked();
     }

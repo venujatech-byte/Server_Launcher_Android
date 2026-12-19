@@ -1,6 +1,7 @@
 mod access;
 mod build_observation;
 mod details;
+mod disk_usage;
 mod plans;
 mod readiness;
 pub(super) use access::read as read_access;
@@ -89,7 +90,7 @@ pub(super) fn query(panel: RemotePanel, target: &str) -> Result<Option<String>, 
         ),
         Volumes => format!("volume ls --format {}", template(&["Name", "Driver"])),
         Compose => "compose ls --all --format json".into(),
-        DiskUsage => "system df --format '{{json .}}'".into(),
+        DiskUsage => disk_usage::SUFFIX.into(),
         ContainerLogs => format!("container logs --timestamps --tail 300 -- {target}"),
         ContainerStats => format!(
             "container stats --no-trunc --no-stream --format {} -- {target}",

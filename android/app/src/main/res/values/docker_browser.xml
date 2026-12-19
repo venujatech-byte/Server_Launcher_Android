@@ -45,7 +45,7 @@
     <string name="engine_summary">%1$d of %2$d shown</string>
     <string name="engine_rows">Details</string>
     <string name="engine_own">Reclaimable: %1$s</string>
-    <string name="engine_disk_note">The daemon reports storage by resource type. Shared layers may overlap. These are not the phone’s free-space figures.</string>
+    <string name="engine_disk_note">Docker reports rounded sizes by resource type. Categories may overlap. These are not the phone’s free-space figures.</string>
     <string name="engine_log_scope">Up to 300 recent lines. Standard error is shown separately and does not always indicate failure.</string>
     <string name="engine_all">All</string>
     <string name="engine_stderr">Standard error</string>
@@ -78,4 +78,17 @@
     <string name="engine_sudo_unavailable">Could not confirm passwordless Docker reads with sudo. Refresh to check again.</string>
     <string name="engine_sudo_forget_failed">Could not forget Docker sudo for this host.</string>
     <string name="engine_sudo_working">Checking read-only Docker access…</string>
+    <string name="engine_disk_reported_total">Reported total</string>
+    <string name="engine_disk_reported_reclaimable">Reported reclaimable</string>
+    <string name="engine_disk_host">Storage on %1$s</string>
+    <string name="engine_disk_volumes">Local volumes</string>
+    <string name="engine_disk_build_cache">Build cache</string>
+    <string name="engine_disk_active_total">%1$s active / %2$s total</string>
+    <string name="engine_disk_count">%1$s total</string>
+    <string name="engine_disk_count_unknown">Count unavailable</string>
+    <string name="engine_disk_unavailable">Unavailable</string>
+    <string name="engine_disk_deadline">Docker did not finish the disk-usage check within 20 seconds. Tap Refresh to try again.</string>
+    <string name="engine_disk_reading">Reading storage usage from Docker…</string>
+    <string name="engine_disk_no_report">Docker did not return a usable storage report. Check the daemon and tap Refresh to try again.</string>
+    <string name="engine_disk_review_access">Return to Docker Overview to review access to the engine.</string>
 </resources>

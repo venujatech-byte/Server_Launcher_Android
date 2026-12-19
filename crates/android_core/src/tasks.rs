@@ -420,10 +420,20 @@ impl Session {
         self: Arc<Self>,
         command: String,
     ) -> Result<TaskResult, RemoteError> {
+        self.read_streams_with_deadline(command, Duration::from_secs(10), Offline)
+            .await
+    }
+
+    pub(crate) async fn read_streams_with_deadline(
+        self: Arc<Self>,
+        command: String,
+        deadline: Duration,
+        timeout_error: RemoteError,
+    ) -> Result<TaskResult, RemoteError> {
         scoped(async move {
-            tokio::time::timeout(Duration::from_secs(10), self.capture(&command, None))
+            tokio::time::timeout(deadline, self.capture(&command, None))
                 .await
-                .map_err(|_| Offline)?
+                .map_err(|_| timeout_error)?
         })
         .await
         .map_err(|_| Offline)?

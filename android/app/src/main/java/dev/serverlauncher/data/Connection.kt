@@ -245,6 +245,7 @@ fun RemoteException.messageId() = when (this) {
     is RemoteException.Missing -> R.string.missing_identity
     is RemoteException.Denied -> R.string.auth_rejected
     is RemoteException.Offline -> R.string.connection_failed
+    is RemoteException.DockerDiskDeadline -> R.string.engine_disk_deadline
     is RemoteException.DockerSocketDenied -> R.string.engine_docker_socket_denied
     is RemoteException.DockerSudoPasswordRequired -> R.string.engine_docker_sudo_password_required
     is RemoteException.Permission -> R.string.permission_denied
