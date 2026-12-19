@@ -5,6 +5,7 @@
     <string name="project_http_loopback">Host loopback · port %1$d</string>
     <string name="project_http_private">Private</string>
     <string name="project_http_snapshot">Response snapshot</string>
+    <string name="project_http_review_refresh">Review refresh</string>
     <string name="project_http_status">HTTP %1$d</string>
     <string name="project_http_unconfirmed">No response confirmed</string>
     <string name="project_http_empty">The response body is empty.</string>

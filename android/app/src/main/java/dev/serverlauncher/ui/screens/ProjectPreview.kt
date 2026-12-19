@@ -11,6 +11,7 @@ import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.serverlauncher.R
 import dev.serverlauncher.data.*
 import dev.serverlauncher.ui.kit.*
@@ -23,19 +24,41 @@ import uniffi.server_launcher_core.SavedServer
 internal fun ProjectPreview(a: Actions, subtitle: String, server: SavedServer, close: () -> Unit) {
     SecureWindow()
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { close() }
-    val request = remember(a.verifiedSession, server) {
-        remoteRequest(a, ActivityKind.Http, R.string.project_http_notice) { it.prepareProjectPreview(server) }
+    val session = a.verifiedSession ?: return
+    val selected = remember(server) { server.copy() }
+    val latest by rememberUpdatedState(a)
+    val ticket = VaultLease.owners.state.collectAsState().value.id
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val view = remember(a.workspace,session,selected,ticket) { Any() }
+    val focused = reviewWindowFocus(view) {}
+    var round by remember(view) { mutableIntStateOf(0) }
+    val reviewRound = round
+    val request = remember(view,reviewRound) {
+        remoteRequest(a, ActivityKind.Http, R.string.project_http_notice) { it.prepareProjectPreview(selected) }
     }
-    var result by remember(request) { mutableStateOf<ProjectSnapshot?>(null) }
+    var result by remember(view) { mutableStateOf<ProjectSnapshot?>(null) }
     val response = result
-    if (response != null) ProjectPreviewResult(subtitle,server,response,close)
-    else WorkReview(a, subtitle, request) { output ->
-        if (output == null) close() else result = output.projectPreview()
+    fun canRefresh() = !latest.covered && !latest.preview && latest.workspace == a.workspace &&
+        latest.verifiedSession === session && VaultLease.current(ticket) &&
+        latest.servers.firstOrNull { it.port == selected.port } == selected &&
+        lifecycle.currentState == Lifecycle.State.RESUMED && focused()
+    if (response != null) ProjectPreviewResult(subtitle,selected,response,close,canRefresh(),refresh = {
+        if (result === response && canRefresh()) {
+            // A new review is not a request. Discard the old body and require another Run once.
+            result = null
+            round++
+        }
+    })
+    else WorkReview(a, subtitle, request, requireWindowFocus = true) { output ->
+        if (round == reviewRound) {
+            if (output == null) close() else result = output.projectPreview()
+        }
     }
 }
 
 @Composable
-private fun ProjectPreviewResult(subtitle: String, server: SavedServer, response: ProjectSnapshot, close: () -> Unit) {
+private fun ProjectPreviewResult(subtitle: String, server: SavedServer, response: ProjectSnapshot, close: () -> Unit,
+                                 canRefresh: Boolean, refresh: () -> Unit) {
     BackHandler(onBack = close)
     var query by remember(response) { mutableStateOf("") }
     val filter = query.trim()
@@ -52,7 +75,8 @@ private fun ProjectPreviewResult(subtitle: String, server: SavedServer, response
         else -> Tone.Info
     }
     ScreenScaffold(s(R.string.private_preview),subtitle,close,scroll = false,actions = {
-        BottomActions(s(R.string.back),close)
+        BottomActions(s(R.string.project_http_review_refresh),refresh,s(R.string.back),close,
+            icon = R.drawable.ic_refresh_cw,enabled = canRefresh)
     }) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
