@@ -258,7 +258,9 @@ private fun MonitorPanel(
     val power = state.power
     val wifiPage = page == MonitorPage.Wifi
     val wifi = state.wifi
-    val customDetail = thermalPage || trafficPage || powerPage || wifiPage
+    val storagePage = page == MonitorPage.Storage
+    val volumes = snapshot?.storageVolumes.orEmpty()
+    val customDetail = thermalPage || trafficPage || powerPage || wifiPage || storagePage
     val visible = if (customDetail) emptyList() else key(state,rows,query,sort,alerts) {
         produceState(emptyList<PanelRow>()) {
             value = withContext(Dispatchers.Default) { filterMonitor(page,rows,query,sort,alerts) }
@@ -333,6 +335,9 @@ private fun MonitorPanel(
                 PowerHero(power,local,waiting = state.busy && snapshot == null && state.error == 0)
             } else if (wifiPage) item {
                 WifiHero(wifi,waiting = state.busy && snapshot == null && state.error == 0)
+            } else if (storagePage) item {
+                val summary = if (local) volumes.firstOrNull() else volumes.firstOrNull { it.mount == "/" }
+                StorageHero(summary,local,waiting = state.busy && snapshot == null && state.error == 0)
             } else if (!top && readings.isNotEmpty()) item { MonitorHighlights(readings,state.chart) }
             if (dashboard) {
                 item {
@@ -357,7 +362,19 @@ private fun MonitorPanel(
                         })
                 }
             }
-            if (page == MonitorPage.Storage && !local) item {
+            if (storagePage && !local && (volumes.isNotEmpty() || query.isNotEmpty())) {
+                item {
+                    SectionHeader(s(R.string.monitor_storage_mounts))
+                    SearchField(query,s(R.string.monitor_storage_filter),{ filters.query = it.take(128) })
+                }
+                val term = query.trim()
+                val matching = if (term.isEmpty()) volumes else volumes.filter {
+                    it.mount.contains(term,true) || it.source.contains(term,true)
+                }
+                if (matching.isEmpty()) item { Text(s(R.string.monitor_no_matches),style = Body,color = Muted) }
+                items(matching,key = { "mount:" + it.mount }) { volume -> StorageMountCard(volume) }
+            }
+            if (storagePage && !local) item {
                 Rows {
                     ListRow(R.drawable.ic_database, s(R.string.monitor_whole_disks),
                         s(R.string.monitor_whole_disks_hint), Tone.Good, { open(MonitorPage.WholeDisks) })

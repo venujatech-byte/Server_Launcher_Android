@@ -239,6 +239,7 @@ internal fun monitorNote(page: MonitorPage, local: Boolean): Int? = if (local) w
     MonitorPage.Wifi -> R.string.monitor_host_wifi
     MonitorPage.Traffic -> R.string.monitor_host_data
     MonitorPage.Disk -> R.string.monitor_host_disk
+    MonitorPage.Storage -> R.string.monitor_storage_scope
     MonitorPage.WholeDisks -> R.string.monitor_whole_disks_hint
     MonitorPage.Top, MonitorPage.Processes -> R.string.monitor_host_processes
     MonitorPage.Descriptors -> R.string.monitor_host_files

@@ -683,6 +683,51 @@ class PostVaultSensorsRoboTest {
         }
     }
 
+    @Test fun storageShowsRealRootAndMountCapacityWithoutReadingDeviceIoUntilOpened() {
+        val filesystemReads = AtomicInteger()
+        val diskReads = AtomicInteger()
+        val peer = object : Peer() {
+            override suspend fun monitor(source: MonitorSource,target: String): List<PanelRow> {
+                assertEquals("",target)
+                if (source == MonitorSource.HIGHLIGHTS) return sample("24.0%","39.0%")
+                assertEquals(MonitorSource.DISK_COUNTERS,source)
+                diskReads.incrementAndGet()
+                return listOf(PanelRow("sda","sda","↓ 1.0 KiB/s · ↑ 0 B/s","",""))
+            }
+            override suspend fun panel(panel: RemotePanel,target: String): List<PanelRow> {
+                assertEquals(RemotePanel.STORAGE,panel)
+                assertEquals("",target)
+                val other = PanelRow("/data","/data","0 0 0","tmpfs","")
+                return if (filesystemReads.incrementAndGet() == 1) listOf(
+                    PanelRow("/","/","524288 1048576 393216","/dev/root",""),other) else listOf(other)
+            }
+        }
+        Scene(peer).use { scene ->
+            scene.waitFor("24.0%")
+            scene.click(scene.text(R.string.monitor_storage))
+            val list = ui.onNode(hasScrollToIndexAction())
+            fun show(label: String) { list.performScrollToNode(hasText(label)); scene.waitFor(label) }
+            show("512.0 KiB")
+            show("384.0 KiB")
+            show("/data")
+            show(scene.text(R.string.monitor_storage_fraction_missing))
+            show("Available: 0 B")
+            assertEquals(0,diskReads.get())
+            ui.onNodeWithContentDescription(scene.text(R.string.refresh)).assertIsEnabled().performClick()
+            ui.waitUntil(5_000) { filesystemReads.get() == 2 }
+            scene.settle()
+            show(scene.text(R.string.monitor_metric_unavailable))
+            ui.onNodeWithText("384.0 KiB").assertDoesNotExist()
+            show("/data")
+            assertEquals(0,diskReads.get())
+            val io = scene.text(R.string.monitor_disk_io)
+            show(io)
+            scene.click(io)
+            ui.waitUntil(5_000) { diskReads.get() == 1 }
+            assertEquals(2,filesystemReads.get())
+        }
+    }
+
     @Test fun cpuAndMemoryChartsUseOnlyTheExistingDedicatedSamples() {
         val cpuReads = AtomicInteger()
         val ramReads = AtomicInteger()

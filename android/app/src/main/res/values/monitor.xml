@@ -15,6 +15,16 @@
     <string name="monitor_metric_unavailable">Unavailable</string>
     <string name="monitor_gpu">Graphics</string>
     <string name="monitor_storage">Storage</string>
+    <string name="monitor_storage_app_volume">App storage volume</string>
+    <string name="monitor_storage_root">Root mount (/)</string>
+    <string name="monitor_storage_mounts">Mounted filesystems</string>
+    <string name="monitor_storage_filter">Filter by mount or source</string>
+    <string name="monitor_storage_mount_available">Available: %1$s</string>
+    <string name="monitor_storage_capacity">Volume capacity</string>
+    <string name="monitor_storage_source">Reported source: %1$s</string>
+    <string name="monitor_storage_of_capacity">%1$s used of %2$s capacity</string>
+    <string name="monitor_storage_fraction_missing">No positive capacity reported for a usage bar.</string>
+    <string name="monitor_storage_scope">Available space can exclude reserved blocks. Filesystem type and inode counts are not reported. Disk I/O is measured separately by device.</string>
     <string name="monitor_disk_io">Block I/O</string>
     <string name="monitor_whole_disks">Reported whole disks</string>
     <string name="monitor_whole_disks_hint">Device capacities, which may be virtual. This is separate from mounted usage.</string>

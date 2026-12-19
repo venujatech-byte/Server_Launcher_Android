@@ -26,6 +26,10 @@ internal suspend fun readRemoteMonitor(session: Session, page: MonitorPage, pid:
         check(session.connected())
         return wholeDiskSnapshot(rows)
     }
+    if (page == MonitorPage.Storage) {
+        check(session.connected())
+        return MonitorSnapshot(rows,storageVolumes = storageMounts(rows))
+    }
     if (page == MonitorPage.Ram) {
         check(session.connected())
         val (chart, details) = rows.partition { it.id == "ram" }
@@ -42,9 +46,6 @@ internal suspend fun readRemoteMonitor(session: Session, page: MonitorPage, pid:
             }
         }
         MonitorPage.Graphics -> rows.filter { it.id.endsWith(":gpu_busy_percent") }
-        MonitorPage.Storage -> rows.filter { it.id == "/" }.map {
-            PanelRow(it.id, it.title, it.state, it.subtitle, "")
-        }
         else -> emptyList()
     }
     check(session.connected())
@@ -58,6 +59,7 @@ internal fun readPhoneMonitor(context: Context, page: MonitorPage): MonitorSnaps
     val rows = mutableListOf<PanelRow>()
     val highlights = mutableListOf<PanelRow>()
     val dashboard = page == MonitorPage.Sensors
+    var volume: StorageVolume? = null
     fun reading(id: String, label: Int, value: String) = PanelRow(id, context.getString(label), value, "", "")
     fun bytes(size: Long) = Formatter.formatShortFileSize(context, size)
     if (page == MonitorPage.Cpu) {
@@ -84,13 +86,16 @@ internal fun readPhoneMonitor(context: Context, page: MonitorPage): MonitorSnaps
     if (dashboard || page == MonitorPage.Storage) {
         val storage = StatFs(context.filesDir.absolutePath)
         val total = storage.totalBytes
+        val free = storage.freeBytes
         val available = storage.availableBytes
-        monitorPercent(total - storage.freeBytes, total)?.let {
-            highlights += reading("disk", R.string.monitor_storage, "$it%")
-            if (!dashboard) {
+        appStorageVolume(total,free,available)?.let {
+            if (dashboard) monitorPercent(total - free,total)?.let { percentage ->
+                highlights += reading("disk", R.string.monitor_storage, "$percentage%")
+            } else {
+                volume = it
                 rows += reading("total", R.string.monitor_total, bytes(total))
-                rows += reading("free", R.string.monitor_available, bytes(available))
-                rows += reading("used", R.string.monitor_used, bytes(total - storage.freeBytes))
+                if (it.available != null) rows += reading("free", R.string.monitor_available, bytes(available))
+                rows += reading("used", R.string.monitor_used, bytes(total - free))
             }
         }
     }
@@ -144,5 +149,5 @@ internal fun readPhoneMonitor(context: Context, page: MonitorPage): MonitorSnaps
         if (rx >= 0) rows += reading("rx", R.string.monitor_received, bytes(rx))
         if (tx >= 0) rows += reading("tx", R.string.monitor_sent, bytes(tx))
     }
-    return MonitorSnapshot(rows, highlights)
+    return MonitorSnapshot(rows, highlights, storageVolumes = listOfNotNull(volume))
 }

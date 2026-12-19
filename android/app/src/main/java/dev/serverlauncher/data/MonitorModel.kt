@@ -64,6 +64,7 @@ internal data class MonitorSnapshot(
     val rows: List<PanelRow>,
     val highlights: List<PanelRow> = emptyList(),
     val wholeDisksIncomplete: Boolean = false,
+    val storageVolumes: List<StorageVolume> = emptyList(),
 )
 
 internal fun wholeDiskSnapshot(rows: List<PanelRow>): MonitorSnapshot {

@@ -12,6 +12,7 @@ use serde_json::Value;
 
 mod cpu;
 mod disks;
+mod storage;
 
 pub(super) const THERMAL: &str = r#"for file in /sys/class/thermal/thermal_zone*/temp /sys/class/hwmon/hwmon*/temp*_input; do
     [ -r "$file" ] || continue
@@ -251,25 +252,7 @@ fn sensor(panel: RemotePanel, line: &str) -> Option<PanelRow> {
                 format!("{level}%"),
             ))
         }
-        Storage => {
-            let mut fields = line.split_ascii_whitespace();
-            let dev = fields.next()?;
-            let total = kib(fields.next()?)?;
-            let used = kib(fields.next()?)?;
-            let available = kib(fields.next()?)?;
-            let fraction = fields.next()?.strip_suffix('%')?.parse::<u32>().ok()?;
-            let mount = fields.collect::<Vec<_>>().join(" ");
-            if !mount.starts_with('/') {
-                return None;
-            }
-            Some(row(
-                &mount,
-                &mount,
-                format!("{used} / {total}"),
-                format!("{dev} · {available} available"),
-                format!("{fraction}%"),
-            ))
-        }
+        Storage => storage::mount(line),
         _ => None,
     }
 }
@@ -370,7 +353,7 @@ mod tests {
         assert!(parse(Memory, "not available").is_err());
         let disk = sensor(Storage, "/dev/demo  2048 1024 1024 50% /a dir").unwrap();
         assert_eq!(disk.title, "/a dir");
-        assert_eq!(disk.state, "50%");
+        assert_eq!(disk.subtitle, "1048576 2097152 1048576");
     }
 
     #[test]
