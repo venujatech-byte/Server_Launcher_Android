@@ -56,7 +56,8 @@ internal fun DockerSudoReview(
     var disclosure by remember(session,config,pin,ticket) { mutableStateOf<DockerSudoDisclosure?>(null) }
     var passwordRequired by remember(session,config,pin,ticket) { mutableStateOf<DockerSudoDisclosure?>(null) }
     var active by remember(session,config,pin,ticket) { mutableStateOf<Job?>(null) }
-    var failure by remember(session,config,pin,ticket) { mutableIntStateOf(0) }
+    // A failed review describes this inventory read, not the next one after Refresh.
+    var failure by remember(session,config,pin,ticket,readRevision) { mutableIntStateOf(0) }
     fun owned() = scope.isActive && VaultLease.current(ticket) && !current.preview && !current.covered &&
         !current.deviceWorkspace && current.workspace == config.id && current.connection === connection &&
         current.verifiedSession === session && connection.host.config == config &&

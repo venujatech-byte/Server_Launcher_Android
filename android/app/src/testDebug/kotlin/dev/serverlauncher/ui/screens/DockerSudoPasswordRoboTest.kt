@@ -252,6 +252,18 @@ class DockerSudoPasswordRoboTest {
             assertEquals(3,peer.engineReads.get())
             assertTrue(peer.submitted.isEmpty())
             ui.onNodeWithText(scene.text(R.string.engine_sudo_password_review)).assertDoesNotExist()
+
+            // The next ordinary read must not inherit this review's failure or try sudo again.
+            ui.runOnIdle { peer.readFailure = RemoteException.Failed() }
+            refresh.performClick()
+            ui.waitUntil(5_000) {
+                ui.onAllNodesWithText(scene.text(R.string.engine_client)).fetchSemanticsNodes().isNotEmpty()
+            }
+            ui.onNodeWithText(scene.text(R.string.engine_sudo_unavailable)).assertDoesNotExist()
+            ui.onNodeWithText(scene.text(R.string.engine_review_sudo)).assertDoesNotExist()
+            assertEquals(4,peer.engineReads.get())
+            assertEquals(1,peer.passwordless)
+            assertTrue(peer.submitted.isEmpty())
         }
 
     @Test fun aNewDockerReadCannotReuseThePreviousTypedPasswordOffer() =
