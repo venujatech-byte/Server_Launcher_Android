@@ -12,11 +12,21 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import uniffi.server_launcher_core.HostConfig
+import uniffi.server_launcher_core.Workspaces
 
 internal data class WorkspaceProbeProfile(val config: HostConfig, val pin: String?) {
     val eligible get() = config.port != 0.toUShort() && !config.unlock &&
         hasVerifiedRoute(config.strict, config.address, pin)
 }
+
+/** A fresh identity for each change to the exact saved configs or their pins, not unrelated storage. */
+internal class WorkspaceProbeRoster(val profiles: List<WorkspaceProbeProfile>)
+
+internal fun Workspaces?.probeRoster(previous: WorkspaceProbeRoster? = null): WorkspaceProbeRoster? =
+    this?.let { snapshot ->
+        val profiles = snapshot.hosts.map { WorkspaceProbeProfile(it.copy(), snapshot.pins[it.id]) }
+        previous?.takeIf { it.profiles == profiles } ?: WorkspaceProbeRoster(profiles)
+    }
 
 /** This backend may report only TCP reachability. It never owns an authenticated session. */
 internal fun interface WorkspaceProbe {

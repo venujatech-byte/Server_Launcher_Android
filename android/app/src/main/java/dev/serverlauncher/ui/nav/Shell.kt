@@ -110,12 +110,17 @@ internal fun Shell(fixtures: List<Host>, linked: Boolean, samples: Samples? = nu
         }
     }
     var busy by remember { mutableStateOf(false) }
-    val startupSnapshot = data
-    val startupReachability = startupWorkspaceReachability(startupSnapshot, preferences.checkHosts) {
-        data === startupSnapshot && preferences.checkHosts
+    var probeRoster by remember { mutableStateOf(initial.probeRoster()) }
+    val currentRoster = probeRoster
+    val startupReachability = startupWorkspaceReachability(currentRoster, preferences.checkHosts) {
+        probeRoster === currentRoster && preferences.checkHosts
     }
     suspend fun refreshAfter(change: () -> Unit) {
-        data = withContext(Dispatchers.IO) { change(); workspaces() }
+        val updated = withContext(Dispatchers.IO) { change(); workspaces() }
+        // Retire admission for a real roster edit before exposing any updated rows. A later
+        // edit back to identical contents must not make the old token current again.
+        probeRoster = updated.probeRoster(probeRoster)
+        data = updated
     }
     // Await the caller-owned secret operation, without deferring it behind another unlock prompt.
     suspend fun writeCredential(change: () -> Unit): Boolean {

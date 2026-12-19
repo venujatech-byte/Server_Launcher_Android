@@ -8,9 +8,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.server_launcher_core.HostConfig
+import uniffi.server_launcher_core.Workspaces
 
 /** Synthetic backend only. No socket, DNS, authenticated session, key inspection or real address. */
 class WorkspaceCheckRoundTest {
@@ -20,6 +24,89 @@ class WorkspaceCheckRoundTest {
         user = "fixture", directory = "", strict = true, unlock = false, keepalive = 0u.toUShort(),
         passwordAuth = false,
     ), pin)
+
+    private fun snapshot(entry: WorkspaceProbeProfile) = Workspaces(
+        hosts = listOf(entry.config), active = entry.config.id, recent = emptyList(),
+        servers = emptyList(), pins = mapOf(entry.config.id to requireNotNull(entry.pin)), identities = emptyMap(),
+    )
+
+    @Test fun unrelatedRefreshesDoNotCancelAnOptedInRoundOrEraseItsResult() = runBlocking {
+        val entry = profile(1)
+        val storage = snapshot(entry)
+        val original = requireNotNull(storage.probeRoster())
+        var currentRoster = original
+        val started = CompletableDeferred<() -> Boolean>()
+        val result = CompletableDeferred<Unit>()
+        var calls = 0
+        val round = WorkspaceCheckRound(WorkspaceProbe { address, _, current ->
+            assertEquals(entry.config.address,address)
+            calls++
+            started.complete(current)
+            result.await()
+            assertTrue(current())
+            WorkspaceReachability.Reachable
+        })
+        val running = launch { round.once(original, original.profiles) { currentRoster === original } }
+        try {
+            val current = withTimeout(500) { started.await() }
+            assertEquals(WorkspaceReachability.Checking, round.status(currentRoster, entry))
+            val updated = storage.copy(active = "phone", recent = listOf("local-action"))
+            assertNotSame(storage, updated)
+            currentRoster = requireNotNull(updated.probeRoster(currentRoster))
+            assertSame(original,currentRoster)
+            assertTrue(current())
+            assertEquals(WorkspaceReachability.Checking, round.status(currentRoster, entry))
+            result.complete(Unit)
+            withTimeout(500) { running.join() }
+            assertEquals(WorkspaceReachability.Reachable, round.status(currentRoster, entry))
+            round.once(currentRoster, currentRoster.profiles) { true }
+            assertEquals(1,calls)
+        } finally {
+            round.retire()
+            result.complete(Unit)
+        }
+    }
+
+    @Test fun editAndRevertOrRestoreDoNotReadmitAnEarlierProbe() = runBlocking {
+        val entry = profile(1)
+        val storage = snapshot(entry)
+        val original = requireNotNull(storage.probeRoster())
+        var currentRoster = original
+        val started = CompletableDeferred<() -> Boolean>()
+        val result = CompletableDeferred<Unit>()
+        var calls = 0
+        val round = WorkspaceCheckRound(WorkspaceProbe { _, _, current ->
+            calls++
+            started.complete(current)
+            result.await()
+            assertFalse(current())
+            WorkspaceReachability.Reachable
+        })
+        val running = launch { round.once(original, original.profiles) { currentRoster === original } }
+        try {
+            val current = withTimeout(500) { started.await() }
+            val newPin = "SHA256:" + "B".repeat(43)
+            val changed = storage.copy(pins = mapOf(entry.config.id to newPin))
+            currentRoster = requireNotNull(changed.probeRoster(currentRoster))
+            assertFalse(current())
+            assertEquals(WorkspaceReachability.Unknown, round.status(currentRoster, entry.copy(pin = newPin)))
+            currentRoster = requireNotNull(storage.probeRoster(currentRoster))
+            assertNotSame(original,currentRoster)
+            assertFalse(current())
+            result.complete(Unit)
+            withTimeout(500) { running.join() }
+            assertEquals(WorkspaceReachability.Unknown, round.status(currentRoster,entry))
+            round.once(currentRoster, currentRoster.profiles) { true }
+            assertEquals(1,calls)
+            val editedDevice = storage.copy(hosts = listOf(entry.config.copy(address = "new-fixture.invalid")))
+            assertNotSame(currentRoster,editedDevice.probeRoster(currentRoster))
+            assertNull((null as Workspaces?).probeRoster(currentRoster))
+            assertNotSame(currentRoster, storage.probeRoster())
+        } finally {
+            round.retire()
+            result.complete(Unit)
+        }
+    }
 
     @Test fun oneRoundUsesOnlyTheExactEligibleSavedProfilesAndNeverRetries() = runBlocking {
         val requested = mutableListOf<Pair<String, Int>>()
