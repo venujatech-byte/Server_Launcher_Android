@@ -30,6 +30,8 @@ pub enum DesktopListenerState {
     NotObserved,
     LoopbackObserved,
     NonLoopbackObserved,
+    // Only an xrdp report can use this narrower evidence.
+    ExactIpv4LoopbackObserved,
 }
 
 #[derive(Debug, PartialEq, Eq, uniffi::Record)]
@@ -148,23 +150,33 @@ fn parse(value: &str, port: u16) -> Result<DesktopServiceStatus, RemoteError> {
     })
 }
 
-fn listener(rows: &[SocketRow], port: u16) -> DesktopListenerState {
+fn listener(protocol: DesktopServiceKind, rows: &[SocketRow], port: u16) -> DesktopListenerState {
     use DesktopListenerState::*;
-    let mut localhost = false;
+    let mut exact_ipv4_loopback = false;
+    let mut other_loopback = false;
     let mut unrecognized = false;
     for row in rows.iter().filter(|row| !row.udp && row.port == port) {
         let address = row.address.trim_start_matches('[').trim_end_matches(']');
         let address = address.split_once('%').map_or(address, |(ip, _)| ip);
         match (address, address.parse::<IpAddr>()) {
             ("*", _) => return NonLoopbackObserved,
-            (_, Ok(addr)) if addr.to_canonical().is_loopback() => localhost = true,
+            (_, Ok(addr)) if addr.to_canonical().is_loopback() => {
+                // Preserve the literal selected address; normalization also accepts mapped/other loopback.
+                if row.address == "127.0.0.1" {
+                    exact_ipv4_loopback = true;
+                } else {
+                    other_loopback = true;
+                }
+            }
             (_, Ok(_)) => return NonLoopbackObserved,
             _ => unrecognized = true,
         }
     }
     if unrecognized {
         Unknown
-    } else if localhost {
+    } else if protocol == DesktopServiceKind::Xrdp && exact_ipv4_loopback && !other_loopback {
+        ExactIpv4LoopbackObserved
+    } else if exact_ipv4_loopback || other_loopback {
         LoopbackObserved
     } else {
         NotObserved
@@ -182,7 +194,7 @@ impl Session {
         let query = command(protocol, port).ok_or(RemoteError::Failed)?;
         let mut report = parse(&self.clone().exec(query).await?, port)?;
         report.listener = match self.clone().listeners().await {
-            Ok(rows) => listener(&rows, port),
+            Ok(rows) => listener(protocol, &rows, port),
             Err(RemoteError::Failed | RemoteError::Permission) => DesktopListenerState::Unknown,
             Err(error) => return Err(error),
         };
@@ -240,7 +252,13 @@ mod tests {
             udp,
             name: "not proof".into(),
         };
+        let listener =
+            |rows: &[SocketRow], port| super::listener(DesktopServiceKind::TigerVnc, rows, port);
         assert_eq!(listener(&[], 5901), NotObserved);
+        assert_eq!(
+            listener(&[row("127.0.0.1", 5901, false)], 5901),
+            LoopbackObserved
+        );
         assert_eq!(
             listener(&[row("*", 5901, true), row("*", 5902, false)], 5901),
             NotObserved
@@ -267,5 +285,35 @@ mod tests {
             NonLoopbackObserved
         );
         assert_eq!(listener(&[row("unrecognized", 5901, false)], 5901), Unknown);
+    }
+
+    #[test]
+    fn xrdp_exact_ipv4_requires_the_literal_selected_endpoint_and_no_other_listener() {
+        use DesktopListenerState::*;
+        let observe = |addresses: &[&str]| {
+            let rows: Vec<_> = addresses
+                .iter()
+                .map(|address| SocketRow {
+                    address: (*address).into(),
+                    port: 3389,
+                    udp: false,
+                    name: "not owner evidence".into(),
+                })
+                .collect();
+            listener(DesktopServiceKind::Xrdp, &rows, 3389)
+        };
+        assert_eq!(observe(&["127.0.0.1"]), ExactIpv4LoopbackObserved);
+        assert_eq!(
+            observe(&["127.0.0.1", "127.0.0.1"]),
+            ExactIpv4LoopbackObserved
+        );
+        assert_eq!(observe(&[]), NotObserved);
+        for other in ["[::1]", "::1", "[::ffff:127.0.0.1]", "127.0.0.2"] {
+            assert_eq!(observe(&[other]), LoopbackObserved);
+            assert_eq!(observe(&["127.0.0.1", other]), LoopbackObserved);
+        }
+        assert_eq!(observe(&["127.0.0.1", "*"]), NonLoopbackObserved);
+        assert_eq!(observe(&["127.0.0.1", "192.0.2.2"]), NonLoopbackObserved);
+        assert_eq!(observe(&["127.0.0.1", "unknown"]), Unknown);
     }
 }

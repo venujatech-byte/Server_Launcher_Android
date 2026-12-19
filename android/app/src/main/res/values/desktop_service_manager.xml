@@ -27,6 +27,8 @@
     <string name="manager_unit_missing">Unit not found</string>
     <string name="manager_vnc_state_unknown">User session not verified</string>
     <string name="manager_loopback">Loopback listener observed</string>
+    <string name="manager_xrdp_exact_loopback">Only 127.0.0.1:3389 observed</string>
+    <string name="manager_xrdp_other_loopback">Other or mixed loopback addresses observed</string>
     <string name="manager_non_loopback">Non-loopback or other listener observed</string>
     <string name="manager_no_listener">No TCP listener observed on this port</string>
     <string name="manager_os_unknown">Host OS not checked</string>

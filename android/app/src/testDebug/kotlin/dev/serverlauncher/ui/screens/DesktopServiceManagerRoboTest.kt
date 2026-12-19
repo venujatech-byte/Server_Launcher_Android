@@ -141,7 +141,8 @@ class DesktopServiceManagerRoboTest {
         var borrowedPassword: ByteArray? = null
         var blockedLogin: CompletableDeferred<Unit>? = null
         var xrdpState = DesktopUnitState.FAILED
-        var xrdpListener = DesktopListenerState.LOOPBACK_OBSERVED
+        var xrdpListener = if (rdp) DesktopListenerState.EXACT_IPV4_LOOPBACK_OBSERVED
+            else DesktopListenerState.LOOPBACK_OBSERVED
         val xrdpPrepared = CopyOnWriteArrayList<XrdpControl>()
         val xrdpRun = CopyOnWriteArrayList<XrdpControl>()
         val xrdpPreflight = "Reviewed xrdp preflight passed; requesting one service action."
@@ -540,7 +541,7 @@ class DesktopServiceManagerRoboTest {
                 }
 
                 absent(startLabel,restartLabel,stopLabel)
-                refresh(DesktopUnitState.FAILED,DesktopListenerState.LOOPBACK_OBSERVED,R.string.manager_service_failed)
+                refresh(DesktopUnitState.FAILED,DesktopListenerState.EXACT_IPV4_LOOPBACK_OBSERVED,R.string.manager_service_failed)
                 absent(startLabel,restartLabel,stopLabel)
                 refresh(DesktopUnitState.INACTIVE,DesktopListenerState.NOT_OBSERVED,R.string.manager_service_inactive)
                 absent(restartLabel,stopLabel)
@@ -559,7 +560,20 @@ class DesktopServiceManagerRoboTest {
                 absent(startLabel,restartLabel,stopLabel)
                 history(startLabel,activeHistory)
 
+                fun listenerLabel(id: Int) {
+                    val label = text(id)
+                    ui.waitUntil(5_000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+                    ui.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+                }
                 refresh(DesktopUnitState.ACTIVE,DesktopListenerState.LOOPBACK_OBSERVED,R.string.manager_service_active)
+                listenerLabel(R.string.manager_xrdp_other_loopback)
+                absent(startLabel,restartLabel)
+                ui.onNodeWithText(text(stopLabel)).performScrollTo().assertIsEnabled()
+                assertEquals(listOf(XrdpControl.START,XrdpControl.START),xrdpPrepared.toList())
+                assertEquals(listOf(XrdpControl.START),xrdpRun.toList())
+
+                refresh(DesktopUnitState.ACTIVE,DesktopListenerState.EXACT_IPV4_LOOPBACK_OBSERVED,R.string.manager_service_active)
+                listenerLabel(R.string.manager_xrdp_exact_loopback)
                 absent(startLabel)
                 review(XrdpControl.RESTART,restartLabel)
                 val window = Shadow.extract<ShadowViewRootImpl>(root)
@@ -602,13 +616,13 @@ class DesktopServiceManagerRoboTest {
                     absent(startLabel,restartLabel,stopLabel)
                     history(label,unknownHistory)
                 }
-                unconfirmed(XrdpControl.RESTART,restartLabel,DesktopListenerState.LOOPBACK_OBSERVED,"")
+                unconfirmed(XrdpControl.RESTART,restartLabel,DesktopListenerState.EXACT_IPV4_LOOPBACK_OBSERVED,"")
                 unconfirmed(XrdpControl.STOP,stopLabel,DesktopListenerState.NON_LOOPBACK_OBSERVED,xrdpReport)
                 assertEquals(listOf(XrdpControl.START,XrdpControl.STOP,XrdpControl.RESTART,XrdpControl.STOP),xrdpRun.toList())
-                assertEquals(6,reads)
+                assertEquals(7,reads)
                 val stopped = "xrdp unit confirmed inactive. No package, startup or data settings were changed."
                 ui.runOnIdle { xrdpOverride = TaskResult("$xrdpPreflight\n$stopped\n","",0u,false) }
-                refresh(DesktopUnitState.ACTIVE,DesktopListenerState.LOOPBACK_OBSERVED,R.string.manager_service_active)
+                refresh(DesktopUnitState.ACTIVE,DesktopListenerState.EXACT_IPV4_LOOPBACK_OBSERVED,R.string.manager_service_active)
                 review(XrdpControl.STOP,stopLabel)
                 press(text(R.string.once))
                 ui.waitUntil(5_000) { ui.onAllNodesWithText(stopped,substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -618,7 +632,7 @@ class DesktopServiceManagerRoboTest {
                 fun heldRestart(): CompletableDeferred<TaskResult> {
                     val result = CompletableDeferred<TaskResult>()
                     ui.runOnIdle { heldXrdp = result }
-                    refresh(DesktopUnitState.ACTIVE,DesktopListenerState.LOOPBACK_OBSERVED,R.string.manager_service_active)
+                    refresh(DesktopUnitState.ACTIVE,DesktopListenerState.EXACT_IPV4_LOOPBACK_OBSERVED,R.string.manager_service_active)
                     review(XrdpControl.RESTART,restartLabel)
                     val previousRuns = xrdpRun.size
                     press(text(R.string.once))

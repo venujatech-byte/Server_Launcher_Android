@@ -55,12 +55,16 @@ private fun unitTone(value: DesktopUnitState?) = when (value) {
     else -> Tone.Quiet
 }
 
-private fun listener(value: DesktopListenerState?) = when (value) {
-    DesktopListenerState.LOOPBACK_OBSERVED -> R.string.manager_loopback
-    DesktopListenerState.NON_LOOPBACK_OBSERVED -> R.string.manager_non_loopback
-    DesktopListenerState.NOT_OBSERVED -> R.string.manager_no_listener
-    DesktopListenerState.UNKNOWN -> R.string.manager_unknown
-    null -> R.string.not_checked
+private fun listener(status: DesktopServiceStatus?): Int {
+    if (status == null) return R.string.not_checked
+    return when (status.listener) {
+        DesktopListenerState.EXACT_IPV4_LOOPBACK_OBSERVED -> R.string.manager_xrdp_exact_loopback
+        DesktopListenerState.LOOPBACK_OBSERVED -> if (status.port.toInt() == 3389)
+            R.string.manager_xrdp_other_loopback else R.string.manager_loopback
+        DesktopListenerState.NON_LOOPBACK_OBSERVED -> R.string.manager_non_loopback
+        DesktopListenerState.NOT_OBSERVED -> R.string.manager_no_listener
+        DesktopListenerState.UNKNOWN -> R.string.manager_unknown
+    }
 }
 
 @Composable
@@ -108,7 +112,7 @@ private fun DesktopPrerequisites(target: DesktopServiceTarget, status: DesktopSe
         Fact(R.string.manager_session_tool,s(observed(status?.sessionToolExecutable)))
         if (target.rdp) Fact(R.string.manager_xrdp_session_unit,s(unit(status?.sessionService)),
             unitTone(status?.sessionService))
-        Fact(R.string.manager_listener,s(listener(status?.listener)),
+        Fact(R.string.manager_listener,s(listener(status)),
             if (status?.listener == DesktopListenerState.NON_LOOPBACK_OBSERVED) Tone.Warn else Tone.Quiet)
     }
 
@@ -125,7 +129,7 @@ internal fun DesktopManagerHost(
     ManagerCard(s(R.string.manager_display_session)) {
         Fact(R.string.manager_xfce_entry,s(observed(status?.xfce?.entryVisible)))
         Fact(R.string.manager_xfce_launcher,s(observed(status?.xfce?.launcherExecutable)))
-        Fact(R.string.manager_listener,s(listener(status?.listener)))
+        Fact(R.string.manager_listener,s(listener(status)))
         Text(s(R.string.manager_host_limits),style = Body,color = Muted)
     }
     ManagerCard(s(R.string.manager_access)) {

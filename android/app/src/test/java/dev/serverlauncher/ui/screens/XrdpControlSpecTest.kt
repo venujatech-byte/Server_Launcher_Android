@@ -16,7 +16,7 @@ class XrdpControlSpecTest {
         val bookworm = "Debian GNU/Linux 12 (bookworm)"
         val trixie = "Debian GNU/Linux 13 (trixie)"
         val inactive = observed(DesktopUnitState.INACTIVE,DesktopListenerState.NOT_OBSERVED)
-        val active = observed(DesktopUnitState.ACTIVE,DesktopListenerState.LOOPBACK_OBSERVED)
+        val active = observed(DesktopUnitState.ACTIVE,DesktopListenerState.EXACT_IPV4_LOOPBACK_OBSERVED)
         assertTrue(xrdpControls(bookworm,null).isEmpty())
         for (os in listOf(null,"Debian 12","Debian GNU/Linux 11 (bullseye)","Ubuntu 24.04 LTS"))
             assertTrue(xrdpControls(os,inactive).isEmpty())
@@ -25,7 +25,7 @@ class XrdpControlSpecTest {
         assertTrue(xrdpControls(bookworm,inactive.copy(port = 5901u)).isEmpty())
         for (listener in DesktopListenerState.entries.filter { it != DesktopListenerState.NOT_OBSERVED })
             assertTrue(xrdpControls(bookworm,inactive.copy(listener = listener)).isEmpty())
-        for (listener in DesktopListenerState.entries.filter { it != DesktopListenerState.LOOPBACK_OBSERVED })
+        for (listener in DesktopListenerState.entries.filter { it != DesktopListenerState.EXACT_IPV4_LOOPBACK_OBSERVED })
             assertEquals(listOf(XrdpControl.STOP),xrdpControls(bookworm,active.copy(listener = listener)))
         for (state in DesktopUnitState.entries.filter { it != DesktopUnitState.ACTIVE && it != DesktopUnitState.INACTIVE })
             assertTrue(xrdpControls(trixie,active.copy(service = state)).isEmpty())

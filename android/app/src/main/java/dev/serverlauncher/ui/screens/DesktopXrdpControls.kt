@@ -28,7 +28,7 @@ internal fun xrdpControls(os: String?, report: DesktopServiceStatus?): List<Xrdp
     return when (report.service) {
         DesktopUnitState.INACTIVE -> if (report.listener == DesktopListenerState.NOT_OBSERVED)
             listOf(XrdpControl.START) else emptyList()
-        DesktopUnitState.ACTIVE -> if (report.listener == DesktopListenerState.LOOPBACK_OBSERVED)
+        DesktopUnitState.ACTIVE -> if (report.listener == DesktopListenerState.EXACT_IPV4_LOOPBACK_OBSERVED)
             listOf(XrdpControl.RESTART,XrdpControl.STOP) else listOf(XrdpControl.STOP)
         else -> emptyList()
     }
