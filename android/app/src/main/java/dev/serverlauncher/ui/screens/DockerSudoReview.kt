@@ -36,7 +36,7 @@ private class DockerSudoDisclosure(val ownsRead: () -> Boolean)
 /** Sudo is never inferred from a generic permission or connectivity error. */
 @Composable
 internal fun DockerSudoReview(
-    a: Actions, session: Session?, readError: Int, ownsRead: () -> Boolean, refresh: () -> Unit,
+    a: Actions, session: Session?, readError: Int, readRevision: Int, ownsRead: () -> Boolean, refresh: () -> Unit,
 ) {
     val connection = a.connection ?: return
     val config = connection.host.config?.copy() ?: return
@@ -54,6 +54,7 @@ internal fun DockerSudoReview(
     var remembered by remember(session,config,pin,ticket) { mutableStateOf(false) }
     var checked by remember(session,config,pin,ticket) { mutableStateOf(false) }
     var disclosure by remember(session,config,pin,ticket) { mutableStateOf<DockerSudoDisclosure?>(null) }
+    var passwordRequired by remember(session,config,pin,ticket) { mutableStateOf<DockerSudoDisclosure?>(null) }
     var active by remember(session,config,pin,ticket) { mutableStateOf<Job?>(null) }
     var failure by remember(session,config,pin,ticket) { mutableIntStateOf(0) }
     fun owned() = scope.isActive && VaultLease.current(ticket) && !current.preview && !current.covered &&
@@ -62,13 +63,16 @@ internal fun DockerSudoReview(
         connection.host.info?.fingerprint == pin
     fun foreground(focused: Boolean = window.isWindowFocused && view.hasWindowFocus()) =
         owned() && lifecycle.currentState == Lifecycle.State.RESUMED && focused
-    fun offered() = owned() && latestRead() && !remembered && latestError == R.string.engine_docker_socket_denied
+    fun socketDenied() = owned() && latestRead() && latestError == R.string.engine_docker_socket_denied
+    fun reviewedPasswordRequired() = socketDenied() && passwordRequired?.ownsRead?.invoke() == true
+    fun offered() = !remembered && socketDenied() && !reviewedPasswordRequired()
     fun currentReview(token: DockerSudoDisclosure) = disclosure === token && token.ownsRead() && offered()
-    fun passwordEligible() = owned() && latestRead() && (latestError == R.string.engine_docker_sudo_password_required ||
-        !remembered && latestError == R.string.engine_docker_socket_denied)
+    fun passwordEligible() = reviewedPasswordRequired() ||
+        (owned() && latestRead() && latestError == R.string.engine_docker_sudo_password_required)
     fun dismiss(token: DockerSudoDisclosure) { if (disclosure === token) disclosure = null }
     fun stop() {
         disclosure = null
+        passwordRequired = null
         val previous = active
         active = null
         previous?.cancel()
@@ -84,19 +88,19 @@ internal fun DockerSudoReview(
             }
         } catch (_: RemoteException) { /* Keep the unapproved baseline. */ }
     }
-    LaunchedEffect(readError) {
+    LaunchedEffect(readError,readRevision) {
         disclosure?.let { if (!currentReview(it)) dismiss(it) }
-        if (readError != R.string.engine_docker_socket_denied && failure == R.string.engine_docker_sudo_password_required)
-            failure = 0
+        if (!reviewedPasswordRequired()) passwordRequired = null
     }
     fun apply(token: DockerSudoDisclosure?, focused: () -> Boolean) {
         fun eligible() = foreground(focused()) && (if (token != null) currentReview(token) else remembered)
         if (active != null || !eligible()) return
         failure = 0
+        passwordRequired = null
         val task = scope.launch(start = CoroutineStart.LAZY) {
             val running = coroutineContext[Job]
-            fun currentWork() = isActive && active === running && owned() &&
-                (token == null || token.ownsRead() && latestRead())
+            fun currentWork() = isActive && active === running &&
+                (if (token == null) owned() else token.ownsRead() && socketDenied())
             try {
                 if (active !== running || !isActive || !eligible()) return@launch
                 token?.let(::dismiss)
@@ -108,11 +112,10 @@ internal fun DockerSudoReview(
             } catch (e: CancellationException) {
                 throw e
             } catch (error: RemoteException) {
-                if (currentWork()) failure = when {
-                    error is RemoteException.DockerSudoPasswordRequired && token != null ->
-                        R.string.engine_docker_sudo_password_required
-                    token != null -> R.string.engine_sudo_unavailable
-                    else -> R.string.engine_sudo_forget_failed
+                if (currentWork()) {
+                    if (token != null && error is RemoteException.DockerSudoPasswordRequired)
+                        passwordRequired = token
+                    else failure = if (token != null) R.string.engine_sudo_unavailable else R.string.engine_sudo_forget_failed
                 }
             } finally { if (active === running) active = null }
         }
@@ -148,7 +151,8 @@ internal fun DockerSudoReview(
         dismissButton = { TextButton({ dismiss(review) }) { Text(s(R.string.cancel_run)) } },
     )
     if (active != null) Text(s(R.string.engine_sudo_working),Modifier.padding(vertical = 4.dp),style = Body,color = Muted)
-    if (failure != 0) Text(s(failure),Modifier.padding(vertical = 4.dp),style = Body,color = Red)
+    val notice = if (reviewedPasswordRequired()) R.string.engine_docker_sudo_password_required else failure
+    if (notice != 0) Text(s(notice),Modifier.padding(vertical = 4.dp),style = Body,color = Red)
     if (remembered) {
         Text(s(R.string.engine_remembered_sudo),style = Body,color = Muted)
         TextButton({ apply(null) { window.isWindowFocused && view.hasWindowFocus() } },
@@ -159,7 +163,9 @@ internal fun DockerSudoReview(
                 disclosure = DockerSudoDisclosure(ownsRead)
         },enabled = active == null) { Text(s(R.string.engine_review_sudo)) }
     }
-    if (checked && passwordEligible()) {
-        DockerSudoPasswordTest(a,session,enabled = active == null && review == null,eligible = ::passwordEligible)
+    if (checked && passwordEligible()) key(readRevision) {
+        // A pending password review belongs to this read, not the next matching denial.
+        DockerSudoPasswordTest(a,session,enabled = active == null && review == null,
+            eligible = { ownsRead() && passwordEligible() })
     }
 }

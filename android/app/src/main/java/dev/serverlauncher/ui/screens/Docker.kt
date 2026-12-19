@@ -152,7 +152,7 @@ private fun DockerWorkspace(a: Actions, name: String, session: Session?) {
             val listContent: LazyListScope.(Boolean) -> Unit = { inlineLogs ->
                 item {
                     if (top) {
-                        DockerSudoReview(a,session,status.error,ownsRead = {
+                        DockerSudoReview(a,session,status.error,readRevision,ownsRead = {
                             refresh == readRevision && pageVisit == activeVisit && path.lastOrNull() === current &&
                                 !recipe && !actions && !history && showing == null
                         }) { refresh++ }

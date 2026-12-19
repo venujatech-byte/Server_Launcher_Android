@@ -33,7 +33,7 @@ import uniffi.server_launcher_core.RemoteException
 import uniffi.server_launcher_core.Session
 import uniffi.server_launcher_core.SavedDockerSudoTest
 
-/** Only offered below the normal passwordless review after the real Docker socket denial. */
+/** Optional version diagnostic only after the same read proves sudo needs a password. */
 @Composable
 internal fun DockerSudoPasswordTest(
     a: Actions, session: Session, enabled: Boolean, eligible: () -> Boolean = { true },
