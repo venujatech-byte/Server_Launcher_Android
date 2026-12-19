@@ -1,0 +1,78 @@
+name: Verify local console on stock Android
+
+on:
+  workflow_dispatch:
+    inputs:
+      disposable_probe:
+        description: Run the test on fresh GitHub-hosted Android emulators
+        type: boolean
+        default: false
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  local-console:
+    if: ${{ inputs.disposable_probe }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
+    env:
+      ANDROID_API: ${{ matrix.api }}
+      ANDROID_SERIAL: emulator-5554
+      CARGO_BUILD_JOBS: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare Android and Rust toolchains
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          [[ -r /dev/kvm && -w /dev/kvm ]] || { echo 'The disposable runner did not grant KVM access.'; exit 1; }
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          printf '%s\n' "$JAVA_HOME/bin" "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          image="system-images;android-$ANDROID_API;google_apis_playstore;x86_64"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' \
+            'build-tools;35.0.0' 'build-tools;36.0.0' 'ndk;27.2.12479018' 'emulator' 'platform-tools' "$image"
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install cargo-ndk --version '=4.1.2' --locked
+      - name: Boot and test the untouched Android image
+        run: |
+          set -euo pipefail
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/server-launcher-local-console-avd"
+          mkdir "$ANDROID_AVD_HOME"
+          image="system-images;android-$ANDROID_API;google_apis_playstore;x86_64"
+          printf 'no\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
+            --name local-console-stock --package "$image"
+          "$ANDROID_HOME/emulator/emulator" -avd local-console-stock -port 5554 \
+            -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader > "$RUNNER_TEMP/local-console-emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'adb -s "$ANDROID_SERIAL" emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true' EXIT
+          timeout 360 bash -eu -c '
+            adb -s "$ANDROID_SERIAL" wait-for-device
+            until [[ $(adb -s "$ANDROID_SERIAL" shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done
+          '
+          [[ $(adb devices | awk '$2 == "device" {print $1}') == "$ANDROID_SERIAL" ]]
+          [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') == "$ANDROID_API" ]]
+          [[ $(adb shell getprop ro.build.type | tr -d '\r') == user ]]
+          [[ $(adb shell getenforce | tr -d '\r') == Enforcing ]]
+          [[ $(adb shell id -u | tr -d '\r') == 2000 ]]
+          echo "Official Android API $ANDROID_API Google Play x86_64 user image; SELinux enforcing, non-root ADB."
+          # A fresh emulator has no credential. Wake the display without weakening app or OS checks.
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          cd android
+          status=0
+          ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx3072m :app:connectedDebugAndroidTest \
+            -Pandroid.testInstrumentationRunnerArguments.disposableLocalConsole=true \
+            -Pandroid.testInstrumentationRunnerArguments.class=dev.serverlauncher.LocalConsoleDeviceTest || status=$?
+          # This test tag writes only API level and fixed capability statuses; no command output.
+          adb logcat -d -s LocalConsoleDeviceTest:I '*:S' | grep -F 'Android API ' || true
+          exit "$status"
