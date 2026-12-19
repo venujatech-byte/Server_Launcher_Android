@@ -34,7 +34,7 @@ internal fun MonitorStatus(busy: Boolean, updated: String, live: Boolean) {
 @Composable
 internal fun MonitorOverviewValues(readings: List<PanelRow>) {
     val cards = listOf("cpu" to R.string.monitor_cpu,"ram" to R.string.memory,"temp" to R.string.monitor_highest_sensor)
-    Grid(cards,96) { (key,label),cell ->
+    Grid(cards,103) { (key,label),cell ->
         val reading = readings.firstOrNull { it.id == key }
         val tint = when (key) {
             "ram" -> Green
@@ -118,10 +118,11 @@ internal fun MonitorUsageCard(cpu: Boolean,readings: List<PanelRow>,chart: Monit
 private fun <T> Grid(values: List<T>, minimum: Int, tile: @Composable (T, Modifier) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val cell = (minimum * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp
-        val count = (maxWidth / cell).toInt().coerceIn(1, minOf(values.size, 3))
-        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        val gap = 9.dp
+        val count = ((maxWidth + gap) / (cell + gap)).toInt().coerceIn(1,minOf(values.size,3))
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
             values.chunked(count).forEach { group ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(gap)) {
                     group.forEach { tile(it, Modifier.weight(1f)) }
                     repeat(count - group.size) { Spacer(Modifier.weight(1f)) }
                 }
@@ -135,49 +136,45 @@ private val hostMonitorTiles: List<MonitorPage?> = MonitorPage.hostPages.filterN
 @Composable
 internal fun MonitorGrid(local: Boolean, open: (MonitorPage) -> Unit, overview: () -> Unit) {
     val pages = if (local) MonitorPage.phonePages else hostMonitorTiles
-    Grid(pages, 110) { page, cell ->
-        val (icon, tone) = when (page) {
-            MonitorPage.Top -> R.drawable.ic_chart_line to Tone.Good
-            MonitorPage.Cpu -> R.drawable.ic_activity to Tone.Info
-            MonitorPage.Ram -> R.drawable.ic_server to Tone.Violet
+    Grid(pages,102) { page,cell ->
+        val (icon,tone) = when (page) {
+            MonitorPage.Top -> R.drawable.ic_sensor_layers to Tone.Good
+            MonitorPage.Cpu -> R.drawable.ic_sensor_cpu to Tone.Info
+            MonitorPage.Ram -> R.drawable.ic_sensor_ram to Tone.Violet
             MonitorPage.Graphics -> R.drawable.ic_monitor to Tone.Aqua
-            MonitorPage.Storage -> R.drawable.ic_database to Tone.Warn
-            MonitorPage.Wifi -> R.drawable.ic_network to Tone.Info
-            MonitorPage.Traffic -> R.drawable.ic_arrow_right_left to Tone.Good
-            MonitorPage.Power -> R.drawable.ic_power to Tone.Good
-            MonitorPage.Bluetooth -> R.drawable.ic_link to Tone.Info
-            MonitorPage.Temperature -> R.drawable.ic_chart_line to Tone.Warn
-            MonitorPage.Processes -> R.drawable.ic_list_tree to Tone.Violet
+            MonitorPage.Storage -> R.drawable.ic_sensor_storage to Tone.Warn
+            MonitorPage.Wifi -> R.drawable.ic_sensor_wifi to Tone.Info
+            MonitorPage.Traffic -> R.drawable.ic_sensor_data to Tone.Good
+            MonitorPage.Power -> R.drawable.ic_sensor_battery to Tone.Good
+            MonitorPage.Bluetooth -> R.drawable.ic_sensor_bluetooth to Tone.Info
+            MonitorPage.Temperature -> R.drawable.ic_sensor_thermometer to Tone.Warn
+            MonitorPage.Processes -> R.drawable.ic_list_tree to Tone.Info
             null -> R.drawable.ic_activity to Tone.Aqua
             else -> R.drawable.ic_scroll_text to Tone.Aqua
         }
-        QuickTile(icon,s(page?.label ?: R.string.monitor_overview),tone.fg,cell) {
+        val label = when (page) {
+            MonitorPage.Ram -> R.string.monitor_ram_tile
+            MonitorPage.Graphics -> R.string.monitor_gpu_tile
+            MonitorPage.Traffic -> R.string.monitor_data_tile
+            else -> page?.label ?: R.string.monitor_overview
+        }
+        QuickTile(icon,s(label),tone.fg,cell) {
             if (page == null) overview() else open(page)
         }
     }
 }
 
 @Composable
-internal fun MonitorRefresh(seconds: Int, disclosure: Boolean = false, enabled: Boolean = true, choose: (Int) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    if (disclosure) Rows {
-        ListRow(R.drawable.ic_refresh_cw,s(R.string.monitor_interval),
-            if (seconds == 0) s(R.string.monitor_manual) else s(R.string.monitor_every,seconds),
-            Tone.Info,{ expanded = !expanded }) {
-            Glyph(if (expanded) R.drawable.ic_chevron_down else R.drawable.ic_chevron_right,Dim)
-        }
-    }
-    if (disclosure && !expanded) return
+internal fun MonitorRefresh(seconds: Int,enabled: Boolean = true,choose: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth(),verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (!disclosure) SectionHeader(s(R.string.monitor_interval))
+        SectionHeader(s(R.string.monitor_interval))
         SegmentedTabs(monitorIntervals.map {
-            if (it == 0) s(R.string.monitor_manual) else s(R.string.monitor_every, it)
+            if (it == 0) s(R.string.monitor_manual) else s(R.string.monitor_every,it)
         },monitorIntervals.indexOf(seconds),if (!enabled) null else { index ->
             val selected = monitorIntervals[index]
-            if (disclosure) expanded = false
             if (selected != seconds) choose(selected)
         })
-        Text(s(R.string.monitor_wait, MAX_MONITOR_SAMPLES), style = Body, color = Dim)
+        Text(s(R.string.monitor_wait,MAX_MONITOR_SAMPLES),style = Body,color = Dim)
     }
 }
 

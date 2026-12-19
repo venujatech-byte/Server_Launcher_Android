@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -244,12 +245,20 @@ private fun MonitorPanel(
     val top = page == MonitorPage.Top
     val metric = filters.top
     var options by remember(visit) { mutableStateOf(false) }
-    BackHandler(enabled = top && options) { options = false }
+    val list = rememberLazyListState()
+    BackHandler(enabled = (top || dashboard) && options) { options = false }
+    LaunchedEffect(dashboard,options) {
+        if (dashboard && options && current()) list.scrollToItem(0)
+    }
     ScreenScaffold(s(page.label), target, back, trailing = {
-        if (top) IconButton({ if (current()) options = !options },enabled = active) {
-            Glyph(R.drawable.ic_ellipsis,description = s(R.string.monitor_top_options))
-        } else IconButton(onClick = { if (current()) state.request() },enabled = active && !state.busy) {
-            Glyph(R.drawable.ic_refresh_cw,if (state.busy) Dim else Blue,description = s(R.string.refresh))
+        Row {
+            if (!top) IconButton(onClick = { if (current()) state.request() },enabled = active && !state.busy) {
+                Glyph(R.drawable.ic_refresh_cw,if (state.busy) Dim else Blue,description = s(R.string.refresh))
+            }
+            if (top || dashboard) IconButton({ if (current()) options = !options },enabled = active) {
+                Glyph(R.drawable.ic_ellipsis,description = s(if (top) R.string.monitor_top_options
+                    else R.string.monitor_sensor_options))
+            }
         }
     },scroll = false) {
         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth(),color = Blue)
@@ -271,7 +280,13 @@ private fun MonitorPanel(
                 }
             }
         }
-        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        LazyColumn(Modifier.fillMaxSize(),state = list,verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            if (dashboard && options) item(key = "sensor-options") {
+                // Keep this disclosure in the observed window; a popup must not retire the sensor visit.
+                MonitorRefresh(state.seconds,enabled = !state.busy) {
+                    if (current() && !state.busy) { options = false; state.request(it,run = it != 0) }
+                }
+            }
             if (!dashboard || local) item { MonitorStatus(state.busy,state.updated,state.seconds > 0) }
             if (state.error != 0) item {
                 InfoBanner(Tone.Warn, s(R.string.monitor_error), s(state.error), R.drawable.ic_triangle_alert)
@@ -305,8 +320,8 @@ private fun MonitorPanel(
                         })
                 }
             }
-            if (!top && page.canPoll()) item {
-                MonitorRefresh(state.seconds,disclosure = dashboard) { if (current()) state.request(it,run = it != 0) }
+            if (!top && !dashboard && page.canPoll()) item {
+                MonitorRefresh(state.seconds) { if (current()) state.request(it,run = it != 0) }
             }
             if (page == MonitorPage.Storage && !local) item {
                 Rows {

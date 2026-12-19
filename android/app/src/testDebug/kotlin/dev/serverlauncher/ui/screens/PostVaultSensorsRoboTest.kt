@@ -2,6 +2,8 @@ package dev.serverlauncher.ui.screens
 
 import android.os.Looper
 import androidx.activity.compose.setContent
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.fragment.app.FragmentActivity
@@ -327,11 +329,27 @@ class PostVaultSensorsRoboTest {
                 ui.onNodeWithText("39.0%").assertIsDisplayed()
                 ui.onNodeWithText("52.0 °C").assertIsDisplayed()
                 assertEquals(1,reads.get())
-                scene.click(scene.text(R.string.monitor_interval))
+                val nav = scene.activity.resources.getStringArray(R.array.nav)
+                assertEquals(listOf("Home","Servers","Console","Docker","Sensors","Apps"),nav.toList())
+                for (tab in nav) ui.onNode(hasText(tab) and
+                    SemanticsMatcher.expectValue(SemanticsProperties.Role,Role.Tab)).assertIsDisplayed()
+                ui.onNodeWithText(scene.text(R.string.monitor_ram_tile)).assertIsDisplayed()
+                ui.onNodeWithText(scene.text(R.string.monitor_gpu_tile)).assertIsDisplayed()
+                val interval = ui.onNodeWithText(scene.text(R.string.monitor_interval))
+                val refresh = ui.onNodeWithContentDescription(scene.text(R.string.refresh)).assertIsDisplayed()
+                val overflow = ui.onNodeWithContentDescription(scene.text(R.string.monitor_sensor_options)).assertIsDisplayed()
+                check(refresh.fetchSemanticsNode().boundsInRoot.left < overflow.fetchSemanticsNode().boundsInRoot.left)
+                interval.assertDoesNotExist()
+                overflow.assertIsEnabled().performClick()
+                scene.settle()
+                interval.assertIsDisplayed()
                 ui.onNodeWithText(scene.activity.getString(R.string.monitor_every,5)).performScrollTo().assertIsDisplayed()
+                ui.onAllNodes(isPopup()).assertCountEquals(0)
                 assertEquals(1,reads.get()) // Looking at intervals does not opt in.
-                ui.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
-                ui.onNodeWithContentDescription(scene.text(R.string.refresh)).assertIsEnabled().performClick()
+                ui.runOnIdle { scene.activity.onBackPressedDispatcher.onBackPressed() }
+                scene.settle()
+                interval.assertDoesNotExist()
+                refresh.assertIsEnabled().performClick()
                 ui.waitUntil(5_000) { reads.get() == 2 }
                 scene.focus(false)
                 ui.onNodeWithText("24.0%").assertDoesNotExist()
@@ -397,7 +415,7 @@ class PostVaultSensorsRoboTest {
             ui.runOnIdle { scene.activity.onBackPressedDispatcher.onBackPressed() }
             scene.settle()
             scene.waitFor("24.0%")
-            scene.click(scene.text(R.string.memory))
+            scene.click(scene.text(R.string.monitor_ram_tile))
             scene.waitFor("31.0%")
             ui.onNodeWithText(twoSamples).assertDoesNotExist()
             refresh()

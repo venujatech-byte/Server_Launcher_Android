@@ -2,6 +2,10 @@
     <string name="monitor_top">Top apps</string>
     <string name="monitor_top_disk">Disk</string>
     <string name="monitor_top_options">Top apps options</string>
+    <string name="monitor_sensor_options">Sensor options</string>
+    <string name="monitor_ram_tile">RAM</string>
+    <string name="monitor_gpu_tile">GPU</string>
+    <string name="monitor_data_tile">Data</string>
     <string name="monitor_top_active">Active processes</string>
     <string name="monitor_top_sort_pid">Sort by PID</string>
     <string name="monitor_top_sort_usage">Sort by usage</string>
