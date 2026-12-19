@@ -66,6 +66,10 @@ class DesktopServiceManagerRoboTest {
     @Test fun vncPasswordTestNeedsAnExplicitMaskedReviewAndClearsItOnFocusLoss() =
         exercise(rdp = false, login = true)
     @Test fun vncStartRequiresAValidDraftAndOneSeparateReview() = exercise(rdp = false,start = true)
+    @Test fun confirmedStartOpensOnlyTheActualDisplayAndKeepsTheConfiguredPort() =
+        exercise(rdp = false,start = true,openStarted = true)
+    @Test fun aStartedDisplayOfferCannotBeUsedAfterLosingWindowFocus() =
+        exercise(rdp = false,start = true,retireStarted = true)
     @Test fun zeroExitWithoutVncPostcheckExportsAnUnconfirmedObservation() =
         exercise(rdp = false,start = true,export = ExportCase.Return,vncEvidence = VncEvidence.Missing)
     @Test fun embeddedVncPostcheckCannotVerifyTheStart() =
@@ -107,6 +111,7 @@ class DesktopServiceManagerRoboTest {
         rdp: Boolean, start: Boolean = false, export: ExportCase? = null, control: Boolean = false, login: Boolean = false,
         vncEvidence: VncEvidence = VncEvidence.Confirmed, readiness: Boolean = false, setupOverrides: Boolean = false,
         checkRelocation: Boolean = false, chosenVncPort: UShort? = null, vncSystemCheck: Boolean = false,
+        openStarted: Boolean = false, retireStarted: Boolean = false,
     ) {
         val libraryOverride = "uniffi.component.server_launcher_core.libraryOverride"
         val path = System.getenv("LAUNCHER_HOST_CORE")
@@ -745,6 +750,37 @@ class DesktopServiceManagerRoboTest {
                     ui.onNodeWithText(vncPrivate,substring = true).assertDoesNotExist()
                 }
                 assertEquals(1,starts)
+                val started = activity.getString(R.string.manager_vnc_open_started,2)
+                val startedButton = ui.onNode(hasText(started) and hasClickAction())
+                if (confirmed) startedButton.assertIsDisplayed().assertIsEnabled()
+                else startedButton.assertDoesNotExist()
+                if (openStarted) {
+                    press(started)
+                    ui.onNode(hasContentDescription(text(R.string.port)) and hasSetTextAction()).assertTextEquals("5902")
+                    ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)).assertDoesNotExist()
+                    assertEquals(0,checks)
+                    assertEquals(0,logins)
+                    assertNull(shadowOf(activity).nextStartedActivity)
+                    ui.onNodeWithContentDescription(text(R.string.back)).performClick()
+                    settle()
+                    press(activity.getString(R.string.manager_open_viewer,"VNC"))
+                    ui.onNode(hasContentDescription(text(R.string.port)) and hasSetTextAction()).assertTextEquals(expectedPort.toString())
+                    assertEquals(1,starts)
+                    return
+                }
+                if (retireStarted) {
+                    val queued = startedButton.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+                    val window = Shadow.extract<ShadowViewRootImpl>(root)
+                    window.callWindowFocusChanged(false)
+                    settle()
+                    window.callWindowFocusChanged(true)
+                    settle()
+                    startedButton.assertDoesNotExist()
+                    ui.runOnIdle { queued() }
+                    settle()
+                    ui.onNodeWithText(reported,substring = true).assertIsDisplayed()
+                    assertNull(shadowOf(activity).nextStartedActivity)
+                }
                 ui.onNodeWithContentDescription(text(R.string.back)).assertIsDisplayed().performClick()
                 settle()
                 tab(R.string.manager_history)

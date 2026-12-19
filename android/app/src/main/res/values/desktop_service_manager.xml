@@ -14,6 +14,7 @@
     <string name="manager_history">History</string>
     <string name="manager_refresh">Check host status</string>
     <string name="manager_open_viewer">Open %1$s</string>
+    <string name="manager_vnc_open_started">Open started display :%1$d</string>
     <string name="manager_private">Verified SSH · Private tunnel</string>
     <string name="manager_ssh_verified">SSH verified</string>
     <string name="manager_no_session">Connect to the verified SSH host first.</string>

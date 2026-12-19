@@ -19,6 +19,7 @@ import dev.serverlauncher.data.ActivityKind
 import dev.serverlauncher.data.ActivityResultCode
 import dev.serverlauncher.data.ExecutionOutput
 import dev.serverlauncher.data.VaultLease
+import dev.serverlauncher.data.ViewerProtocol
 import dev.serverlauncher.data.accountEndpoint
 import dev.serverlauncher.data.hasVerifiedRoute
 import dev.serverlauncher.data.validFrameSize
@@ -45,8 +46,7 @@ internal class VncStartSpec private constructor(
     }
 }
 
-/** Visible only for this manager visit; not a persistent copy of the command or its output. */
-internal data class VncStartReceipt(val port: Int, val listenerVerified: Boolean)
+private class VncStartOutcome(val output: ExecutionOutput, val receipt: VncStartReceipt)
 
 private data class ReviewedVncStart(val spec: VncStartSpec, val request: WorkRequest)
 
@@ -83,19 +83,47 @@ internal fun DesktopVncStart(a: Actions, port: UShort, ticket: Long, back: () ->
         var height by remember { mutableStateOf(presets[1].second) }
         var depth by remember { mutableIntStateOf(1) }
         var request by remember { mutableStateOf<ReviewedVncStart?>(null) }
-        var output by remember { mutableStateOf<ExecutionOutput?>(null) }
+        var output by remember { mutableStateOf<VncStartOutcome?>(null) }
         val account = accountEndpoint(config.address,config.port.toInt(),config.user)
         LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { if (output != null) { output = null; back() } }
         val result = output
         val review = request
         when {
-            result != null -> ExecutionResult(account,result,back)
+            result != null -> {
+                var offer by remember(result) { mutableStateOf(true) }
+                val focused = reviewWindowFocus(result) { offer = false }
+                LaunchedEffect(a.covered) { if (a.covered) offer = false }
+                DisposableEffect(result) { onDispose { offer = false } }
+                val startedPort = result.receipt.verifiedViewerPort
+                fun canOpen() = output === result && offer && foreground(current) && focused()
+                fun leaveResult() {
+                    offer = false
+                    output = null
+                    back()
+                }
+                fun openStarted() {
+                    val port = startedPort ?: return
+                    val open = current.openDesktopTarget ?: return
+                    if (!canOpen()) return
+                    val route = DesktopServiceTarget(ViewerProtocol.VNC,port).route(current.workspace)
+                    leaveResult()
+                    // This opens the existing review screen, not a connection or a saved profile.
+                    open(false,route)
+                }
+                ExecutionResultWithActions(account,result.output,::leaveResult) {
+                    if (startedPort != null && offer && a.openDesktopTarget != null) {
+                        BottomActions(s(R.string.manager_vnc_open_started,startedPort.toInt() - 5900),
+                            ::openStarted,icon = R.drawable.ic_monitor,enabled = canOpen())
+                    }
+                }
+            }
             review != null -> {
                 WorkReview(a,account,review.request) { returned ->
                     request = null
                     if (returned != null && owns(current)) {
-                        output = returned
-                        completed(VncStartReceipt(review.spec.port,returned.confirmedVncStart()))
+                        val receipt = VncStartReceipt(review.spec.port,returned.confirmedVncStart())
+                        output = VncStartOutcome(returned,receipt)
+                        completed(receipt)
                     }
                 }
             }

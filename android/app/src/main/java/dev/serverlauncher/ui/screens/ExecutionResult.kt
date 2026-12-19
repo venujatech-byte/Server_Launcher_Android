@@ -50,7 +50,13 @@ internal fun LazyListScope.outputBlocks(chunks: List<String>, error: Boolean = f
 }
 
 @Composable
-internal fun ExecutionResult(name: String, result: ExecutionOutput, back: () -> Unit) {
+internal fun ExecutionResult(name: String, result: ExecutionOutput, back: () -> Unit) =
+    ExecutionResultWithActions(name,result,back) {}
+
+@Composable
+internal fun ExecutionResultWithActions(
+    name: String, result: ExecutionOutput, back: () -> Unit, actions: @Composable () -> Unit,
+) {
     BackHandler { back() }
     var query by remember(result) { mutableStateOf("") }
     val filter = query.trim()
@@ -59,7 +65,7 @@ internal fun ExecutionResult(name: String, result: ExecutionOutput, back: () -> 
     val stdout = remember(out) { outputChunks(out.orEmpty()) }
     val stderr = remember(err) { outputChunks(err.orEmpty()) }
     val empty = result.stdout.isEmpty() && result.stderr.isEmpty()
-    ScreenScaffold(s(R.string.execution_output), name, back, scroll = false) {
+    ScreenScaffold(s(R.string.execution_output), name, back, scroll = false, actions = actions) {
         LazyColumn(Modifier.fillMaxSize()) {
             item {
                 val exit = result.exitCode
