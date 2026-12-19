@@ -65,6 +65,20 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
     val horizontal = key(zoom) { rememberScrollState() }
     val vertical = key(zoom) { rememberScrollState() }
     val scroll = remember(run,frame,view,lifecycle,zoom) { ViewerScroll(frame) }
+    var basicVisit by remember(scroll,view) { mutableStateOf(ViewerBasicInputVisit()) }
+    val admittedVisit = basicVisit
+    fun retireBasicVisit() {
+        basicVisit.retire()
+        basicVisit = ViewerBasicInputVisit()
+    }
+    // Ordinary taps/keys can still help a user copy text remotely while an
+    // approved clipboard request waits. They never outlive the current canvas focus.
+    fun basicInputAllowed() = admittedVisit.admits {
+        run.interactive && !run.inputBusy && keyReview == null && !typing && clip?.showing != true &&
+            images?.reviewing != true && images?.bitmap == null && view.isAttachedToWindow &&
+            view.hasWindowFocus() && window.isWindowFocused &&
+            lifecycle.currentState == Lifecycle.State.RESUMED && run.owns(frame)
+    }
     val blocked by rememberUpdatedState(transferring)
     fun keysAllowed() = run.interactive && !typing && !run.inputBusy && run.owns(frame) &&
         clip?.busy != true && clip?.showing != true && images?.busy != true && images?.reviewing != true &&
@@ -75,10 +89,15 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
         DisposableEffect(scroll,view) {
             val observer = view.viewTreeObserver
             val listener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
-                if (!focused) { scroll.clear(); keyReview = null }
+                if (!focused) {
+                    retireBasicVisit()
+                    scroll.clear()
+                    keyReview = null
+                }
             }
             observer.addOnWindowFocusChangeListener(listener)
             onDispose {
+                basicVisit.retire()
                 keyReview = null
                 scroll.clear()
                 if (observer.isAlive) observer.removeOnWindowFocusChangeListener(listener)
@@ -124,10 +143,11 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
             Box(Modifier.fillMaxSize().horizontalScroll(horizontal).verticalScroll(vertical),
                 contentAlignment = Alignment.Center) {
                 val choosing = scroll.choosing
-                val pointer = if (!run.interactive) Modifier else Modifier
+                val pointer = if (!run.interactive || !window.isWindowFocused) Modifier else Modifier
                     .onGloballyPositioned { scroll.layout(it.size,it.positionInWindow()) }
-                    .pointerInput(run,frame,scroll,choosing) {
+                    .pointerInput(run,frame,scroll,choosing,admittedVisit) {
                         fun at(point: Offset, button: UByte) {
+                            if (!basicInputAllowed()) return
                             val x = viewerAxis(point.x,size.width,frame.width) ?: return
                             val y = viewerAxis(point.y,size.height,frame.height) ?: return
                             // A gesture admitted for targeting cannot become a click
@@ -157,6 +177,7 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
                 color = if (notice == 0) Muted else Ink)
             TextButton({
                 if (keyReview == null && keysAllowed()) {
+                    retireBasicVisit()
                     scroll.clear()
                     keyReview = ViewerKeyReview(clip?.pasteReceipt)
                 }
@@ -175,7 +196,8 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
             if (run.typingAvailable) TextButton({ typing = true },enabled = !run.inputBusy && !transferring) {
                 Text(s(R.string.viewer_type))
             }
-            for ((label,key) in keys) TextButton({ run.key(key) }) { Text(label) }
+            for ((label,key) in keys) TextButton({ if (basicInputAllowed()) run.key(key) },
+                enabled = window.isWindowFocused && !run.inputBusy) { Text(label) }
             val eligible = window.isWindowFocused && !transferring && !run.inputBusy
             TextButton({ if (wheelAllowed()) scroll.choose() },enabled = eligible) {
                 Text(s(if (scroll.choosing) R.string.viewer_scroll_cancel else R.string.viewer_scroll_target))
