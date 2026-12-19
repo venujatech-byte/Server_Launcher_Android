@@ -111,14 +111,22 @@ fun Servers(a: Actions, name: String, project: String? = null, samples: Samples?
             if (groups == null) item {
                 WorkspaceNotice(s(R.string.project_options), s(R.string.project_groups_unavailable), true)
             }
-            if (!a.deviceWorkspace && !a.preview && snapshot.ports == null && !snapshot.checking && servers.isNotEmpty()) item {
+            if (!a.deviceWorkspace && !a.preview && a.verifiedSession == null && servers.isNotEmpty()) item {
                 Rows { ListRow(R.drawable.ic_link, s(R.string.project_ssh_status), s(R.string.connect_first),
                     Tone.Warn, { a.go(Page.Overview) }) }
+            }
+            if (snapshot.readFailed) item {
+                WorkspaceNotice(s(R.string.project_ports_unavailable),s(R.string.project_ports_retry),true)
             }
             when {
                 servers.isEmpty() -> item { WorkspaceNotice(s(R.string.project_empty), s(R.string.project_empty_detail)) }
                 visible.isEmpty() && !snapshot.checking -> item {
-                    WorkspaceNotice(s(R.string.project_no_match), s(R.string.project_try_filter))
+                    if (projectFilterNeedsListenerReport(filter != 0,matches.isNotEmpty(),ports)) {
+                        // Until a listener snapshot exists, a matching saved server is unknown,
+                        // not stopped or absent. All shows it without probing or signing in.
+                        Rows { ListRow(R.drawable.ic_server,s(R.string.project_show_saved),
+                            s(R.string.project_filter_needs_report),Tone.Info,{ filter = 0 }) }
+                    } else WorkspaceNotice(s(R.string.project_no_match),s(R.string.project_try_filter))
                 }
                 else -> {
                     for ((group,rows) in sections) {

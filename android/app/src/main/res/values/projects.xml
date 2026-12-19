@@ -14,6 +14,10 @@
     <string name="project_ssh_status">SSH connection</string>
     <string name="project_empty">No saved servers yet</string>
     <string name="project_empty_detail">Add a project and its expected port. Saving does not start it.</string>
+    <string name="project_ports_unavailable">Port status unavailable</string>
+    <string name="project_ports_retry">The listener check failed. Refresh to check again.</string>
+    <string name="project_show_saved">Show all matching saved servers</string>
+    <string name="project_filter_needs_report">Listening and No listener need a port check. Unchecked servers are still saved.</string>
     <string name="project_no_match">No matching servers</string>
     <string name="project_try_filter">Clear the search or choose All to include unchecked ports.</string>
     <string name="project_count">Saved projects · %1$d</string>

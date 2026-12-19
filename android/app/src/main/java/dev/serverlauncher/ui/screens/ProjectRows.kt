@@ -25,6 +25,7 @@ import uniffi.server_launcher_core.localRunning
 
 internal data class ProjectStatus(
     val ports: Set<Int>? = null, val checking: Boolean = false, val exactLoopbackPorts: Set<Int> = emptySet(),
+    val readFailed: Boolean = false,
 )
 
 @Composable
@@ -72,7 +73,7 @@ internal fun projectStatus(a: Actions, refresh: Int = 0, samples: Samples? = nul
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    value = ProjectStatus()
+                    value = ProjectStatus(readFailed = true)
                 }
                 try { awaitCancellation() } finally { value = ProjectStatus() }
             }
