@@ -1,5 +1,6 @@
 package dev.serverlauncher.data
 
+import java.io.InputStream
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -35,3 +36,24 @@ internal suspend fun publishOpenedUpload(
         }
     }
 }
+
+/** A continued upload can only use the existing descriptor and private remote file handle. */
+internal suspend fun pumpScopedUpload(
+    input: InputStream,
+    size: ULong,
+    receipt: RemotePublishReceipt,
+    requireCurrent: suspend () -> Unit,
+    uploadOpened: (suspend () -> Unit)?,
+    writeBlock: suspend (ByteArray) -> Unit,
+    publish: suspend () -> Unit,
+    discard: suspend () -> Unit,
+    progress: suspend (ULong) -> Unit,
+): ULong = publishOpenedUpload(receipt, write = {
+    // Losing focus during the native open must not start reading or sending the file.
+    // Enter the ordinary private staging cleanup before checking the handoff.
+    uploadOpened?.invoke()
+    val check = if (uploadOpened != null) requireCurrent else null
+    sendBlocks(input, size,
+        send = { block -> check?.invoke(); writeBlock(block) },
+        beforeRead = check, progress = progress)
+}, publish = publish, discard = discard, beforePublish = requireCurrent)

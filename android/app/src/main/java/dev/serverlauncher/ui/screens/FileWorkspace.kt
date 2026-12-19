@@ -56,12 +56,14 @@ internal class FileDocumentReview<T : Any>(val request: T, internal val ticket: 
 /** Scoped to this workspace screen. A document picker result never changes the selected host. */
 internal class FileWorkspace(
     private val actions: Actions, private val scope: CoroutineScope, private val resolver: ContentResolver,
-    startOnPhone: Boolean = false, private val foreground: () -> Boolean = { true },
+    startOnPhone: Boolean = false, private val transferVisible: () -> Boolean = { false },
+    private val foreground: () -> Boolean = { true },
 ) {
     private val connection = actions.connection
     private val route = FileScope.current(actions)
-    fun owns(owner: Session) = !retired && scope.isActive && !actions.preview && foreground() &&
+    private fun ownsRoute(owner: Session) = !retired && scope.isActive && !actions.preview &&
         actions.verifiedSession === owner && FileScope.current(actions) == route
+    fun owns(owner: Session) = foreground() && ownsRoute(owner)
     val endpoint = connection?.host?.config?.let { accountEndpoint(it.address,it.port.toInt(),it.user) }
     private var pending: Job? = null
     private var retired = false
@@ -481,31 +483,45 @@ internal class FileWorkspace(
     private class TransferUnconfirmed : Exception()
 
     private fun queue(batch: List<DocumentTransfer>, owner: Session, ticket: Long) {
-        fun current() = VaultLease.current(ticket) && owns(owner)
+        fun sameApproval() = VaultLease.current(ticket) && ownsRoute(owner)
+        val visibleUpload = (batch.singleOrNull() as? DocumentTransfer.Upload)?.expected?.let {
+            VisibleUploadContinuation(::sameApproval, foreground, transferVisible)
+        }
+        fun current() = visibleUpload?.current() ?: (foreground() && sameApproval())
         fun requireCurrent() { if (!current()) throw TransferUnconfirmed() }
+        val uploadOpened: (() -> Unit)? = if (visibleUpload == null) null else ({
+            if (!visibleUpload.confirmedOpen()) throw TransferUnconfirmed()
+        })
         var publication = RemotePublishReceipt()
-        runRemote(batch, transferCurrent = ::current, publication = { publication.outcome }) { session ->
+        runRemote(batch, transferCurrent = { session -> session === owner && current() },
+            publication = { publication.outcome }) { session ->
             runTransferBatch(batch,
                 started = { index ->
+                    if (!foreground()) throw TransferUnconfirmed()
                     requireCurrent()
                     publication = RemotePublishReceipt()
                     transfer = batch[index].row()
                     waiting = waiting.drop(1)
                 },
-                copy = { request -> send(session,request,publication,::requireCurrent) },
+                copy = { request -> send(session,request,publication,::requireCurrent,uploadOpened) },
                 completed = { finish(ActivityResultCode.Success) })
             val last = batch.last()
-            if (current() && last !is DocumentTransfer.Download) refreshAfterChange(session,last.folder)
+            if (current() && last !is DocumentTransfer.Download) {
+                if (owns(session)) refreshAfterChange(session,last.folder)
+                else clearListing() // No new remote read while merely visible; browse afresh on return.
+            }
         }
     }
 
     private suspend fun send(
         session: Session, request: DocumentTransfer, publication: RemotePublishReceipt, requireCurrent: () -> Unit,
+        uploadOpened: (() -> Unit)?,
     ) {
         val start = SystemClock.elapsedRealtime()
         var last = 0L
         val total = request.copyDocument(resolver, session, publication,
-            requireCurrent = { withContext(Dispatchers.Main.immediate) { requireCurrent() } }) { done ->
+            requireCurrent = { withContext(Dispatchers.Main.immediate) { requireCurrent() } },
+            uploadOpened = uploadOpened?.let { opened -> { withContext(Dispatchers.Main.immediate) { opened() } } }) { done ->
             val now = SystemClock.elapsedRealtime()
             if (now - last >= 100 || done == request.expected) {
                 last = now
@@ -527,19 +543,19 @@ internal class FileWorkspace(
 
     private fun runRemote(
         batch: List<DocumentTransfer> = emptyList(), log: Boolean = batch.isNotEmpty(),
-        transferCurrent: (() -> Boolean)? = null, publication: (() -> RemotePublishOutcome)? = null,
+        transferCurrent: ((Session) -> Boolean)? = null, publication: (() -> RemotePublishOutcome)? = null,
         mutation: MutationReceipt? = null,
         operation: suspend (Session) -> Unit,
     ) {
         // A reviewed file operation must not reconnect implicitly or migrate to a newer session.
         val session = actions.verifiedSession ?: return
-        fun current() = owns(session) && transferCurrent?.invoke() != false &&
+        fun current() = (transferCurrent?.invoke(session) ?: owns(session)) &&
             (mutation == null || mutation.owner === session && VaultLease.current(mutation.ticket))
         // Only the active item has this receipt. Keep the existing owner-loss outcome, and
         // distinguish a lost final ACK even when the very same SSH session still looks live.
         fun transferOutcome(): ActivityResultCode? {
             if (transfer == null) return null
-            return publication?.invoke().whenWaitStops { transferCurrent?.invoke() != false }
+            return publication?.invoke().whenWaitStops { transferCurrent?.invoke(session) != false }
         }
         if (busy || !current()) return
         pending = scope.launch {

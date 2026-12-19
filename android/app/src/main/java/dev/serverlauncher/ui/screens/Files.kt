@@ -1,6 +1,7 @@
 package dev.serverlauncher.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
@@ -13,6 +14,7 @@ import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
@@ -33,16 +35,21 @@ fun Files(
     val resolver = LocalContext.current.contentResolver
     val owner = LocalLifecycleOwner.current
     val lifecycle = owner.lifecycle
+    val activityLifecycle = (LocalActivity.current as? LifecycleOwner)?.lifecycle
     val entry = owner as? NavBackStackEntry
     val navigation = LocalPickerNavigation.current
     val latest by rememberUpdatedState(a)
     val route = FileScope.current(a)
     fun sameVisit() = navigation == null || entry != null && navigation.currentBackStackEntry === entry
-    val state = remember(a.connection,route,lifecycle,startOnPhone) {
-        FileWorkspace(a, scope, resolver, startOnPhone) {
-            latest.connection === a.connection && FileScope.current(latest) == route && !latest.covered &&
-                lifecycle.currentState == Lifecycle.State.RESUMED &&
-                sameVisit()
+    fun sameRouteVisit() = latest.connection === a.connection && FileScope.current(latest) == route &&
+        !latest.covered && !latest.preview && sameVisit()
+    val state = remember(a.connection,route,lifecycle,activityLifecycle,navigation,entry,startOnPhone) {
+        FileWorkspace(a, scope, resolver, startOnPhone, transferVisible = {
+            sameRouteVisit() && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                activityLifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true
+        }) {
+            sameRouteVisit() && lifecycle.currentState == Lifecycle.State.RESUMED &&
+                (activityLifecycle == null || activityLifecycle.currentState == Lifecycle.State.RESUMED)
         }
     }
     DisposableEffect(state,lifecycle,navigation,entry) {

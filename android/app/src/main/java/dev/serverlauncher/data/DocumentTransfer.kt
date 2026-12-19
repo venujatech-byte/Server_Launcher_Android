@@ -63,7 +63,7 @@ private suspend fun DocumentTransfer.publish(
 
 private suspend fun DocumentTransfer.Upload.publishScoped(
     session: Session, receipt: RemotePublishReceipt, size: ULong, stream: InputStream,
-    requireCurrent: suspend () -> Unit, progress: suspend (ULong) -> Unit,
+    requireCurrent: suspend () -> Unit, uploadOpened: (suspend () -> Unit)?, progress: suspend (ULong) -> Unit,
 ): ULong {
     requireCurrent()
     return session.prepareScopedUpload(folder, name, size).use { upload ->
@@ -71,8 +71,8 @@ private suspend fun DocumentTransfer.Upload.publishScoped(
             requireCurrent()
             currentCoroutineContext().ensureActive()
             upload.start()
-            publishOpenedUpload(receipt, write = { sendBlocks(stream, size, upload::writeBlock, progress) },
-                publish = upload::publish, discard = upload::discard, beforePublish = requireCurrent)
+            pumpScopedUpload(stream, size, receipt, requireCurrent, uploadOpened,
+                upload::writeBlock, upload::publish, upload::discard, progress)
         } finally {
             // Local revocation is one-shot and does not close the original SSH session.
             upload.revoke()
@@ -82,22 +82,24 @@ private suspend fun DocumentTransfer.Upload.publishScoped(
 
 internal suspend fun DocumentTransfer.copyDocument(
     resolver: ContentResolver, session: Session, receipt: RemotePublishReceipt,
-    requireCurrent: suspend () -> Unit, progress: suspend (ULong) -> Unit,
+    requireCurrent: suspend () -> Unit, uploadOpened: (suspend () -> Unit)? = null, progress: suspend (ULong) -> Unit,
 ): ULong = withContext(Dispatchers.IO) {
     when (val request = this@copyDocument) {
         is DocumentTransfer.Upload -> {
             // Refuse a visibly changed source between confirmation and opening it.
+            if (uploadOpened != null) requireCurrent()
             if (resolver.describeDocument(request.document.uri) != request.document) throw IOException()
+            if (uploadOpened != null) requireCurrent()
             val source = resolver.openInputStream(request.document.uri) ?: throw IOException()
             source.use { stream ->
                 val size = request.expected
                 if (size != null) {
-                    request.publishScoped(session, receipt, size, stream, requireCurrent, progress)
+                    request.publishScoped(session, receipt, size, stream, requireCurrent, uploadOpened, progress)
                 } else {
                     // Provider did not supply a size at review. Keep the existing
                     // reviewed streaming path; never fall back after a scoped failure.
                     request.publish(session, receipt) { transfer ->
-                        sendBlocks(stream, null, transfer::writeBlock, progress)
+                        sendBlocks(stream, null, transfer::writeBlock, progress = progress)
                     }
                 }
             }

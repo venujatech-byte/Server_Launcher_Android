@@ -47,11 +47,13 @@ private fun advance(total: ULong, count: Int, expected: ULong?): ULong {
 
 /** The writer borrows the block until it acknowledges the write. It must not retain the array. */
 internal suspend fun sendBlocks(
-    input: InputStream, expected: ULong?, send: suspend (ByteArray) -> Unit, progress: suspend (ULong) -> Unit,
+    input: InputStream, expected: ULong?, send: suspend (ByteArray) -> Unit,
+    beforeRead: (suspend () -> Unit)? = null, progress: suspend (ULong) -> Unit,
 ): ULong {
     val buffer = ByteArray(FILE_BLOCK_SIZE)
     val context = currentCoroutineContext()
     return relayBlocks(expected, { remaining ->
+        beforeRead?.invoke()
         // SAF pipes may return a few KiB at a time. Group short reads for a known document
         // into one acknowledged SFTP write. Do not delay an unknown-length stream.
         val n = runInterruptible {
