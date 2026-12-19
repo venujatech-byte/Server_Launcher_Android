@@ -68,6 +68,8 @@ class ProjectPreviewRefreshRoboTest {
         val target = SavedServer("Fixture project",5173u,"srv/fixture","npm run dev")
         val prepared = AtomicInteger()
         val runs = AtomicInteger()
+        val reviewedMarkup = "<!doctype html><html><body><h1>Fixture reading</h1><p>fixture body 1</p></body></html>"
+        val covered = mutableStateOf(false)
         val peer = object : Session(NoHandle) {
             override fun connected() = true
             override fun retire() = Unit
@@ -79,7 +81,8 @@ class ProjectPreviewRefreshRoboTest {
                     override fun preview() = "Fixture GET / on host loopback review $round"
                     override suspend fun run(): TaskResult {
                         assertEquals(round,runs.incrementAndGet())
-                        return TaskResult("fixture body $round\nHTTP 200\n","",0u,false)
+                        val body = if (round == 1) reviewedMarkup else "fixture body $round"
+                        return TaskResult("$body\nHTTP 200\n","",0u,false)
                     }
                 }
             }
@@ -97,7 +100,7 @@ class ProjectPreviewRefreshRoboTest {
                 assertEquals(pin,expectedPin)
                 peer
             } }
-            activity.setContent { LauncherTheme { ProjectPreview(a,"Verified SSH",target) {} } }
+            activity.setContent { LauncherTheme { ProjectPreview(a.copy(covered = covered.value),"Verified SSH",target) {} } }
             ui.waitForIdle()
             val root = checkNotNull(activity.window.decorView.parent)
             Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(true)
@@ -105,7 +108,17 @@ class ProjectPreviewRefreshRoboTest {
             await("Fixture GET / on host loopback review 1")
             assertEquals(0,runs.get())
             action(R.string.once).assertIsEnabled().performClick()
-            await("fixture body 1")
+            await(reviewedMarkup)
+            assertEquals(1,runs.get())
+            action(R.string.project_http_reading).assertIsDisplayed().performClick()
+            await("Fixture reading")
+            ui.onNodeWithText("fixture body 1").assertIsDisplayed()
+            ui.onNodeWithText(reviewedMarkup).assertDoesNotExist()
+            assertEquals(1,prepared.get())
+            assertEquals(1,runs.get())
+            assertNull(shadowOf(activity).nextStartedActivity)
+            action(R.string.project_http_raw).assertIsDisplayed().performClick()
+            await(reviewedMarkup)
             assertEquals(1,runs.get())
 
             action(R.string.project_http_review_refresh).assertIsEnabled().performClick()
@@ -115,7 +128,11 @@ class ProjectPreviewRefreshRoboTest {
             assertEquals(1,runs.get())
             action(R.string.once).assertIsEnabled().performClick()
             await("fixture body 2")
-            ui.onNodeWithText("fixture body 1").assertDoesNotExist()
+            ui.onNodeWithText(reviewedMarkup).assertDoesNotExist()
+            ui.onNodeWithText(activity.getString(R.string.project_http_reading)).assertDoesNotExist()
+            assertEquals(2,runs.get())
+            ui.runOnIdle { covered.value = true }
+            ui.onNodeWithText("fixture body 2").assertDoesNotExist()
             assertEquals(2,runs.get())
             assertNull(shadowOf(activity).nextStartedActivity)
         } finally {

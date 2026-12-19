@@ -24,10 +24,12 @@ import uniffi.server_launcher_core.SavedServer
 internal fun ProjectPreview(a: Actions, subtitle: String, server: SavedServer, close: () -> Unit) {
     SecureWindow()
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { close() }
+    if (a.covered || a.preview) return
     val session = a.verifiedSession ?: return
     val selected = remember(server) { server.copy() }
     val latest by rememberUpdatedState(a)
     val ticket = VaultLease.owners.state.collectAsState().value.id
+    if (!VaultLease.current(ticket)) return
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val view = remember(a.workspace,session,selected,ticket) { Any() }
     val focused = reviewWindowFocus(view) {}
@@ -61,8 +63,10 @@ private fun ProjectPreviewResult(subtitle: String, server: SavedServer, response
                                  canRefresh: Boolean, refresh: () -> Unit) {
     BackHandler(onBack = close)
     var query by remember(response) { mutableStateOf("") }
+    var readStatic by remember(response) { mutableStateOf(false) }
+    val reading = remember(response) { response.staticReading() }
     val filter = query.trim()
-    val filtered = filteredText(response.body,filter)
+    val filtered = if (readStatic) null else filteredText(response.body,filter)
     val chunks = remember(filtered) { outputChunks(filtered.orEmpty()) }
     val status = response.status
     val statusText = if (status == null) s(R.string.project_http_unconfirmed)
@@ -78,6 +82,11 @@ private fun ProjectPreviewResult(subtitle: String, server: SavedServer, response
         BottomActions(s(R.string.project_http_review_refresh),refresh,s(R.string.back),close,
             icon = R.drawable.ic_refresh_cw,enabled = canRefresh)
     }) {
+        if (reading != null) {
+            SegmentedTabs(listOf(s(R.string.project_http_raw),s(R.string.project_http_reading)),if (readStatic) 1 else 0) {
+                readStatic = it == 1
+            }
+        }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Card {
@@ -101,7 +110,10 @@ private fun ProjectPreviewResult(subtitle: String, server: SavedServer, response
             item {
                 InfoBanner(Tone.Info,s(R.string.project_http_scope_title),s(R.string.project_http_scope_detail),R.drawable.ic_lock)
             }
-            if (response.body.isNotEmpty()) {
+            if (readStatic && reading != null) {
+                item { Text(s(R.string.project_http_reading_scope),style = Body,color = Muted) }
+                for (block in reading) item { ProjectReadingBlock(block) }
+            } else if (response.body.isNotEmpty()) {
                 stickyHeader {
                     Column(Modifier.fillMaxWidth().background(Background).padding(vertical = 6.dp)) {
                         OutputSearch(query,s(R.string.execution_search)) { query = it }
@@ -118,6 +130,20 @@ private fun ProjectPreviewResult(subtitle: String, server: SavedServer, response
                 item { SectionHeader(s(R.string.project_http_body)) }
                 outputBlocks(chunks)
             }
+        }
+    }
+}
+
+@Composable
+private fun ProjectReadingBlock(block: ReadingBlock) {
+    // Native Text only. There are no markup, URI, image, link, script or WebView consumers.
+    val text = readableOutput(block.text)
+    when (block.style) {
+        ReadingStyle.Title, ReadingStyle.Heading -> Text(text,style = Section,color = Ink)
+        ReadingStyle.Paragraph -> Text(text,style = Body,color = Ink)
+        ReadingStyle.ListItem -> Text("• " + text,style = Body,color = Ink)
+        ReadingStyle.Code -> Card {
+            Text(text,Modifier.fillMaxWidth().padding(12.dp),style = Mono,color = Ink)
         }
     }
 }

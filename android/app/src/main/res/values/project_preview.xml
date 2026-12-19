@@ -11,6 +11,9 @@
     <string name="project_http_status">HTTP %1$d</string>
     <string name="project_http_unconfirmed">No response confirmed</string>
     <string name="project_http_empty">The response body is empty.</string>
+    <string name="project_http_raw">Raw text</string>
+    <string name="project_http_reading">Static reading</string>
+    <string name="project_http_reading_scope">This interprets the captured text as a small static HTML subset. It does not load pages, links or assets, or run scripts.</string>
     <string name="project_http_body">Response body · plain text</string>
     <string name="project_http_scope_title">One reviewed SSH request</string>
     <string name="project_http_scope_detail">Read from host loopback over verified SSH. No browser or active tunnel.</string>
