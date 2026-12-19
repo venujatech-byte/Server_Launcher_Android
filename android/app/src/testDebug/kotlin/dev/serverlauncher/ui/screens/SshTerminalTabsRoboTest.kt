@@ -160,6 +160,15 @@ class SshTerminalTabsRoboTest {
                 latest.assertDoesNotExist()
             }
 
+            transcript.performTouchInput { swipeDown() }
+            settle()
+            latest.assertIsDisplayed().performClick()
+            settle()
+            latest.assertDoesNotExist()
+            ui.onNodeWithText("second steady tail").assertIsDisplayed()
+            assertTrue("Scrolling and Jump to latest never send input",
+                peers[0].keys.isEmpty() && peers[0].text.isEmpty())
+
             fun literal(value: String) {
                 ui.onNode(hasText(value) and hasClickAction()).assertIsDisplayed().assertIsEnabled().performClick()
                 settle()
@@ -298,6 +307,8 @@ class SshTerminalTabsRoboTest {
             tab(2).assertIsSelected()
             ui.onNodeWithText("second tab marker").assertIsDisplayed()
             ui.onNodeWithContentDescription(text(R.string.terminal_enter)).assertDoesNotExist()
+            transcript.assertHasNoClickAction()
+            ui.runOnIdle { assertNull(ShadowDialog.getLatestDialog()?.window?.decorView?.input()) }
             assertEquals(3,opens)
 
             ui.runOnIdle { assertTrue(vault.beginClose(ticket)) }

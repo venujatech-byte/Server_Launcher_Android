@@ -10,11 +10,11 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
-import android.widget.TextView
+import android.view.View
 import uniffi.server_launcher_core.TerminalKey
 
-/** Terminal input sink, not an editable copy of remote text. Only this focused view sends. */
-internal class TerminalKeyboard(context: Context) : TextView(context) {
+/** IME and hardware-key endpoint behind the terminal surface; it never draws or edits output. */
+internal class TerminalKeyboard(context: Context) : View(context) {
     var ready: () -> Boolean = { false }
     var textIn: (String) -> Boolean = { false }
     var keyIn: (TerminalKey) -> Boolean = { false }
@@ -32,11 +32,14 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
         isSaveEnabled = false
         importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         if (Build.VERSION.SDK_INT >= 29) importantForContentCapture = IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
-        setTextIsSelectable(false)
-        setOnClickListener {
-            if (ready() && hasWindowFocus() && requestFocus())
-                context.getSystemService(InputMethodManager::class.java)?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
-        }
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    fun activate(): Boolean {
+        if (!canUseKeys() || !requestFocus()) return false
+        context.getSystemService(InputMethodManager::class.java)
+            ?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+        return true
     }
 
     private fun canUseKeys() = ready() && isAttachedToWindow && isShown && hasWindowFocus()
@@ -87,11 +90,6 @@ internal class TerminalKeyboard(context: Context) : TextView(context) {
         attributes.initialSelStart = 0
         attributes.initialSelEnd = 0
         return Editor().also { connection = it }
-    }
-
-    override fun onTextContextMenuItem(id: Int): Boolean {
-        clearModifiers()
-        return false
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {

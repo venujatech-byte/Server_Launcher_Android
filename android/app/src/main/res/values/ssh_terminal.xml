@@ -11,8 +11,8 @@
     <string name="terminal_failed">The protected terminal closed or could not open. No fallback was used.</string>
     <string name="terminal_enter">Enter</string>
     <string name="terminal_interrupt">Ctrl+C</string>
-    <string name="terminal_waiting">No output yet. Tap to type or use the terminal keys below.</string>
-    <string name="terminal_keyboard">Tap to type</string>
+    <string name="terminal_waiting">No output yet. Tap the terminal to type or use the keys below.</string>
+    <string name="terminal_keyboard">Type in terminal</string>
     <string name="terminal_escape">Esc</string>
     <string name="terminal_tab">Tab</string>
     <string name="terminal_home">Home</string>

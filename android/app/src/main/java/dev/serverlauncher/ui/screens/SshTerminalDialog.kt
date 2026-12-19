@@ -3,6 +3,9 @@ package dev.serverlauncher.ui.screens
 import android.view.View
 import android.view.ViewTreeObserver
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -15,11 +18,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource as s
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -146,7 +152,7 @@ private fun SshTerminalDialog(config: HostConfig, pin: String, session: Session,
                             Text(pin.chunked(26).joinToString("\n"),color = Ink,style = Mono)
                             Text(s(R.string.terminal_review),color = Muted,style = Body)
                         } else key(tab) {
-                            TerminalOutput(run,tab.scroll,focused)
+                            TerminalOutput(run,tab.scroll,focused,editor)
                         }
                     }
                     if (reviewing) BottomActions(
@@ -160,16 +166,37 @@ private fun SshTerminalDialog(config: HostConfig, pin: String, session: Session,
     }
 }
 
-/** Local scrollback only; returning to the tail never types or sends a remote command. */
+/** Taps focus the live shell's IME; only host display packets populate these rows. */
 @Composable
-private fun TerminalOutput(run: SshTerminalRun, list: LazyListState, focused: Boolean) {
+private fun TerminalOutput(run: SshTerminalRun, list: LazyListState, focused: Boolean, editor: TerminalEditorHandle) {
     val rows by remember(run) { derivedStateOf { terminalRows(run.output) } }
     val scope = rememberCoroutineScope()
     val away by remember(list) {
         derivedStateOf { list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0 }
     }
+    val live = run.phase == TerminalPhase.Open
+    fun activate(): Boolean {
+        if (editor.view?.activate() != true) return false
+        if (away) scope.launch { list.scrollToItem(0) }
+        return true
+    }
+    val tapLabel = s(R.string.terminal_keyboard)
+    val interaction = if (live && focused) Modifier
+        .pointerInput(editor) {
+            // Observe a short tap without consuming anything needed by the scrollable list.
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                val up = waitForUpOrCancellation()
+                if (up != null && up.id == down.id &&
+                    up.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis &&
+                    (up.position - down.position).getDistance() <= viewConfiguration.touchSlop) activate()
+            }
+        }
+        .semantics { onClick(label = tapLabel, action = ::activate) }
+    else Modifier
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize().background(Inset).testTag("ssh-terminal-output"),
+        if (live) TerminalInputBridge(run,focused,editor,Modifier.matchParentSize())
+        LazyColumn(Modifier.fillMaxSize().background(Inset).testTag("ssh-terminal-output").then(interaction),
             state = list, reverseLayout = true, verticalArrangement = Arrangement.Top,
             contentPadding = PaddingValues(start = 10.dp,top = 8.dp,end = 10.dp,bottom = 7.dp)) {
             // Keep the live tail at a stable key; scrolled readers still anchor to their actual row.

@@ -134,6 +134,8 @@ class SshTerminalRoboTest {
             val window = checkNotNull(ShadowDialog.getLatestDialog()?.window)
             assertTrue(window.attributes.flags and FLAG_SECURE != 0)
             focus(true)
+            ui.onNodeWithTag("ssh-terminal-output").assertDoesNotExist()
+            assertNull(window.decorView.terminalInput())
             action("Open terminal").assertIsEnabled().performClick()
             ui.waitForIdle()
             assertEquals(1,peer.opens)
@@ -141,12 +143,18 @@ class SshTerminalRoboTest {
             enter.assertIsDisplayed().performClick()
             ui.waitForIdle()
             assertEquals("Manual Enter works before opening a keyboard editor",listOf("ENTER"),peer.terminal.sentOrder)
+            assertTrue(peer.terminal.reply.trySend("fixture prompt\n").isSuccess)
+            ui.waitUntil(5_000) { ui.onAllNodesWithText("fixture prompt").fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithText("Tap to type").assertDoesNotExist()
+            ui.onNodeWithTag("ssh-terminal-output").assertHasClickAction().performTouchInput { click(center) }
+            ui.waitForIdle()
             lateinit var ime: InputConnection
             ui.runOnIdle {
+                assertSame("Tapping output focuses the hardware and IME endpoint",window.editor(),window.currentFocus)
                 checkNotNull(controller.get().getSystemService(ClipboardManager::class.java))
                     .setPrimaryClip(ClipData.newPlainText("Fixture","Not typed"))
                 val editor = window.editor()
-                ime = editor.ime()
+                ime = editor.ime(request = false)
                 val now = SystemClock.uptimeMillis()
                 val blocked = listOf(
                     KeyEvent.KEYCODE_V to KeyEvent.META_CTRL_LEFT_ON,
@@ -182,6 +190,12 @@ class SshTerminalRoboTest {
             assertTrue(checkNotNull(peer.terminal.bytes).all { it == 0.toByte() })
             val expected = mutableListOf("ENTER","text:print status λ","ENTER","ESCAPE","INTERRUPT")
             assertEquals(expected,peer.terminal.sentOrder)
+            // First mimic echo-off: input reaches the peer, but no local draft or text is drawn.
+            ui.onNodeWithText("initial",substring = true).assertDoesNotExist()
+            ui.onNodeWithText("print status λ",substring = true).assertDoesNotExist()
+            assertTrue(peer.terminal.reply.trySend("print status λ\n").isSuccess)
+            ui.waitUntil(5_000) { ui.onAllNodesWithText("print status λ").fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithText("print status λ").assertIsDisplayed()
 
             ui.runOnIdle {
                 assertTrue(ime.commitText("show ",1))
@@ -569,8 +583,8 @@ class SshTerminalRoboTest {
         return null
     }
 
-    private fun TerminalKeyboard.ime(): InputConnection {
-        assertTrue(requestFocus())
+    private fun TerminalKeyboard.ime(request: Boolean = true): InputConnection {
+        if (request) assertTrue(requestFocus()) else assertTrue(hasFocus())
         val info = EditorInfo()
         val result = checkNotNull(onCreateInputConnection(info))
         assertEquals(EditorInfo.IME_ACTION_DONE,info.imeOptions and EditorInfo.IME_MASK_ACTION)
