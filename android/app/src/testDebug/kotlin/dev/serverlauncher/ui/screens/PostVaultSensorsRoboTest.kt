@@ -548,6 +548,49 @@ class PostVaultSensorsRoboTest {
         }
     }
 
+    @Test fun powerShowsASecondDriverAverageThenClearsItWhenCharging() {
+        val reads = AtomicInteger()
+        val peer = object : Peer() {
+            override suspend fun monitor(source: MonitorSource,target: String) = sample("24.0%","39.0%")
+            override suspend fun panel(panel: RemotePanel,target: String): List<PanelRow> {
+                assertEquals(RemotePanel.BATTERY,panel)
+                assertEquals("",target)
+                val fields = when (reads.incrementAndGet()) {
+                    1 -> "Discharging" to "6.00 W · Driver remaining 15320 s"
+                    2 -> "Discharging" to "5.90 W · Driver remaining 15300 s"
+                    3 -> "Charging" to "9.00 W · Driver remaining 15300 s"
+                    else -> error("Unexpected Power read")
+                }
+                return listOf(PanelRow("BAT0","BAT0",fields.first,fields.second,"86%"))
+            }
+        }
+        Scene(peer).use { scene ->
+            scene.waitFor("24.0%")
+            scene.click(scene.text(R.string.monitor_power))
+            val list = ui.onNode(hasScrollToIndexAction())
+            val ready = scene.text(R.string.monitor_power_remaining)
+            val estimate = android.text.format.DateUtils.formatElapsedTime(15300)
+            fun show(text: String) {
+                list.performScrollToNode(hasText(text))
+                scene.waitFor(text)
+            }
+            fun refresh(count: Int) {
+                ui.onNodeWithContentDescription(scene.text(R.string.refresh)).assertIsEnabled().performClick()
+                ui.waitUntil(5_000) { reads.get() == count }
+                scene.settle()
+            }
+            scene.waitFor("6.00 W")
+            show(ready)
+            show(scene.text(R.string.monitor_power_remaining_wait))
+            ui.onNodeWithText(estimate).assertDoesNotExist()
+            refresh(2)
+            show(estimate)
+            refresh(3)
+            show(scene.text(R.string.monitor_metric_unavailable))
+            ui.onNodeWithText(estimate).assertDoesNotExist()
+        }
+    }
+
     @Test fun dataUsageShowsOnlySelectedInterfaceRatesAndRealBoundedObservedSamples() {
         val reads = AtomicInteger()
         val peer = object : Peer() {

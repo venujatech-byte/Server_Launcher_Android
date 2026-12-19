@@ -61,11 +61,54 @@ class PowerDetailsTest {
         assertTrue(removed.samples.isEmpty())
     }
 
+    @Test fun remainingShowsLatestDriverAverageOnlyAfterConsecutiveReadingsOfSelectedSupply() {
+        fun row(name: String,seconds: Int) = supply(name,"86%","Discharging","Driver remaining ${seconds} s")
+        val first = PowerDetails().observe(listOf(row("BAT0",15_320),row("BAT1",5_100)),local = false)
+        assertEquals(15_320,first.selected?.driverRemainingSeconds)
+        assertNull(first.remainingEstimate)
+        val second = first.observe(listOf(row("BAT1",5_090),row("BAT0",15_300)),local = false)
+        assertEquals(15_300,second.remainingEstimate)
+        val switched = second.select("BAT1")
+        assertNull(switched.remainingEstimate)
+        assertEquals(5_090,switched.selected?.driverRemainingSeconds)
+        val again = switched.observe(listOf(row("BAT1",5_070)),local = false)
+        assertNull(again.remainingEstimate)
+        assertEquals(5_060,again.observe(listOf(row("BAT1",5_060)),local = false).remainingEstimate)
+        val lost = second.observe(listOf(row("BAT1",5_000)),local = false)
+        assertNull(lost.selected)
+        assertNull(lost.remainingEstimate)
+        assertNull(lost.observe(listOf(row("BAT0",15_200)),local = false).remainingEstimate)
+        assertNull(second.unavailable().observe(listOf(row("BAT0",15_200)),local = false).remainingEstimate)
+    }
+
+    @Test fun remainingClearsOnDropoutOrStatusChangeAndDoesNotBorrowOtherFields() {
+        val good = supply("BAT0","0%","Discharging","0.00 W · 0 cycles · Driver remaining 1500 s")
+        val first = PowerDetails().observe(listOf(good),local = false)
+        val supported = first.observe(listOf(good),local = false)
+        assertEquals(1500,supported.remainingEstimate)
+        assertEquals(0,supported.selected?.charge)
+        assertEquals(WattReading("0.00 W",0f),supported.selected?.power)
+        assertNull(supported.selected?.cycles)
+        for (row in listOf(
+            good.copy(subtitle = "Charging"), good.copy(subtitle = "discharging"), good.copy(detail = "0.00 W"),
+            good.copy(detail = "Driver remaining 0 s"),good.copy(detail = "Driver remaining -1 s"),
+            good.copy(detail = "Driver remaining 060 s"),good.copy(detail = "Driver remaining 604801 s"),
+            good.copy(detail = "Driver remaining 1500 s · Driver remaining 1490 s"),
+            good.copy(detail = "Full/design 80.0% · 15.00 W"),
+        )) {
+            val reset = supported.observe(listOf(row),local = false)
+            assertNull(reset.selected?.driverRemainingSeconds)
+            assertNull(reset.remainingEstimate)
+            assertNull(reset.observe(listOf(good),local = false).remainingEstimate)
+        }
+    }
+
     @Test fun phoneCanShowActualChargeConditionAndVoltageWithoutWatts() {
         fun phone(id: String,raw: String) = PanelRow(id,id,raw,"","")
         val seen = PowerDetails().observe(listOf(
             phone("power","79%"),phone("status","Charging"),phone("health","Good"),
-            phone("voltage","3950 mV"),phone("temp","31.2 °C"),phone("power_now","14.20 W")
+            phone("voltage","3950 mV"),phone("temp","31.2 °C"),phone("power_now","14.20 W"),
+            phone("time_to_empty_avg","Driver remaining 15300 s")
         ),local = true)
         assertEquals(79,seen.selected?.charge)
         assertEquals("Charging",seen.selected?.status)
@@ -75,6 +118,8 @@ class PowerDetailsTest {
         assertNull(seen.selected?.power)
         assertNull(seen.selected?.capacityRatio)
         assertNull(seen.selected?.cycles)
+        assertNull(seen.selected?.driverRemainingSeconds)
+        assertNull(seen.remainingEstimate)
         assertTrue(seen.samples.isEmpty())
         assertNull(PowerDetails().observe(emptyList(),local = true).selected)
     }

@@ -52,6 +52,8 @@
     <string name="monitor_power">Power</string>
     <string name="monitor_power_reported">Reported power</string>
     <string name="monitor_power_charge">Charge</string>
+    <string name="monitor_power_remaining">Remaining (driver estimate)</string>
+    <string name="monitor_power_remaining_wait">Needs two readings</string>
     <string name="monitor_power_percent">%1$d%%</string>
     <string name="monitor_power_source">Source</string>
     <string name="monitor_power_supplies">Reported power supplies</string>

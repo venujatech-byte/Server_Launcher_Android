@@ -1,5 +1,6 @@
 package dev.serverlauncher.ui.screens
 
+import android.text.format.DateUtils
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.LinearProgressIndicator
@@ -70,6 +71,16 @@ internal fun PowerHero(detail: PowerDetails, local: Boolean, waiting: Boolean) {
                 }
                 if (charge != null) LinearProgressIndicator(progress = { charge / 100f },
                     modifier = Modifier.fillMaxWidth(),color = Green,trackColor = Neutral)
+                if (!local) {
+                    val estimate = detail.remainingEstimate
+                    Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(s(R.string.monitor_power_remaining),Modifier.weight(1f),style = Body,color = Muted)
+                        Text(estimate?.let { DateUtils.formatElapsedTime(it.toLong()) }
+                            ?: s(if (current.driverRemainingSeconds != null) R.string.monitor_power_remaining_wait
+                                else R.string.monitor_metric_unavailable),
+                            style = if (estimate != null) Label else Body,color = if (estimate != null) Ink else Muted)
+                    }
+                }
             }
         }
         if (fields.isNotEmpty()) KeyValueCard(*fields.toTypedArray())

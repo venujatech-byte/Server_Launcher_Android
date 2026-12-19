@@ -45,6 +45,13 @@ const POWER: &str = r#"for device in /sys/class/power_supply/*; do
         [ -r "$device/$key" ] && read -r n < "$device/$key" || continue
         printf '\t%s=%s' "$key" "$n"
     done
+    if [ "$status" = Discharging ] &&
+        [ -r "$device/type" ] && read -r supply_type < "$device/type" &&
+        [ "$supply_type" = Battery ] &&
+        [ -r "$device/time_to_empty_avg" ] && read -r seconds < "$device/time_to_empty_avg" &&
+        read -r checked_status < "$device/status" && [ "$checked_status" = Discharging ]; then
+        printf '\tsupply_type=Battery\ttime_to_empty_avg=%s' "$seconds"
+    fi
     printf '\n'
 done
 true"#;
@@ -168,20 +175,19 @@ pub(super) fn temperature(line: &str) -> Option<(&str, &str, i32)> {
 
 // Linux power_supply reports micro-units. Keep each battery separate; a
 // missing design capacity is not an estimate of battery health.
-fn power_detail<'a>(fields: impl Iterator<Item = &'a str>) -> String {
+fn power_detail<'a>(status: &str, fields: impl Iterator<Item = &'a str>) -> String {
+    let fields: Vec<_> = fields.filter_map(|f| f.split_once('=')).collect();
     let mut details = Vec::new();
     let (mut full, mut design) = (None, None);
-    for field in fields {
-        let Some((key, value)) = field.split_once('=') else {
-            continue;
-        };
+    for &(key, value) in &fields {
         let Ok(value) = value.parse::<u64>() else {
             continue;
         };
         match key {
             "power_now" => details.push(format!("{:.2} W", value as f64 / 1e6)),
             "voltage_now" if value > 0 => details.push(format!("{:.2} V", value as f64 / 1e6)),
-            "cycle_count" => details.push(format!("{value} cycles")),
+            // Generic sysfs-class-power ABI: zero means cycle count information is absent.
+            "cycle_count" if value > 0 => details.push(format!("{value} cycles")),
             "energy_full" if value > 0 => full = Some(value),
             "energy_full_design" if value > 0 => design = Some(value),
             _ => {}
@@ -192,6 +198,21 @@ fn power_detail<'a>(fields: impl Iterator<Item = &'a str>) -> String {
             "Full/design {:.1}%",
             100.0 * full as f64 / design as f64
         ));
+    }
+    let single = |key| {
+        let mut matches = fields.iter().filter_map(|&(k, v)| (k == key).then_some(v));
+        let value = matches.next()?;
+        matches.next().is_none().then_some(value)
+    };
+    // This is a driver-averaged time in seconds, not an estimate derived from watts.
+    // https://docs.kernel.org/power/power_supply_class.html
+    if status == "Discharging"
+        && single("supply_type") == Some("Battery")
+        && let Some(seconds) = single("time_to_empty_avg")
+            .and_then(|v| v.parse::<u32>().ok().filter(|n| n.to_string() == v))
+            .filter(|n| (1..=604_800).contains(n))
+    {
+        details.push(format!("Driver remaining {seconds} s"));
     }
     details.join(" · ")
 }
@@ -244,11 +265,12 @@ fn sensor(panel: RemotePanel, line: &str) -> Option<PanelRow> {
             if level > 100 {
                 return None;
             }
+            let status = fields.next()?;
             Some(row(
                 label,
                 label,
-                fields.next()?,
-                power_detail(fields),
+                status,
+                power_detail(status, fields),
                 format!("{level}%"),
             ))
         }
@@ -393,6 +415,48 @@ mod tests {
         assert!(missing.detail.is_empty());
         assert!(parse(Journal, &"{}\n".repeat(301)).is_err());
         assert!(parse(Cpu, &"x\t1\n".repeat(16_385)).is_err());
+    }
+
+    #[test]
+    fn power_detail_requires_a_bounded_average_for_discharging_batteries() {
+        let fields = "power_now=0\tcycle_count=0\tsupply_type=Battery\ttime_to_empty_avg=15300";
+        assert_eq!(
+            power_detail("Discharging", fields.split('\t')),
+            "0.00 W · Driver remaining 15300 s"
+        );
+        for status in ["Charging", "Full", "Not charging", "discharging", "Unknown"] {
+            assert_eq!(power_detail(status, fields.split('\t')), "0.00 W");
+        }
+        for fields in [
+            "supply_type=USB\ttime_to_empty_avg=15300",
+            "time_to_empty_avg=15300",
+            "supply_type=Battery\ttime_to_empty_now=15300",
+            "supply_type=Battery\ttime_to_empty_avg=0",
+            "supply_type=Battery\ttime_to_empty_avg=-1",
+            "supply_type=Battery\ttime_to_empty_avg=+1",
+            "supply_type=Battery\ttime_to_empty_avg=05300",
+            "supply_type=Battery\ttime_to_empty_avg=604801",
+            "supply_type=Battery\ttime_to_empty_avg=15300\ttime_to_empty_avg=15300",
+            "supply_type=Battery\tsupply_type=Battery\ttime_to_empty_avg=15300",
+        ] {
+            assert_eq!(
+                power_detail("Discharging", fields.split('\t')),
+                "",
+                "{fields}"
+            );
+        }
+        assert_eq!(
+            power_detail(
+                "Discharging",
+                [
+                    "cycle_count=132",
+                    "supply_type=Battery",
+                    "time_to_empty_avg=604800"
+                ]
+                .into_iter()
+            ),
+            "132 cycles · Driver remaining 604800 s"
+        );
     }
 
     #[test]

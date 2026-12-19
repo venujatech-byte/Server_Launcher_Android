@@ -14,12 +14,14 @@ internal data class PowerSupply(
     val capacityRatio: String? = null,
     val condition: String? = null,
     val temperature: String? = null,
+    val driverRemainingSeconds: Int? = null,
 )
 
 private val chargeText = Regex("(0|[1-9][0-9]{0,2})%")
 private val wattsText = Regex("([0-9]{1,14}\\.[0-9]{2}) W")
 private val voltsText = Regex("([0-9]{1,14}\\.[0-9]{2}) V")
 private val cyclesText = Regex("([0-9]{1,20}) cycles")
+private val remainingText = Regex("Driver remaining ([1-9][0-9]{0,5}) s")
 private val ratioText = Regex("Full/design ([0-9]{1,22}\\.[0-9]%)")
 private val phoneMilliVolts = Regex("([1-9][0-9]{0,9}) mV")
 private val phoneTemp = Regex("(-?[0-9]{1,3}\\.[0-9]) °C")
@@ -41,9 +43,11 @@ private fun remoteSupplies(rows: List<PanelRow>): List<PowerSupply> {
             it.groupValues[1].toFloatOrNull()?.takeIf { n -> n.isFinite() }?.let { n -> WattReading(it.value,n) }
         }
         val voltage = reading(voltsText)?.takeIf { (it.groupValues[1].toDoubleOrNull() ?: 0.0) > 0.0 }?.value
-        val cycles = reading(cyclesText)?.groupValues?.get(1)?.toULongOrNull()
+        val cycles = reading(cyclesText)?.groupValues?.get(1)?.toULongOrNull()?.takeIf { it > 0uL }
+        val remaining = if (row.subtitle == "Discharging") reading(remainingText)?.groupValues?.get(1)
+            ?.toIntOrNull()?.takeIf { it in 1..604_800 } else null
         PowerSupply(row.id,percent,row.subtitle.takeIf { it.isNotBlank() },watts,voltage,cycles,
-            reading(ratioText)?.groupValues?.get(1))
+            reading(ratioText)?.groupValues?.get(1),driverRemainingSeconds = remaining)
     }
 }
 
@@ -60,6 +64,8 @@ internal data class PowerDetails(
     val selectedName: String? = null,
     val supplies: List<PowerSupply> = emptyList(),
     val samples: List<WattReading> = emptyList(),
+    val remainingEstimate: Int? = null,
+    private val previousEstimateSeen: Boolean = false,
 ) {
     val selected get() = supplies.firstOrNull { it.name == selectedName }
 
@@ -73,13 +79,16 @@ internal data class PowerDetails(
         val watts = active?.power
         val recent = if (watts == null) emptyList()
             else (if (sameSeries) samples.takeLast(POWER_SAMPLE_LIMIT - 1) else emptyList()) + watts
-        return PowerDetails(name,next,recent)
+        val reported = if (local) null else active?.driverRemainingSeconds
+        return PowerDetails(name,next,recent,reported?.takeIf { sameSeries && previousEstimateSeen },
+            previousEstimateSeen = reported != null)
     }
 
     fun select(name: String): PowerDetails {
         if (selectedName == name) return this
         val supply = supplies.firstOrNull { it.name == name } ?: return this
-        return copy(selectedName = name,samples = listOfNotNull(supply.power))
+        return copy(selectedName = name,samples = listOfNotNull(supply.power),
+            remainingEstimate = null,previousEstimateSeen = false)
     }
 
     fun unavailable() = PowerDetails(selectedName = selectedName)
