@@ -115,6 +115,38 @@ async fn real_packets_preserve_names_sort_and_mark_unsafe_rows() {
 }
 
 #[tokio::test]
+async fn reopen_checks_the_exact_folder_before_opendir() {
+    let moved = peer(|packet| match packet {
+        Packet::RealPath(request) => {
+            assert_eq!(request.path.to_str().unwrap(), "/srv/previous");
+            home(request.id)
+        }
+        _ => panic!("changed folder must not be opened"),
+    })
+    .await;
+    assert_eq!(reopen(&moved, "/srv/previous").await.unwrap_err(), Changed);
+    assert_eq!(reopen(&moved, "").await.unwrap_err(), Invalid);
+
+    let exact = peer(|packet| match packet {
+        Packet::RealPath(request) => {
+            assert_eq!(request.path.to_str().unwrap(), "/home/demo");
+            home(request.id)
+        }
+        Packet::OpenDir(request) => {
+            assert_eq!(request.path.to_str().unwrap(), "/home/demo");
+            opened(request.id)
+        }
+        Packet::ReadDir(request) => Packet::error(request.id, StatusCode::Eof),
+        Packet::Close(request) => Packet::error(request.id, StatusCode::Ok),
+        _ => panic!("reopen is read-only"),
+    })
+    .await;
+    let directory = reopen(&exact, "/home/demo").await.unwrap();
+    assert_eq!(directory.path, "/home/demo");
+    assert!(!directory.partial && directory.entries.is_empty());
+}
+
+#[tokio::test]
 async fn refuses_moved_parents_and_permission_denials_before_creating() {
     let client = peer(|p| match p {
         Packet::RealPath(r) => home(r.id),

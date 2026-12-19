@@ -70,6 +70,8 @@ internal class FileWorkspace(
     private var fileClipboard by mutableStateOf<FileClip?>(null)
     var tab by mutableIntStateOf(if (startOnPhone || connection == null) 1 else 0)
     private var listingOwner by mutableStateOf<Session?>(null)
+    private var listingTicket: Long? = null
+    private var folderReturn by mutableStateOf<RemoteFolderReturn<FileScope>?>(null)
     var directory by mutableStateOf<RemoteDirectory?>(null)
         private set
     var busy by mutableStateOf(false)
@@ -196,16 +198,42 @@ internal class FileWorkspace(
     fun cancelTransfer(shown: TransferRow) {
         if (!retired && tab == 2 && transfer?.item === shown.item) cancel()
     }
-    fun dispose() { retired = true; phone = null; onStop() }
+    private fun unlockedTicket() = VaultLease.owners.state.value.id.takeIf(VaultLease::current)
 
-    fun onStop() {
+    private fun canKeepFolder() = !retired && !actions.preview && route.unlock == false &&
+        route.login == SshReauth.Saved && !actions.preferences.requiresLock && FileScope.current(actions) == route
+
+    fun displayedDirectory(owner: Session) = directory.takeIf { listingOwner === owner }
+
+    fun returnFolder(owner: Session): RemoteFolderReturn<FileScope>? = folderReturn?.takeIf {
+        tab == 0 && !busy && displayedDirectory(owner) == null && owns(owner) && canKeepFolder() &&
+            it.matches(route,unlockedTicket(),protectedRoute = false)
+    }
+
+    fun clearFolderReturn() { folderReturn = null }
+
+    private fun clearListing() {
+        directory = null
+        listingOwner = null
+        listingTicket = null
+    }
+
+    fun dispose() { retired = true; phone = null; onStop(rememberLocation = false) }
+
+    fun onStop(rememberLocation: Boolean = true) {
+        val saved = if (rememberLocation && canKeepFolder()) {
+            val path = directory?.path
+            val ticket = listingTicket
+            if (path != null && listingOwner != null && ticket != null && VaultLease.current(ticket))
+                RemoteFolderReturn(path, route, ticket) else null
+        } else null
+        folderReturn = saved
+        clearListing()
         clearFileClipboard()
         cancel()
         clearPreview()
         clearDocumentReviews()
         if (connection?.host?.config?.unlock == true) {
-            directory = null
-            listingOwner = null
             transfer = null
             waiting = emptyList()
             history = emptyList()
@@ -290,22 +318,40 @@ internal class FileWorkspace(
         }
     }
 
-    fun browse(owner: Session, visit: SftpFolderHistory.Visit, ownsWindow: () -> Boolean) {
-        fun current() = ownsWindow() && visit.current() && owns(owner)
+    fun resumeFolder(owner: Session, hint: RemoteFolderReturn<FileScope>, visit: SftpFolderHistory.Visit,
+                     ownsWindow: () -> Boolean) {
+        if (!ownsWindow() || returnFolder(owner) !== hint || visit.path != hint.path || !visit.current()) return
+        clearFolderReturn()
+        browse(owner, visit, ownsWindow, returning = hint)
+    }
+
+    fun browse(owner: Session, visit: SftpFolderHistory.Visit, ownsWindow: () -> Boolean) =
+        browse(owner, visit, ownsWindow, returning = null)
+
+    private fun browse(owner: Session, visit: SftpFolderHistory.Visit, ownsWindow: () -> Boolean,
+                       returning: RemoteFolderReturn<FileScope>?) {
+        val ticket = unlockedTicket()
+        fun current() = ownsWindow() && visit.current() && owns(owner) &&
+            (returning == null || tab == 0 && canKeepFolder() && returning.matches(route,unlockedTicket(),protectedRoute = false))
         if (!current()) return
+        clearFolderReturn()
         runRemote { session ->
             if (session !== owner || !current()) return@runRemote
-            val fresh = try { session.listRemoteDirectory(visit.path) }
-            catch (e: CancellationException) { throw e }
+            val fresh = try {
+                if (returning == null) session.listRemoteDirectory(visit.path)
+                else session.reopenRemoteDirectory(visit.path)
+            } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (current()) throw e
                 return@runRemote
             }
             currentCoroutineContext().ensureActive()
             if (!current()) return@runRemote
+            if (returning != null && fresh.path != visit.path) throw RemoteFileException.Changed()
             when (visit.finish(fresh.path)) {
                 SftpFolderHistory.Result.Listed -> {
                     listingOwner = session
+                    listingTicket = ticket?.takeIf(VaultLease::current)
                     directory = fresh
                 }
                 SftpFolderHistory.Result.Changed -> throw RemoteFileException.Changed()
@@ -382,13 +428,14 @@ internal class FileWorkspace(
         }
         if (!currentMutation()) return
         publish(R.string.file_applied)
-        directory = null
-        listingOwner = null
+        val ticket = unlockedTicket()
+        clearListing()
         try {
             val refreshed = session.listRemoteDirectory(path)
             currentCoroutineContext().ensureActive()
             if (owns(session) && currentMutation()) {
                 listingOwner = session
+                listingTicket = ticket?.takeIf(VaultLease::current)
                 directory = refreshed
             }
         }
@@ -418,7 +465,8 @@ internal class FileWorkspace(
     }
 
     fun existing(folder: String): Set<String> =
-        directory?.takeIf { it.path == folder }?.entries?.mapTo(mutableSetOf()) { it.name }.orEmpty()
+        actions.verifiedSession?.let(::displayedDirectory)?.takeIf { it.path == folder }
+            ?.entries?.mapTo(mutableSetOf()) { it.name }.orEmpty()
 
     fun copy(request: DocumentTransfer) {
         val owner = actions.verifiedSession ?: return
@@ -524,8 +572,7 @@ internal class FileWorkspace(
                     // The same transport error can precede the request or follow its application.
                     status = ActivityResultCode.Warning
                     if (reportMutation(mutation,R.string.file_change_unconfirmed) && listingOwner === mutation.owner) {
-                        directory = null
-                        listingOwner = null
+                        clearListing()
                     }
                 } else error = failure(e)
             } finally {

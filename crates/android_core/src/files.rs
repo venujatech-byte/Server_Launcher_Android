@@ -219,7 +219,19 @@ async fn require_absent(client: &RawSftpSession, path: &str) -> Result<()> {
 const MAX_ENTRIES: usize = 2048;
 
 async fn list(client: &RawSftpSession, requested: &str) -> Result<RemoteDirectory> {
-    let path = canonical(client, requested).await?;
+    list_canonical(client, canonical(client, requested).await?).await
+}
+
+async fn reopen(client: &RawSftpSession, requested: &str) -> Result<RemoteDirectory> {
+    if !valid_folder(requested) {
+        return Err(Invalid);
+    }
+    // The prior visit supplied an exact canonical path. Never list an alias returned by REALPATH.
+    check_folder(client, requested).await?;
+    list_canonical(client, requested.to_owned()).await
+}
+
+async fn list_canonical(client: &RawSftpSession, path: String) -> Result<RemoteDirectory> {
     let handle = client.opendir(path.as_str()).await?.handle;
     let mut entries = Vec::new();
     let mut seen = HashSet::new();
@@ -281,6 +293,15 @@ impl Session {
         bounded(self.clone(), async move {
             let client = open(&self).await?;
             list(&client, &path).await
+        })
+        .await
+    }
+
+    /// A new, read-only listing of the exact prior canonical folder on this SSH session.
+    pub async fn reopen_remote_directory(self: Arc<Self>, path: String) -> Result<RemoteDirectory> {
+        bounded(self.clone(), async move {
+            let client = open(&self).await?;
+            reopen(&client, &path).await
         })
         .await
     }

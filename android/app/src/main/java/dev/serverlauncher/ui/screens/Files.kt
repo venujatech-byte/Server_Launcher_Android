@@ -34,11 +34,12 @@ fun Files(
     val navigation = LocalPickerNavigation.current
     val latest by rememberUpdatedState(a)
     val route = FileScope.current(a)
+    fun sameVisit() = navigation == null || entry != null && navigation.currentBackStackEntry === entry
     val state = remember(a.connection,route,lifecycle,startOnPhone) {
         FileWorkspace(a, scope, resolver, startOnPhone) {
             latest.connection === a.connection && FileScope.current(latest) == route && !latest.covered &&
                 lifecycle.currentState == Lifecycle.State.RESUMED &&
-                (navigation == null || entry != null && navigation.currentBackStackEntry === entry)
+                sameVisit()
         }
     }
     DisposableEffect(state,lifecycle,navigation,entry) {
@@ -49,7 +50,7 @@ fun Files(
                     state.clearPreview()
                     state.clearDocumentReviews()
                 }
-                Lifecycle.Event.ON_STOP -> state.onStop()
+                Lifecycle.Event.ON_STOP -> state.onStop(sameVisit() && !latest.covered)
                 else -> Unit
             }
         }
@@ -57,6 +58,7 @@ fun Files(
             if (controller.currentBackStackEntry !== entry) {
                 state.clearPreview()
                 state.clearDocumentReviews()
+                state.clearFolderReturn()
             }
         }
         lifecycle.addObserver(observer)
@@ -69,11 +71,16 @@ fun Files(
     }
 
     val pick = rememberFilePicker(a,state)
-    val upload: () -> Unit = { state.directory?.let { pick(FileChoice.Upload(it.path)) } }
+    val upload: () -> Unit = {
+        latest.verifiedSession?.let(state::displayedDirectory)?.let { pick(FileChoice.Upload(it.path)) }
+    }
     val download: (ReviewedFile) -> Unit = { pick(FileChoice.Download(it)) }
     val session = a.verifiedSession?.takeUnless { a.covered || a.preview }
     val vault by VaultLease.owners.state.collectAsState()
-    LaunchedEffect(state,session,vault,state.uploadReview,state.downloadReview) { state.bindDocumentReview() }
+    LaunchedEffect(state,session,vault,state.uploadReview,state.downloadReview) {
+        if (!VaultLease.current(vault.id)) state.clearFolderReturn()
+        state.bindDocumentReview()
+    }
     if (session != null) key(session) {
         state.downloadReview?.takeIf { state.showsDocumentReview(it,session) }?.let {
             key(it) { ReviewDownload(state, state.endpoint ?: name, it, session) }

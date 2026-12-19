@@ -94,9 +94,9 @@ internal fun ColumnScope.RemoteFiles(
             state.clearPreview(owner)
         }
     }
-    val folder = state.directory
+    val folder = state.displayedDirectory(owner)
     fun browse(path: String) {
-        if (!ownsWindow() || state.directory !== folder) return
+        if (!ownsWindow() || state.displayedDirectory(owner) !== folder) return
         val visit = trail.browse(path,folder?.path) ?: return
         marks.clear()
         if (path.isEmpty()) state.browse(owner,SftpFolderHistory.Visit(visit.path,visit.current) { canonical ->
@@ -108,6 +108,18 @@ internal fun ColumnScope.RemoteFiles(
         if (!state.busy) {
             InfoBanner(Tone.Info,s(R.string.file_home),s(R.string.file_browse_help),R.drawable.ic_folder)
             Spacer(Modifier.height(16.dp))
+            state.returnFolder(owner)?.let { hint ->
+                val reopen: () -> Unit = {
+                    if (ownsWindow()) trail.browse(hint.path, null)?.let { visit ->
+                        state.resumeFolder(owner, hint, visit, ::ownsWindow)
+                    }
+                }
+                Rows {
+                    ListRow(R.drawable.ic_folder, s(R.string.file_return_folder), readableOutput(hint.path), Tone.Info,
+                        onClick = reopen.takeIf { focused })
+                }
+                Spacer(Modifier.height(12.dp))
+            }
             BottomActions(s(R.string.file_browse),{ browse("") },icon = R.drawable.ic_folder,enabled = focused)
             if (initial.startsWith('/')) TextButton({ browse(initial.trimEnd('/').ifEmpty { "/" }) },enabled = focused) {
                 Text(s(R.string.start_directory) + ": " + readableOutput(initial))
