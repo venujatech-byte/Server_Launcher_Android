@@ -61,6 +61,8 @@ class DesktopServiceManagerRoboTest {
         exercise(rdp = true,readiness = true)
     @Test fun xrdpSetupChecksOnlyTheRequestedUnitInItsFocusedVisit() =
         exercise(rdp = true,setupOverrides = true)
+    @Test fun vncSystemUnitCheckIsExplicitAndItsResultCannotOutliveSetup() =
+        exercise(rdp = false, vncSystemCheck = true)
     @Test fun vncPasswordTestNeedsAnExplicitMaskedReviewAndClearsItOnFocusLoss() =
         exercise(rdp = false, login = true)
     @Test fun vncStartRequiresAValidDraftAndOneSeparateReview() = exercise(rdp = false,start = true)
@@ -104,7 +106,7 @@ class DesktopServiceManagerRoboTest {
     private fun exercise(
         rdp: Boolean, start: Boolean = false, export: ExportCase? = null, control: Boolean = false, login: Boolean = false,
         vncEvidence: VncEvidence = VncEvidence.Confirmed, readiness: Boolean = false, setupOverrides: Boolean = false,
-        checkRelocation: Boolean = false, chosenVncPort: UShort? = null,
+        checkRelocation: Boolean = false, chosenVncPort: UShort? = null, vncSystemCheck: Boolean = false,
     ) {
         val libraryOverride = "uniffi.component.server_launcher_core.libraryOverride"
         val path = System.getenv("LAUNCHER_HOST_CORE")
@@ -134,6 +136,8 @@ class DesktopServiceManagerRoboTest {
         var unitFiles = stockUnit
         var heldUnitFiles: CompletableDeferred<String>? = null
         var unitFileReads = 0
+        var vncUnitReads = 0
+        var heldVncUnits: CompletableDeferred<VncSystemUnits>? = null
         val preparations = AtomicInteger()
         var starts = 0
         var checks = 0
@@ -178,6 +182,12 @@ class DesktopServiceManagerRoboTest {
                 assertEquals(UnitView.FILES,view)
                 unitFileReads++
                 val held = heldUnitFiles ?: return unitFiles
+                return withContext(NonCancellable) { held.await() }
+            }
+            override suspend fun vncSystemUnits(): VncSystemUnits {
+                check(vncSystemCheck && !rdp)
+                vncUnitReads++
+                val held = heldVncUnits ?: return VncSystemUnits.ACTIVE_OR_CHANGING
                 return withContext(NonCancellable) { held.await() }
             }
             override fun prepareVncStart(display: UByte, width: UShort, height: UShort, depth: UByte): ReviewedTask? {
@@ -349,6 +359,32 @@ class DesktopServiceManagerRoboTest {
             assertEquals(0,managerReads)
             if (rdp) ui.onNodeWithText(text(R.string.manager_start_vnc)).assertDoesNotExist()
             else ui.onNodeWithText(text(R.string.service_manager_check)).assertDoesNotExist()
+            if (vncSystemCheck) {
+                val check = text(R.string.manager_vnc_units_check)
+                val active = text(R.string.manager_vnc_units_active)
+                val none = text(R.string.manager_vnc_units_none)
+                ui.onNodeWithText(check).assertDoesNotExist()
+                tab(R.string.manager_setup)
+                assertEquals(0,vncUnitReads)
+                ui.onNodeWithText(active).assertDoesNotExist()
+                press(check)
+                ui.onNodeWithText(active).performScrollTo().assertIsDisplayed()
+                assertEquals(1,vncUnitReads)
+
+                val old = CompletableDeferred<VncSystemUnits>()
+                ui.runOnIdle { heldVncUnits = old }
+                press(check)
+                ui.waitUntil(5_000) { vncUnitReads == 2 }
+                tab(R.string.manager_host)
+                tab(R.string.manager_setup)
+                ui.runOnIdle { old.complete(VncSystemUnits.NONE_REPORTED) }
+                settle()
+                ui.onNodeWithText(none).assertDoesNotExist()
+                ui.onNodeWithText(active).assertDoesNotExist()
+                assertEquals(2,vncUnitReads)
+                assertEquals(0,reads)
+                return
+            }
             if (setupOverrides) {
                 val checkOverrides = text(R.string.manager_xrdp_override_check)
                 val none = text(R.string.manager_xrdp_override_none_reported)

@@ -12,6 +12,8 @@ Open **xrdp Service Manager** or **TigerVNC Service Manager** from Desktop, the 
 
 On TigerVNC Status and Setup, **Installed (dpkg)** means the remote package database reported `tigervnc-standalone-server` installed with no package error flag. **Not confirmed by dpkg** also covers other package managers and missing or unreadable records; it does not mean the server is absent. This observation never enables removal.
 
+**TigerVNC Setup → Check running system units** checks loaded systemd units named `tigervncserver@*.service` or `vncserver@*.service` across displays, not just the selected port. It does not check boot enablement, user-level units, custom service names or manual sessions, and it never approves package removal.
+
 An unavailable socket inventory is **Unknown**, not proof that the port is unused. A loopback observation is not evidence of the managing process. The Android xrdp viewer uses remote IPv4 loopback port 3389. TigerVNC can use a selected port in 5900–5999; automated Start uses displays :1–:99 and maps a display to 5900 + its number.
 
 ## Reviewed xrdp actions

@@ -12,6 +12,7 @@ mod service;
 #[cfg(test)]
 mod tests;
 mod vnc_start;
+mod vnc_units;
 mod xfce;
 mod xrdp_control;
 

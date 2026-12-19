@@ -20,7 +20,7 @@ import uniffi.server_launcher_core.HostConfig
 import uniffi.server_launcher_core.XrdpControl
 
 @Composable
-private fun ManagerCard(title: String, content: @Composable ColumnScope.() -> Unit) = Card(radius = 22) {
+internal fun ManagerCard(title: String, content: @Composable ColumnScope.() -> Unit) = Card(radius = 22) {
     Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title,style = Section,color = Ink)
         content()

@@ -69,6 +69,12 @@
     <string name="manager_manual_start_vnc">Start the chosen display through the host’s TigerVNC session tools as the desktop user. Confirm the intended display and IPv4 localhost binding first.</string>
     <string name="manager_manual_verify">Verify</string>
     <string name="manager_manual_verify_hint">Check the host status, then open the built-in viewer review to verify the selected connection and log in. A listener alone does not verify either the protocol or your login.</string>
+    <string name="manager_vnc_units_title">TigerVNC system services</string>
+    <string name="manager_vnc_units_check">Check running system units</string>
+    <string name="manager_vnc_units_active">A matching TigerVNC system unit is active or changing state.</string>
+    <string name="manager_vnc_units_none">No matching active or changing system units reported.</string>
+    <string name="manager_vnc_units_unknown">TigerVNC system-unit status could not be confirmed.</string>
+    <string name="manager_vnc_units_scope">Checks systemd TigerVNC display units. Manual sessions, custom services, and units enabled at boot are not verified. This check does not authorize uninstall.</string>
     <string name="manager_manual_remove">Uninstall manually</string>
     <string name="manager_manual_remove_hint">Review the package manager’s proposed removals on the host. Keep unrelated packages and user files. Stop any affected sessions before approving changes.</string>
     <string name="manager_before_removing">Before removing anything</string>
