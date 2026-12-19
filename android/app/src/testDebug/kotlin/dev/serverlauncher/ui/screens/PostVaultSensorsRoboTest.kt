@@ -389,6 +389,51 @@ class PostVaultSensorsRoboTest {
         } finally { pending.complete(Unit) }
     }
 
+    @Test fun refreshKeepsTheExplicitManualOrAutomaticChoice() {
+        val reads = AtomicInteger()
+        val peer = object : Peer() {
+            override suspend fun monitor(source: MonitorSource,target: String): List<PanelRow> {
+                assertEquals(MonitorSource.HIGHLIGHTS,source)
+                assertEquals("",target)
+                reads.incrementAndGet()
+                return sample("24.0%","39.0%")
+            }
+        }
+        Scene(peer).use { scene ->
+            scene.waitFor("24.0%")
+            val refresh = ui.onNodeWithContentDescription(scene.text(R.string.refresh))
+            val overflow = ui.onNodeWithContentDescription(scene.text(R.string.monitor_sensor_options))
+            val manual = ui.onNode(hasText(scene.text(R.string.monitor_manual)) and hasClickAction())
+            val every = ui.onNode(hasText(scene.activity.getString(R.string.monitor_every,30)) and hasClickAction())
+            fun refreshAndWait(expected: Int) {
+                ui.waitUntil(5_000) {
+                    ui.onAllNodes(hasContentDescription(scene.text(R.string.refresh)) and isEnabled())
+                        .fetchSemanticsNodes().size == 1
+                }
+                refresh.performClick()
+                ui.waitUntil(5_000) { reads.get() == expected }
+                scene.settle()
+            }
+            overflow.performClick()
+            scene.settle()
+            every.performScrollTo().performClick()
+            ui.waitUntil(5_000) { reads.get() == 2 }
+            scene.settle()
+            refreshAndWait(3)
+            overflow.performClick()
+            scene.settle()
+            every.performScrollTo().assertIsSelected()
+            manual.performScrollTo().performClick()
+            scene.settle()
+            assertEquals(3,reads.get())
+            refreshAndWait(4)
+            overflow.performClick()
+            scene.settle()
+            manual.performScrollTo().assertIsSelected()
+            assertEquals(4,reads.get())
+        }
+    }
+
     @Test fun sensorDetailsKeepIntervalsInHeaderOverflowAndDoNotReadWhenItOpens() {
         val reads = CopyOnWriteArrayList<String>()
         val peer = object : Peer() {

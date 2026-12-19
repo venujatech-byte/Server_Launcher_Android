@@ -48,6 +48,7 @@ internal enum class MonitorPage(
 
 internal const val MAX_MONITOR_SAMPLES = 60
 internal val monitorIntervals = listOf(0, 5, 10, 30)
+internal fun monitorSampleLimit(seconds: Int) = if (seconds == 0) 1 else MAX_MONITOR_SAMPLES
 
 // Process details are a snapshot, not a subscription to a potentially reused PID.
 // The journal and whole-disk list likewise stay still while being inspected.
@@ -135,11 +136,12 @@ internal suspend fun collectMonitor(
     seconds: Int,
     read: suspend () -> MonitorSnapshot,
     publish: (MonitorSnapshot) -> Unit,
+    limit: Int = monitorSampleLimit(seconds),
     wait: suspend (Long) -> Unit = { delay(it) },
 ) {
     require(seconds in monitorIntervals && (seconds == 0 || page.canPoll()))
-    val count = if (seconds == 0) 1 else MAX_MONITOR_SAMPLES
-    repeat(count) { index ->
+    require(limit in 1..monitorSampleLimit(seconds))
+    repeat(limit) { index ->
         if (index > 0) wait(seconds * 1_000L)
         currentCoroutineContext().ensureActive()
         val snapshot = read()

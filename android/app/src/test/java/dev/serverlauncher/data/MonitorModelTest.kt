@@ -184,6 +184,23 @@ class MonitorModelTest {
         assertEquals(1, count)
     }
 
+    @Test fun remainingBudgetResamplesImmediatelyThenUsesTheSelectedInterval() = runBlocking {
+        val events = mutableListOf<String>()
+        collectMonitor(MonitorPage.Top,30,{
+            events += "read"
+            MonitorSnapshot(processes)
+        },{ events += "publish" },limit = 2) { wait -> events += "wait $wait" }
+        assertEquals(listOf("read","publish","wait 30000","read","publish"),events)
+
+        for ((seconds,limit) in listOf(0 to 2,5 to 0,10 to MAX_MONITOR_SAMPLES + 1)) {
+            try {
+                collectMonitor(MonitorPage.Sensors,seconds,{ error("invalid budget read") },{ fail("unexpected publish") },
+                    limit = limit)
+                fail("accepted invalid sampling budget")
+            } catch (_: IllegalArgumentException) { }
+        }
+    }
+
     @Test fun cancelledReadsCannotPublishTheirSnapshot() = runBlocking {
         var delivered = false
         val job = launch {

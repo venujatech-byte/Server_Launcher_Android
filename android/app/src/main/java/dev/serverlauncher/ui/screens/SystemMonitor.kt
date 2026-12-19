@@ -155,8 +155,36 @@ internal class MonitorObservation(firstRead: Boolean) {
     var error by mutableIntStateOf(0)
     var revision by mutableIntStateOf(0)
     var requested by mutableStateOf(firstRead)
+    var remaining = if (firstRead) 1 else 0
+        private set
 
     fun request(interval: Int = 0, run: Boolean = true) {
+        remaining = if (run) monitorSampleLimit(interval) else 0
+        restart(interval,run)
+    }
+
+    fun refreshNow() {
+        if (busy) return
+        if (seconds == 0) request()
+        // Refresh advances the next read in this round. It neither switches
+        // to Manual nor grants a fresh sampling allowance.
+        else if (remaining > 0) restart(seconds,true)
+    }
+
+    fun beginRead() {
+        check(remaining > 0)
+        remaining--
+        busy = true
+    }
+
+    fun finish() {
+        busy = false
+        seconds = 0
+        remaining = 0
+        requested = false
+    }
+
+    private fun restart(interval: Int,run: Boolean) {
         seconds = interval
         busy = run
         requested = run
@@ -181,7 +209,7 @@ internal fun observeMonitor(local: Boolean, session: Session?, page: MonitorPage
         try {
             collectMonitor(page,state.seconds,read = {
                 if (!owns() || version != state.revision) throw CancellationException()
-                state.busy = true
+                state.beginRead()
                 withContext(Dispatchers.IO) {
                     if (local) readPhoneMonitor(context, page)
                     else readRemoteMonitor(requireNotNull(session), page, pid)
@@ -197,7 +225,7 @@ internal fun observeMonitor(local: Boolean, session: Session?, page: MonitorPage
                     state.chart = result.highlights.firstOrNull()?.let(state.chart::append) ?: MonitorLine("")
                 state.updated = DateFormat.getTimeFormat(context).format(Date())
                 state.busy = false
-            })
+            },limit = state.remaining)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -218,10 +246,7 @@ internal fun observeMonitor(local: Boolean, session: Session?, page: MonitorPage
                 }
             }
         } finally {
-            if (version == state.revision) {
-                state.busy = false
-                state.seconds = 0
-            }
+            if (version == state.revision) state.finish()
         }
     }
     return state
@@ -276,7 +301,7 @@ private fun MonitorPanel(
     BackHandler(enabled = hasOptions && options) { options = false }
     ScreenScaffold(s(page.label), target, back, trailing = {
         Row {
-            if (!top) IconButton(onClick = { if (current()) state.request() },enabled = active && !state.busy) {
+            if (!top) IconButton(onClick = { if (current()) state.refreshNow() },enabled = active && !state.busy) {
                 Glyph(R.drawable.ic_refresh_cw,if (state.busy) Dim else Blue,description = s(R.string.refresh))
             }
             if (hasOptions) IconButton({ if (current()) options = !options },enabled = active) {
@@ -295,7 +320,7 @@ private fun MonitorPanel(
                     .verticalScroll(rememberScrollState()).padding(12.dp)) {
                     if (top) TextButton({ if (current() && !state.busy) {
                         options = false
-                        state.request()
+                        state.refreshNow()
                     } },enabled = !state.busy) { Text(s(R.string.refresh)) }
                     val canChoose = !state.busy || state.seconds > 0
                     MonitorRefresh(state.seconds,enabled = canChoose) {
