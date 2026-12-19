@@ -15,10 +15,10 @@ from release import VERSION, digest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "android/tools"))
-from check_apk import check_code
+from check_apk import LIBS, check_code
 
 
-def inspect_apk(apk, version, universal=False):
+def inspect_apk(apk, version, universal=False, arm64_only=False):
     aapt = Path(os.environ["ANDROID_HOME"]) / "build-tools/36.0.0/aapt2"
     info = subprocess.check_output([aapt, "dump", "badging", apk], text=True)
     line = info.splitlines()[0]
@@ -29,7 +29,7 @@ def inspect_apk(apk, version, universal=False):
             f"Unexpected release manifest in {apk.name}")
     if universal:
         require("launchable-activity: name='dev.serverlauncher.MainActivity'" in info, "Missing launcher")
-        check_code(apk, "release")
+        check_code(apk, "release", required_libs={n for n in LIBS if n.startswith("lib/arm64-v8a/")} if arm64_only else LIBS)
     with ZipFile(apk) as archive:
         hashes = {}
         for name in archive.namelist():
@@ -42,9 +42,13 @@ def inspect_apk(apk, version, universal=False):
 def verify(output, version):
     base = output / f"server-launcher-{version}"
     aab, splits, apk = [Path(f"{base}.{ext}") for ext in ("aab", "apks", "apk")]
-    sums = "".join(f"{digest(f)}  {f.name}\n" for f in (aab, splits, apk))
+    arm64 = Path(f"{base}-arm64-v8a.apk")
+    sums = "".join(f"{digest(f)}  {f.name}\n" for f in (aab, splits, apk, arm64))
     require((output / "SHA256SUMS").read_text() == sums, "Checksum mismatch")
     expected = inspect_apk(apk, version, universal=True)
+    require(inspect_apk(arm64, version, universal=True, arm64_only=True) ==
+            {n: h for n, h in expected.items() if n.startswith("lib/arm64-v8a/")},
+            "Standalone ARM64 libraries differ from universal APK")
     with ZipFile(aab) as archive:
         with archive.open("BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map") as mapping:
             require(mapping.readline().strip() == b"# compiler: R8", "Not an R8 build")

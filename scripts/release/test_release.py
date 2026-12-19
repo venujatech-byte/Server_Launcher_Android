@@ -140,8 +140,9 @@ class ReleaseTest(unittest.TestCase):
     def make_assets(self):
         directory = Path(tempfile.mkdtemp(prefix="signed-", dir="."))
         lines = []
-        for ext in ("aab", "apks", "apk"):
-            f = directory / f"server-launcher-0.0.1.{ext}"
+        for ext in ("aab", "apks", "apk", "arm64-v8a.apk"):
+            suffix = "-" if ext == "arm64-v8a.apk" else "."
+            f = directory / f"server-launcher-0.0.1{suffix}{ext}"
             f.write_text(ext)
             lines.append(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n")
         (directory / "SHA256SUMS").write_text("".join(lines))
@@ -239,7 +240,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(json.loads(calls[1][1])["ref"], "refs/tags/0.0.1")
         self.assertEqual(calls[-1][0][3], "PATCH")
         self.assertEqual(json.loads(calls[-1][1]), {"draft": False, "make_latest": "false"})
-        self.assertEqual(len(draft["assets"]), 5)
+        self.assertEqual(len(draft["assets"]), 6)
 
 
 if __name__ == "__main__":

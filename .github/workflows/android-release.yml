@@ -138,7 +138,7 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/bundletool.jar" \
             https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
-      - name: Validate, sign and verify AAB, split set and universal APK
+      - name: Validate, sign and verify AAB, split set, universal and ARM64 APKs
         env:
           RELEASE_VERSION: ${{ needs.plan.outputs.version }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

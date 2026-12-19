@@ -59,11 +59,11 @@ def check_dex(archive):
     require(archive.read("assets/dexopt/baseline.prof").startswith(b"pro\x00"), "Invalid baseline profile")
 
 
-def check_code(apk, variant, build=None):
+def check_code(apk, variant, build=None, required_libs=LIBS):
     with ZipFile(apk) as archive, TemporaryDirectory() as temp:
         require(archive.testzip() is None, "Corrupt APK")
         libs = {n for n in archive.namelist() if n.startswith("lib/") and n.endswith(".so")}
-        require(libs >= LIBS, "Missing Rust or JNA ABI")
+        require(libs >= required_libs, "Missing Rust or JNA ABI")
         for member in sorted(libs):
             if build is None:
                 path = Path(temp) / "library.so"

@@ -131,6 +131,7 @@ def digest(path):
 
 def assets(directory, name):
     files = [directory / f"server-launcher-{name}.{ext}" for ext in ("aab", "apks", "apk")]
+    files.append(directory / f"server-launcher-{name}-arm64-v8a.apk")
     checksums = directory / "SHA256SUMS"
     if any(f.is_symlink() or not f.is_file() or not f.stat().st_size for f in files + [checksums]):
         raise SystemExit("Missing or invalid signed assets")

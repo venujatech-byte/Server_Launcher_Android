@@ -138,6 +138,23 @@ class PackageTest(unittest.TestCase):
                 else:
                     package.check_archive(path)
 
+    def test_arm64_standalone_preserves_app_and_removes_other_abi(self):
+        with TemporaryDirectory() as temp:
+            source, dest = Path(temp) / "universal.apk", Path(temp) / "arm64.apk"
+            files = {"AndroidManifest.xml", "classes.dex", "resources.arsc",
+                     "assets/dexopt/baseline.prof", "META-INF/services/example",
+                     "META-INF/MANIFEST.MF", "META-INF/CERT.SF", "META-INF/CERT.RSA"} | package.LIBS
+            with ZipFile(source, "w") as archive:
+                for name in files:
+                    archive.writestr(name, name.encode())
+            package.arm64_unsigned(source, dest)
+            with ZipFile(dest) as archive:
+                expected = {n for n in files if not n.startswith("lib/x86_64/")
+                            and n not in {"META-INF/MANIFEST.MF", "META-INF/CERT.SF", "META-INF/CERT.RSA"}}
+                self.assertEqual(set(archive.namelist()), expected)
+                for name in expected:
+                    self.assertEqual(archive.read(name), name.encode())
+
     def test_apk_alignment_is_check_only_and_failure_stops_packaging(self):
         sdk, apk = Path("/sdk"), Path("unsigned-fixture.apk")
         with patch("subprocess.run", side_effect=OSError("misaligned")) as check, \

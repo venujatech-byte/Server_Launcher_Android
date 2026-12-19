@@ -77,6 +77,19 @@ def verify_apk(sdk, path, fingerprint):
     require([s.lower() for s in signers] == [fingerprint], "Unexpected APK signing certificate")
 
 
+def arm64_unsigned(universal, output):
+    """Preserve the standalone application and remove x86_64 libraries and old signatures."""
+    with ZipFile(universal) as source, ZipFile(output, "w") as dest:
+        for item in source.infolist():
+            name = item.filename
+            if name.startswith("lib/x86_64/") or re.fullmatch(
+                    r"(?i)META-INF/(MANIFEST\.MF|[^/]+\.(SF|RSA|EC|DSA))", name):
+                continue
+            with source.open(item) as src, dest.open(item, "w") as out:
+                shutil.copyfileobj(src, out)
+
+
+
 def main():
     if len(sys.argv) != 4:
         raise SystemExit("Usage: package.py UNSIGNED.aab BUNDLETOOL.jar OUTPUT_DIRECTORY")
@@ -108,6 +121,7 @@ def main():
 
     output.mkdir()
     aab, splits, apk = [output / f"server-launcher-{version}.{ext}" for ext in ("aab", "apks", "apk")]
+    arm64 = output / f"server-launcher-{version}-arm64-v8a.apk"
     with TemporaryDirectory() as temp:
         temp = Path(temp)
         ks, store_file, key_file = temp / "key", temp / "store.pass", temp / "key.pass"
@@ -131,6 +145,19 @@ def main():
         verify_apk(sdk, apk, fingerprint)
         with ZipFile(apk) as app:
             require(set(app.namelist()) >= LIBS, "Universal APK is missing native code")
+        unsigned, aligned = temp / "arm64-unsigned.apk", temp / "arm64-aligned.apk"
+        arm64_unsigned(apk, unsigned)
+        subprocess.run([sdk / "zipalign", "-P", "16", "4", unsigned, aligned], check=True)
+        subprocess.run([sdk / "apksigner", "sign", "--ks", ks, "--ks-key-alias", alias,
+                        "--ks-pass", f"file:{store_file}", "--key-pass", f"file:{key_file}",
+                        "--out", arm64, aligned], check=True)
+        verify_apk(sdk, arm64, fingerprint)
+        with ZipFile(arm64) as app:
+            names = set(app.namelist())
+            require({lib for lib in LIBS if lib.startswith("lib/arm64-v8a/")} <= names
+                    and not any(n.startswith("lib/") and n.endswith(".so")
+                                and not n.startswith("lib/arm64-v8a/") for n in names),
+                    "Wrong native ABI in standalone ARM64 APK")
         with ZipFile(splits) as archive:
             files = [f for f in archive.namelist() if f.endswith(".apk")]
             require("toc.pb" in archive.namelist() and len(files) > 1, "No device splits produced")
@@ -140,8 +167,8 @@ def main():
                     shutil.copyfileobj(src, dest)
                 verify_apk(sdk, split, fingerprint)
     (output / "SHA256SUMS").write_text("".join(
-        f"{digest(f)}  {f.name}\n" for f in (aab, splits, apk)))
-    print(f"Verified signed {version}: AAB, {len(files)} APKs in the split set, and universal APK")
+        f"{digest(f)}  {f.name}\n" for f in (aab, splits, apk, arm64)))
+    print(f"Verified signed {version}: AAB, {len(files)} APKs in the split set, universal APK and standalone ARM64 APK")
 
 
 if __name__ == "__main__":

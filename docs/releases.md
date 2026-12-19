@@ -77,11 +77,12 @@ Each GitHub release has:
 
 - `server-launcher-0.0.N.apk`: the standalone APK to install on a compatible
   arm64-v8a or x86_64 phone/emulator (Android 8.0+).
+- `server-launcher-0.0.N-arm64-v8a.apk`: standalone signed ARM64 APK for 64-bit ARM devices.
 - `server-launcher-0.0.N.apks`: signed device splits. Use
   `java -jar bundletool.jar install-apks --apks=server-launcher-0.0.N.apks`
   with an authorized device. Do not install an individual split.
 - `server-launcher-0.0.N.aab`: the signed Android App Bundle, not a standalone APK.
-- `SHA256SUMS`: verify all three downloads with `sha256sum -c SHA256SUMS`.
+- `SHA256SUMS`: verify all four downloads with `sha256sum -c SHA256SUMS`.
 - `CHANGELOG.md`: commit subjects and short hashes since the highest earlier
   published Android tag that is an ancestor of the exact pushed commit. Tags
   from other branches still reserve global version numbers but do not cut
