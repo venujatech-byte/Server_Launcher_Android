@@ -319,7 +319,7 @@ async fn colored_display_never_answers_remote_clipboard_links_or_terminal_querie
         let terminal = lab.allow(opening).await;
         banner(&terminal).await;
         let frame = terminal.clone().next_display().await.unwrap().unwrap();
-        assert_eq!(frame.text, "red!\n");
+        assert_eq!(frame.text, "red!\r\n");
         assert_eq!(frame.colors.len(), 1);
         let span = &frame.colors[0];
         assert_eq!((span.start, span.end, span.palette), (0, 3, 2));
