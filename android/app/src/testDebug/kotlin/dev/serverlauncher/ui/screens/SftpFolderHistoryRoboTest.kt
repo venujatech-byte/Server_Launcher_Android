@@ -1208,36 +1208,52 @@ class SftpFolderHistoryRoboTest {
             }
         }
         val caller = object : ActivityResultRegistryOwner { override val activityResultRegistry = picker }
+        class Attempt(private val name: String) {
+            private var blocks = 0
+
+            private suspend fun hold() {
+                waiting.complete(Unit)
+                withContext(NonCancellable) { returned.await() }
+            }
+
+            suspend fun write(bytes: ByteArray) {
+                blocks++
+                if (name == "progress.txt") assertEquals(FILE_BLOCK_SIZE,bytes.size)
+                else assertArrayEquals(byteArrayOf(42),bytes)
+                if (name == second && !finalizing && (!partial || blocks == 2)) hold()
+            }
+
+            suspend fun publish() {
+                published += name
+                if (name == second && finalizing) hold()
+            }
+        }
         val peer = object : HostPeer() {
             override suspend fun listRemoteDirectory(path: String) = RemoteDirectory("/srv/demo",emptyList(),false)
+
             override suspend fun beginRemoteUpload(folder: String, name: String, size: ULong?): RemoteTransfer {
                 assertEquals("/srv/demo",folder)
-                val expected = when (name) {
-                    "unknown.txt" -> null
-                    "progress.txt" -> (2 * FILE_BLOCK_SIZE).toULong()
-                    else -> 1uL
-                }
-                assertEquals(expected,size)
+                assertEquals("unknown.txt",name)
+                assertNull(size)
+                val attempt = Attempt(name)
                 opened += name
                 return object : RemoteTransfer(NoHandle) {
-                    private var blocks = 0
-                    private suspend fun hold() {
-                        waiting.complete(Unit)
-                        withContext(NonCancellable) { returned.await() }
-                    }
+                    override suspend fun writeBlock(bytes: ByteArray) = attempt.write(bytes)
+                    override suspend fun endUpload(publish: Boolean) { if (publish) attempt.publish() }
+                }
+            }
 
-                    override suspend fun writeBlock(bytes: ByteArray) {
-                        blocks++
-                        if (name == "progress.txt") assertEquals(FILE_BLOCK_SIZE,bytes.size)
-                        else assertArrayEquals(byteArrayOf(42),bytes)
-                        if (name == second && !finalizing && (!partial || blocks == 2)) hold()
-                    }
-
-                    override suspend fun endUpload(publish: Boolean) {
-                        if (!publish) return
-                        published += name
-                        if (name == second && finalizing) hold()
-                    }
+            override fun prepareScopedUpload(folder: String, name: String, size: ULong): ScopedRemoteUpload {
+                assertEquals("/srv/demo",folder)
+                assertNotEquals("unknown.txt",name)
+                assertEquals(if (name == "progress.txt") (2 * FILE_BLOCK_SIZE).toULong() else 1uL,size)
+                val attempt = Attempt(name)
+                return object : ScopedRemoteUpload(NoHandle) {
+                    override suspend fun start() { opened += name }
+                    override suspend fun writeBlock(bytes: ByteArray) = attempt.write(bytes)
+                    override suspend fun publish() = attempt.publish()
+                    override suspend fun discard() = Unit
+                    override fun revoke() = Unit
                 }
             }
         }

@@ -4,9 +4,9 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
 import java.io.IOException
+import java.io.InputStream
 import kotlinx.coroutines.*
 import uniffi.server_launcher_core.RemoteEntry
-import uniffi.server_launcher_core.RemoteFileException
 import uniffi.server_launcher_core.RemoteTransfer
 import uniffi.server_launcher_core.Session
 
@@ -56,29 +56,33 @@ private suspend fun DocumentTransfer.publish(
 ): ULong {
     currentCoroutineContext().ensureActive()
     return session.beginRemoteUpload(folder, name, expectedSize).use { transfer ->
-        var publishing = false
+        publishOpenedUpload(receipt, write = { write(transfer) },
+            publish = { transfer.endUpload(true) }, discard = { transfer.endUpload(false) })
+    }
+}
+
+private suspend fun DocumentTransfer.Upload.publishScoped(
+    session: Session, receipt: RemotePublishReceipt, size: ULong, stream: InputStream,
+    requireCurrent: suspend () -> Unit, progress: suspend (ULong) -> Unit,
+): ULong {
+    requireCurrent()
+    return session.prepareScopedUpload(folder, name, size).use { upload ->
         try {
-            val total = write(transfer)
+            requireCurrent()
             currentCoroutineContext().ensureActive()
-            // Never retry an ambiguous final ACK or reconnect automatically for cleanup.
-            receipt.acknowledge {
-                publishing = true
-                transfer.endUpload(true)
-            }
-            total
+            upload.start()
+            publishOpenedUpload(receipt, write = { sendBlocks(stream, size, upload::writeBlock, progress) },
+                publish = upload::publish, discard = upload::discard, beforePublish = requireCurrent)
         } finally {
-            if (!publishing) withContext(NonCancellable) {
-                withTimeoutOrNull(2500) {
-                    try { transfer.endUpload(false) }
-                    catch (_: RemoteFileException) { /* Disconnected: a private .part may remain. */ }
-                }
-            }
+            // Local revocation is one-shot and does not close the original SSH session.
+            upload.revoke()
         }
     }
 }
 
 internal suspend fun DocumentTransfer.copyDocument(
-    resolver: ContentResolver, session: Session, receipt: RemotePublishReceipt, progress: suspend (ULong) -> Unit,
+    resolver: ContentResolver, session: Session, receipt: RemotePublishReceipt,
+    requireCurrent: suspend () -> Unit, progress: suspend (ULong) -> Unit,
 ): ULong = withContext(Dispatchers.IO) {
     when (val request = this@copyDocument) {
         is DocumentTransfer.Upload -> {
@@ -86,7 +90,16 @@ internal suspend fun DocumentTransfer.copyDocument(
             if (resolver.describeDocument(request.document.uri) != request.document) throw IOException()
             val source = resolver.openInputStream(request.document.uri) ?: throw IOException()
             source.use { stream ->
-                request.publish(session,receipt) { transfer -> sendBlocks(stream, request.expected, transfer::writeBlock, progress) }
+                val size = request.expected
+                if (size != null) {
+                    request.publishScoped(session, receipt, size, stream, requireCurrent, progress)
+                } else {
+                    // Provider did not supply a size at review. Keep the existing
+                    // reviewed streaming path; never fall back after a scoped failure.
+                    request.publish(session, receipt) { transfer ->
+                        sendBlocks(stream, null, transfer::writeBlock, progress)
+                    }
+                }
             }
         }
         is DocumentTransfer.Copy -> {

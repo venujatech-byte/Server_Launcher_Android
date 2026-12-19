@@ -52,7 +52,9 @@ class SftpPublishOutcomeRoboTest {
 
     @Test fun confirmedSecondItemIsNotRelabeledWhenOwnerLeavesBeforeResultDisplay() = upload(End.ConfirmedThenLeft)
 
-    private enum class End { LostAck, Rejected, BeforePublish, AfterPublish, ConfirmedThenLeft }
+    @Test fun rejectedScopedStartNeverFallsBackToTheLegacyUpload() = upload(End.StartRejected)
+
+    private enum class End { LostAck, Rejected, BeforePublish, AfterPublish, ConfirmedThenLeft, StartRejected }
 
     private open class Peer : Session(NoHandle) {
         private var retired = false
@@ -93,6 +95,7 @@ class SftpPublishOutcomeRoboTest {
         val opened = Collections.synchronizedList(mutableListOf<String>())
         val attempted = Collections.synchronizedList(mutableListOf<String>())
         val aborted = Collections.synchronizedList(mutableListOf<String>())
+        val revoked = Collections.synchronizedList(mutableListOf<String>())
         var code: Int? = null
         val picker = object : ActivityResultRegistry() {
             override fun <I,O> onLaunch(requestCode: Int, contract: ActivityResultContract<I,O>,
@@ -104,11 +107,26 @@ class SftpPublishOutcomeRoboTest {
         }
         val caller = object : ActivityResultRegistryOwner { override val activityResultRegistry = picker }
         val peer = object : Peer() {
-            override suspend fun beginRemoteUpload(folder: String, name: String, size: ULong?): RemoteTransfer {
+            override suspend fun beginRemoteUpload(folder: String, name: String, size: ULong?): RemoteTransfer =
+                error("a known-size upload must never start or fall back to the legacy path")
+
+            override fun prepareScopedUpload(folder: String, name: String, size: ULong): ScopedRemoteUpload {
                 assertEquals("/srv/demo",folder)
                 assertEquals(1uL,size)
-                opened += name
-                return object : RemoteTransfer(NoHandle) {
+                return object : ScopedRemoteUpload(NoHandle) {
+                    override suspend fun start() {
+                        opened += name
+                        if (name == "second.txt" && end == End.StartRejected) {
+                            waiting.complete(Unit)
+                            reply.await()
+                            throw RemoteFileException.Exists()
+                        }
+                    }
+
+                    override fun revoke() { revoked += name }
+
+                    override suspend fun discard() { aborted += name }
+
                     override suspend fun writeBlock(bytes: ByteArray) {
                         assertArrayEquals(byteArrayOf(42),bytes)
                         if (name == "first.txt" && end == End.BeforePublish) {
@@ -121,8 +139,7 @@ class SftpPublishOutcomeRoboTest {
                         }
                     }
 
-                    override suspend fun endUpload(publish: Boolean) {
-                        if (!publish) { aborted += name; return }
+                    override suspend fun publish() {
                         attempted += name
                         if (name != "second.txt") return
                         waiting.complete(Unit)
@@ -134,7 +151,7 @@ class SftpPublishOutcomeRoboTest {
                                 reply.await()
                                 withContext(Dispatchers.Main.immediate) { checkNotNull(connection).close() }
                             }
-                            End.BeforePublish -> error("Publish before the write finished")
+                            End.BeforePublish, End.StartRejected -> error("Publish before the write finished")
                         }
                     }
                 }
@@ -235,7 +252,7 @@ class SftpPublishOutcomeRoboTest {
             } else reply.complete(Unit)
             val outcome = when (end) {
                 End.LostAck, End.AfterPublish -> R.string.file_unconfirmed
-                End.Rejected -> R.string.file_failed
+                End.Rejected, End.StartRejected -> R.string.file_failed
                 End.BeforePublish -> R.string.file_cancelled
                 End.ConfirmedThenLeft -> R.string.file_finished
             }
@@ -264,8 +281,9 @@ class SftpPublishOutcomeRoboTest {
                 ui.onAllNodesWithText(label(R.string.file_finished)).assertCountEquals(1)
             }
             assertEquals(docs.take(2),opened.toList())
-            assertEquals(docs.take(if (end == End.BeforePublish) 1 else 2),attempted.toList())
+            assertEquals(docs.take(if (end == End.BeforePublish || end == End.StartRejected) 1 else 2),attempted.toList())
             assertEquals(if (end == End.BeforePublish) listOf("second.txt") else emptyList<String>(),aborted.toList())
+            assertEquals(docs.take(2),revoked.toList())
         } finally {
             releaseFirst.complete(Unit)
             reply.complete(Unit)

@@ -499,7 +499,8 @@ internal class FileWorkspace(
     ) {
         val start = SystemClock.elapsedRealtime()
         var last = 0L
-        val total = request.copyDocument(resolver,session,publication) { done ->
+        val total = request.copyDocument(resolver, session, publication,
+            requireCurrent = { withContext(Dispatchers.Main.immediate) { requireCurrent() } }) { done ->
             val now = SystemClock.elapsedRealtime()
             if (now - last >= 100 || done == request.expected) {
                 last = now
