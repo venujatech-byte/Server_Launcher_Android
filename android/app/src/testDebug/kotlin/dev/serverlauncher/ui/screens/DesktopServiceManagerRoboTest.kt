@@ -61,6 +61,8 @@ class DesktopServiceManagerRoboTest {
         exercise(rdp = true,readiness = true)
     @Test fun xrdpSetupChecksOnlyTheRequestedUnitInItsFocusedVisit() =
         exercise(rdp = true,setupOverrides = true)
+    @Test fun xrdpXorgCheckIsIndependentOfLoginAndItsResultCannotOutliveSetup() =
+        exercise(rdp = true,xorgBackend = true)
     @Test fun vncSystemUnitCheckIsExplicitAndItsResultCannotOutliveSetup() =
         exercise(rdp = false, vncSystemCheck = true)
     @Test fun vncStartRequirementsUseExactlyTheSelectedDisplayAndAreRetiredOnTabChange() =
@@ -118,7 +120,7 @@ class DesktopServiceManagerRoboTest {
         vncEvidence: VncEvidence = VncEvidence.Confirmed, readiness: Boolean = false, setupOverrides: Boolean = false,
         checkRelocation: Boolean = false, chosenVncPort: UShort? = null, vncSystemCheck: Boolean = false,
         openStarted: Boolean = false, retireStarted: Boolean = false, transportUnavailable: Boolean = false,
-        vncReadiness: Boolean = false,
+        vncReadiness: Boolean = false, xorgBackend: Boolean = false,
     ) {
         val libraryOverride = "uniffi.component.server_launcher_core.libraryOverride"
         val path = System.getenv("LAUNCHER_HOST_CORE")
@@ -148,6 +150,8 @@ class DesktopServiceManagerRoboTest {
         var unitFiles = stockUnit
         var heldUnitFiles: CompletableDeferred<String>? = null
         var unitFileReads = 0
+        var xorgReads = 0
+        var heldXorg: CompletableDeferred<XrdpXorgBackend>? = null
         var vncUnitReads = 0
         var heldVncUnits: CompletableDeferred<VncSystemUnits>? = null
         var readinessReads = 0
@@ -196,6 +200,12 @@ class DesktopServiceManagerRoboTest {
                 assertEquals(UnitView.FILES,view)
                 unitFileReads++
                 val held = heldUnitFiles ?: return unitFiles
+                return withContext(NonCancellable) { held.await() }
+            }
+            override suspend fun xrdpXorgBackend(): XrdpXorgBackend {
+                check(xorgBackend && rdp)
+                xorgReads++
+                val held = heldXorg ?: return XrdpXorgBackend.OBSERVED
                 return withContext(NonCancellable) { held.await() }
             }
             override suspend fun vncSystemUnits(): VncSystemUnits {
@@ -381,6 +391,33 @@ class DesktopServiceManagerRoboTest {
             assertEquals(0,managerReads)
             if (rdp) ui.onNodeWithText(text(R.string.manager_start_vnc)).assertDoesNotExist()
             else ui.onNodeWithText(text(R.string.service_manager_check)).assertDoesNotExist()
+            if (xorgBackend) {
+                val check = text(R.string.manager_xrdp_xorg_check)
+                val observed = text(R.string.manager_xrdp_xorg_observed)
+                val manual = text(R.string.manager_xrdp_xorg_manual)
+                ui.onNodeWithText(check).assertDoesNotExist()
+                tab(R.string.manager_setup)
+                assertEquals(0,xorgReads)
+                press(check)
+                ui.onNodeWithText(observed).performScrollTo().assertIsDisplayed()
+                assertEquals(1,xorgReads)
+
+                val old = CompletableDeferred<XrdpXorgBackend>()
+                ui.runOnIdle { heldXorg = old }
+                press(check)
+                ui.waitUntil(5_000) { xorgReads == 2 }
+                tab(R.string.manager_status)
+                ui.onNodeWithText(text(R.string.manager_summary_not_tested)).performScrollTo().assertIsDisplayed()
+                tab(R.string.manager_setup)
+                ui.runOnIdle { old.complete(XrdpXorgBackend.MANUAL) }
+                settle()
+                ui.onNodeWithText(manual).assertDoesNotExist()
+                ui.onNodeWithText(observed).assertDoesNotExist()
+                assertEquals(0,unitFileReads)
+                assertEquals(0,checks)
+                assertTrue(xrdpPrepared.isEmpty())
+                return
+            }
             if (vncReadiness) {
                 val check = text(R.string.manager_vnc_check)
                 val passwordFile = text(R.string.manager_vnc_check_password)

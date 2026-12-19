@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="manager_xrdp_xorg_title">RDP desktop session</string>
+    <string name="manager_xrdp_xorg_scope">Check packaged Xorg files. This does not load them, test credentials, or tell you which backend xrdp uses.</string>
+    <string name="manager_xrdp_xorg_check">Check Xorg backend</string>
+    <string name="manager_xrdp_xorg_observed">The xorgxrdp package, its expected modules, and the packaged Xorg executable were observed.</string>
+    <string name="manager_xrdp_xorg_package">Could not verify an installed xorgxrdp package for this architecture.</string>
+    <string name="manager_xrdp_xorg_modules">The package was observed, but one or more expected Xorg modules could not be verified.</string>
+    <string name="manager_xrdp_xorg_binary">The xorgxrdp modules were observed, but the packaged Xorg executable could not be verified.</string>
+    <string name="manager_xrdp_xorg_manual">The packaged Xorg layout has not been reviewed for this release and architecture. See Manual.</string>
+    <string name="manager_xrdp_xorg_unknown">Packaged Xorg files could not be checked.</string>
+</resources>

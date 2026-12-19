@@ -260,6 +260,7 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
                                     key(visit) {
                                         if (target.rdp) {
                                             if (ready && work == null) XrdpUnitOverrideCheck(a,::currentSetup)
+                                            XrdpXorgBackendCheck(a,ready && work == null,::currentSetup)
                                         } else {
                                             VncStartReadinessCheck(a,target.port,ready && work == null,::currentSetup)
                                             VncRemovalEvidence(a,visible?.vncDpkgInstalledRecord,
