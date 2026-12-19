@@ -34,9 +34,10 @@ import uniffi.server_launcher_core.Session
 @Composable
 internal fun DesktopTransportCheck(
     target: DesktopServiceTarget, session: Session?, ready: Boolean, account: String, sshPin: String?,
-    foreground: () -> Boolean,
+    onHandshake: (DesktopHandshake) -> Unit, foreground: () -> Boolean,
 ) = key(target,session) {
     val currentForeground by rememberUpdatedState(foreground)
+    val publishHandshake by rememberUpdatedState(onHandshake)
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     val secret = remember { TextFieldState() }
@@ -88,6 +89,8 @@ internal fun DesktopTransportCheck(
         checkingPassword = password != null
         showReview = false
         status = 0
+        val transportOnly = password == null
+        if (transportOnly) publishHandshake(DesktopHandshake.Checking)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val token = coroutineContext[Job]
             try {
@@ -95,18 +98,25 @@ internal fun DesktopTransportCheck(
                 if (approved != null) verified.testRdpTransport(approved,mode)
                 else if (password != null) verified.testVncLogin(target.port,password)
                 else verified.testVncTransport(target.port)
-                if (isActive && work === token && currentForeground()) status = when {
-                    password != null -> R.string.manager_vnc_login_test_ok
-                    target.rdp -> R.string.manager_transport_rdp_ok
-                    else -> R.string.manager_transport_vnc_ok
+                if (isActive && work === token && currentForeground()) {
+                    status = when {
+                        password != null -> R.string.manager_vnc_login_test_ok
+                        target.rdp -> R.string.manager_transport_rdp_ok
+                        else -> R.string.manager_transport_vnc_ok
+                    }
+                    if (transportOnly) publishHandshake(DesktopHandshake.Matched)
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (changed: RemoteException.Trust) {
-                if (isActive && work === token && currentForeground()) status =
-                    if (target.rdp) R.string.manager_transport_rdp_trust else R.string.manager_transport_vnc_trust
+                if (isActive && work === token && currentForeground()) {
+                    status = if (target.rdp) R.string.manager_transport_rdp_trust else R.string.manager_transport_vnc_trust
+                    if (transportOnly) publishHandshake(DesktopHandshake.Unavailable)
+                }
             } catch (_: Exception) {
-                if (isActive && work === token && currentForeground()) status =
-                    if (password != null) R.string.manager_vnc_login_test_failed else R.string.manager_transport_failed
+                if (isActive && work === token && currentForeground()) {
+                    status = if (password != null) R.string.manager_vnc_login_test_failed else R.string.manager_transport_failed
+                    if (transportOnly) publishHandshake(DesktopHandshake.Unavailable)
+                }
             } finally {
                 if (work === token) work = null
             }
@@ -136,7 +146,10 @@ internal fun DesktopTransportCheck(
     } else if (!vncReview) {
         TextButton({
             if (currentForeground()) {
-                if (target.rdp) showReview = true else test()
+                if (target.rdp) {
+                    publishHandshake(DesktopHandshake.NotTested)
+                    showReview = true
+                } else test()
             }
         },enabled = ready && work == null) {
             Text(s(R.string.manager_transport_title))

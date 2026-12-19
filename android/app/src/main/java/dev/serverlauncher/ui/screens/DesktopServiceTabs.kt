@@ -72,7 +72,7 @@ private fun listener(status: DesktopServiceStatus?): Int {
 @Composable
 internal fun DesktopManagerStatus(
     target: DesktopServiceTarget, status: DesktopServiceStatus?, os: String?, connected: Boolean,
-    setup: () -> Unit, manual: () -> Unit,
+    handshake: DesktopHandshake, setup: () -> Unit, manual: () -> Unit,
 ) {
     val headline = if (status == null) R.string.not_checked
         else if (!target.rdp) R.string.manager_observed
@@ -82,20 +82,52 @@ internal fun DesktopManagerStatus(
             DesktopUnitState.FAILED -> R.string.manager_service_failed
             else -> R.string.manager_observed
         }
-    ManagerCard(s(headline)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Badge(R.drawable.ic_monitor,Tone.Info,36)
-            Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(os ?: s(R.string.manager_os_unknown),style = Body,color = Muted)
+    val pkg = desktopPackageEvidence(target.rdp,status != null,status?.vncDpkgInstalledRecord)
+    val packageLabel = when (pkg) {
+        DesktopPackageEvidence.NotChecked -> R.string.not_checked
+        DesktopPackageEvidence.Unknown -> R.string.manager_unknown
+        DesktopPackageEvidence.InstalledDpkg -> R.string.manager_vnc_dpkg_installed
+    }
+    val unitState = status?.service.takeIf { target.rdp }
+    val serviceLabel = if (!target.rdp && status != null) R.string.manager_vnc_state_unknown else unit(unitState)
+    val handshakeLabel = when (handshake) {
+        DesktopHandshake.NotTested -> R.string.manager_summary_not_tested
+        DesktopHandshake.Checking -> R.string.manager_summary_checking
+        DesktopHandshake.Matched -> R.string.manager_summary_matched
+        DesktopHandshake.Unavailable -> R.string.manager_summary_unavailable
+    }
+    Card(radius = 22) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(16.dp)) {
+            val inline = maxWidth >= 264.dp * LocalDensity.current.fontScale
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp),verticalAlignment = Alignment.CenterVertically) {
+                    Badge(R.drawable.ic_monitor,Tone.Info,36)
+                    Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(s(headline),style = Section,color = Ink)
+                        Text(os ?: s(R.string.manager_os_unknown),style = Body,color = Muted)
+                    }
+                }
                 StatusChip(s(if (connected) R.string.manager_ssh_verified else R.string.manager_no_session),
                     if (connected) Tone.Good else Tone.Quiet)
+                val packageTone = if (pkg == DesktopPackageEvidence.InstalledDpkg) Tone.Good else Tone.Quiet
+                val handshakeTone = when (handshake) {
+                    DesktopHandshake.Matched -> Tone.Good
+                    DesktopHandshake.Unavailable -> Tone.Warn
+                    else -> Tone.Quiet
+                }
+                if (inline) Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SummaryFact(R.string.manager_summary_package,packageLabel,packageTone,Modifier.weight(1f))
+                    SummaryFact(R.string.manager_summary_service,serviceLabel,unitTone(unitState),Modifier.weight(1f))
+                    SummaryFact(R.string.manager_summary_handshake,handshakeLabel,handshakeTone,Modifier.weight(1f))
+                } else {
+                    Fact(R.string.manager_summary_package,s(packageLabel),packageTone)
+                    Fact(R.string.manager_summary_service,s(serviceLabel),unitTone(unitState))
+                    Fact(R.string.manager_summary_handshake,s(handshakeLabel),handshakeTone)
+                }
             }
         }
-        Fact(R.string.manager_executable,s(observed(status?.serverExecutable)))
-        Fact(R.string.manager_service,s(if (!target.rdp && status != null) R.string.manager_vnc_state_unknown
-            else unit(status?.service)),unitTone(status?.service))
     }
-    DesktopPrerequisites(target,status)
+    DesktopPrerequisites(target,status,includePackage = false)
     ManagerCard(s(R.string.manager_setup_method)) {
         BottomActions(s(R.string.manager_setup),setup,s(R.string.manager_manual_steps),manual)
     }
@@ -105,13 +137,23 @@ internal fun DesktopManagerStatus(
 }
 
 @Composable
-private fun DesktopPrerequisites(target: DesktopServiceTarget, status: DesktopServiceStatus?) =
+private fun SummaryFact(label: Int, value: Int, tone: Tone, modifier: Modifier) {
+    Column(modifier,verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(s(label),style = Small,color = Muted)
+        Text(s(value),style = Body,color = tone.fg)
+    }
+}
+
+@Composable
+private fun DesktopPrerequisites(
+    target: DesktopServiceTarget, status: DesktopServiceStatus?, includePackage: Boolean = true,
+) =
     ManagerCard(s(R.string.manager_prerequisites)) {
         Fact(R.string.manager_xfce_entry,s(observed(status?.xfce?.entryVisible)))
         Fact(R.string.manager_xfce_launcher,s(observed(status?.xfce?.launcherExecutable)))
         Fact(if (target.rdp) R.string.manager_xrdp else R.string.manager_tigervnc,
             s(observed(status?.serverExecutable)))
-        if (!target.rdp) Fact(R.string.manager_vnc_dpkg,s(when (status?.vncDpkgInstalledRecord) {
+        if (!target.rdp && includePackage) Fact(R.string.manager_vnc_dpkg,s(when (status?.vncDpkgInstalledRecord) {
             true -> R.string.manager_vnc_dpkg_installed
             false -> R.string.manager_vnc_dpkg_unknown
             null -> R.string.not_checked

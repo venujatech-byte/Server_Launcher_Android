@@ -65,6 +65,10 @@ class DesktopServiceManagerRoboTest {
         exercise(rdp = false, vncSystemCheck = true)
     @Test fun vncPasswordTestNeedsAnExplicitMaskedReviewAndClearsItOnFocusLoss() =
         exercise(rdp = false, login = true)
+    @Test fun tigerVncShowsObservedPackageWithoutInventingAServiceOrHandshake() =
+        exercise(rdp = false,transportUnavailable = true)
+    @Test fun aSuccessfulVncPasswordCheckDoesNotPromoteAnUnavailableHandshake() =
+        exercise(rdp = false,login = true,transportUnavailable = true)
     @Test fun vncStartRequiresAValidDraftAndOneSeparateReview() = exercise(rdp = false,start = true)
     @Test fun confirmedStartOpensOnlyTheActualDisplayAndKeepsTheConfiguredPort() =
         exercise(rdp = false,start = true,openStarted = true)
@@ -111,7 +115,7 @@ class DesktopServiceManagerRoboTest {
         rdp: Boolean, start: Boolean = false, export: ExportCase? = null, control: Boolean = false, login: Boolean = false,
         vncEvidence: VncEvidence = VncEvidence.Confirmed, readiness: Boolean = false, setupOverrides: Boolean = false,
         checkRelocation: Boolean = false, chosenVncPort: UShort? = null, vncSystemCheck: Boolean = false,
-        openStarted: Boolean = false, retireStarted: Boolean = false,
+        openStarted: Boolean = false, retireStarted: Boolean = false, transportUnavailable: Boolean = false,
     ) {
         val libraryOverride = "uniffi.component.server_launcher_core.libraryOverride"
         val path = System.getenv("LAUNCHER_HOST_CORE")
@@ -239,6 +243,7 @@ class DesktopServiceManagerRoboTest {
                 check(!rdp)
                 assertEquals(expectedPort,port)
                 checks++
+                if (transportUnavailable) throw RemoteException.Offline()
             }
             override suspend fun testVncLogin(port: UShort, password: ByteArray) {
                 check(login && !rdp)
@@ -862,8 +867,14 @@ class DesktopServiceManagerRoboTest {
                 fingerprint.performScrollTo().performTextReplacement("A1".repeat(32))
                 press(text(R.string.manager_transport_confirm_pin))
             }
-            val transport = text(if (rdp) R.string.manager_transport_rdp_ok else R.string.manager_transport_vnc_ok)
+            val transport = text(when {
+                transportUnavailable -> R.string.manager_transport_failed
+                rdp -> R.string.manager_transport_rdp_ok
+                else -> R.string.manager_transport_vnc_ok
+            })
             ui.waitUntil(5_000) { ui.onAllNodesWithText(transport).fetchSemanticsNodes().isNotEmpty() }
+            val summary = text(if (transportUnavailable) R.string.manager_summary_unavailable else R.string.manager_summary_matched)
+            ui.onNodeWithText(summary).performScrollTo().assertIsDisplayed()
             assertEquals(1,checks)
             assertEquals(0,logins)
             ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)).assertDoesNotExist()
@@ -880,6 +891,10 @@ class DesktopServiceManagerRoboTest {
                 ui.onNode(hasText("one-pass") and !passwordSemantics).assertDoesNotExist()
                 press(text(R.string.manager_vnc_login_test_confirm))
                 ui.onNodeWithText(text(R.string.manager_vnc_login_test_ok)).performScrollTo().assertIsDisplayed()
+                if (transportUnavailable) {
+                    ui.onNodeWithText(summary).performScrollTo().assertIsDisplayed()
+                    ui.onNodeWithText(text(R.string.manager_summary_matched)).assertDoesNotExist()
+                }
                 assertEquals(1,checks)
                 assertEquals(1,logins)
                 assertArrayEquals(ByteArray(8),borrowedPassword)
@@ -959,8 +974,16 @@ class DesktopServiceManagerRoboTest {
             val headline = text(if (rdp) R.string.manager_service_failed else R.string.manager_observed)
             ui.waitUntil(5_000) { ui.onAllNodesWithText(headline).fetchSemanticsNodes().isNotEmpty() }
             ui.onNodeWithText(headline).assertIsDisplayed()
-            if (!rdp) ui.onNodeWithText(text(R.string.manager_vnc_dpkg_installed)).performScrollTo().assertIsDisplayed()
-            else ui.onNodeWithText(text(R.string.manager_vnc_dpkg)).assertDoesNotExist()
+            if (!rdp) {
+                ui.onNodeWithText(text(R.string.manager_vnc_dpkg_installed)).performScrollTo().assertIsDisplayed()
+                ui.onNodeWithText(text(R.string.manager_vnc_state_unknown)).assertIsDisplayed()
+                ui.onAllNodesWithText(text(R.string.manager_vnc_dpkg_installed)).assertCountEquals(1)
+            } else {
+                ui.onNodeWithText(text(R.string.manager_vnc_dpkg)).assertDoesNotExist()
+                ui.onNodeWithText(text(R.string.manager_vnc_dpkg_installed)).assertDoesNotExist()
+            }
+            ui.onNodeWithText(summary).assertDoesNotExist()
+            ui.onNodeWithText(text(R.string.manager_summary_not_tested)).assertIsDisplayed()
             ui.onNodeWithText(text(R.string.manager_readonly_hint)).performScrollTo().assertIsDisplayed()
             assertEquals(1,reads)
 

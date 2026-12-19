@@ -24,7 +24,13 @@
     <string name="manager_found">Visible</string>
     <string name="manager_not_found">Not visible</string>
     <string name="manager_executable">Server executable</string>
-    <string name="manager_service">Service state</string>
+    <string name="manager_summary_package">Package</string>
+    <string name="manager_summary_service">Service</string>
+    <string name="manager_summary_handshake">Handshake</string>
+    <string name="manager_summary_not_tested">Not tested</string>
+    <string name="manager_summary_checking">Checking…</string>
+    <string name="manager_summary_matched">Matched</string>
+    <string name="manager_summary_unavailable">Unavailable</string>
     <string name="manager_unit_missing">Unit not found</string>
     <string name="manager_vnc_state_unknown">User session not verified</string>
     <string name="manager_loopback">Loopback listener observed</string>

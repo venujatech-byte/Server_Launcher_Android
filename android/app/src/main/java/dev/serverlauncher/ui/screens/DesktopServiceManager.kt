@@ -66,8 +66,13 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
         var tab by remember { mutableStateOf(ManagerTab.Status) }
         var statusVisit by remember { mutableStateOf(Any()) }
         var setupVisit by remember { mutableStateOf(Any()) }
+        var handshake by remember { mutableStateOf(DesktopHandshakeVisit()) }
+        fun retireHandshake() { handshake = DesktopHandshakeVisit() }
         fun selectTab(next: ManagerTab) {
-            if (tab == ManagerTab.Status && next != tab) statusVisit = Any()
+            if (tab == ManagerTab.Status && next != tab) {
+                statusVisit = Any()
+                retireHandshake()
+            }
             if (tab == ManagerTab.Setup && next != tab) setupVisit = Any()
             tab = next
         }
@@ -88,6 +93,7 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
         fun clear() {
             val task = work
             work = null
+            retireHandshake()
             report = null
             failed = false
             xrdpOutput = null
@@ -112,6 +118,7 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
         fun read() {
             val ssh = session ?: return
             if (work != null || !foreground()) return
+            retireHandshake()
             report = null
             failed = false
             val task = scope.launch(start = CoroutineStart.LAZY) {
@@ -151,6 +158,7 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
                     }
                 }
             }
+            retireHandshake()
             xrdpReview = XrdpManagerReview(action,statusVisit,request)
         }
         val outcome = xrdpOutput
@@ -205,7 +213,9 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
                             .padding(vertical = 14.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             when (tab) {
                                 ManagerTab.Status -> {
-                                    DesktopManagerStatus(target,visible,os,connected,{ selectTab(ManagerTab.Setup) },{ selectTab(ManagerTab.Manual) })
+                                    DesktopManagerStatus(target,visible,os,connected,
+                                        if (ready) handshake.outcome else DesktopHandshake.NotTested,
+                                        { selectTab(ManagerTab.Setup) },{ selectTab(ManagerTab.Manual) })
                                     if (target.rdp) DesktopXrdpControls(reportedOs,visible,ready && work == null,::reviewXrdp)
                                     val visit = statusVisit
                                     // A queued confirmation cannot outlive this Status visit, even between frames.
@@ -217,10 +227,16 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
                                                     foreground() && view.isAttachedToWindow && window.isWindowFocused
                                             }
                                         }
-                                        DesktopTransportCheck(target,session,ready && work == null,
-                                            accountEndpoint(config.address,config.port.toInt(),config.user),pin) {
-                                            statusVisit === visit && tab == ManagerTab.Status && !startVnc &&
-                                                xrdpReview == null && xrdpOutput == null && foreground() && work == null
+                                        val transport = handshake.token
+                                        fun currentTransport() = handshake.token === transport && statusVisit === visit &&
+                                            tab == ManagerTab.Status && !startVnc && xrdpReview == null && xrdpOutput == null &&
+                                            foreground() && window.isWindowFocused && work == null
+                                        key(transport) {
+                                            DesktopTransportCheck(target,session,ready && work == null,
+                                                accountEndpoint(config.address,config.port.toInt(),config.user),pin,
+                                                onHandshake = { result ->
+                                                    if (currentTransport()) handshake = handshake.observed(transport,result)
+                                                },foreground = ::currentTransport)
                                         }
                                     }
                                     if (work != null) Text(s(R.string.manager_reading),style = Body,color = Muted)
