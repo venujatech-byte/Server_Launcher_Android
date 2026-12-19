@@ -31,11 +31,10 @@ internal fun serviceTone(state: String) = when (state) {
 fun Services(a: Actions, name: String) {
     val target = if (a.deviceWorkspace) name else s(R.string.workspace_ssh, name)
     var user by rememberSaveable(a.workspace) { mutableStateOf(false) }
-    var installed by rememberSaveable(a.workspace) { mutableStateOf(false) }
     var selected by rememberSaveable(a.workspace) { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
-    var query by remember(user, installed) { mutableStateOf("") }
-    var filter by remember(user, installed) { mutableStateOf<ServiceState?>(null) }
+    var query by remember(user) { mutableStateOf("") }
+    var filter by remember(user) { mutableStateOf<ServiceState?>(null) }
     var creating by remember { mutableStateOf(false) }
     if (creating) {
         CreateUserUnit(a, target) { creating = false; refresh++ }
@@ -45,11 +44,10 @@ fun Services(a: Actions, name: String) {
         UnitDetail(a, target, user, unit) { selected = null; refresh++ }
         return
     }
-    // One read for the visible scope and inventory. File enablement never implies runtime status.
+    // One loaded-services read for the visible System/User scope.
     val scope = user
-    val loaded = if (installed) null else remoteRead(a, user, refresh) { it.units(scope) }
-    val files = if (installed) remoteRead(a, user, refresh) { it.installedUnits(scope) } else null
-    val units = loaded?.value.orEmpty()
+    val loaded = remoteRead(a,scope,refresh) { it.units(scope) }
+    val units = loaded.value.orEmpty()
     val groups = remember(units) { units.groupingBy { serviceState(it.active,it.substate) }.eachCount() }
     val visible = remember(units, query, filter) {
         val term = query.trim()
@@ -58,11 +56,6 @@ fun Services(a: Actions, name: String) {
                 (it.name.contains(term, true) || it.description.contains(term, true) ||
                 it.substate.contains(term, true))
         }
-    }
-    val fileRows = remember(files?.value, query) {
-        val entries = files?.value.orEmpty()
-        val term = query.trim()
-        if (term.isEmpty()) entries else entries.filter { it.name.contains(term, true) || it.state.contains(term, true) }
     }
     ScreenScaffold(s(R.string.service_title),target,a.back,scroll = false,trailing = {
         Row {
@@ -78,32 +71,17 @@ fun Services(a: Actions, name: String) {
             user = it == 1
         }
         Spacer(Modifier.height(6.dp))
-        SegmentedTabs(listOf(s(R.string.service_runtime),s(R.string.service_installed)),if (installed) 1 else 0) {
-            installed = it == 1
-        }
-        val state = files ?: checkNotNull(loaded)
-        RemoteReadStatus(a,state)
-        ServiceManagerCheck(a,user)
-        if (state.value != null) {
+        RemoteReadStatus(a,loaded)
+        if (loaded.value != null) {
             ProjectSearch(query,s(R.string.service_find)) { if (it.length <= 120) query = it }
             Spacer(Modifier.height(6.dp))
-        }
-        if (files?.value != null) SectionHeader(s(R.string.service_files_count,fileRows.size))
-        if (loaded?.value != null) {
             ServiceCounts(groups,filter) { filter = if (filter == it) null else it }
             SectionHeader(s(R.string.service_loaded),if (filter == null) null else s(R.string.service_show_all)) {
                 filter = null
             }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            if (files?.value != null) {
-                item {
-                    WorkspaceNotice(s(if (fileRows.isEmpty()) R.string.service_empty else R.string.service_startup),
-                        s(R.string.service_installed_hint))
-                }
-                items(fileRows) { file -> InstalledServiceRow(file) { selected = it } }
-            }
-            if (loaded?.value != null) {
+            if (loaded.value != null) {
                 if (visible.isEmpty()) item { WorkspaceNotice(s(R.string.service_empty),s(R.string.service_loaded_hint)) }
                 items(visible) { item ->
                     Card(radius = 16) {

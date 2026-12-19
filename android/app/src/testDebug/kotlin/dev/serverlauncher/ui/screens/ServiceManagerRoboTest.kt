@@ -5,12 +5,14 @@ import androidx.activity.compose.setContent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.fragment.app.FragmentActivity
+import dev.serverlauncher.R
 import dev.serverlauncher.data.Connection
 import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.nav.Host
 import dev.serverlauncher.ui.nav.LauncherPreferences
 import dev.serverlauncher.ui.theme.LauncherTheme
-import kotlinx.coroutines.awaitCancellation
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -31,22 +33,28 @@ import uniffi.server_launcher_core.*
 class ServiceManagerRoboTest {
     @get:Rule val ui = createEmptyComposeRule()
 
-    @Test fun checkNeedsExplicitTapForEachScopeAndFocusWindow() {
+    @Test fun overviewOnlyReadsLoadedServicesForTheSelectedScope() {
         val host = HostConfig("manager", "Test host", "host.invalid", 22u, "demo", "", true, false, 30u, true)
         val info = Remote(host.address, 22, host.user, "", "", "", true, "", "SHA256:" + "A".repeat(43))
         val connection = Connection(Host(host.id, host.name, "", "", false, info, host))
-        val calls = mutableListOf<Boolean>()
-        var cancelled = 0
+        val calls = CopyOnWriteArrayList<Boolean>()
+        val installed = AtomicInteger()
+        val checks = AtomicInteger()
         val peer = object : Session(NoHandle) {
             override fun connected() = !uniffiIsDestroyed
             override fun retire() {}
-            override suspend fun summary() = Summary(null, null, null, null, 0uL)
-            override suspend fun units(user: Boolean): List<ServiceRow> = emptyList()
-            override suspend fun systemdReadiness(user: Boolean): ManagerReadiness {
+            override suspend fun summary() = Summary(null,null,null,null,0uL)
+            override suspend fun units(user: Boolean): List<ServiceRow> {
                 calls += user
-                if (calls.size == 1) {
-                    try { awaitCancellation() } finally { cancelled++ }
-                }
+                val id = if (user) "user-fixture.service" else "system-fixture.service"
+                return listOf(ServiceRow(id,"loaded","active","running","Fixture worker"))
+            }
+            override suspend fun installedUnits(user: Boolean): List<InstalledUnit> {
+                installed.incrementAndGet()
+                return emptyList()
+            }
+            override suspend fun systemdReadiness(user: Boolean): ManagerReadiness {
+                checks.incrementAndGet()
                 return ManagerReadiness.DEGRADED
             }
         }
@@ -68,22 +76,27 @@ class ServiceManagerRoboTest {
                 lock = {}, canRestore = false, restored = {})
             activity.setContent { LauncherTheme { Services(actions, host.name) } }
             focus(true)
-            ui.onNodeWithText("Check manager").assertIsDisplayed()
-            assertEquals(emptyList<Boolean>(), calls)
-            ui.onNodeWithText("Check manager").performClick()
-            ui.waitForIdle()
-            assertEquals(listOf(false), calls)
-            focus(false)
-            assertEquals(1, cancelled)
-            focus(true)
-            assertEquals(listOf(false), calls)
-            ui.onNodeWithText("User").performClick()
-            ui.onNodeWithText("Check manager").performClick()
-            ui.onNodeWithText("The selected systemd manager reports degraded. Check failed services.").assertIsDisplayed()
-            assertEquals(listOf(false, true), calls)
-            ui.onNodeWithText("System").performClick()
-            ui.onNodeWithText("The selected systemd manager reports degraded. Check failed services.").assertDoesNotExist()
-            assertEquals(listOf(false, true), calls)
+            fun noOtherViews() {
+                for (label in listOf(R.string.service_runtime,R.string.service_installed,
+                    R.string.service_manager_check,R.string.service_manager_degraded)) {
+                    ui.onNodeWithText(activity.getString(label)).assertDoesNotExist()
+                }
+            }
+            ui.waitUntil(5_000) { ui.onNodeWithText("system-fixture.service").isDisplayed() }
+            noOtherViews()
+            assertEquals(listOf(false),calls.toList())
+            ui.onNodeWithText(activity.getString(R.string.service_user)).performClick()
+            ui.waitUntil(5_000) { ui.onNodeWithText("user-fixture.service").isDisplayed() }
+            ui.onNodeWithText("system-fixture.service").assertDoesNotExist()
+            noOtherViews()
+            assertEquals(listOf(false,true),calls.toList())
+            ui.onNodeWithContentDescription(activity.getString(R.string.refresh)).performClick()
+            ui.waitUntil(5_000) { calls.size == 3 }
+            ui.waitUntil(5_000) { ui.onNodeWithText("user-fixture.service").isDisplayed() }
+            assertEquals(listOf(false,true,true),calls.toList())
+            assertEquals(0,installed.get())
+            assertEquals(0,checks.get())
+            noOtherViews()
         } finally {
             controller.pause().stop().destroy()
             connection.close()

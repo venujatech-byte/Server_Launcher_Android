@@ -292,8 +292,12 @@ class DesktopServiceManagerRoboTest {
                 list.performScrollToIndex(19)
                 list.performScrollToNode(hasText("worker-23.service"))
                 ui.onNodeWithText("worker-23.service").assertIsDisplayed()
-                for (label in listOf(R.string.service_system,R.string.service_user,R.string.service_manager_check,
-                    R.string.service_find,R.string.service_failed,R.string.service_stopped,R.string.service_loaded)) {
+                for (label in listOf(R.string.service_runtime,R.string.service_installed,
+                    R.string.service_manager_check,R.string.service_manager_degraded)) {
+                    ui.onNodeWithText(text(label)).assertDoesNotExist()
+                }
+                for (label in listOf(R.string.service_system,R.string.service_user,R.string.service_find,
+                    R.string.service_failed,R.string.service_stopped,R.string.service_loaded)) {
                     val title = text(label)
                     val control = if (label == R.string.service_find) ui.onNodeWithContentDescription(title)
                         else ui.onNodeWithText(title)
