@@ -118,6 +118,7 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
         fun read() {
             val ssh = session ?: return
             if (work != null || !foreground()) return
+            setupVisit = Any()
             retireHandshake()
             report = null
             failed = false
@@ -254,12 +255,16 @@ internal fun DesktopServiceManager(a: Actions, target: DesktopServiceTarget) {
                                     DesktopManagerSetup(target,visible,os) { selectTab(ManagerTab.Manual) }
                                     val visit = setupVisit
                                     fun currentSetup() = setupVisit === visit && tab == ManagerTab.Setup && work == null &&
+                                        !startVnc && xrdpReview == null && xrdpOutput == null &&
                                         foreground() && view.isAttachedToWindow && window.isWindowFocused
                                     key(visit) {
                                         if (target.rdp) {
                                             if (ready && work == null) XrdpUnitOverrideCheck(a,::currentSetup)
-                                        } else VncRemovalEvidence(a,visible?.vncDpkgInstalledRecord,
-                                            canCheckUnits = ready && work == null,currentScope = ::currentSetup)
+                                        } else {
+                                            VncStartReadinessCheck(a,target.port,ready && work == null,::currentSetup)
+                                            VncRemovalEvidence(a,visible?.vncDpkgInstalledRecord,
+                                                canCheckUnits = ready && work == null,currentScope = ::currentSetup)
+                                        }
                                     }
                                 }
                                 ManagerTab.Manual -> DesktopManagerManual(target)

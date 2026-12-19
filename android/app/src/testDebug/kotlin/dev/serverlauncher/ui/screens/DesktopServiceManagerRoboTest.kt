@@ -63,6 +63,8 @@ class DesktopServiceManagerRoboTest {
         exercise(rdp = true,setupOverrides = true)
     @Test fun vncSystemUnitCheckIsExplicitAndItsResultCannotOutliveSetup() =
         exercise(rdp = false, vncSystemCheck = true)
+    @Test fun vncStartRequirementsUseExactlyTheSelectedDisplayAndAreRetiredOnTabChange() =
+        exercise(rdp = false, chosenVncPort = 5907u, vncReadiness = true)
     @Test fun vncPasswordTestNeedsAnExplicitMaskedReviewAndClearsItOnFocusLoss() =
         exercise(rdp = false, login = true)
     @Test fun tigerVncShowsObservedPackageWithoutInventingAServiceOrHandshake() =
@@ -116,6 +118,7 @@ class DesktopServiceManagerRoboTest {
         vncEvidence: VncEvidence = VncEvidence.Confirmed, readiness: Boolean = false, setupOverrides: Boolean = false,
         checkRelocation: Boolean = false, chosenVncPort: UShort? = null, vncSystemCheck: Boolean = false,
         openStarted: Boolean = false, retireStarted: Boolean = false, transportUnavailable: Boolean = false,
+        vncReadiness: Boolean = false,
     ) {
         val libraryOverride = "uniffi.component.server_launcher_core.libraryOverride"
         val path = System.getenv("LAUNCHER_HOST_CORE")
@@ -147,6 +150,8 @@ class DesktopServiceManagerRoboTest {
         var unitFileReads = 0
         var vncUnitReads = 0
         var heldVncUnits: CompletableDeferred<VncSystemUnits>? = null
+        var readinessReads = 0
+        var heldReadiness: CompletableDeferred<VncStartReadiness>? = null
         val preparations = AtomicInteger()
         var starts = 0
         var checks = 0
@@ -197,6 +202,13 @@ class DesktopServiceManagerRoboTest {
                 check(vncSystemCheck && !rdp)
                 vncUnitReads++
                 val held = heldVncUnits ?: return VncSystemUnits.ACTIVE_OR_CHANGING
+                return withContext(NonCancellable) { held.await() }
+            }
+            override suspend fun vncStartReadiness(display: UByte): VncStartReadiness {
+                check(vncReadiness && !rdp)
+                assertEquals(expectedPort.toInt() - 5900,display.toInt())
+                readinessReads++
+                val held = heldReadiness ?: return VncStartReadiness.PASSWORD_METADATA
                 return withContext(NonCancellable) { held.await() }
             }
             override fun prepareVncStart(display: UByte, width: UShort, height: UShort, depth: UByte): ReviewedTask? {
@@ -369,6 +381,32 @@ class DesktopServiceManagerRoboTest {
             assertEquals(0,managerReads)
             if (rdp) ui.onNodeWithText(text(R.string.manager_start_vnc)).assertDoesNotExist()
             else ui.onNodeWithText(text(R.string.service_manager_check)).assertDoesNotExist()
+            if (vncReadiness) {
+                val check = text(R.string.manager_vnc_check)
+                val passwordFile = text(R.string.manager_vnc_check_password)
+                val observed = text(R.string.manager_vnc_check_observed)
+                ui.onNodeWithText(check).assertDoesNotExist()
+                tab(R.string.manager_setup)
+                assertEquals(0,readinessReads)
+                ui.onNodeWithText(passwordFile).assertDoesNotExist()
+                press(check)
+                ui.onNodeWithText(passwordFile).performScrollTo().assertIsDisplayed()
+                assertEquals(1,readinessReads)
+
+                val old = CompletableDeferred<VncStartReadiness>()
+                ui.runOnIdle { heldReadiness = old }
+                press(check)
+                ui.waitUntil(5_000) { readinessReads == 2 }
+                tab(R.string.manager_host)
+                tab(R.string.manager_setup)
+                ui.runOnIdle { old.complete(VncStartReadiness.OBSERVED) }
+                settle()
+                ui.onNodeWithText(observed).assertDoesNotExist()
+                ui.onNodeWithText(passwordFile).assertDoesNotExist()
+                assertEquals(0,preparations.get())
+                assertEquals(0,starts)
+                return
+            }
             if (vncSystemCheck) {
                 val check = text(R.string.manager_vnc_units_check)
                 val active = text(R.string.manager_vnc_units_active)

@@ -21,4 +21,15 @@
     <string name="manager_vnc_report_title">Server Launcher: TigerVNC Start observation</string>
     <string name="manager_vnc_report_port">Requested TCP port: %1$d</string>
     <string name="manager_vnc_report_limits">App observation only. Not a desktop login test or a permanent audit record.</string>
+    <string name="manager_vnc_check_title">Start requirements</string>
+    <string name="manager_vnc_check">Check selected display</string>
+    <string name="manager_vnc_check_display_zero">Reviewed Start supports displays :1 through :99. This target uses display :0.</string>
+    <string name="manager_vnc_check_observed">Read-only checks passed at the time of the check. Start rechecks and still needs approval. No session was started and no login was attempted.</string>
+    <string name="manager_vnc_check_account">Could not verify a regular SSH account and its home directory.</string>
+    <string name="manager_vnc_check_unsupported">Reviewed Start is available only on Debian 12 or 13. See Manual for this host.</string>
+    <string name="manager_vnc_check_password">The SSH account needs its own private TigerVNC password file. No password was read.</string>
+    <string name="manager_vnc_check_tools">Could not verify Debian’s packaged TigerVNC wrapper and server.</string>
+    <string name="manager_vnc_check_policy">System TigerVNC policy may override private binding or authentication. See Manual.</string>
+    <string name="manager_vnc_check_display">Could not verify that this display and port are free.</string>
+    <string name="manager_vnc_check_unknown">Start requirements could not be verified. No session was started.</string>
 </resources>
