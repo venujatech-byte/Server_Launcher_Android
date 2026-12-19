@@ -41,6 +41,7 @@ class ViewerClipboardRoboTest {
         var live = true
         var reads = 0
         var sends = 0
+        var pastes = 0
         var bytes = byteArrayOf()
         val gate = CompletableDeferred<Boolean>()
         val reply = CompletableDeferred<ByteArray?>()
@@ -61,6 +62,7 @@ class ViewerClipboardRoboTest {
             bytes = text
             return if (blocked) withContext(NonCancellable) { gate.await() } else gate.await()
         }
+        override suspend fun pasteRemoteClipboard() { pastes++ }
         override suspend fun receiveClipboardText(): ByteArray? {
             reads++
             return if (blocked) withContext(NonCancellable) { reply.await() } else reply.await()
@@ -118,6 +120,27 @@ class ViewerClipboardRoboTest {
         assertFalse(clip.busy)
         assertTrue(peer.bytes.all { it == 0.toByte() })
         assertEquals(1,peer.sends)
+        assertEquals(0,peer.pastes)
+        val receipt = checkNotNull(clip.pasteReceipt)
+        assertTrue(clip.canPaste(receipt))
+        assertTrue(clip.claimPaste(receipt))
+        assertFalse(clip.claimPaste(receipt))
+        assertNull(clip.pasteReceipt)
+    }
+
+    @Test fun expiredOrReplacedPasteReceiptCannotSendAKey() {
+        for (reopen in listOf(false,true)) scenario { clip,peer ->
+            clip.open()
+            clip.read(::phone)
+            clip.confirm(checkNotNull(clip.preview)) { false }
+            assertNull(clip.pasteReceipt)
+            peer.gate.complete(true)
+            main.idle()
+            val old = checkNotNull(clip.pasteReceipt)
+            if (reopen) clip.open() else main.idleFor(31,TimeUnit.SECONDS)
+            assertFalse(clip.claimPaste(old))
+            assertEquals(0,peer.pastes)
+        }
     }
 
     @Test fun staleDiscardedOrExpiredItemCannotBeConfirmed() = scenario { clip,peer ->
@@ -235,6 +258,7 @@ class ViewerClipboardRoboTest {
         peer.gate.complete(false)
         main.idle()
         assertEquals(R.string.clip_rdp_refused,clip.message)
+        assertNull(clip.pasteReceipt)
         assertTrue(peer.bytes.all { it == 0.toByte() })
         clip.open()
         clip.request()
@@ -299,6 +323,9 @@ class ViewerClipboardRoboTest {
             ui.waitForIdle()
             val text = if (rdp) "東京" else "phone text"
             phone.setPrimaryClip(ClipData.newPlainText("fixture",text))
+            press("Send keys")
+            ui.onNodeWithText("Send Ctrl + V").assertDoesNotExist()
+            press("Cancel")
             press("Clipboard")
             ui.onNodeWithText(text).assertDoesNotExist()
             press("Read text from phone")
@@ -309,6 +336,18 @@ class ViewerClipboardRoboTest {
             peer.gate.complete(true)
             ui.waitForIdle()
             if (rdp) ui.onNodeWithText("Delivery is not confirmed",substring = true).assertExists()
+            assertEquals(0,peer.pastes)
+            press("Send keys")
+            ui.onNodeWithText("Send Ctrl + V").assertIsEnabled()
+            assertEquals(0,peer.pastes)
+            press("Send Ctrl + V")
+            assertEquals(1,peer.pastes)
+            assertEquals(1,peer.sends)
+            assertEquals(0,peer.reads)
+            assertEquals(text,phone.primaryClip?.getItemAt(0)?.text)
+            press("Send keys")
+            ui.onNodeWithText("Send Ctrl + V").assertDoesNotExist()
+            press("Cancel")
             press("Clipboard")
             press(if (rdp) "Request remote text" else "Wait for remote copy")
             ui.onNodeWithContentDescription(if (rdp) "Remote RDP screen" else "Remote VNC screen").assertExists()

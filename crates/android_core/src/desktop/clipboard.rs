@@ -1,6 +1,8 @@
 //! Explicit single-use requests only. There is no OS clipboard handle here.
 //! Only the live display actor may move a request to the wire.
-use super::{Controls, DesktopViewer, Failed, Mutex, Offline, Pending, Permission, Result, scoped};
+use super::{
+    Controls, DesktopViewer, Failed, Input, Mutex, Offline, Pending, Permission, Result, scoped,
+};
 use std::{
     sync::{
         Arc, Mutex as Slot,
@@ -210,6 +212,16 @@ impl DesktopViewer {
 impl DesktopViewer {
     pub fn clipboard_available(&self) -> bool {
         self.clipboard_allowed(Action::Text)
+    }
+
+    /// Only the remote keyboard chord. This never reads or offers clipboard data.
+    pub async fn paste_remote_clipboard(self: Arc<Self>) -> Result<()> {
+        let clipboard = self.clipboard.as_ref().ok_or(Permission)?;
+        let _flight = clipboard.flight.try_lock().map_err(|_| Failed)?;
+        if !self.clipboard_available() {
+            return Err(Permission);
+        }
+        self.send_input(Input::PasteClipboard).await
     }
 
     pub fn image_preview_available(&self) -> bool {

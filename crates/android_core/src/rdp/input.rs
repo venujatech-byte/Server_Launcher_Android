@@ -45,6 +45,12 @@ pub(super) fn encode(input: Input) -> Result<Vec<u8>> {
             Event::KeyboardEvent(Key::RELEASE, 0x0f),
             Event::KeyboardEvent(Key::RELEASE, 0x38),
         ],
+        Input::PasteClipboard => vec![
+            Event::KeyboardEvent(Key::empty(), 0x1d),
+            Event::KeyboardEvent(Key::empty(), 0x2f),
+            Event::KeyboardEvent(Key::RELEASE, 0x2f),
+            Event::KeyboardEvent(Key::RELEASE, 0x1d),
+        ],
         Input::Press(key @ 32..=126) => vec![
             Event::UnicodeKeyboardEvent(Key::empty(), key as u16),
             Event::UnicodeKeyboardEvent(Key::RELEASE, key as u16),

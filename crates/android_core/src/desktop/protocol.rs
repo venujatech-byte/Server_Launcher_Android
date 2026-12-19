@@ -213,6 +213,12 @@ impl Input {
                 4, 0, 0, 0, 0, 0, 0xff, 0x09, // Tab break.
                 4, 0, 0, 0, 0, 0, 0xff, 0xe9, // Left Alt break.
             ],
+            Self::PasteClipboard => vec![
+                4, 1, 0, 0, 0, 0, 0xff, 0xe3, // Left Ctrl make.
+                4, 1, 0, 0, 0, 0, 0, b'v', // V make.
+                4, 0, 0, 0, 0, 0, 0, b'v', // V break.
+                4, 0, 0, 0, 0, 0, 0xff, 0xe3, // Left Ctrl break.
+            ],
             Self::Text(chars) => {
                 let mut bytes = Vec::with_capacity(16 * chars.len());
                 for &ch in chars.iter() {

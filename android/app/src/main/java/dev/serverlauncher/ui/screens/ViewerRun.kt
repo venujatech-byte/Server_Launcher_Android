@@ -258,6 +258,11 @@ internal class ViewerRun(
         if (frame === display) send { this.switchWindows() }
     }
 
+    fun pasteRemoteClipboard(display: ViewerFrame, clip: ViewerClipboard, receipt: ViewerPasteReceipt) {
+        if (frame === display && attached === clip && clipboardApproved && !inputBusy && owns(display) &&
+            clip.claimPaste(receipt)) send { this.pasteRemoteClipboard() }
+    }
+
     fun scroll(display: ViewerFrame, x: UShort, y: UShort, up: Boolean): Job? {
         if (frame !== display || x.toInt() >= display.width || y.toInt() >= display.height) return null
         return send { this.click(x,y,if (up) 4u else 5u) }

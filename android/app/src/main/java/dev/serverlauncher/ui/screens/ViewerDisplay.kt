@@ -32,6 +32,8 @@ internal fun viewerAxis(value: Float, pixels: Int, remote: Int): UShort? =
     if (!value.isFinite() || value < 0f || value >= pixels || remote !in 1..4096) null
     else (value.toDouble() * remote / pixels).toInt().toUShort()
 
+private class ViewerKeyReview(val paste: ViewerPasteReceipt?)
+
 private val keys = listOf(
     "Esc" to 0xff1bu, "Tab" to 0xff09u, "Enter" to 0xff0du, "⌫" to 0xff08u,
     "←" to 0xff51u, "↑" to 0xff52u, "→" to 0xff53u, "↓" to 0xff54u, "Del" to 0xffffu,
@@ -59,7 +61,7 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
     val view = LocalView.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val window = LocalWindowInfo.current
-    var keyReview by remember(run,frame) { mutableStateOf<Any?>(null) }
+    var keyReview by remember(run,frame) { mutableStateOf<ViewerKeyReview?>(null) }
     val horizontal = key(zoom) { rememberScrollState() }
     val vertical = key(zoom) { rememberScrollState() }
     val scroll = remember(run,frame,view,lifecycle,zoom) { ViewerScroll(frame) }
@@ -88,12 +90,19 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
     }
     val reviewKeys = keyReview
     if (reviewKeys != null) {
+        val paste = reviewKeys.paste
         ViewerKeys(account,run.port,window.isWindowFocused && !run.inputBusy,{
             if (keyReview === reviewKeys) {
                 keyReview = null // Consume before dispatch; never queue a second tap.
                 if (keysAllowed()) run.switchWindows(frame)
             }
-        },{ if (keyReview === reviewKeys) keyReview = null })
+        },{ if (keyReview === reviewKeys) keyReview = null },
+            sendPaste = if (clip != null && paste != null && clip.canPaste(paste)) ({
+                if (keyReview === reviewKeys) {
+                    keyReview = null
+                    if (keysAllowed()) run.pasteRemoteClipboard(frame,clip,paste)
+                }
+            }) else null)
         return
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -146,7 +155,12 @@ internal fun ColumnScope.ViewerDisplay(run: ViewerRun, frame: ViewerFrame, label
         else Row(verticalAlignment = Alignment.CenterVertically) {
             Text(s(if (notice == 0) R.string.vnc_input_hint else notice),Modifier.weight(1f),style = Body,
                 color = if (notice == 0) Muted else Ink)
-            TextButton({ if (keyReview == null && keysAllowed()) { scroll.clear(); keyReview = Any() } },
+            TextButton({
+                if (keyReview == null && keysAllowed()) {
+                    scroll.clear()
+                    keyReview = ViewerKeyReview(clip?.pasteReceipt)
+                }
+            },
                 enabled = window.isWindowFocused && !transferring && !run.inputBusy) {
                 Text(s(R.string.viewer_keys))
             }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource as s
@@ -15,12 +16,19 @@ import dev.serverlauncher.ui.theme.*
 
 /** Open inside the existing protected viewer window; showing this screen never sends input. */
 @Composable
-internal fun ViewerKeys(account: String, port: UShort, enabled: Boolean, send: () -> Unit, cancel: () -> Unit) {
+internal fun ViewerKeys(
+    account: String, port: UShort, enabled: Boolean, send: () -> Unit, cancel: () -> Unit,
+    sendPaste: (() -> Unit)? = null,
+) {
     Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(s(R.string.viewer_keys),style = Section,color = Ink)
         Text(s(R.string.vnc_path,account,port.toInt()),style = Mono,color = Ink)
         Text(s(R.string.viewer_keys_switch),style = Body,color = Ink)
         Text(s(R.string.viewer_keys_target),style = Small,color = Muted)
         BottomActions(s(R.string.viewer_keys_send),send,s(R.string.viewer_keys_cancel),cancel,enabled = enabled)
+        if (sendPaste != null) {
+            Text(s(R.string.viewer_keys_paste_warning),style = Small,color = Muted)
+            TextButton(sendPaste,enabled = enabled) { Text(s(R.string.viewer_keys_paste)) }
+        }
     }
 }

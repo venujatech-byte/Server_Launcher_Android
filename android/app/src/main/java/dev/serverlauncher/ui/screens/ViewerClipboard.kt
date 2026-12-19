@@ -24,6 +24,8 @@ internal class ViewerClipboard(
         private set
     var preview by mutableStateOf<Preview?>(null)
         private set
+    var pasteReceipt by mutableStateOf<ViewerPasteReceipt?>(null)
+        private set
     var message by mutableIntStateOf(0)
         private set
     var busy by mutableStateOf(false)
@@ -39,6 +41,10 @@ internal class ViewerClipboard(
 
     fun open() {
         if (busy || showing || closed) return
+        if (pasteReceipt != null) {
+            pasteReceipt = null
+            timer?.cancel()
+        }
         showing = available()
         message = if (showing) 0 else R.string.clip_unavailable
     }
@@ -103,13 +109,24 @@ internal class ViewerClipboard(
             } finally { item.bytes.fill(0) }
         } else {
             sending = item.bytes
+            val receipt = ViewerPasteReceipt(SystemClock.elapsedRealtime())
             exchange(if (latin1) R.string.clip_sending else R.string.clip_rdp_offering) {
                 try {
                     val offered = peer.sendClipboardText(item.bytes)
-                    if (!closed) message = when {
-                        !offered || !available() -> if (latin1) R.string.clip_failed else R.string.clip_rdp_refused
-                        latin1 -> R.string.clip_sent
-                        else -> R.string.clip_rdp_offered
+                    if (!closed) {
+                        val accepted = offered && available()
+                        message = when {
+                            !accepted -> if (latin1) R.string.clip_failed else R.string.clip_rdp_refused
+                            latin1 -> R.string.clip_sent
+                            else -> R.string.clip_rdp_offered
+                        }
+                        if (accepted && receipt.fresh(SystemClock.elapsedRealtime())) {
+                            pasteReceipt = receipt
+                            timer = scope.launch {
+                                delay(receipt.remaining(SystemClock.elapsedRealtime()))
+                                if (pasteReceipt === receipt) pasteReceipt = null
+                            }
+                        }
                     }
                 } finally { item.bytes.fill(0); sending = null }
             }
@@ -127,8 +144,19 @@ internal class ViewerClipboard(
         }
     }
 
+    fun canPaste(receipt: ViewerPasteReceipt) = pasteReceipt === receipt && !showing && !busy &&
+        receipt.fresh(SystemClock.elapsedRealtime()) && available()
+
+    fun claimPaste(receipt: ViewerPasteReceipt): Boolean {
+        if (!canPaste(receipt)) return false
+        pasteReceipt = null
+        timer?.cancel()
+        return true
+    }
+
     fun discard() {
         timer?.cancel()
+        pasteReceipt = null
         preview?.bytes?.fill(0)
         preview = null
         showing = false

@@ -37,6 +37,27 @@ async fn only_explicit_text_can_cross_once_without_a_paste_key() {
 }
 
 #[tokio::test]
+async fn explicit_paste_uses_only_paired_keys_and_requires_clipboard_opt_in() {
+    let (off, _, _stop) = fixture(true).await;
+    assert!(matches!(
+        off.clone().paste_remote_clipboard().await,
+        Err(Permission)
+    ));
+    let (viewer, mut peer, _stop) = with_clipboard(true, true).await;
+    viewer.clone().paste_remote_clipboard().await.unwrap();
+    viewer.disconnect();
+    let mut bytes = Vec::new();
+    peer.read_to_end(&mut bytes).await.unwrap();
+    assert_eq!(
+        bytes,
+        [
+            4, 1, 0, 0, 0, 0, 255, 227, 4, 1, 0, 0, 0, 0, 0, 118, 4, 0, 0, 0, 0, 0, 0, 118, 4, 0,
+            0, 0, 0, 0, 255, 227
+        ]
+    );
+}
+
+#[tokio::test]
 async fn reject_hidden_oversized_and_unrepresentable_lines_without_replacing_them() {
     let (viewer, mut peer, _retire) = with_clipboard(true, true).await;
     for invalid in [vec![], b"test\n".to_vec(), vec![0xff], vec![b'x'; 4097]] {

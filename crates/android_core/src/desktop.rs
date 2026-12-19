@@ -81,6 +81,7 @@ pub(crate) enum Input {
     Click { x: u16, y: u16, button: u8 },
     Press(u32),
     SwitchWindows,
+    PasteClipboard,
     Text(Zeroizing<Vec<char>>),
 }
 pub(crate) type Event = (Input, Reply<()>);

@@ -207,6 +207,15 @@ fn input_uses_one_paired_message_and_rejects_unknown_keys() {
             Event::KeyboardEvent(Key::RELEASE, 0x38),
         ]
     );
+    assert_eq!(
+        events(Input::PasteClipboard).input_events(),
+        &[
+            Event::KeyboardEvent(Key::empty(), 0x1d),
+            Event::KeyboardEvent(Key::empty(), 0x2f),
+            Event::KeyboardEvent(Key::RELEASE, 0x2f),
+            Event::KeyboardEvent(Key::RELEASE, 0x1d),
+        ]
+    );
     let mouse = |button| events(Input::Click { x: 7, y: 2, button });
     assert!(
         matches!(mouse(3).input_events(), [Event::MouseEvent(m), Event::MouseEvent(d), Event::MouseEvent(u)]
