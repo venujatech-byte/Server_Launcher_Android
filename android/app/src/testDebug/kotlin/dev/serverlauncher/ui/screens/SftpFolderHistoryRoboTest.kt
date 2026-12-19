@@ -161,6 +161,8 @@ class SftpFolderHistoryRoboTest {
         val workspaces = Workspaces(hosts = listOf(cfg),active = cfg.id,recent = emptyList(),
             servers = emptyList(),identities = emptyMap(),pins = mapOf(cfg.id to pin))
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val vault = VaultLease.owners
+        val ticket = vault.claim(vault.state.value).also { check(it != 0L) }
         val peer = HostPeer()
         val replacement = HostPeer()
         val pending = CompletableDeferred<Unit>()
@@ -225,17 +227,42 @@ class SftpFolderHistoryRoboTest {
                 done.assertIsDisplayed()
                 ui.onAllNodes(isDialog()).assertCountEquals(0)
             }
+            fun selectedCount(number: Int) = ui.onNodeWithText(activity.getString(R.string.explorer_selected_count,number))
             hold("inside")
+            selectedCount(1).assertIsDisplayed()
             edge(R.string.explorer_copy).assertIsNotEnabled()
             assertEquals(listOf(""),peer.requests)
-            click(done)
+            windowFocus(false)
+            windowFocus(true)
+            done.assertDoesNotExist()
+            selectedCount(1).assertDoesNotExist()
             click(action("inside"))
-            ui.onNodeWithText("inside-1").assertIsDisplayed()
+            hold("inside-1")
+            click(action("tiny.txt"))
+            action("inside-1").assertIsSelected()
+            action("tiny.txt").assertIsSelected()
+            selectedCount(2).assertIsDisplayed()
+            edge(R.string.explorer_copy).assertIsNotEnabled()
+            edge(R.string.explorer_cut).assertIsNotEnabled()
+            edge(R.string.explorer_rename).assertIsNotEnabled()
+
             click(edge(R.string.explorer_grid))
-            hold("tiny.txt")
+            action("inside-1").assertIsSelected()
+            action("tiny.txt").assertIsSelected()
+            click(action("tiny.txt"))
+            action("tiny.txt").assertIsNotSelected()
+            action("inside-1").assertIsSelected()
+            selectedCount(1).assertIsDisplayed()
             edge(R.string.explorer_copy).assertIsEnabled()
+            click(action("tiny.txt"))
+            selectedCount(2).assertIsDisplayed()
+            edge(R.string.explorer_copy).assertIsNotEnabled()
+            ui.onAllNodes(isDialog()).assertCountEquals(0)
+            systemBack()
+            done.assertDoesNotExist()
+            selectedCount(2).assertDoesNotExist()
+            edge(R.string.explorer_paste).assertIsNotEnabled()
             assertEquals(listOf("","/srv/demo/inside"),peer.requests)
-            click(done)
             click(edge(R.string.explorer_list))
             forward.assertIsNotEnabled()
 
@@ -329,7 +356,10 @@ class SftpFolderHistoryRoboTest {
             pending.complete(Unit)
             scope.cancel()
             try { controller.pause().stop().destroy() }
-            finally { previous?.let { System.setProperty(property,it) } ?: System.clearProperty(property) }
+            finally {
+                if (vault.beginClose(ticket)) vault.closed(ticket)
+                previous?.let { System.setProperty(property,it) } ?: System.clearProperty(property)
+            }
         }
     }
 

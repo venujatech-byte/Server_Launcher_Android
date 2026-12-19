@@ -30,6 +30,30 @@ internal fun fileSize(size: ULong?): String =
     if (size == null || size > Long.MAX_VALUE.toULong()) s(R.string.file_unknown)
     else Formatter.formatShortFileSize(LocalContext.current, size.toLong())
 
+/** Marks are display-only and disappear when this exact listing visit is retired. */
+private class FileMarks {
+    private class Visit(val directory: RemoteDirectory,val ticket: Long)
+    private var visit by mutableStateOf<Visit?>(null)
+    private val entries = mutableStateMapOf<String,RemoteEntry>()
+    fun active(directory: RemoteDirectory,ticket: Long) = visit?.let {
+        it.directory === directory && it.ticket == ticket
+    } == true
+    fun count(directory: RemoteDirectory,ticket: Long): Int? = entries.size.takeIf { active(directory,ticket) }
+    fun names(directory: RemoteDirectory,ticket: Long): Set<String> =
+        if (active(directory,ticket)) entries.keys else emptySet()
+    fun single(directory: RemoteDirectory,ticket: Long): RemoteEntry? =
+        if (active(directory,ticket)) entries.values.singleOrNull() else null
+    fun start(directory: RemoteDirectory,ticket: Long,entry: RemoteEntry? = null) {
+        if (!active(directory,ticket)) { clear(); visit = Visit(directory,ticket) }
+        if (entry != null) entries[entry.name] = entry
+    }
+    fun toggle(entry: RemoteEntry) {
+        if (entries.remove(entry.name) == null) entries[entry.name] = entry
+    }
+    fun retireOtherTicket(ticket: Long) { if (visit?.ticket != ticket) clear() }
+    fun clear() { visit = null; entries.clear() }
+}
+
 @Composable
 internal fun ColumnScope.RemoteFiles(
     state: FileWorkspace, owner: Session, initial: String, upload: () -> Unit, download: (ReviewedFile) -> Unit,
@@ -39,20 +63,29 @@ internal fun ColumnScope.RemoteFiles(
     var focused by remember(trail) { mutableStateOf(view.hasWindowFocus()) }
     var home by remember(trail) { mutableStateOf<String?>(null) }
     val vault by VaultLease.owners.state.collectAsState()
-    LaunchedEffect(vault) { if (!VaultLease.current(vault.id)) state.clearPreview(owner) }
+    val ticket = vault.id
+    val marks = remember(trail) { FileMarks() }
+    LaunchedEffect(vault) {
+        marks.retireOtherTicket(ticket)
+        if (!VaultLease.current(ticket)) {
+            marks.clear()
+            state.clearPreview(owner)
+        }
+    }
     fun ownsWindow() = focused && view.isAttachedToWindow && view.hasWindowFocus()
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { trail.clear(); home = null }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { trail.clear(); marks.clear(); home = null }
     DisposableEffect(trail,view) {
         val tree = view.viewTreeObserver
         val listener = ViewTreeObserver.OnWindowFocusChangeListener {
             focused = it
-            if (!it) trail.clear()
+            if (!it) { trail.clear(); marks.clear() }
         }
         tree.addOnWindowFocusChangeListener(listener)
         focused = view.hasWindowFocus()
         onDispose {
             if (tree.isAlive) tree.removeOnWindowFocusChangeListener(listener)
             trail.retire()
+            marks.clear()
             state.clearPreview(owner)
         }
     }
@@ -60,6 +93,7 @@ internal fun ColumnScope.RemoteFiles(
     fun browse(path: String) {
         if (!ownsWindow() || state.directory !== folder) return
         val visit = trail.browse(path,folder?.path) ?: return
+        marks.clear()
         if (path.isEmpty()) state.browse(owner,SftpFolderHistory.Visit(visit.path,visit.current) { canonical ->
             visit.finish(canonical).also { if (it == SftpFolderHistory.Result.Listed) home = canonical }
         },::ownsWindow)
@@ -82,8 +116,6 @@ internal fun ColumnScope.RemoteFiles(
     var ascending by remember(state,owner) { mutableStateOf(true) }
     var hidden by remember(state,owner) { mutableStateOf(false) }
     var grid by remember(state,owner) { mutableStateOf(false) }
-    var selecting by remember(owner,folder) { mutableStateOf(false) }
-    var marked by remember(owner,folder) { mutableStateOf<RemoteEntry?>(null) }
     var detail by remember(owner,folder) { mutableStateOf<ReviewedFile?>(null) }
     var change by remember(owner,folder) { mutableStateOf<SftpChange?>(null) }
     var paste by remember(owner,folder) { mutableStateOf<FilePasteReview?>(null) }
@@ -92,6 +124,10 @@ internal fun ColumnScope.RemoteFiles(
     fun liveFolder() = state.directory === folder && state.owns(owner)
     fun inFolder() = liveFolder() && !state.busy
     fun canReview(file: ReviewedFile) = inFolder() && state.canReview(owner,file)
+    val shownQuery = query
+    val shownHidden = hidden
+    fun canSelect() = state.tab == 0 && ownsWindow() && inFolder() && query == shownQuery && hidden == shownHidden &&
+        VaultLease.current(ticket) && state.ownsListing(owner)
     fun can(tool: ExplorerAction, file: ReviewedFile?): Boolean {
         if (!inFolder() || !state.ownsListing(owner)) return false
         val entry = file?.entry
@@ -118,8 +154,7 @@ internal fun ColumnScope.RemoteFiles(
             ExplorerAction.Copy, ExplorerAction.Cut -> if (file != null && state.stagePaste(owner,file,tool == ExplorerAction.Cut)) {
                 detail = null
                 change = null
-                marked = null
-                selecting = false
+                marks.clear()
             }
             ExplorerAction.Preview -> if (file != null && modal != null) {
                 state.previewText(owner,file,modal)
@@ -136,7 +171,7 @@ internal fun ColumnScope.RemoteFiles(
         }
     }
     fun see(entry: RemoteEntry) {
-        if (ownsWindow() && inFolder() && entry in folder.entries) {
+        if (state.tab == 0 && !marks.active(folder,ticket) && ownsWindow() && inFolder() && entry in folder.entries) {
             detail = ReviewedFile(folder.path,entry)
             change = null
         }
@@ -176,26 +211,46 @@ internal fun ColumnScope.RemoteFiles(
 
     fun step(forward: Boolean) {
         if (ownsWindow() && inFolder() && detail == null && !create && paste == null)
-            trail.step(folder.path,forward)?.let { state.browse(owner,it,::ownsWindow) }
+            trail.step(folder.path,forward)?.let { visit ->
+                marks.clear()
+                state.browse(owner,visit,::ownsWindow)
+            }
     }
     val hasPrevious = trail.hasStep(folder.path,false)
-    // Sorting and protected review windows handle Back themselves. At the first visit, fall through to navigation.
-    BackHandler(enabled = hasPrevious && activeDetail == null && !create && stagedPaste == null) { step(false) }
-    SearchField(query,s(R.string.file_search),{ if (it.length <= 255) query = it }) {
+    val count = marks.count(folder,ticket).takeIf { canSelect() }
+    // Back exits selection before browsing an older folder. Modal review/sort retains first refusal.
+    BackHandler(enabled = (count != null || hasPrevious) && activeDetail == null && !create && stagedPaste == null) {
+        if (marks.active(folder,ticket)) marks.clear() else step(false)
+    }
+    SearchField(query,s(R.string.file_search),{
+        if (it.length <= 255 && query != it) { marks.clear(); query = it }
+    }) {
         IconButton({ browse(folder.path) },enabled = focused && !state.busy) {
             Glyph(R.drawable.ic_refresh_cw,description = s(R.string.refresh))
         }
     }
     FileExplorerPath(folder.path,home,hasPrevious,trail.hasStep(folder.path,true),
         focused && !state.busy,::step,::browse)
-    val selected = marked?.takeIf { it in rows }?.let { ReviewedFile(folder.path,it) }
-    FileExplorerToolbar({ focused && can(it,selected) },{ activate(it,selected) })
+    fun selectedFile() = marks.single(folder,ticket)?.let { ReviewedFile(folder.path,it) }
+    fun toolbarAllowed(tool: ExplorerAction): Boolean {
+        if (state.tab != 0 || !ownsWindow() || (count != null) != marks.active(folder,ticket)) return false
+        if (!marks.active(folder,ticket)) return can(tool,null)
+        // An existing single-item tool may use exactly one mark, never a prefix of the set.
+        return canSelect() && (tool == ExplorerAction.Copy || tool == ExplorerAction.Cut ||
+            tool == ExplorerAction.Rename) && selectedFile()?.let { can(tool,it) } == true
+    }
+    FileExplorerToolbar(::toolbarAllowed) { tool ->
+        if (toolbarAllowed(tool)) activate(tool,selectedFile())
+    }
     Spacer(Modifier.height(8.dp))
     key(owner,folder.path) {
-        FileExplorerFilters(sort,ascending,hidden,grid,selecting,focused && !state.busy,
+        FileExplorerFilters(sort,ascending,hidden,grid,count,focused && !state.busy,
             { option -> if (sort != option) { sort = option; ascending = true } },
-            { ascending = !ascending },{ hidden = !hidden },{ grid = !grid },
-            { selecting = !selecting; if (!selecting) marked = null })
+            { ascending = !ascending },{ marks.clear(); hidden = !hidden },{ grid = !grid },
+            if (canSelect()) ({
+                if (marks.active(folder,ticket)) marks.clear()
+                else if (canSelect()) marks.start(folder,ticket)
+            }) else null)
     }
     val clipboard = if (focused && !state.busy) state.preparePaste(owner) else null
     if (clipboard != null) Text(s(if (clipboard.cut) R.string.explorer_cut_hint else R.string.explorer_copied_hint),
@@ -203,18 +258,17 @@ internal fun ColumnScope.RemoteFiles(
     if (!state.ownsListing(owner)) Text(s(R.string.explorer_listing_stale),Modifier.padding(top = 5.dp),style = Small,color = Muted)
     if (folder.partial) Text(s(R.string.file_partial),Modifier.padding(6.dp),style = Body,color = Orange)
     Spacer(Modifier.height(8.dp))
-    FileExplorerEntries(rows,selected?.entry,selecting,grid,focused && !state.busy,Modifier.weight(1f),{ entry ->
-        if (ownsWindow() && inFolder()) {
-            if (selecting) marked = if (marked == entry) null else entry
-            else if (entry.kind == EntryKind.DIRECTORY) browse(childPath(folder.path,entry.name))
-            else see(entry)
-        }
-    },{ entry ->
-        if (ownsWindow() && inFolder() && entry in folder.entries) {
-            selecting = true
-            marked = entry
-        }
-    },::see)
+    FileExplorerEntries(rows,marks.names(folder,ticket),count != null,grid,focused && !state.busy,
+        canSelect(),Modifier.weight(1f),{ entry ->
+            if (state.tab == 0 && ownsWindow() && inFolder()) {
+                if (marks.active(folder,ticket)) {
+                    if (canSelect() && entry in rows) marks.toggle(entry)
+                } else if (entry.kind == EntryKind.DIRECTORY) browse(childPath(folder.path,entry.name))
+                else see(entry)
+            }
+        },{ entry ->
+            if (canSelect() && entry in rows) marks.start(folder,ticket,entry)
+        },::see)
 }
 
 @Composable

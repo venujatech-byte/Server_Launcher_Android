@@ -169,8 +169,8 @@ internal fun FileExplorerToolbar(can: (ExplorerAction) -> Boolean,activate: (Exp
 
 @Composable
 internal fun FileExplorerFilters(
-    sort: ExplorerSort, ascending: Boolean, hidden: Boolean, grid: Boolean, selecting: Boolean, enabled: Boolean,
-    sortBy: (ExplorerSort) -> Unit, reverse: () -> Unit, showHidden: () -> Unit, changeView: () -> Unit, select: () -> Unit,
+    sort: ExplorerSort, ascending: Boolean, hidden: Boolean, grid: Boolean, count: Int?, enabled: Boolean,
+    sortBy: (ExplorerSort) -> Unit, reverse: () -> Unit, showHidden: () -> Unit, changeView: () -> Unit, select: (() -> Unit)?,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val open = expanded && enabled
@@ -203,24 +203,30 @@ internal fun FileExplorerFilters(
                 Glyph(R.drawable.ic_x,Dim,18,s(R.string.explorer_close_sort))
             }
         } else {
-            Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment = Alignment.CenterVertically) {
-                TextButton({ expanded = true },enabled = enabled,contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text(s(if (ascending) R.string.explorer_ascending else R.string.explorer_descending,s(sort.label)),
-                        style = Body,color = Ink)
-                    Spacer(Modifier.width(3.dp))
-                    Glyph(R.drawable.ic_chevron_down,Dim,14)
-                }
-                TextButton(showHidden,enabled = enabled,contentPadding = PaddingValues(horizontal = 6.dp)) {
-                    Glyph(if (hidden) R.drawable.ic_files_visible else R.drawable.ic_files_hidden,Dim,18)
-                    Spacer(Modifier.width(5.dp))
-                    Text(s(if (hidden) R.string.explorer_hidden_on else R.string.explorer_hidden_off),style = Body,color = Ink)
+            Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment = Alignment.CenterVertically) {
+                    TextButton({ expanded = true },enabled = enabled,contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Text(s(if (ascending) R.string.explorer_ascending else R.string.explorer_descending,s(sort.label)),
+                            style = Body,color = Ink)
+                        Spacer(Modifier.width(3.dp))
+                        Glyph(R.drawable.ic_chevron_down,Dim,14)
+                    }
+                    TextButton(showHidden,enabled = enabled,contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        Glyph(if (hidden) R.drawable.ic_files_visible else R.drawable.ic_files_hidden,Dim,18)
+                        Spacer(Modifier.width(5.dp))
+                        Text(s(if (hidden) R.string.explorer_hidden_on else R.string.explorer_hidden_off),style = Body,color = Ink)
+                    }
                 }
                 IconButton(changeView,enabled = enabled) {
                     Glyph(if (grid) R.drawable.ic_list else R.drawable.ic_layout_grid,Dim,18,
                         s(if (grid) R.string.explorer_list else R.string.explorer_grid))
                 }
-                TextButton(select,enabled = enabled,contentPadding = PaddingValues(horizontal = 6.dp)) {
-                    Text(s(if (selecting) R.string.explorer_done else R.string.explorer_select),style = Body,color = Cyan)
+                TextButton({ select?.invoke() },enabled = enabled && select != null,
+                    contentPadding = PaddingValues(horizontal = 6.dp)) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (count != null) Text(s(R.string.explorer_selected_count,count),style = Small,color = Muted)
+                        Text(s(if (count != null) R.string.explorer_done else R.string.explorer_select),style = Body,color = Cyan)
+                    }
                 }
             }
         }
@@ -262,8 +268,8 @@ private fun fileCaption(entry: RemoteEntry): String = when (entry.kind) {
 }
 
 @Composable
-internal fun FileExplorerEntries(entries: List<RemoteEntry>,marked: RemoteEntry?,selecting: Boolean,grid: Boolean,enabled: Boolean,
-                                 modifier: Modifier, open: (RemoteEntry) -> Unit, select: (RemoteEntry) -> Unit,
+internal fun FileExplorerEntries(entries: List<RemoteEntry>,marked: Set<String>,selecting: Boolean,grid: Boolean,enabled: Boolean,
+                                 canSelect: Boolean, modifier: Modifier, open: (RemoteEntry) -> Unit, select: (RemoteEntry) -> Unit,
                                  details: (RemoteEntry) -> Unit) {
     val selectLabel = s(R.string.explorer_long_press_select)
     if (entries.isEmpty()) {
@@ -273,14 +279,16 @@ internal fun FileExplorerEntries(entries: List<RemoteEntry>,marked: RemoteEntry?
             horizontalArrangement = Arrangement.spacedBy(6.dp),verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(entries,key = { it.name }) { entry ->
                 val (icon,tone) = remember(entry) { explorerArt(entry) }
+                val checked = selecting && entry.name in marked
                 Card(Modifier.combinedClickable(enabled = enabled,role = Role.Button,
-                    onLongClickLabel = selectLabel,onLongClick = { select(entry) },onClick = { open(entry) })
-                    .then(if (selecting) Modifier.semantics { selected = marked == entry } else Modifier),
-                    color = if (marked == entry) Secondary else SurfaceColor,radius = 16) {
+                    onLongClickLabel = selectLabel,onLongClick = if (canSelect) ({ select(entry) }) else null,
+                    onClick = { open(entry) })
+                    .then(if (selecting) Modifier.semantics { selected = checked } else Modifier),
+                    color = if (checked) Secondary else SurfaceColor,radius = 16) {
                     Row(Modifier.fillMaxWidth().padding(start = 12.dp),verticalAlignment = Alignment.CenterVertically) {
                         Glyph(icon,tone.fg,23)
                         Spacer(Modifier.weight(1f))
-                        FileEntryMenu(entry,enabled,details)
+                        FileEntryTrailing(entry,enabled,selecting,checked,details)
                     }
                     Text(readableOutput(entry.name),Modifier.padding(horizontal = 12.dp),style = Label,color = Ink,
                         maxLines = 1,overflow = TextOverflow.Ellipsis)
@@ -293,10 +301,12 @@ internal fun FileExplorerEntries(entries: List<RemoteEntry>,marked: RemoteEntry?
         LazyColumn(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))) {
             itemsIndexed(entries,key = { _,entry -> entry.name }) { index,entry ->
                 val (icon,tone) = remember(entry) { explorerArt(entry) }
-                Column(Modifier.fillMaxWidth().background(if (marked == entry) Secondary else SurfaceColor)) {
+                val checked = selecting && entry.name in marked
+                Column(Modifier.fillMaxWidth().background(if (checked) Secondary else SurfaceColor)) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).combinedClickable(enabled = enabled,role = Role.Button,
-                        onLongClickLabel = selectLabel,onLongClick = { select(entry) },onClick = { open(entry) })
-                        .then(if (selecting) Modifier.semantics { selected = marked == entry } else Modifier)
+                        onLongClickLabel = selectLabel,onLongClick = if (canSelect) ({ select(entry) }) else null,
+                        onClick = { open(entry) })
+                        .then(if (selecting) Modifier.semantics { selected = checked } else Modifier)
                         .padding(start = 14.dp),horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Glyph(icon,tone.fg,24)
@@ -304,7 +314,7 @@ internal fun FileExplorerEntries(entries: List<RemoteEntry>,marked: RemoteEntry?
                             Text(readableOutput(entry.name),style = Label,color = Ink,maxLines = 1,overflow = TextOverflow.Ellipsis)
                             Text(fileCaption(entry),style = Body,color = Muted,maxLines = 1,overflow = TextOverflow.Ellipsis)
                         }
-                        FileEntryMenu(entry,enabled,details)
+                        FileEntryTrailing(entry,enabled,selecting,checked,details)
                     }
                     if (index < entries.lastIndex) Spacer(Modifier.fillMaxWidth().padding(horizontal = 12.dp)
                         .height(1.dp).background(DividerColor.copy(alpha = .55f)))
@@ -312,6 +322,14 @@ internal fun FileExplorerEntries(entries: List<RemoteEntry>,marked: RemoteEntry?
             }
         }
     }
+}
+
+@Composable
+private fun FileEntryTrailing(entry: RemoteEntry,enabled: Boolean,selecting: Boolean,checked: Boolean,
+                              details: (RemoteEntry) -> Unit) {
+    if (selecting) Box(Modifier.size(48.dp),contentAlignment = Alignment.Center) {
+        if (checked) Glyph(R.drawable.ic_circle_check,Blue,20)
+    } else FileEntryMenu(entry,enabled,details)
 }
 
 @Composable

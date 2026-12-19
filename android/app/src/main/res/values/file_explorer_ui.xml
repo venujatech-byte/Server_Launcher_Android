@@ -29,6 +29,7 @@
     <string name="explorer_select">Select</string>
     <string name="explorer_long_press_select">Select this item</string>
     <string name="explorer_done">Done</string>
+    <string name="explorer_selected_count">%1$d selected</string>
     <string name="explorer_home">Home</string>
     <string name="explorer_parent_hint">Go up to parent folder</string>
     <string name="explorer_copied_hint">Copy staged. Open a destination folder, then tap Paste to review.</string>
