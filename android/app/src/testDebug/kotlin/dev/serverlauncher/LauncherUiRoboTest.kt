@@ -86,9 +86,16 @@ class LauncherUiRoboTest {
         host.setContent { Fixtures(Page.Servers) }
         expect("Storefront")
         expect("Listening · 2")
+        expect("No listener · 1")
+        ui.onNodeWithContentDescription("Find a server, group, port or path").performTextReplacement("3030")
+        expect("Inventory")
+        ui.onNodeWithText("Storefront").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Clear search").performClick()
         press("Storefront")
         expect("Overview")
-        expect("Listening")
+        expect("Configured port")
+        expect("5173")
+        ui.onNodeWithText("CPU time · total").assertDoesNotExist()
         press("Actions")
         expect("Commands")
     }

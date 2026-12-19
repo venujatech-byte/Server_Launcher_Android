@@ -1,0 +1,9 @@
+<resources>
+    <string name="project_directory_no_listener_count">No listener · %1$d</string>
+    <string name="project_directory_workspace_tools">Workspace tools</string>
+    <string name="project_directory_commands_hint">Open saved commands to review them</string>
+    <string name="project_directory_http_hint">Open the HTTP request editor</string>
+    <string name="project_overview_configured_port">Configured port</string>
+    <string name="project_overview_folder">Project folder</string>
+    <string name="project_overview_active_since">Active since %1$s</string>
+</resources>

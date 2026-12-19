@@ -1,14 +1,16 @@
 package dev.serverlauncher.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource as s
 import androidx.compose.ui.unit.dp
 import dev.serverlauncher.R
@@ -78,11 +80,13 @@ fun Servers(a: Actions, name: String, project: String? = null, samples: Samples?
     val matches = remember(servers, groups, query) {
         servers.filter { portMatches(it.port.toInt(), query, it.name, it.cwd, it.command, groups?.get(it.port).orEmpty()) }
     }
-    val open = matches.count { snapshot.ports.portState(it.port.toInt()) == PortState.Listening }
-    val quiet = matches.count { snapshot.ports.portState(it.port.toInt()) == PortState.Quiet }
-    val visible = matches.filter { serverRow ->
-        val status = snapshot.ports.portState(serverRow.port.toInt())
-        filter == 0 || filter == 1 && status == PortState.Listening || filter == 2 && status == PortState.Quiet
+    val ports = snapshot.ports
+    val listening = remember(matches,ports) { ports?.let { found -> matches.count { it.port.toInt() in found } } }
+    val visible = remember(matches,ports,filter) {
+        if (filter == 0) matches else matches.filter { serverRow ->
+            val status = ports.portState(serverRow.port.toInt())
+            if (filter == 1) status == PortState.Listening else status == PortState.Quiet
+        }
     }
     val sections = remember(visible, groups) { visible.groupBy { groups?.get(it.port) } }
     val create = { selected = null; editing = true }
@@ -92,13 +96,17 @@ fun Servers(a: Actions, name: String, project: String? = null, samples: Samples?
         } },
         actions = { BottomActions(s(R.string.add_server), create, icon = R.drawable.ic_plus,
             enabled = servers.size < 64) }, scroll = false) {
-        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (servers.isNotEmpty()) item {
-                ProjectSearch(query, s(R.string.project_search)) { query = it }
-                Spacer(Modifier.height(14.dp))
-                SegmentedTabs(listOf(s(R.string.project_all, matches.size), s(R.string.project_open_count, open),
-                    s(R.string.project_quiet_count, quiet)), filter) { filter = it }
-            }
+        if (servers.isNotEmpty()) {
+            ProjectSearch(query,s(R.string.project_search)) { query = it }
+            Spacer(Modifier.height(10.dp))
+            SegmentedTabs(listOf(s(R.string.project_all,matches.size),
+                if (listening == null) s(R.string.project_listening) else s(R.string.project_open_count,listening),
+                if (listening == null) s(R.string.project_quiet)
+                else s(R.string.project_directory_no_listener_count,matches.size - listening)),
+                filter) { filter = it }
+            Spacer(Modifier.height(10.dp))
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
             if (servers.size >= 64) item { WorkspaceNotice(s(R.string.servers), s(R.string.project_limit)) }
             if (groups == null) item {
                 WorkspaceNotice(s(R.string.project_options), s(R.string.project_groups_unavailable), true)
@@ -113,13 +121,30 @@ fun Servers(a: Actions, name: String, project: String? = null, samples: Samples?
                     WorkspaceNotice(s(R.string.project_no_match), s(R.string.project_try_filter))
                 }
                 else -> {
-                    item { Text(s(R.string.project_count, visible.size), style = Section, color = Ink) }
-                    for ((name, rows) in sections) {
-                        if (!groups.isNullOrEmpty()) item { SectionHeader(name ?: s(R.string.project_ungrouped)) }
-                        items(rows, key = { it.port.toInt() }) { row ->
-                            Card(radius = 18) { ProjectRow(row, snapshot) { selected = row.port.toInt() } }
+                    for ((group,rows) in sections) {
+                        item {
+                            SectionHeader(group ?: if (groups.isNullOrEmpty()) s(R.string.project_count,rows.size)
+                                else s(R.string.project_ungrouped))
                         }
+                        itemsIndexed(rows,key = { _,row -> row.port.toInt() }) { index,row ->
+                            val top = if (index == 0) 18.dp else 0.dp
+                            val bottom = if (index == rows.lastIndex) 18.dp else 0.dp
+                            val shape = RoundedCornerShape(topStart = top,topEnd = top,bottomStart = bottom,bottomEnd = bottom)
+                            Box(Modifier.fillMaxWidth().clip(shape).background(SurfaceColor)) {
+                                ProjectRow(row,snapshot) { selected = row.port.toInt() }
+                            }
+                        }
+                        item { Spacer(Modifier.height(8.dp)) }
                     }
+                }
+            }
+            if (servers.isNotEmpty() && query.isBlank() && filter == 0) item {
+                SectionHeader(s(R.string.project_directory_workspace_tools))
+                Rows {
+                    ListRow(R.drawable.ic_list_tree,s(R.string.console_commands),s(R.string.project_directory_commands_hint),
+                        Tone.Info,{ a.go(Page.Commands) })
+                    if (!a.deviceWorkspace) ListRow(R.drawable.ic_activity,s(R.string.http),
+                        s(R.string.project_directory_http_hint),Tone.Aqua,{ a.go(Page.Http) })
                 }
             }
         }
