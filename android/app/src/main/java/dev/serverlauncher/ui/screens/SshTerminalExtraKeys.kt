@@ -32,13 +32,20 @@ internal class TerminalModifiers {
 
     fun clear() { ctrl = false; alt = false }
 
-    fun consume(letter: Char, send: (Char,Boolean,Boolean) -> Boolean): Boolean? {
+    fun consume(letter: Char, send: (Char,Boolean,Boolean) -> Boolean): Boolean? =
+        consume { control, alternate ->
+            (letter in 'A'..'Z' || letter in 'a'..'z') && send(letter, control, alternate)
+        }
+
+    fun horizontal(right: Boolean, send: (Boolean,Boolean,Boolean) -> Boolean): Boolean? =
+        consume { control, alternate -> control != alternate && send(right, control, alternate) }
+
+    private fun consume(send: (Boolean,Boolean) -> Boolean): Boolean? {
         if (!armed) return null
         val control = ctrl
         val alternate = alt
         clear()
-        if (letter !in 'A'..'Z' && letter !in 'a'..'z') return false
-        return send(letter,control,alternate)
+        return send(control, alternate)
     }
 }
 
@@ -47,7 +54,7 @@ private val terminalLetters = ('A'..'Z').toList()
 @Composable
 internal fun TerminalExtraKeys(
     enabled: Boolean, modifiers: TerminalModifiers, key: (TerminalKey) -> Unit,
-    literal: (String) -> Unit, canArm: () -> Boolean, letter: (Char) -> Unit,
+    literal: (String) -> Unit, canArm: () -> Boolean, letter: (Char) -> Unit, arrow: (Boolean) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth().background(SurfaceColor)) {
         val cell = Modifier.width(maxOf(48.dp,maxWidth / 7f))
@@ -74,6 +81,20 @@ internal fun TerminalExtraKeys(
                 leading()
                 // Replace the remaining keys in this row rather than shrinking the terminal viewport.
                 LazyRow(Modifier.weight(1f)) {
+                    if (modifiers.ctrl != modifiers.alt) {
+                        item(key = "modified-left") {
+                            TerminalKeyButton("←", enabled, Modifier.width(48.dp),
+                                s(R.string.terminal_modified_arrow,
+                                    s(if (modifiers.ctrl) R.string.terminal_ctrl else R.string.terminal_alt),
+                                    s(R.string.terminal_left))) { arrow(false) }
+                        }
+                        item(key = "modified-right") {
+                            TerminalKeyButton("→", enabled, Modifier.width(48.dp),
+                                s(R.string.terminal_modified_arrow,
+                                    s(if (modifiers.ctrl) R.string.terminal_ctrl else R.string.terminal_alt),
+                                    s(R.string.terminal_right))) { arrow(true) }
+                        }
+                    }
                     items(terminalLetters,key = { it.code }) { value ->
                         TerminalKeyButton(value.toString(),enabled,Modifier.width(48.dp),
                             s(R.string.terminal_modified_letter,value.toString())) { letter(value.lowercaseChar()) }

@@ -416,14 +416,21 @@ async fn only_named_pty_keys_send_exact_ordered_control_bytes() {
         banner(&terminal).await;
 
         // Text does not gain an arbitrary escape-sequence escape hatch.
-        for raw in [b"\x1b[A".as_slice(), b"\t", b"\x1b", b"\x7f"] {
+        for raw in [
+            b"\x1b[A".as_slice(),
+            b"\t",
+            b"\x1b",
+            b"\x7f",
+            b"\x1b[1;5D",
+            b"\x1b[1;3C",
+        ] {
             assert!(matches!(
                 terminal.clone().send_text(raw.to_vec()).await,
                 Err(Failed)
             ));
         }
 
-        let keys: [(TerminalKey, &[u8]); 14] = [
+        let keys: [(TerminalKey, &[u8]); 18] = [
             (TerminalKey::Enter, b"\r"),
             (TerminalKey::Erase, b"\x7f"),
             (TerminalKey::Interrupt, b"\x03"),
@@ -438,6 +445,10 @@ async fn only_named_pty_keys_send_exact_ordered_control_bytes() {
             (TerminalKey::End, b"\x1b[F"),
             (TerminalKey::PageUp, b"\x1b[5~"),
             (TerminalKey::PageDown, b"\x1b[6~"),
+            (TerminalKey::CtrlLeft, b"\x1b[1;5D"),
+            (TerminalKey::CtrlRight, b"\x1b[1;5C"),
+            (TerminalKey::AltLeft, b"\x1b[1;3D"),
+            (TerminalKey::AltRight, b"\x1b[1;3C"),
         ];
         for (key, expected) in keys {
             terminal.clone().press(key).await.unwrap();

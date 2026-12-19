@@ -73,7 +73,12 @@ internal fun TerminalInput(run: SshTerminalRun, focused: Boolean, editor: Termin
         modifiers.clear()
         editor.notice = if (editor.view?.accessoryLiteral(value) == true) 0 else R.string.terminal_literal_pending
     },canArm = { focused && run.acceptsInput() && editor.view?.canSwitchTab() != false },
-        letter = { editor.view?.modifiedLetter?.invoke(it) })
+        letter = { editor.view?.modifiedLetter?.invoke(it) }, arrow = { right ->
+            val result = modifiers.horizontal(right) { value, ctrl, alt ->
+                editor.view?.accessoryModifiedHorizontal(value, ctrl, alt) == true
+            }
+            if (result != null) editor.notice = if (result) 0 else R.string.terminal_hardware_edit_pending
+        })
     if (editor.notice != 0) Text(s(editor.notice),color = Orange,style = Small)
 }
 

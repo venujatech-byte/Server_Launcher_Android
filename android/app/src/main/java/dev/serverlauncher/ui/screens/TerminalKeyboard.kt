@@ -24,6 +24,7 @@ internal class TerminalKeyboard(context: Context) : View(context) {
     var clearModifiers: () -> Unit = {}
     var entryResolved: () -> Unit = {}
     private var heldChordKey = KeyEvent.KEYCODE_UNKNOWN
+    private val horizontalHold = TerminalHorizontalHold()
     private var connection: Editor? = null
     private var accent = 0
     private var interrupted = false
@@ -62,6 +63,12 @@ internal class TerminalKeyboard(context: Context) : View(context) {
     fun accessoryLiteral(value: String): Boolean =
         (value == "/" || value == "-") && canUseKeys() && canSwitchTab() && textIn(value)
 
+    fun accessoryModifiedHorizontal(right: Boolean, ctrl: Boolean, alt: Boolean): Boolean {
+        val key = terminalHorizontalShortcut(right, ctrl, alt, leftAltOnly = alt, shift = false, command = false)
+            ?: return false
+        return canUseKeys() && canSwitchTab() && keyIn(key)
+    }
+
     /** Switching must not discard one half of a not-yet-submitted remote line. */
     fun canSwitchTab() = !interrupted && accent == 0 && connection?.draft?.unresolved != true
 
@@ -96,6 +103,7 @@ internal class TerminalKeyboard(context: Context) : View(context) {
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         if (!hasWindowFocus) {
+            horizontalHold.clear()
             clearModifiers()
             retireEditor()
         }
@@ -104,6 +112,7 @@ internal class TerminalKeyboard(context: Context) : View(context) {
 
     override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
         if (!focused) {
+            horizontalHold.clear()
             clearModifiers()
             retireEditor()
         }
@@ -111,6 +120,7 @@ internal class TerminalKeyboard(context: Context) : View(context) {
     }
 
     override fun onDetachedFromWindow() {
+        horizontalHold.clear()
         clearModifiers()
         retireEditor()
         ready = { false }
@@ -155,6 +165,38 @@ internal class TerminalKeyboard(context: Context) : View(context) {
         }
         val physical = direct && event.isFromSource(InputDevice.SOURCE_KEYBOARD) &&
             event.deviceId != KeyCharacterMap.VIRTUAL_KEYBOARD && event.flags and KeyEvent.FLAG_SOFT_KEYBOARD == 0
+        val right = when (code) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> false
+            KeyEvent.KEYCODE_DPAD_RIGHT -> true
+            else -> null
+        }
+        if (right != null) {
+            if (physical && event.action == KeyEvent.ACTION_UP) {
+                horizontalHold.up(right)
+                return true
+            }
+            if (physical && event.action == KeyEvent.ACTION_DOWN) {
+                val repeated = event.repeatCount != 0
+                val plain = horizontalHold.plainDown(right, repeated, ctrl || alt || command)
+                if (!plain) {
+                    if (!repeated) {
+                        clearModifiers()
+                        val leftAltOnly = meta and KeyEvent.META_ALT_LEFT_ON != 0 &&
+                            meta and KeyEvent.META_ALT_RIGHT_ON == 0
+                        val shortcut = terminalHorizontalShortcut(right, ctrl, alt, leftAltOnly, shift, command)
+                        if (shortcut != null) {
+                            if (canSwitchTab()) keyIn(shortcut) else hardwareEditPending()
+                        }
+                    }
+                    return true
+                }
+            } else if (ctrl || alt || command) {
+                // A synthetic IME chord or AltGr isn't a trusted physical shortcut,
+                // and substituting an unmodified arrow would move the wrong amount.
+                if (event.action == KeyEvent.ACTION_DOWN) clearModifiers()
+                return true
+            }
+        }
         if (physical && heldChordKey != KeyEvent.KEYCODE_UNKNOWN && code == heldChordKey) {
             if (event.action == KeyEvent.ACTION_UP) heldChordKey = KeyEvent.KEYCODE_UNKNOWN
             return true
