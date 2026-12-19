@@ -8,28 +8,97 @@ use std::{collections::BTreeSet, sync::Arc};
 const SCRIPT: &str = include_str!("main_file.py");
 const MAX_BYTES: usize = 16 * 1024;
 
-fn command(unit: &str, path: &str) -> Option<String> {
-    let base = unit.strip_suffix(".service")?;
-    if unit.len() > 255
-        || !base
-            .as_bytes()
-            .first()
-            .is_some_and(u8::is_ascii_alphanumeric)
-        || !base
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
-        || !["/usr/lib/systemd/system/", "/lib/systemd/system/"]
-            .iter()
-            .any(|prefix| path.strip_prefix(prefix) == Some(unit))
-    {
-        return None;
-    }
-    Some(format!(
+fn ordinary_unit(unit: &str) -> bool {
+    unit.len() <= 255
+        && unit.strip_suffix(".service").is_some_and(|base| {
+            base.as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_alphanumeric)
+                && base
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+        })
+}
+
+fn python_command(unit: &str, path: &str) -> String {
+    format!(
         "exec /usr/bin/python3 -I -S -c {} {} {}",
         literal(SCRIPT),
         literal(unit),
         literal(path)
-    ))
+    )
+}
+
+fn command(unit: &str, path: &str) -> Option<String> {
+    (ordinary_unit(unit)
+        && ["/usr/lib/systemd/system/", "/lib/systemd/system/"]
+            .iter()
+            .any(|prefix| path.strip_prefix(prefix) == Some(unit)))
+    .then(|| python_command(unit, path))
+}
+
+fn drop_in_allowed(unit: &str, path: &str) -> bool {
+    ordinary_unit(unit)
+        && path.rsplit_once('/').is_some_and(|(parent, name)| {
+            let expected = format!("{unit}.d");
+            let root = [
+                "/etc/systemd/system/",
+                "/usr/lib/systemd/system/",
+                "/lib/systemd/system/",
+            ];
+            root.iter()
+                .any(|prefix| parent.strip_prefix(prefix) == Some(expected.as_str()))
+                && name.len() <= 255
+                && name.strip_suffix(".conf").is_some_and(|base| {
+                    base.as_bytes()
+                        .first()
+                        .is_some_and(u8::is_ascii_alphanumeric)
+                        && base
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+                })
+        })
+}
+
+#[derive(Debug, PartialEq, Eq, uniffi::Record)]
+pub struct UnitDropInPaths {
+    pub paths: Vec<String>,
+    pub partial: bool,
+}
+
+fn parse_drop_ins(raw: &str, unit: &str) -> Result<UnitDropInPaths, RemoteError> {
+    use RemoteError::Failed;
+    if raw.len() > MAX_BYTES {
+        return Err(Failed);
+    }
+    let mut lines = raw.strip_suffix('\n').ok_or(Failed)?.split('\n');
+    let partial = match lines.next() {
+        Some("unit-drop-ins/1 0") => false,
+        Some("unit-drop-ins/1 1") => true,
+        _ => return Err(Failed),
+    };
+    let mut paths = Vec::new();
+    let mut seen = BTreeSet::new();
+    for path in lines {
+        if paths.len() >= 24 || !drop_in_allowed(unit, path) || !seen.insert(path) {
+            return Err(Failed);
+        }
+        paths.push(path.to_owned());
+    }
+    Ok(UnitDropInPaths { paths, partial })
+}
+
+impl Session {
+    async fn read_scoped_unit_text(self: Arc<Self>, query: String) -> Result<String, RemoteError> {
+        let result = self.clone().read_streams(query).await?;
+        if !self.connected() {
+            return Err(RemoteError::Offline);
+        }
+        if result.truncated || !result.stderr.is_empty() || result.stdout.len() > MAX_BYTES {
+            return Err(RemoteError::Failed);
+        }
+        Ok(result.stdout)
+    }
 }
 
 /// A bounded list of names in the checked directory. The main file is always first.
@@ -91,14 +160,32 @@ impl Session {
         path: String,
     ) -> Result<String, RemoteError> {
         let query = command(&unit, &path).ok_or(RemoteError::Failed)?;
-        let result = self.clone().read_streams(query).await?;
-        if !self.connected() {
-            return Err(RemoteError::Offline);
-        }
-        if result.truncated || !result.stderr.is_empty() || result.stdout.len() > MAX_BYTES {
+        self.read_scoped_unit_text(query).await
+    }
+
+    /// Lists only supported paths reported by the selected loaded system unit.
+    pub async fn unit_drop_in_paths(
+        self: Arc<Self>,
+        unit: String,
+    ) -> Result<UnitDropInPaths, RemoteError> {
+        if !ordinary_unit(&unit) {
             return Err(RemoteError::Failed);
         }
-        Ok(result.stdout)
+        let query = python_command(&unit, "") + " list-drop-ins";
+        parse_drop_ins(&self.read_scoped_unit_text(query).await?, &unit)
+    }
+
+    /// Revalidates the exact typed drop-in selection around a bounded no-follow read.
+    pub async fn unit_drop_in_file(
+        self: Arc<Self>,
+        unit: String,
+        path: String,
+    ) -> Result<String, RemoteError> {
+        if !drop_in_allowed(&unit, &path) {
+            return Err(RemoteError::Failed);
+        }
+        self.read_scoped_unit_text(python_command(&unit, &path) + " read-drop-in")
+            .await
     }
 
     /// Does not use SFTP REALPATH or list any directory other than this checked system unit parent.
@@ -122,7 +209,33 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
-    use super::{command, parse_folder};
+    use super::{command, drop_in_allowed, parse_drop_ins, parse_folder};
+
+    #[test]
+    fn drop_in_paths_are_exact_direct_conf_files_for_one_unit() {
+        let unit = "nginx.service";
+        let path = "/etc/systemd/system/nginx.service.d/override.conf";
+        let other = "/usr/lib/systemd/system/nginx.service.d/01-stock.conf";
+        assert!(drop_in_allowed(unit, path));
+        assert_eq!(
+            parse_drop_ins(&format!("unit-drop-ins/1 1\n{path}\n{other}\n"), unit)
+                .unwrap()
+                .paths,
+            [path, other]
+        );
+        assert!(parse_drop_ins(&format!("unit-drop-ins/1 0\n{path}\n{path}\n"), unit).is_err());
+        for rejected in [
+            "/etc/systemd/system/service.d/override.conf",
+            "/etc/systemd/system/other.service.d/override.conf",
+            "/etc/systemd/system/nginx.service.d/sub/override.conf",
+            "/etc/systemd/system/nginx.service.d/.hidden.conf",
+            "/etc/systemd/system/nginx.service.d/override.txt",
+            "/run/systemd/system/nginx.service.d/override.conf",
+        ] {
+            assert!(!drop_in_allowed(unit, rejected));
+            assert!(parse_drop_ins(&format!("unit-drop-ins/1 0\n{rejected}\n"), unit).is_err());
+        }
+    }
 
     #[test]
     fn folder_response_contains_only_unique_safe_names_with_selected_file_first() {

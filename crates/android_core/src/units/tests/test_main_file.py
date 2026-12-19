@@ -1,5 +1,6 @@
 """Synthetic file-only tests; never query or open a real systemd unit."""
 import importlib.util
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -118,6 +119,103 @@ class MainFileTests(unittest.TestCase):
             valid[:-1],
         ]:
             self.assertFalse(reader.matches_loaded_unit(raw, "demo.service", path))
+
+
+class DropInTests(unittest.TestCase):
+    unit = "demo.service"
+    path = "/etc/systemd/system/demo.service.d/override.conf"
+    object_path = "/org/freedesktop/systemd1/unit/demo_2eservice"
+
+    @staticmethod
+    def record(kind, data):
+        return json.dumps({"type": kind, "data": data}).encode() + b"\n"
+
+    def fixture(self, paths, *, unit=None, state="loaded", transient=False):
+        def call(args):
+            if args[0] == "call":
+                self.assertEqual(args[-3:], ["GetUnit", "s", self.unit])
+                return self.record("o", [self.object_path])
+            self.assertEqual(args, [
+                "get-property", reader.BUS_MANAGER, self.object_path, reader.BUS_MANAGER + ".Unit",
+                "Id", "LoadState", "Transient", "DropInPaths",
+            ])
+            return (
+                self.record("s", unit or self.unit) + self.record("s", state)
+                + self.record("b", transient) + self.record("as", paths)
+            )
+        return call
+
+    def create_file(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        root = Path(work.name)
+        real = root / self.path[1:]
+        real.parent.mkdir(parents=True)
+        real.write_bytes(b"[Service]\nEnvironment=SYNTHETIC=fixture\n")
+        self.assertTrue(reader.protected(real.stat(), os.getuid()))
+        return root, real
+
+    def test_typed_listing_includes_only_direct_supported_choices(self):
+        outside = "/etc/systemd/system/service.d/shared.conf"
+        another = "/usr/lib/systemd/system/demo.service.d/10-stock.conf"
+        raw = reader.listed_drop_ins(self.unit, self.fixture([outside, self.path, another]))
+        self.assertEqual(raw.decode().splitlines(), ["unit-drop-ins/1 1", self.path, another])
+        self.assertEqual(reader.listed_drop_ins(self.unit, self.fixture([])), b"unit-drop-ins/1 0\n")
+
+    def test_no_ambiguous_whitespace_or_substring_membership(self):
+        root, _ = self.create_file()
+        unsafe = "/etc/systemd/system/demo.service.d/leading-name.conf " + self.path
+        with self.assertRaises(ValueError):
+            reader.read_reported_drop_in(self.unit, self.path, root, os.getuid(), self.fixture([unsafe]))
+        split = reader.listed_drop_ins(self.unit, self.fixture([unsafe]))
+        self.assertEqual(split, b"unit-drop-ins/1 1\n")
+
+    def test_match_must_be_a_loaded_nontransient_canonical_unit_and_unique_array(self):
+        for bad in [
+            self.fixture([self.path], unit="alias.service"),
+            self.fixture([self.path], transient=True),
+            self.fixture([self.path], state="not-found"),
+            self.fixture([self.path, self.path]),
+            self.fixture(self.path),
+            self.fixture([3]),
+        ]:
+            with self.assertRaises(ValueError):
+                reader.observed_drop_ins(self.unit, bad)
+        for raw in [b'{"type":"as","type":"as","data":[]}\n', b'[]', b'x' * (reader.MAX_BYTES + 1)]:
+            with self.assertRaises(ValueError):
+                reader.bus_records(raw, ("as",))
+
+    def test_typed_json_replies_are_framed_without_splitting_paths_on_whitespace(self):
+        path = self.path + " with words"
+        first = self.record("s", self.unit).rstrip()
+        second = self.record("as", [path]).rstrip()
+        self.assertEqual(reader.bus_records(first + second, ("s", "as")), [self.unit, [path]])
+        self.assertEqual(reader.bus_records(first + b"\n" + second, ("s", "as")), [self.unit, [path]])
+        with self.assertRaises(ValueError):
+            reader.bus_records(first + second + first, ("s", "as"))
+
+    def test_exact_reported_regular_drop_in_reads_and_checks_twice(self):
+        root, real = self.create_file()
+        fixture = self.fixture([self.path])
+        seen = []
+        def call(args):
+            seen.append(args[0])
+            return fixture(args)
+        actual = reader.read_reported_drop_in(self.unit, self.path, root, os.getuid(), call)
+        self.assertEqual(actual, real.read_bytes())
+        self.assertEqual(seen, ["call", "get-property", "call", "get-property"])
+
+    def test_removed_reported_path_or_symlink_never_returns_contents(self):
+        root, real = self.create_file()
+        first = self.fixture([self.path])
+        second = self.fixture([])
+        reads = iter((first, first, second, second))
+        with self.assertRaises(ValueError):
+            reader.read_reported_drop_in(self.unit, self.path, root, os.getuid(), lambda args: next(reads)(args))
+        real.rename(real.with_name("private.conf"))
+        real.symlink_to("private.conf")
+        with self.assertRaises(ValueError):
+            reader.read_reported_drop_in(self.unit, self.path, root, os.getuid(), first)
 
 
 if __name__ == "__main__":

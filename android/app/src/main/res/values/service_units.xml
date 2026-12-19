@@ -33,6 +33,15 @@
     <string name="service_fragment_path">Main unit file</string>
     <string name="service_source_path">Source file</string>
     <string name="service_drop_ins">Drop-ins</string>
+    <string name="service_drop_ins_check">Check reported drop-ins</string>
+    <string name="service_drop_in_preview">Drop-in preview</string>
+    <string name="service_drop_in_choices">Choose a supported file reported for this system unit.</string>
+    <string name="service_drop_in_read">Read selected drop-in</string>
+    <string name="service_drop_in_scope">Read-only. This file may contain secrets. The app doesn’t copy, save or edit this preview.</string>
+    <string name="service_drop_in_unsupported">Drop-in previews are limited to ordinary system units.</string>
+    <string name="service_drop_in_unavailable">Couldn’t verify or safely read this drop-in. Check the unit, permissions and system manager.</string>
+    <string name="service_drop_in_none">No supported drop-ins reported.</string>
+    <string name="service_drop_in_partial">Some reported files aren’t offered here. Only direct .conf files in this unit’s standard system drop-in directories are supported.</string>
     <string name="service_main_preview">Main unit preview</string>
     <string name="service_preview_open">Read main unit file</string>
     <string name="service_preview_copy">Review copying the main unit preview</string>
@@ -41,7 +50,7 @@
     <string name="service_preview_copy_failed">Couldn’t copy the unit preview</string>
     <string name="service_preview_hide">Hide preview</string>
     <string name="service_preview_scope">Read-only through your current SSH account. Contents may include secrets. They aren’t saved or copied automatically. Only the main system unit is read, not its drop-ins.</string>
-    <string name="service_preview_unsupported">Preview is limited to exact main unit files under the standard system directories. User units, custom paths, symlinks and drop-ins aren’t supported.</string>
+    <string name="service_preview_unsupported">Preview is limited to exact main unit files under the standard system directories. User units, custom main-file paths and symlinks aren’t supported.</string>
     <string name="service_preview_unavailable">Couldn’t safely read this file. Check its location or permissions. The preview also requires Python 3 on the host.</string>
     <string name="service_preview_empty">The unit file is empty.</string>
     <string name="service_folder_title">File location</string>

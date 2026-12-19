@@ -117,6 +117,7 @@ internal fun UnitDetail(a: Actions, target: String, user: Boolean, unit: String,
                                 filesVisit === visit && refresh == revision
                             UnitFiles(fields)
                             UnitMainFilePreview(a,user,unit,path,visit,revision,::currentFiles)
+                            UnitDropInFiles(a,user,unit,visit,revision,::currentFiles)
                             UnitContainingFolder(a,user,unit,path,visit,revision,::currentFiles)
                         }
                     }

@@ -17,6 +17,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.serverlauncher.R
+import dev.serverlauncher.data.VaultLease
 import dev.serverlauncher.data.readableOutput
 import dev.serverlauncher.ui.kit.Card
 import dev.serverlauncher.ui.kit.Glyph
@@ -25,40 +26,57 @@ import dev.serverlauncher.ui.nav.Actions
 import dev.serverlauncher.ui.theme.*
 import kotlinx.coroutines.*
 
-private val ordinaryService = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,246}\\.service")
+internal val ordinaryService = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,246}\\.service")
 
 internal fun mainUnitPreviewAllowed(user: Boolean, unit: String, path: String?) =
     !user && ordinaryService.matches(unit) &&
         (path == "/usr/lib/systemd/system/$unit" || path == "/lib/systemd/system/$unit")
 
-/** Explicit read only. The contents are scoped to this foreground Files visit and never saved. */
 @Composable
 internal fun UnitMainFilePreview(
     a: Actions, user: Boolean, unit: String, path: String?, visit: Any, revision: Int,
     currentScope: () -> Boolean,
+) = UnitFilePreview(a,user,unit,path,visit,revision,false,currentScope)
+
+internal fun dropInPreviewAllowed(user: Boolean, unit: String, path: String?) =
+    !user && ordinaryService.matches(unit) && path != null &&
+        Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,249}\\.conf").matches(path.substringAfterLast('/')) &&
+        listOf("/etc/systemd/system", "/usr/lib/systemd/system", "/lib/systemd/system").any {
+            path.substringBeforeLast('/') == "$it/$unit.d"
+        }
+
+/** Explicit read only. The contents are scoped to this foreground Files visit and never saved. */
+@Composable
+internal fun UnitFilePreview(
+    a: Actions, user: Boolean, unit: String, path: String?, visit: Any, revision: Int,
+    dropIn: Boolean, currentScope: () -> Boolean,
 ) {
     if (a.covered || a.preview || a.deviceWorkspace) return
+    val title = if (dropIn) R.string.service_drop_in_preview else R.string.service_main_preview
+    val supported = if (dropIn) dropInPreviewAllowed(user,unit,path) else mainUnitPreviewAllowed(user,unit,path)
     Spacer(Modifier.height(12.dp))
     Card {
         Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val owner = a.verifiedSession
-            if (owner == null || path == null || !mainUnitPreviewAllowed(user,unit,path)) {
-                Text(s(R.string.service_main_preview),style = Section,color = Ink)
+            if (owner == null || path == null || !supported) {
+                Text(s(title),style = Section,color = Ink)
                 Text(s(R.string.service_preview_unsupported),style = Body,color = Muted)
             } else {
                 val context = LocalContext.current
                 val view = LocalView.current
                 val lifecycle = LocalLifecycleOwner.current.lifecycle
+                val vault by VaultLease.owners.state.collectAsState()
+                val ticket = vault.id
                 val latest by rememberUpdatedState(a)
                 val stillCurrent by rememberUpdatedState(currentScope)
-                key(a.workspace,owner,unit,path,visit,revision,view,lifecycle) {
+                key(a.workspace,owner,unit,path,visit,revision,view,lifecycle,ticket,dropIn) {
                     val scope = rememberCoroutineScope()
                     var work by remember { mutableStateOf<Job?>(null) }
                     var content by remember { mutableStateOf<DisplayedUnitPreview?>(null) }
                     var copyReview by remember { mutableStateOf<UnitPreviewCopyReview?>(null) }
                     var failed by remember { mutableStateOf(false) }
                     fun allowed() = !latest.covered && !latest.preview && !latest.deviceWorkspace &&
-                        latest.workspace == a.workspace && latest.verifiedSession === owner &&
+                        latest.workspace == a.workspace && latest.verifiedSession === owner && VaultLease.current(ticket) &&
                         view.isAttachedToWindow && view.hasWindowFocus() &&
                         lifecycle.currentState == Lifecycle.State.RESUMED && stillCurrent()
                     fun clear() {
@@ -82,8 +100,8 @@ internal fun UnitMainFilePreview(
                     val shown = content
                     val review = copyReview
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(s(R.string.service_main_preview),Modifier.weight(1f),style = Section,color = Ink)
-                        if (shown != null && shown.text.isNotEmpty()) IconButton(
+                        Text(s(title),Modifier.weight(1f),style = Section,color = Ink)
+                        if (!dropIn && shown != null && shown.text.isNotEmpty()) IconButton(
                             enabled = review == null,
                             onClick = {
                                 if (allowed() && content === shown && copyReview == null) {
@@ -94,7 +112,8 @@ internal fun UnitMainFilePreview(
                             Glyph(R.drawable.ic_copy,description = s(R.string.service_preview_copy))
                         }
                     }
-                    Text(s(R.string.service_preview_scope),style = Body,color = Muted)
+                    if (dropIn) Text(path,style = Mono,color = Ink)
+                    Text(s(if (dropIn) R.string.service_drop_in_scope else R.string.service_preview_scope),style = Body,color = Muted)
                     if (review != null) {
                         Text(s(R.string.service_preview_copy_warning),style = Body,color = Muted)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -122,7 +141,7 @@ internal fun UnitMainFilePreview(
                                 val token = coroutineContext[Job]
                                 try {
                                     if (!allowed()) return@launch
-                                    val text = owner.unitMainFile(unit,path)
+                                    val text = if (dropIn) owner.unitDropInFile(unit,path) else owner.unitMainFile(unit,path)
                                     if (isActive && work === token && allowed()) {
                                         if (text.length <= 16384) content = DisplayedUnitPreview(readableOutput(text))
                                         else failed = true
@@ -139,11 +158,13 @@ internal fun UnitMainFilePreview(
                             next.start()
                         }
                     }) {
-                        Text(s(if (content == null) R.string.service_preview_open else R.string.service_preview_hide))
+                        Text(s(if (content != null) R.string.service_preview_hide
+                            else if (dropIn) R.string.service_drop_in_read else R.string.service_preview_open))
                     }
                     when {
                         work != null -> Text(s(R.string.service_loading),style = Body,color = Muted)
-                        failed -> Text(s(R.string.service_preview_unavailable),style = Body,color = Muted)
+                        failed -> Text(s(if (dropIn) R.string.service_drop_in_unavailable
+                            else R.string.service_preview_unavailable),style = Body,color = Muted)
                         else -> content?.let {
                             Text(it.text.ifEmpty { s(R.string.service_preview_empty) },style = Mono,color = Ink)
                         }
