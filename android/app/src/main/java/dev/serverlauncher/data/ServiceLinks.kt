@@ -6,33 +6,28 @@ private val relationship = setOf("Requires", "Wants", "RequiredBy", "WantedBy", 
     "After", "Conflicts", "PartOf", "BindsTo")
 private val unitLabel = Regex("[A-Za-z0-9_.:@\\\\-]{1,255}")
 private val stateLabel = Regex("[a-z][a-z0-9-]{0,47}")
-private val activeStates = setOf("active", "reloading", "inactive", "failed", "activating",
-    "deactivating", "maintenance", "refreshing")
-
 internal data class UnitLink(val kind: String, val name: String)
 internal data class UnitLinksSnapshot(val canonical: Boolean, val links: List<UnitLink>)
-internal data class LinkedServiceState(val active: String, val substate: String)
-
-private fun unitName(value: String) = unitLabel.matches(value) && !value.startsWith('-')
+private val readableUnitSuffixes = listOf(".service", ".target", ".mount", ".socket")
+private val specialRootUnits = setOf("-.mount", "-.slice", "-.automount")
+private fun unitName(value: String) = value in specialRootUnits ||
+    unitLabel.matches(value) && !value.startsWith('-')
 
 internal fun canReadUnitLink(parent: String, name: String): Boolean =
-    name != parent && name.length > ".service".length && name.endsWith(".service") &&
-        !name.endsWith("@.service") && unitName(name)
+    name != parent && unitName(name) && readableUnitSuffixes.any { suffix ->
+        name.endsWith(suffix) && name.length > suffix.length && !name.removeSuffix(suffix).endsWith('@')
+    }
 
-private fun metadata(output: String, keys: Set<String>, ignoreOther: Boolean = false): Map<String, String>? {
+private fun metadata(output: String, keys: Set<String>): Map<String, String>? {
     if (output.length !in 1..MAX_LINK_DETAIL || !output.endsWith('\n') || '\r' in output) return null
     val fields = mutableMapOf<String, String>()
     for (line in output.removeSuffix("\n").lineSequence()) {
         val split = line.indexOf('=')
         if (split <= 0) return null
         val field = line.substring(0, split)
-        if (field !in keys) {
-            if (ignoreOther) continue
-            return null
-        }
-        if (fields.put(field, line.substring(split + 1)) != null) return null
+        if (field !in keys || fields.put(field, line.substring(split + 1)) != null) return null
     }
-    return fields
+    return fields.takeIf { it.keys == keys }
 }
 
 internal fun directUnitLinks(output: String, selected: String): UnitLinksSnapshot? {
@@ -51,14 +46,4 @@ internal fun directUnitLinks(output: String, selected: String): UnitLinksSnapsho
         }
     }
     return UnitLinksSnapshot(canonical, links)
-}
-
-internal fun linkedServiceState(output: String, unit: String): LinkedServiceState? {
-    if (!canReadUnitLink("", unit)) return null
-    val fields = metadata(output, setOf("Id", "LoadState", "ActiveState", "SubState"),
-        ignoreOther = true) ?: return null
-    if (fields["Id"] != unit || fields["LoadState"] != "loaded") return null
-    val active = fields["ActiveState"]?.takeIf(activeStates::contains) ?: return null
-    val substate = fields["SubState"]?.takeIf(stateLabel::matches) ?: return null
-    return LinkedServiceState(active, substate)
 }

@@ -2,6 +2,7 @@
 //! Mirrors materaudit's shared/systemd service rows and user/system scope.
 mod create;
 mod installed;
+mod links;
 mod main_file;
 mod preview;
 mod readiness;
@@ -117,9 +118,7 @@ fn details(user: bool, name: &str, view: UnitView) -> Option<String> {
         UnitView::Files => {
             format!("{ctl} show --property=FragmentPath,SourcePath,DropInPaths -- {unit}")
         }
-        UnitView::Dependencies => format!(
-            "{ctl} show --property=Id,LoadState,Requires,Wants,RequiredBy,WantedBy,Before,After,Conflicts,PartOf,BindsTo -- {unit}"
-        ),
+        UnitView::Dependencies => links::source_command(user, name),
         UnitView::Journal => {
             let scope = if user { "--user --user-unit" } else { "--unit" };
             format!("journalctl --no-pager -n 300 --output=short-iso {scope}={unit}")

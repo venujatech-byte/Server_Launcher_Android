@@ -1,10 +1,25 @@
 <resources>
-    <string name="service_link_read_hint">Direct relationships only. Tap a supported service to read its current status without changing it.</string>
+    <string name="service_link_read_hint">Direct relationships only. Open one related unit to check its current status. Ordering does not start units or make them required.</string>
     <string name="service_link_check">Read current status</string>
     <string name="service_link_inert">Reference only</string>
     <string name="service_link_active">Active state</string>
     <string name="service_link_substate">Substate</string>
-    <string name="service_link_status_unavailable">Linked service status unavailable. It may have changed, disappeared, or be inaccessible.</string>
-    <string name="service_link_snapshot_unavailable">Direct relationships could not be read or exceeded 128 entries.</string>
+    <string name="service_link_status_unavailable">Could not confirm this related unit on the same manager. Its relationship or status may have changed.</string>
+    <string name="service_link_snapshot_unavailable">The complete direct relationships could not be verified (up to 128 entries).</string>
     <string name="service_link_snapshot_inexact">This source is not loaded under the exact selected name. Related links are reference only.</string>
+    <string name="service_link_dependencies">Dependencies</string>
+    <string name="service_link_reverse">Reverse dependencies</string>
+    <string name="service_link_order">Startup order</string>
+    <string name="service_link_other">Other relationships</string>
+    <string name="service_link_requires">Requires</string>
+    <string name="service_link_wants">Wants</string>
+    <string name="service_link_binds">Binds to</string>
+    <string name="service_link_required_by">Required by</string>
+    <string name="service_link_wanted_by">Wanted by</string>
+    <string name="service_link_after">Starts after</string>
+    <string name="service_link_before">Starts before</string>
+    <string name="service_link_conflicts">Conflicts with</string>
+    <string name="service_link_part_of">Part of</string>
+    <string name="service_link_back">Back to links</string>
+    <string name="service_link_related">Related unit status</string>
 </resources>

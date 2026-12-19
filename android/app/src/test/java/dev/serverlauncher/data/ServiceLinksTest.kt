@@ -5,42 +5,42 @@ import org.junit.Test
 
 class ServiceLinksTest {
     private val parent = "app.service"
-    private val source = "Id=$parent\nLoadState=loaded\n"
+    private val source = "Id=$parent\nLoadState=loaded\nRequires=\nWants=\nRequiredBy=\nWantedBy=\n" +
+        "Before=\nAfter=\nConflicts=\nPartOf=\nBindsTo=\n"
     private val target = "worker@blue.service"
-    private val status = "Id=$target\nLoadState=loaded\nActiveState=active\nSubState=running\n"
 
-    @Test fun directRelationshipsUseExactIdsAndDoNotMakeOtherKindsExecutable() {
-        val report = directUnitLinks(source +
-            "Requires=$target sockets.target tool@.service logger.socket\nAfter=$target\n", parent)!!
+    @Test fun distinguishesRequiresReverseAndOrderingAndIncludesTheRealRootMount() {
+        val raw = source.replace("Requires=\n", "Requires=$target -.mount -.slice\n")
+            .replace("RequiredBy=\n", "RequiredBy=dependent.service\n")
+            .replace("After=\n", "After=network.target\n")
+        val report = directUnitLinks(raw, parent)!!
         assertTrue(report.canonical)
-        assertEquals(listOf(UnitLink("Requires", target), UnitLink("Requires", "sockets.target"),
-            UnitLink("Requires", "tool@.service"), UnitLink("Requires", "logger.socket"),
-            UnitLink("After", target)), report.links)
-        assertTrue(canReadUnitLink(parent, target))
+        assertEquals(listOf(
+            UnitLink("Requires", target), UnitLink("Requires", "-.mount"), UnitLink("Requires", "-.slice"),
+            UnitLink("RequiredBy", "dependent.service"), UnitLink("After", "network.target"),
+        ), report.links)
+        for (supported in listOf(target, "-.mount", "var-log.mount", "network.target", "logger.socket"))
+            assertTrue(supported, canReadUnitLink(parent, supported))
         for (inert in listOf(parent, ".service", "*.service", "-x.service", "../x.service", "tool@.service",
-            "alias\u202e.service", "name.target", "x".repeat(248) + ".service"))
+            "alias\u202e.service", "tool@.target", "/run/network.target", "-other.mount",
+            "job.timer", "-.slice", "-.automount", "x".repeat(248) + ".service"))
             assertFalse(inert, canReadUnitLink(parent, inert))
         assertFalse(directUnitLinks(source.replace(parent, "canonical.service"), parent)!!.canonical)
         assertFalse(directUnitLinks(source.replace("loaded", "not-found"), parent)!!.canonical)
     }
 
-    @Test fun missingMalformedDuplicateAndOversizeMetadataIsNotAnEmptyList() {
+    @Test fun onlyCompleteExplicitlyEmptyRelationshipsProduceAnEmptyList() {
         assertTrue(directUnitLinks(source, parent)!!.links.isEmpty())
-        assertNotNull(directUnitLinks(source + "Wants=" +
-            (1..128).joinToString(" ") { "unit-${it}.service" } + "\n", parent))
+        assertNotNull(directUnitLinks(source.replace("Wants=\n", "Wants=" +
+            (1..128).joinToString(" ") { "unit-${it}.service" } + "\n"), parent))
         for (bad in listOf("", "Requires=x.service\n", source.dropLast(1), "Id=$parent\n" + source,
-            source + "After=log.service  other.service\n", source + "Wants=same.service same.service\n",
-            source + "After=unsafe*.service\n", source + "Files=/not/links\n",
-            source + "Wants=" + (1..129).joinToString(" ") { "unit-${it}.service" } + "\n"))
+            source.replace("Wants=\n", ""),
+            source.replace("After=\n", "After=log.service  other.service\n"),
+            source.replace("Wants=\n", "Wants=same.service same.service\n"),
+            source.replace("After=\n", "After=unsafe*.service\n"),
+            source + "Files=/not/links\n",
+            source.replace("Wants=\n", "Wants=" +
+                (1..129).joinToString(" ") { "unit-${it}.service" } + "\n")))
             assertNull(bad, directUnitLinks(bad, parent))
-    }
-
-    @Test fun statusRequiresExactLoadedTargetAndSafeStateTokens() {
-        assertEquals(LinkedServiceState("active", "running"),
-            linkedServiceState("Description=not user-visible\n" + status, target))
-        for (bad in listOf(status.replace(target, "replaced.service"), status.replace("loaded", "not-found"),
-            status.replace("running", "../running"), status.replace("active\n", "unknown\n"),
-            status + "ActiveState=failed\n", status.dropLast(1)))
-            assertNull(bad, linkedServiceState(bad, target))
     }
 }
