@@ -20,7 +20,9 @@ import dev.serverlauncher.ui.nav.*
 import dev.serverlauncher.ui.theme.*
 import uniffi.server_launcher_core.*
 
-private class UnitReview(val request: WorkRequest, val managerWide: Boolean = false)
+private class UnitReview(
+    val request: WorkRequest, val managerWide: Boolean = false, val sudoHandoff: SystemdSudoHandoff? = null,
+)
 
 @Composable
 internal fun UnitDetail(a: Actions, target: String, user: Boolean, unit: String, back: () -> Unit) {
@@ -32,11 +34,19 @@ internal fun UnitDetail(a: Actions, target: String, user: Boolean, unit: String,
     val destination = "$target · $scope"
     val result = output
     if (result != null) {
-        ExecutionResult(destination,result) { output = null; refresh++ }
+        val backToStatus = { output = null; refresh++; Unit }
+        val approval = result.systemReloadApproval
+        if (!user && approval != null) {
+            SystemdReloadOutput(a,destination,result,approval,backToStatus) { next ->
+                output = null
+                review = UnitReview(next.request,managerWide = true,sudoHandoff = next)
+            }
+        } else ExecutionResult(destination,result,backToStatus)
         return
     }
     val pending = review
     if (pending != null) {
+        DisposableEffect(pending) { onDispose { pending.sudoHandoff?.discardUnused() } }
         WorkReview(a,destination,pending.request,requireWindowFocus = pending.managerWide) {
             output = it
             review = null
@@ -75,9 +85,10 @@ internal fun UnitDetail(a: Actions, target: String, user: Boolean, unit: String,
     fun reloadManager() {
         if (review != null || !ownsStatus()) return
         val notice = if (user) R.string.service_reload_review_user else R.string.service_reload_review_system
-        review = UnitReview(remoteRequest(latest,ActivityKind.Service,notice) {
-            it.prepareUnitManagerReload(user)
-        },managerWide = true)
+        val request = if (user) remoteRequest(latest,ActivityKind.Service,notice) {
+            it.prepareUnitManagerReload(true)
+        } else systemManagerReloadRequest(latest,notice) ?: return
+        review = UnitReview(request,managerWide = true)
     }
     ScreenScaffold(unit,destination,::close,scroll = false,actions = {
         if (canonical) {

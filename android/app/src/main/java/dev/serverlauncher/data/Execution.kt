@@ -1,13 +1,20 @@
 package dev.serverlauncher.data
 
 import java.util.concurrent.atomic.AtomicInteger
+import uniffi.server_launcher_core.Session
+import uniffi.server_launcher_core.SystemManagerReloadSudo
+
+internal class SystemReloadApproval(
+    val owner: Session, val workspace: String, val ticket: Long, val receipt: SystemManagerReloadSudo,
+)
 
 internal data class ExecutionOutput(
     val stdout: String = "",
     val stderr: String = "",
     val exitCode: Long? = null,
     val truncated: Boolean = false,
-    val issue: String? = null
+    val issue: String? = null,
+    val systemReloadApproval: SystemReloadApproval? = null
 ) {
     val outcome: ActivityResultCode get() = when {
         exitCode == null || issue != null -> ActivityResultCode.Warning

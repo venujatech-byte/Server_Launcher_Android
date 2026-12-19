@@ -29,11 +29,46 @@ const SSH_STDERR: u32 = 1;
 enum ExtendedDataPolicy {
     Legacy,
     StderrOnly,
+    CompleteStderr,
 }
 
 impl ExtendedDataPolicy {
     fn accepts(self, kind: u32) -> bool {
         matches!(self, Self::Legacy) || kind == SSH_STDERR
+    }
+}
+
+/// Completion evidence for actions which can produce a follow-up privilege review.
+#[derive(Default)]
+struct CompleteResponse {
+    accepted: bool,
+    eof: bool,
+    closed: bool,
+}
+
+impl CompleteResponse {
+    fn accept(&mut self) -> bool {
+        !std::mem::replace(&mut self.accepted, true)
+    }
+
+    fn may_receive(&self) -> bool {
+        self.accepted && !self.eof && !self.closed
+    }
+
+    fn end_output(&mut self) -> bool {
+        if !self.may_receive() {
+            return false;
+        }
+        self.eof = true;
+        true
+    }
+
+    fn close(&mut self) {
+        self.closed = true;
+    }
+
+    fn confirmed(&self, has_exit_status: bool) -> bool {
+        self.accepted && self.eof && self.closed && has_exit_status
     }
 }
 
@@ -200,6 +235,19 @@ impl Session {
         )
     }
 
+    pub(crate) fn review_complete_stderr(
+        self: &Arc<Self>,
+        command: String,
+    ) -> Option<Arc<ReviewedTask>> {
+        self.review_inner(
+            command,
+            None,
+            None,
+            COMMAND_TIMEOUT,
+            ExtendedDataPolicy::CompleteStderr,
+        )
+    }
+
     pub(crate) fn review_docker(
         self: &Arc<Self>,
         command: String,
@@ -283,16 +331,29 @@ impl Session {
         }
         channel.eof().await.map_err(|_| Failed)?;
         let mut captured = Capture::default();
+        let strict = approval.is_some_and(|ticket| {
+            matches!(ticket.extended_data, ExtendedDataPolicy::CompleteStderr)
+        });
+        let mut proof = strict.then(CompleteResponse::default);
         let progress = approval.and_then(|ticket| ticket.progress.as_ref());
         while let Some(msg) = channel.wait().await {
             match msg {
                 ChannelMsg::Data { data } => {
+                    if proof.as_ref().is_some_and(|p| !p.may_receive()) {
+                        return Err(Failed);
+                    }
                     captured.append(false, &data);
                     if let Some(follow) = progress {
                         follow.append(false, &data);
                     }
                 }
                 ChannelMsg::ExtendedData { ext, data } => {
+                    if proof
+                        .as_ref()
+                        .is_some_and(|p| !p.may_receive() || ext != SSH_STDERR)
+                    {
+                        return Err(Failed);
+                    }
                     // The Console exposes actual stderr, not unassigned extension data.
                     if approval.is_some_and(|task| !task.extended_data.accepts(ext)) {
                         continue;
@@ -303,17 +364,40 @@ impl Session {
                     }
                 }
                 ChannelMsg::ExitStatus { exit_status } => {
-                    if captured.status.replace(exit_status).is_some() {
+                    if proof.as_ref().is_some_and(|p| !p.accepted)
+                        || captured.status.replace(exit_status).is_some()
+                    {
                         return Err(Failed);
                     }
                 }
                 ChannelMsg::Failure | ChannelMsg::ExitSignal { .. } => return Err(Failed),
-                ChannelMsg::Close => break,
+                ChannelMsg::Success => {
+                    if proof.as_mut().is_some_and(|p| !p.accept()) {
+                        return Err(Failed);
+                    }
+                }
+                ChannelMsg::Eof => {
+                    if proof.as_mut().is_some_and(|p| !p.end_output()) {
+                        return Err(Failed);
+                    }
+                }
+                ChannelMsg::Close => {
+                    if let Some(p) = proof.as_mut() {
+                        p.close();
+                    }
+                    break;
+                }
                 _ => {}
             }
             if approval.is_none() && captured.truncated {
                 return Err(Failed);
             }
+        }
+        if proof
+            .as_ref()
+            .is_some_and(|p| !p.confirmed(captured.status.is_some()) || !self.connected())
+        {
+            return Err(Failed);
         }
         captured.finish(approval.is_some())
     }
@@ -399,6 +483,28 @@ impl ReviewedTask {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn privilege_follow_up_needs_normal_ssh_accept_eof_exit_and_close() {
+        let mut p = CompleteResponse::default();
+        assert!(!p.may_receive());
+        assert!(!p.end_output());
+        assert!(p.accept());
+        assert!(!p.accept());
+        assert!(p.may_receive());
+        assert!(!p.confirmed(true));
+        assert!(p.end_output());
+        assert!(!p.end_output());
+        assert!(!p.may_receive());
+        assert!(!p.confirmed(true));
+        p.close();
+        assert!(!p.confirmed(false));
+        assert!(p.confirmed(true));
+        let mut missing_eof = CompleteResponse::default();
+        assert!(missing_eof.accept());
+        missing_eof.close();
+        assert!(!missing_eof.confirmed(true));
+    }
 
     #[test]
     fn commands_and_directory_cannot_rewrite_each_other() {
