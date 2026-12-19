@@ -43,6 +43,8 @@ pub struct DesktopServiceStatus {
     pub session_service: DesktopUnitState,
     pub xfce: XfceSessionVisibility,
     pub listener: DesktopListenerState,
+    /// Positive dpkg record only; false is not proof that no package is installed.
+    pub vnc_dpkg_installed_record: bool,
 }
 
 const COMMON: &str = r#"LC_ALL=C
@@ -81,14 +83,20 @@ const XRDP: &str = r#"unit() {
         *) printf unknown ;;
     esac
 }
-printf 'desktop-service/1 %s %s %s %s %s\n' "$(have xrdp)" "$(have xrdp-sesman)" "$(unit xrdp.service)" "$(unit xrdp-sesman.service)" "$(xfce)"
+printf 'desktop-service/2 %s %s %s %s %s 0\n' "$(have xrdp)" "$(have xrdp-sesman)" "$(unit xrdp.service)" "$(unit xrdp-sesman.service)" "$(xfce)"
 "#;
 
 const VNC: &str = r#"server=0
 helper=0
 if command -v Xtigervnc >/dev/null 2>&1; then server=1; fi
 if command -v tigervncserver >/dev/null 2>&1; then helper=1; fi
-printf 'desktop-service/1 %s %s unknown unknown %s\n' "$server" "$helper" "$(xfce)"
+# Presence in PATH does not identify a package. Query one package without sudo
+# or package changes. A missing tool/record, partial state, or query error stays
+# unconfirmed; package presence does not establish who installed it.
+record=0
+if state=$(dpkg-query -W -f='${Package} ${db:Status-Eflag} ${db:Status-Status}\n' tigervnc-standalone-server 2>/dev/null) &&
+    [ "$state" = 'tigervnc-standalone-server ok installed' ]; then record=1; fi
+printf 'desktop-service/2 %s %s unknown unknown %s %s\n' "$server" "$helper" "$(xfce)" "$record"
 "#;
 
 fn command(protocol: DesktopServiceKind, port: u16) -> Option<String> {
@@ -120,13 +128,14 @@ fn parse(value: &str, port: u16) -> Result<DesktopServiceStatus, RemoteError> {
     let line = value.strip_suffix('\n').ok_or(RemoteError::Failed)?;
     let fields: Vec<_> = line.split(' ').collect();
     let [
-        "desktop-service/1",
+        "desktop-service/2",
         server,
         tool,
         service,
         helper,
         entry,
         launcher,
+        package,
     ] = fields.as_slice()
     else {
         return Err(RemoteError::Failed);
@@ -136,6 +145,10 @@ fn parse(value: &str, port: u16) -> Result<DesktopServiceStatus, RemoteError> {
         "1" => Ok(true),
         _ => Err(RemoteError::Failed),
     };
+    let vnc_dpkg_installed_record = flag(package)?;
+    if vnc_dpkg_installed_record && !(5900..=5999).contains(&port) {
+        return Err(RemoteError::Failed);
+    }
     Ok(DesktopServiceStatus {
         port,
         server_executable: flag(server)?,
@@ -147,6 +160,7 @@ fn parse(value: &str, port: u16) -> Result<DesktopServiceStatus, RemoteError> {
             launcher_executable: flag(launcher)?,
         },
         listener: DesktopListenerState::Unknown,
+        vnc_dpkg_installed_record,
     })
 }
 
@@ -228,18 +242,75 @@ mod tests {
         }
         assert!(command(DesktopServiceKind::Xrdp, 3390).is_none());
         assert!(command(DesktopServiceKind::TigerVnc, 6000).is_none());
-        let active = parse("desktop-service/1 0 1 active missing 1 0\n", 3389).unwrap();
+        let active = parse("desktop-service/2 0 1 active missing 1 0 0\n", 3389).unwrap();
         assert_eq!(active.service, DesktopUnitState::Active);
         assert_eq!(active.session_service, DesktopUnitState::Missing);
         assert!(!active.server_executable && active.session_tool_executable);
         assert_eq!(active.listener, DesktopListenerState::Unknown);
+        assert!(!active.vnc_dpkg_installed_record);
+        assert!(
+            parse("desktop-service/2 1 1 unknown unknown 1 0 1\n", 5901)
+                .unwrap()
+                .vnc_dpkg_installed_record
+        );
         for malformed in [
-            "desktop-service/1 1 0 active active 1 1",
-            "desktop-service/1 1 0 active active 1 1\n\n",
-            "desktop-service/1 1 0 login-ok active 1 1\n",
-            "desktop-service/1 １ 0 active active 1 1\n",
+            "desktop-service/2 1 0 active active 1 1 1\n", // not a VNC report
+            "desktop-service/2 1 0 active active 1 1 2\n",
+            "desktop-service/2 1 0 active active 1 1 0",
+            "desktop-service/2 1 0 active active 1 1 0\n\n",
+            "desktop-service/2 1 0 login-ok active 1 1 0\n",
+            "desktop-service/2 １ 0 active active 1 1 0\n",
         ] {
             assert!(parse(malformed, 3389).is_err());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn vnc_package_observation_uses_an_exact_successful_read_only_query() {
+        use std::{fs, os::unix::fs::PermissionsExt, process::Command};
+
+        let fake = tempfile::tempdir().unwrap();
+        let path = fake.path().join("dpkg-query");
+        let inspect = |state: &str, code: &str| {
+            let output = Command::new("/bin/sh")
+                .args(["-c", &format!("xfce() {{ printf '0 0'; }}\n{VNC}")])
+                .env_clear()
+                .env("PATH", fake.path())
+                .env("FAKE_STATE", state)
+                .env("FAKE_CODE", code)
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            let parsed = parse(std::str::from_utf8(&output.stdout).unwrap(), 5901).unwrap();
+            assert!(!parsed.server_executable && !parsed.session_tool_executable);
+            parsed.vnc_dpkg_installed_record
+        };
+        assert!(!inspect("", "0")); // dpkg-query unavailable
+        fs::write(
+            &path,
+            r#"#!/bin/sh
+[ "$#" = 3 ] && [ "$1" = -W ] &&
+[ "$2" = '-f=${Package} ${db:Status-Eflag} ${db:Status-Status}\n' ] &&
+[ "$3" = tigervnc-standalone-server ] || exit 9
+printf '%s\n' "$FAKE_STATE"
+exit "$FAKE_CODE"
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+        let installed = "tigervnc-standalone-server ok installed";
+        assert!(inspect(installed, "0")); // No executable in PATH is needed.
+        assert!(!inspect(installed, "1"));
+        for state in [
+            "",
+            "tigervnc-tools ok installed",
+            "tigervnc-standalone-server reinstreq installed",
+            "tigervnc-standalone-server ok unpacked",
+            "tigervnc-standalone-server ok config-files",
+            "tigervnc-standalone-server ok installed\nother ok installed",
+        ] {
+            assert!(!inspect(state, "0"));
         }
     }
 

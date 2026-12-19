@@ -78,5 +78,5 @@ class XrdpControlSpecTest {
     }
 
     private fun observed(state: DesktopUnitState, listener: DesktopListenerState) =
-        DesktopServiceStatus(3389u,false,false,state,DesktopUnitState.ACTIVE,XfceSessionVisibility(false,false),listener)
+        DesktopServiceStatus(3389u,false,false,state,DesktopUnitState.ACTIVE,XfceSessionVisibility(false,false),listener,false)
 }

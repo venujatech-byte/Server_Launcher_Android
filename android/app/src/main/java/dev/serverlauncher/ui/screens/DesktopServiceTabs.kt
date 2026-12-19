@@ -111,6 +111,11 @@ private fun DesktopPrerequisites(target: DesktopServiceTarget, status: DesktopSe
         Fact(R.string.manager_xfce_launcher,s(observed(status?.xfce?.launcherExecutable)))
         Fact(if (target.rdp) R.string.manager_xrdp else R.string.manager_tigervnc,
             s(observed(status?.serverExecutable)))
+        if (!target.rdp) Fact(R.string.manager_vnc_dpkg,s(when (status?.vncDpkgInstalledRecord) {
+            true -> R.string.manager_vnc_dpkg_installed
+            false -> R.string.manager_vnc_dpkg_unknown
+            null -> R.string.not_checked
+        }))
         Fact(R.string.manager_session_tool,s(observed(status?.sessionToolExecutable)))
         if (target.rdp) Fact(R.string.manager_xrdp_session_unit,s(unit(status?.sessionService)),
             unitTone(status?.sessionService))

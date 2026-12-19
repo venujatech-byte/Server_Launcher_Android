@@ -43,6 +43,9 @@
     <string name="manager_prerequisites">Setup prerequisites</string>
     <string name="manager_xfce_entry">XFCE X11 entry</string>
     <string name="manager_xfce_launcher">XFCE session executable</string>
+    <string name="manager_vnc_dpkg">Package: tigervnc-standalone-server</string>
+    <string name="manager_vnc_dpkg_installed">Installed (dpkg)</string>
+    <string name="manager_vnc_dpkg_unknown">Not confirmed by dpkg</string>
     <string name="manager_session_tool">Server session tool</string>
     <string name="manager_xrdp_session_unit">xrdp-sesman unit</string>
     <string name="manager_listener">Selected TCP port</string>

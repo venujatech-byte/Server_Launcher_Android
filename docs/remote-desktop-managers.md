@@ -10,6 +10,8 @@ Open **xrdp Service Manager** or **TigerVNC Service Manager** from Desktop, the 
 | Test VNC password | A VNC Authentication response was accepted once through the selected verified SSH tunnel | A desktop was joined, the password was stored, or TigerVNC owns the listener |
 | Open viewer | The existing separately reviewed connection and login flow | An automatic start or repair of the remote service |
 
+On TigerVNC Status and Setup, **Installed (dpkg)** means the remote package database reported `tigervnc-standalone-server` installed with no package error flag. **Not confirmed by dpkg** also covers other package managers and missing or unreadable records; it does not mean the server is absent. This observation never enables removal.
+
 An unavailable socket inventory is **Unknown**, not proof that the port is unused. A loopback observation is not evidence of the managing process. The Android xrdp viewer uses remote IPv4 loopback port 3389. TigerVNC can use a selected port in 5900–5999; automated Start uses displays :1–:99 and maps a display to 5900 + its number.
 
 ## Reviewed xrdp actions

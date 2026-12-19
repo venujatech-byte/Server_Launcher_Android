@@ -239,7 +239,7 @@ class DesktopServiceManagerRoboTest {
                 reads++
                 return DesktopServiceStatus(port,true,true,
                     if (rdp) xrdpState else DesktopUnitState.UNKNOWN,DesktopUnitState.UNKNOWN,
-                    XfceSessionVisibility(true,false),xrdpListener)
+                    XfceSessionVisibility(true,false),xrdpListener,!rdp)
             }
         }
         var route: Connection? = null
@@ -887,6 +887,8 @@ class DesktopServiceManagerRoboTest {
             val headline = text(if (rdp) R.string.manager_service_failed else R.string.manager_observed)
             ui.waitUntil(5_000) { ui.onAllNodesWithText(headline).fetchSemanticsNodes().isNotEmpty() }
             ui.onNodeWithText(headline).assertIsDisplayed()
+            if (!rdp) ui.onNodeWithText(text(R.string.manager_vnc_dpkg_installed)).performScrollTo().assertIsDisplayed()
+            else ui.onNodeWithText(text(R.string.manager_vnc_dpkg)).assertDoesNotExist()
             ui.onNodeWithText(text(R.string.manager_readonly_hint)).performScrollTo().assertIsDisplayed()
             assertEquals(1,reads)
 
