@@ -31,7 +31,14 @@ internal fun TerminalInputBridge(run: SshTerminalRun, focused: Boolean, editor: 
         update = { view ->
             view.ready = { focused && run.acceptsInput() }
             view.textIn = { value -> run.text(value).also { if (it) editor.notice = 0 } }
-            view.entryResolved = { if (editor.notice == R.string.terminal_literal_pending) editor.notice = 0 }
+            view.entryResolved = {
+                if (editor.notice == R.string.terminal_literal_pending ||
+                    editor.notice == R.string.terminal_hardware_edit_pending) editor.notice = 0
+            }
+            view.hardwareEdit = { value,ctrl,alt ->
+                run.modified(value,ctrl,alt).also { if (it) editor.notice = 0 }
+            }
+            view.hardwareEditPending = { editor.notice = R.string.terminal_hardware_edit_pending }
             view.keyIn = run::key
             view.modifiedLetter = { value ->
                 editor.modifiers.consume(value) { ascii,ctrl,alt ->

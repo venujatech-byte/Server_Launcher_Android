@@ -353,13 +353,38 @@ class SshTerminalRoboTest {
             assertEquals("c",owner.terminal.sent)
             alt.assertIsNotSelected()
 
+            fun hardware(key: Int,meta: Int, action: Int, repeat: Int = 0): KeyEvent {
+                val time = SystemClock.uptimeMillis()
+                return KeyEvent(time,time,action,key,repeat,meta,0,0,0,InputDevice.SOURCE_KEYBOARD)
+            }
+            val ctrlA = Triple('a'.code.toUByte(),true,false)
+            val leftAltB = Triple('b'.code.toUByte(),false,true)
+            ui.runOnIdle {
+                fun press(key: Int,meta: Int) {
+                    assertTrue(editor.dispatchKeyEvent(hardware(key,meta,KeyEvent.ACTION_DOWN)))
+                    assertTrue(editor.dispatchKeyEvent(hardware(key,meta,KeyEvent.ACTION_DOWN,repeat = 1)))
+                    assertTrue(editor.dispatchKeyEvent(hardware(key,meta,KeyEvent.ACTION_UP)))
+                }
+                press(KeyEvent.KEYCODE_A,KeyEvent.META_CTRL_LEFT_ON)
+                press(KeyEvent.KEYCODE_B,KeyEvent.META_ALT_LEFT_ON)
+                press(KeyEvent.KEYCODE_V,KeyEvent.META_CTRL_RIGHT_ON)
+                assertTrue(ime.setComposingText("still editing",1))
+                press(KeyEvent.KEYCODE_E,KeyEvent.META_CTRL_LEFT_ON)
+                assertTrue(ime.sendKeyEvent(hardware(KeyEvent.KEYCODE_A,KeyEvent.META_CTRL_LEFT_ON,KeyEvent.ACTION_DOWN)))
+            }
+            ui.waitForIdle()
+            ui.onNodeWithText("Shortcut not sent. Finish or correct the keyboard entry, then try again.").assertIsDisplayed()
+            assertEquals(listOf(bothA,Triple('b'.code.toUByte(),false,true),ctrlA,leftAltB),owner.terminal.chords)
+            ui.runOnIdle { assertTrue(ime.commitText("editor recovered",1)) }
+            ui.waitForIdle()
+            ui.onNodeWithText("Shortcut not sent. Finish or correct the keyboard entry, then try again.").assertDoesNotExist()
             ctrl.performClick()
             ui.waitForIdle()
             focus(false)
             ui.waitForIdle()
             assertEquals(1,owner.terminal.retired)
             ui.runOnIdle { assertFalse(ime.commitText("late fixture",1)) }
-            assertEquals(2,owner.terminal.chords.size)
+            assertEquals(4,owner.terminal.chords.size)
         } finally {
             route.close()
             controller.pause().stop().destroy()

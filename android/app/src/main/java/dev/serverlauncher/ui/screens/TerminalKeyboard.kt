@@ -19,6 +19,8 @@ internal class TerminalKeyboard(context: Context) : View(context) {
     var textIn: (String) -> Boolean = { false }
     var keyIn: (TerminalKey) -> Boolean = { false }
     var modifiedLetter: (Char) -> Boolean? = { null }
+    var hardwareEdit: (Char, Boolean, Boolean) -> Boolean = { _,_,_ -> false }
+    var hardwareEditPending: () -> Unit = {}
     var clearModifiers: () -> Unit = {}
     var entryResolved: () -> Unit = {}
     private var heldChordKey = KeyEvent.KEYCODE_UNKNOWN
@@ -115,6 +117,8 @@ internal class TerminalKeyboard(context: Context) : View(context) {
         textIn = { false }
         keyIn = { false }
         modifiedLetter = { null }
+        hardwareEdit = { _,_,_ -> false }
+        hardwareEditPending = {}
         clearModifiers = {}
         entryResolved = {}
         super.onDetachedFromWindow()
@@ -153,6 +157,19 @@ internal class TerminalKeyboard(context: Context) : View(context) {
             event.deviceId != KeyCharacterMap.VIRTUAL_KEYBOARD && event.flags and KeyEvent.FLAG_SOFT_KEYBOARD == 0
         if (physical && heldChordKey != KeyEvent.KEYCODE_UNKNOWN && code == heldChordKey) {
             if (event.action == KeyEvent.ACTION_UP) heldChordKey = KeyEvent.KEYCODE_UNKNOWN
+            return true
+        }
+        val directEdit = if (physical && code in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z) terminalHardwareEdit(
+            codePoint = event.getUnicodeChar(0), ctrl = ctrl, alt = alt,
+            leftAltOnly = meta and KeyEvent.META_ALT_LEFT_ON != 0 && meta and KeyEvent.META_ALT_RIGHT_ON == 0,
+            shift = shift, command = command,
+        ) else null
+        if (directEdit != null) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                clearModifiers()
+                heldChordKey = code
+                if (canSwitchTab()) hardwareEdit(directEdit,ctrl,alt) else hardwareEditPending()
+            }
             return true
         }
         if (event.action == KeyEvent.ACTION_DOWN) {
