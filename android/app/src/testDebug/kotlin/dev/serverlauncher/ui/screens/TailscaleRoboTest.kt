@@ -97,7 +97,8 @@ class TailscaleRoboTest {
     private fun show(target: Remote = info, check: String? = "0123456789ab",
                      protected: Boolean = false, password: Boolean = false,
                      beforeCheck: CompletableDeferred<Unit>? = null,
-                     startBrowser: ((Intent) -> Unit)? = null, overviewNavigation: Boolean = false) {
+                     startBrowser: ((Intent) -> Unit)? = null, overviewNavigation: Boolean = false,
+                     firstTransportFailure: Boolean = false) {
         if (overviewNavigation) {
             val owners = VaultLease.owners
             overviewVault = owners.claim(owners.state.value)
@@ -122,6 +123,7 @@ class TailscaleRoboTest {
                     assertEquals(profile,config)
                     assertEquals(info.fingerprint,pin)
                     calls++
+                    if (firstTransportFailure && calls == 1) throw RemoteException.Offline()
                     beforeCheck?.await()
                     (if (picker) "0123456789ab" else check)?.let(login::requireLogin)
                     if (picker) kotlinx.coroutines.awaitCancellation()
@@ -264,6 +266,35 @@ class TailscaleRoboTest {
         ui.onNode(isDialog()).assertDoesNotExist()
         assertSame(peer,route.session)
         assertEquals(1,calls)
+        assertEquals(1,summaries)
+        noBrowser()
+    }
+
+    @Test fun inlineRetryWaitsForTheOriginalPageFocusAndNeverShowsASecondReview() {
+        show(check = null, overviewNavigation = true, firstTransportFailure = true)
+        overviewFocus(true)
+        press("Use Tailscale SSH")
+        assertEquals(1,calls)
+        assertEquals(R.string.tail_unreachable,route.error)
+        assertNull(route.session)
+        noBrowser()
+
+        overviewFocus(false)
+        viewerWindowFocus(true)
+        press("Retry connection")
+        ui.onNode(isDialog()).assertDoesNotExist()
+        ui.onNodeWithText("Connect with Tailscale").assertDoesNotExist()
+        assertEquals(1,calls)
+
+        overviewFocus(true)
+        assertEquals(2,calls)
+        assertTrue(route.busy)
+        ui.onNode(isDialog()).assertDoesNotExist()
+        noBrowser()
+        pending.complete(Unit)
+        ui.waitForIdle()
+        assertSame(peer,route.session)
+        assertEquals(2,calls)
         assertEquals(1,summaries)
         noBrowser()
     }

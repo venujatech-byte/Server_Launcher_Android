@@ -20,6 +20,7 @@
     <string name="tail_expired">This SSH check expired. Start a fresh connection.</string>
     <string name="tail_no_approval">Tailscale SSH did not finish and no supported approval request was received. Check that the phone is connected to your tailnet and the server allows Tailscale SSH for the selected account.</string>
     <string name="tail_no_browser">Could not open the login page. Tap Open Tailscale login to try again. If you leave to enable a browser, start a new check.</string>
+    <string name="tail_retry_inline">Retry connection</string>
     <string name="tail_retry">Try again</string>
     <string name="tail_denied">Tailscale SSH sign-in did not complete. Check that both devices are connected to the tailnet, then verify the remote username and SSH access policy.</string>
     <string name="tail_unreachable">Could not reach Tailscale SSH. Check that the phone and server are on the same tailnet, the saved address is the Tailscale IP or MagicDNS name, and the server has Tailscale SSH enabled.</string>

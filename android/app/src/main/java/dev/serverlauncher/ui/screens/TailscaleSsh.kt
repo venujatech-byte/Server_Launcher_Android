@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.view.View
+import android.view.ViewTreeObserver
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
@@ -38,7 +39,9 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import uniffi.server_launcher_core.*
 
-private class TailscaleDialogAttempt(val check: TailscaleSignIn, val oneTap: Boolean)
+private class TailscaleDialogAttempt(val check: TailscaleSignIn, val ownsTap: (() -> Boolean)?) {
+    val oneTap get() = ownsTap != null
+}
 
 /** A fresh explicit Overview tap may skip Review, never the server's approval or local Continue. */
 @Composable
@@ -81,7 +84,7 @@ internal fun TailscaleSsh(
                 }
             },
             { latest.preferences.requiresLock },{ config.unlock && device?.challenge?.current == true },open),
-        oneTap = ownsTap != null,
+        ownsTap = ownsTap,
     )
 
     fun beginReview() {
@@ -132,28 +135,52 @@ internal fun TailscaleSsh(
     }
     if (stage.showsInlineCheck(attempt.oneTap)) {
         val focused = pageWindow.isWindowFocused
+        var nativeFocus by remember(attempt,pageView) { mutableStateOf(pageView.hasWindowFocus()) }
+        DisposableEffect(attempt,pageView) {
+            val observer = pageView.viewTreeObserver
+            val listener = ViewTreeObserver.OnWindowFocusChangeListener { nativeFocus = it }
+            observer.addOnWindowFocusChangeListener(listener)
+            nativeFocus = pageView.hasWindowFocus()
+            onDispose { if (observer.isAlive) observer.removeOnWindowFocusChangeListener(listener) }
+        }
         val resumed = lifecycle.currentStateAsState().value == Lifecycle.State.RESUMED
-        LaunchedEffect(attempt,stage,focused,resumed) {
-            if (stage == TailscaleStep.Review && focused && resumed && check.ready()) beginLogin()
+        val activityResumed = activity?.lifecycle?.currentStateAsState()?.value == Lifecycle.State.RESUMED
+        LaunchedEffect(attempt,stage,focused,nativeFocus,resumed,activityResumed) {
+            if (stage == TailscaleStep.Review && focused && nativeFocus && resumed && activityResumed && check.ready())
+                beginLogin()
         }
         // Overview already displays the connection status. Only the pending check can be cancelled here.
         TextButton(::close) { Text(s(R.string.cancel_run)) }
         return
     }
+    // Only recoverable transport/no-approval errors on the original explicit one-tap route.
+    // Host trust, policy refusal, invalid/stale login links and protected routes retain Review.
+    val inlineRetry = stage.canRetryInline(
+        sameTap = attempt.ownsTap?.invoke() == true,
+        recoverable = check.error == R.string.tail_unreachable || check.error == R.string.tail_no_approval,
+    )
     val confirm = when (stage) {
         TailscaleStep.Review -> if (automatic != null) null else R.string.tail_connect
         TailscaleStep.Continue -> R.string.tail_continue
-        TailscaleStep.Failed -> R.string.tail_retry
+        TailscaleStep.Failed -> if (inlineRetry) R.string.tail_retry_inline else R.string.tail_retry
         else -> null
     }
-    fun confirmStep() {
+    fun confirmStep(failedDialogFocused: Boolean) {
         if (modal !== attempt || stage != check.step) return
         if (stage == TailscaleStep.Failed) {
             if (!owner.busy && current() && lifecycle.currentState == Lifecycle.State.RESUMED) {
+                // No request runs inside the failed dialog's window. Dispose it first; the new
+                // attempt can start only after its original page legitimately regains focus.
+                val retryOwner = if (inlineRetry) {
+                    val sameTap = attempt.ownsTap ?: return
+                    if (!failedDialogFocused || !sameTap() ||
+                        activity?.lifecycle?.currentState != Lifecycle.State.RESUMED) return
+                    sameTap
+                } else null
                 check.stop()
                 authWindow = null
                 authView = null
-                modal = review()
+                modal = review(retryOwner)
             }
             return
         }
@@ -222,7 +249,12 @@ internal fun TailscaleSsh(
                     Text(s(R.string.tail_open))
                 }
             } else if (confirm != null) {
-                TextButton(::confirmStep,enabled = stage != TailscaleStep.Failed || !owner.busy) { Text(s(confirm)) }
+                val liveDialogFocus = attached && focused && view.isAttachedToWindow && view.hasWindowFocus()
+                TextButton({ confirmStep(attached && window.isWindowFocused &&
+                    view.isAttachedToWindow && view.hasWindowFocus()) },
+                    enabled = stage != TailscaleStep.Failed || !owner.busy && (!inlineRetry || liveDialogFocus)) {
+                    Text(s(confirm))
+                }
             }
         },
         dismissButton = { TextButton(::close) { Text(s(if (check.error == 0) R.string.cancel_run else R.string.back)) } })
