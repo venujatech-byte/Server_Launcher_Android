@@ -35,8 +35,12 @@
     <string name="service_drop_ins">Drop-ins</string>
     <string name="service_main_preview">Main unit preview</string>
     <string name="service_preview_open">Read main unit file</string>
+    <string name="service_preview_copy">Review copying the main unit preview</string>
+    <string name="service_preview_copy_warning">The preview may contain secrets. It’s marked sensitive to limit clipboard previews on supported Android versions, but apps with clipboard access may still read it.</string>
+    <string name="service_preview_copied">Unit preview copied</string>
+    <string name="service_preview_copy_failed">Couldn’t copy the unit preview</string>
     <string name="service_preview_hide">Hide preview</string>
-    <string name="service_preview_scope">Read-only through your current SSH account. Contents may include secrets; they aren’t saved or copied. Only the main system unit is read, not its drop-ins.</string>
+    <string name="service_preview_scope">Read-only through your current SSH account. Contents may include secrets. They aren’t saved or copied automatically. Only the main system unit is read, not its drop-ins.</string>
     <string name="service_preview_unsupported">Preview is limited to exact main unit files under the standard system directories. User units, custom paths, symlinks and drop-ins aren’t supported.</string>
     <string name="service_preview_unavailable">Couldn’t safely read this file. Check its location or permissions. The preview also requires Python 3 on the host.</string>
     <string name="service_preview_empty">The unit file is empty.</string>
