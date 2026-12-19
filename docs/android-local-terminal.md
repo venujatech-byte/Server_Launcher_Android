@@ -7,7 +7,7 @@ The SSH terminal and the local Android command console are different. The SSH ta
 In **This phone → Runtime → Android command console**, enter and review each command separately:
 
 1. **pipe-check** tests two fixed input lines and one fixed reply from the stock Android shell, through ordinary process pipes. No typed shell input or command is passed through. If unavailable, the phone's runtime or policy may block this shell path.
-2. **pty-check** checks whether the isolated process can open both ends of a PTY without launching a program. A result that mentions an unavailable slave is different from denial of process creation. A successful PTY probe does not prove process attachment, job control, or cleanup.
+2. **pty-check** checks whether the isolated process can pass fixed bytes in both directions over a fresh PTY without launching a program. Opening the pair alone does not pass this check. A successful PTY probe does not prove process attachment, job control, or cleanup.
 
 Report the Android version and the result of each check, not logs, account data, keys, or system paths.
 

@@ -46,7 +46,7 @@ class FixedShellRunTest {
             { error("PTY check must not be substituted with an identity read") },shown::add)
         assertEquals(listOf(ShellResult(ShellState.ToolUnavailable)),shown)
         assertTrue(localPtyMessage(2).contains("PTY slave"))
-        assertTrue(localPtyMessage(3).contains("No shell or package runtime was started"))
+        assertTrue(localPtyMessage(7).contains("No shell or package runtime was started"))
     }
 
     @Test fun ptyNativeLinkageFailureIsNotAProcessDenialOrAnUnansweredRequest() {
@@ -60,7 +60,7 @@ class FixedShellRunTest {
         assertEquals(ShellResult(ShellState.ToolUnavailable),shellReply(2,0,sensitiveDetail))
     }
 
-    @Test fun ptyStillRequiresIsolationAndReportsOnlyTheExistingNumberedPairStages() {
+    @Test fun ptyStillRequiresIsolationAndOnlyDuplexSuccessExitsZero() {
         val unavailable = ShellResult(ShellState.ToolUnavailable)
         var isolated = false
         assertEquals(unavailable,runLocalPtyCheck({ isolated },{ error("Must not load outside isolation") }) {
@@ -73,10 +73,14 @@ class FixedShellRunTest {
         assertEquals(unavailable,runLocalPtyCheck({ true },{ throw SecurityException("not an errno report") }) {
             error("Must not inspect after a rejected load")
         })
-        for (stage in -1..3) {
-            assertEquals(ShellResult(ShellState.Finished,localPtyMessage(stage),if (stage == 3) 0 else 1),
+        for (stage in -1..8) {
+            assertEquals(ShellResult(ShellState.Finished,localPtyMessage(stage),if (stage == 7) 0 else 1),
                 runLocalPtyCheck({ true },{}) { stage })
         }
+        assertTrue(localPtyMessage(3).contains("Data flow was not verified"))
+        assertTrue(localPtyMessage(5).contains("input byte"))
+        assertTrue(localPtyMessage(6).contains("output byte"))
+        assertTrue(localPtyMessage(7).contains("both directions"))
     }
 
     @Test(timeout = 4_000) fun pipeProbeSendsTwoFixedLineRecordsAndReportsOnlyExpectedResponse() = runBlocking {
