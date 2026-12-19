@@ -94,28 +94,11 @@ internal fun UploadReview(
 @Composable
 internal fun Transfers(state: FileWorkspace) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        state.transfer?.let { task ->
-            item {
-                val finalizingZip = task.finalizingZip
-                SectionHeader(s(if (finalizingZip) R.string.file_compress_finalizing else task.type.progress),
-                    s(R.string.cancel_run), state::cancel)
-                Text(task.name,color = Ink,style = Label)
-                val size = task.expected
-                if (finalizingZip || size == null || size == 0uL) LinearProgressIndicator(Modifier.fillMaxWidth(),color = Blue)
-                else LinearProgressIndicator(progress = { (task.done.toDouble() / size.toDouble()).toFloat().coerceIn(0f,1f) },
-                    modifier = Modifier.fillMaxWidth(),color = Blue)
-                val done = fileSize(task.done)
-                val total = fileSize(size)
-                Text(if (task.type == TransferType.Compress) s(R.string.file_compress_source_progress,done,total)
-                    else "$done / $total",style = Mono,color = Muted)
-                if (!finalizingZip) task.speed?.let { Text(s(R.string.file_speed,fileSize(it)),style = Mono,color = Muted) }
-                Text(s(R.string.file_keep_open),style = Body,color = Muted)
-            }
-        }
+        state.transfer?.let { task -> item { ActiveTransfer(task,state::cancel) } }
         if (state.waiting.isNotEmpty()) {
             item { Text(s(R.string.file_waiting,state.waiting.size),style = Label,color = Ink) }
             items(state.waiting) { row ->
-                Rows { ListRow(row.type.icon,row.name,fileSize(row.expected),Tone.Info) }
+                Rows { ListRow(row.type.icon,readableOutput(row.name),fileSize(row.expected),Tone.Info) }
             }
         }
         if (state.history.isNotEmpty()) {
@@ -130,12 +113,12 @@ internal fun Transfers(state: FileWorkspace) {
                 Rows {
                     val done = fileSize(row.done)
                     val amount = if (row.type == TransferType.Compress) s(R.string.file_compress_source_read,done) else done
-                    ListRow(row.type.icon,row.name,s(row.type.label) + " · " + amount,tone) {
+                    ListRow(row.type.icon,readableOutput(row.name),s(row.type.label) + " · " + amount,tone) {
                         StatusChip(s(label),tone,false)
                     }
                 }
                 if (!row.skipped && row.status != ActivityResultCode.Success)
-                    Text(s(if (row.status == ActivityResultCode.Warning) R.string.file_unconfirmed_help else R.string.file_keep_open),
+                    Text(s(if (row.status == ActivityResultCode.Warning) R.string.file_unconfirmed_help else R.string.file_transfer_interrupted),
                         Modifier.padding(8.dp),style = Body,color = Muted)
             }
         } else if (state.transfer == null && state.waiting.isEmpty()) item { Text(s(R.string.file_no_history),color = Muted,style = Body) }

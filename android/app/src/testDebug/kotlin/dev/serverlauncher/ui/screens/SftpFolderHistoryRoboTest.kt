@@ -19,6 +19,8 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.core.app.ActivityOptionsCompat
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -27,6 +29,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import dev.serverlauncher.R
 import dev.serverlauncher.data.Connection
+import dev.serverlauncher.data.FILE_BLOCK_SIZE
 import dev.serverlauncher.data.VaultLease
 import dev.serverlauncher.ui.nav.LauncherPreferences
 import dev.serverlauncher.ui.nav.Shell
@@ -1069,12 +1072,20 @@ class SftpFolderHistoryRoboTest {
         override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
                            selectionArgs: Array<out String>?, sortOrder: String?) =
             MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE)).apply {
-                addRow(arrayOf<Any>(requireNotNull(uri.lastPathSegment),1L))
+                val name = requireNotNull(uri.lastPathSegment)
+                val size = when (name) {
+                    "unknown.txt" -> null
+                    "progress.txt" -> 2L * FILE_BLOCK_SIZE
+                    else -> 1L
+                }
+                addRow(arrayOf<Any?>(name,size))
             }
         override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
             check(mode == "r")
             val file = File(requireNotNull(context).cacheDir,"sftp-progress-fixture.txt")
-            file.writeBytes(byteArrayOf(42))
+            val bytes = if (uri.lastPathSegment == "progress.txt") ByteArray(2 * FILE_BLOCK_SIZE) { 42 }
+                else byteArrayOf(42)
+            file.writeBytes(bytes)
             return ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY)
         }
         override fun insert(uri: Uri, values: ContentValues?): Uri = error("unexpected insert")
@@ -1090,7 +1101,13 @@ class SftpFolderHistoryRoboTest {
     @Test fun lateUploadProgressOnAReplacedConnectionCannotAddAcknowledgedBytesOrPublish() =
         interruptedUpload(finalizing = false)
 
-    private fun interruptedUpload(finalizing: Boolean) {
+    @Test fun unknownUploadTotalIsIndeterminateAndInterruptionStaysUnconfirmed() =
+        interruptedUpload(finalizing = false, unknown = true)
+
+    @Test fun acknowledgedBytesShowActualUploadPercentageBeforeInterruption() =
+        interruptedUpload(finalizing = false, partial = true)
+
+    private fun interruptedUpload(finalizing: Boolean, unknown: Boolean = false, partial: Boolean = false) {
         val property = "uniffi.component.server_launcher_core.libraryOverride"
         val path = System.getenv("LAUNCHER_HOST_CORE")
         assumeTrue("Host fixture library required for real Shell entry",!path.isNullOrBlank())
@@ -1114,6 +1131,11 @@ class SftpFolderHistoryRoboTest {
         val returned = CompletableDeferred<Unit>()
         val opened = Collections.synchronizedList(mutableListOf<String>())
         val published = Collections.synchronizedList(mutableListOf<String>())
+        val second = when {
+            unknown -> "unknown.txt"
+            partial -> "progress.txt"
+            else -> "second.txt"
+        }
         var code: Int? = null
         val picker = object : ActivityResultRegistry() {
             override fun <I,O> onLaunch(requestCode: Int, contract: ActivityResultContract<I,O>,
@@ -1128,23 +1150,31 @@ class SftpFolderHistoryRoboTest {
             override suspend fun listRemoteDirectory(path: String) = RemoteDirectory("/srv/demo",emptyList(),false)
             override suspend fun beginRemoteUpload(folder: String, name: String, size: ULong?): RemoteTransfer {
                 assertEquals("/srv/demo",folder)
-                assertEquals(1uL,size)
+                val expected = when (name) {
+                    "unknown.txt" -> null
+                    "progress.txt" -> (2 * FILE_BLOCK_SIZE).toULong()
+                    else -> 1uL
+                }
+                assertEquals(expected,size)
                 opened += name
                 return object : RemoteTransfer(NoHandle) {
+                    private var blocks = 0
                     private suspend fun hold() {
                         waiting.complete(Unit)
                         withContext(NonCancellable) { returned.await() }
                     }
 
                     override suspend fun writeBlock(bytes: ByteArray) {
-                        assertArrayEquals(byteArrayOf(42),bytes)
-                        if (name == "second.txt" && !finalizing) hold()
+                        blocks++
+                        if (name == "progress.txt") assertEquals(FILE_BLOCK_SIZE,bytes.size)
+                        else assertArrayEquals(byteArrayOf(42),bytes)
+                        if (name == second && !finalizing && (!partial || blocks == 2)) hold()
                     }
 
                     override suspend fun endUpload(publish: Boolean) {
                         if (!publish) return
                         published += name
-                        if (name == "second.txt" && finalizing) hold()
+                        if (name == second && finalizing) hold()
                     }
                 }
             }
@@ -1191,7 +1221,7 @@ class SftpFolderHistoryRoboTest {
             settle()
             click(ui.onNode(hasText(activity.getString(R.string.file_browse)) and hasClickAction()))
             click(ui.onNode(hasContentDescription(activity.getString(R.string.file_upload)) and hasClickAction()))
-            val docs = listOf("first.txt","second.txt","third.txt")
+            val docs = listOf("first.txt",second,"third.txt")
             fun picked(name: String) = ClipData.Item(Uri.parse("content://$authority/document/$name"))
             val result = Intent().apply {
                 clipData = ClipData("files",arrayOf("text/plain"),picked(docs[0])).apply {
@@ -1210,8 +1240,35 @@ class SftpFolderHistoryRoboTest {
             click(ui.onNode(hasText(activity.getString(R.string.file_upload)) and hasClickAction() and hasAnyAncestor(isDialog())))
             ui.waitUntil(7_000) { waiting.isCompleted }
             settle()
+            ui.onNode(hasText(activity.getString(R.string.file_transfers)) and
+                SemanticsMatcher.expectValue(SemanticsProperties.Role,Role.Tab)).assertIsSelected()
+            label(R.string.file_transfer_active).assertIsDisplayed()
+            label(R.string.file_transfer_cancel).assertIsDisplayed().assertIsEnabled()
+            ui.onNodeWithText(activity.getString(R.string.file_transfer_direction,
+                activity.getString(R.string.phone),activity.getString(R.string.file_remote))).assertIsDisplayed()
+            val indeterminate = SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo,
+                ProgressBarRangeInfo.Indeterminate)
+            when {
+                unknown -> {
+                    label(R.string.file_unknown).assertIsDisplayed()
+                    ui.onNode(indeterminate).assertIsDisplayed()
+                    ui.onNodeWithText(activity.getString(R.string.explorer_percent,0)).assertDoesNotExist()
+                }
+                finalizing -> {
+                    label(R.string.file_transfer_confirming).assertIsDisplayed()
+                    ui.onNode(indeterminate).assertIsDisplayed()
+                    ui.onNodeWithText(activity.getString(R.string.explorer_percent,100)).assertDoesNotExist()
+                }
+                else -> ui.onNodeWithText(activity.getString(R.string.explorer_percent,if (partial) 50 else 0))
+                    .assertIsDisplayed()
+            }
+            val list = ui.onNode(hasScrollToIndexAction())
+            val finished = hasText(activity.getString(R.string.file_finished))
+            if (!label(R.string.file_finished).isDisplayed()) list.performScrollToNode(finished)
             label(R.string.file_finished).assertIsDisplayed()
-            ui.onNodeWithText(activity.getString(R.string.file_waiting,1)).assertIsDisplayed()
+            val queued = activity.getString(R.string.file_waiting,1)
+            if (!ui.onNodeWithText(queued).isDisplayed()) list.performScrollToNode(hasText(queued))
+            ui.onNodeWithText(queued).assertIsDisplayed()
             assertEquals(docs.take(2),opened.toList())
             ui.runOnIdle { checkNotNull(connection).close() }
             signIn(HostPeer())
@@ -1225,7 +1282,7 @@ class SftpFolderHistoryRoboTest {
             label(R.string.file_skipped).assertIsDisplayed()
             label(R.string.file_unconfirmed_help).assertIsDisplayed()
             val noBytes = activity.getString(R.string.file_upload) + " · " + Formatter.formatShortFileSize(activity,0)
-            ui.onAllNodesWithText(noBytes).assertCountEquals(if (finalizing) 1 else 2)
+            ui.onAllNodesWithText(noBytes).assertCountEquals(if (finalizing || partial) 1 else 2)
             assertEquals(docs.take(2),opened.toList())
             assertEquals(docs.take(if (finalizing) 2 else 1),published.toList())
         } finally {
