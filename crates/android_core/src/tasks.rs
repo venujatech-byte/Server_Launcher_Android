@@ -442,6 +442,7 @@ mod tests {
             session: Weak::new(),
             progress: None,
             timeout: COMMAND_TIMEOUT,
+            extended_data: ExtendedDataPolicy::Legacy,
             command: "exec sh -s --".into(),
             source: Some(Zeroizing::new("printf hello".into())),
         });
